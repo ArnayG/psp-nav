@@ -103,11 +103,16 @@ def stop_sign(x, y, z, yaw_deg=0.0, rng=None, *, far=False):
     return _finish(m, x, y, z, yaw_deg)
 
 
-def mailbox(x, y, z, yaw_deg=0.0, rng=None, *, far=False):
-    """Roadside mailbox with a curved lid and a raised red carrier flag."""
+MAILBOX_STYLES = ("classic", "post_black")
+
+
+def mailbox(x, y, z, yaw_deg=0.0, rng=None, *, far=False, style="classic"):
+    """Roadside mailbox with a curved lid and a raised red carrier flag. style "post_black": the
+    black cast-aluminium post-and-box set of HOA subdivisions (black post, black box)."""
     m = Mesh()
-    paint = _tint(hexrgb("515D64"), rng)
-    _post(m, 0, 0.06, 0.085, 1.06, WOOD, far=far)
+    black = style == "post_black"
+    paint = _tint(hexrgb("1F2124"), rng) if black else _tint(hexrgb("515D64"), rng)
+    _post(m, 0, 0.06, 0.10 if black else 0.085, 1.06, hexrgb("1A1B1D") if black else WOOD, far=far)
     if far:
         _panel(m, -0.16, 0.16, 1.04, 1.32, -0.29, paint)
         m.quad((0.16, 1.04, -0.29), (0.16, 1.04, 0.28),

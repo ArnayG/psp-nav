@@ -272,6 +272,15 @@ and positions):
   1 or 2 storeys. On midwest houses, a brick lower storey has siding above or siding gables. Some get
   porches. Florida houses get stucco and barrel-tile stripes. Near budgets come from `house.budget()`:
   at most 90 near triangles (Florida 80, procedural lots 56–64, the home 150), and 12 far;
+- midwest houses come from a **style profile** (docs/NEIGHBORHOODS.md; default
+  `tools/style_profiles/midwest_2000s_traditional.yaml`, neighbourhood areas via `style_profiles:`):
+  house type mix, brick/siding/roof/shutter palettes, full brick fronts (brick street gables with a
+  louvre vent) or brick under siding, taller storeys (2-storey eave 6.7 m), steep main roofs and 1–3
+  street gables (42–49°; garage-forward wings turn their gable to the street), a 2-storey entry window
+  behind a gabled portico, shutters on the street windows, front- or side-load garages (a side-load
+  garage puts its door on the side wall and the driveway beside the house), black post mailboxes and
+  young maples in the tree lawn. Profile budgets: 140 near (2-storey) / 96 (1-storey) on mapped lots,
+  70 / 64 on procedural lots, capped at 56 on procedural lots more than 2.4 km from the zone origin;
 - per lot: driveway, mailbox, car (about 40%), bins, basketball hoop, street and front-yard trees,
   foundation bushes, back-yard trees; Florida lots add pools, decks and screened lanais;
 - streets: lane and centre lines on collector roads, sidewalks (not where OSM maps a footway within
@@ -327,6 +336,28 @@ home driveway, nose towards the garage, rear at least 0.3 m short of the sidewal
 Extra keys of the entry (here the licence-plate text) are passed to `build_near`; personal values like
 plate text belong in `private/regions.yaml`, and the model's defaults stay generic. The procedural car on
 that driveway is skipped. A missing module only prints a warning.
+
+### Hero house
+`hero_house: hero/<zone>.yaml` (a path under `private/`, or an inline mapping) replaces the zone's home
+with a detailed model from `tools/models/hero_house.py`, built from a spec of rectangular blocks (main
+block, wings, bumps), each with its storeys, wall material (siding, brick, stucco or banded ledgestone,
+optional brick lower storey) and roof (hip, side gable, street-facing gable). The spec places openings
+per wall: windows (meeting rails, header trim, shutters, multi-unit windows), a front door (glass lite,
+transom or arched top, sidelights) and panelled or carriage-style garage doors. It can add cross gables
+with vents, a porch (columns, optionally tapered; railings with balusters), a stoop, a chimney, awnings,
+coach lights, gutters with soffits, rake boards and downspouts. Openings are cut into the wall plane
+like `house.py`. 3D trim sits at least 4 cm proud of the walls.
+`tools/zone_hero.py` hooks it into the suburb planner. It sets the house's origin and yaw (`place`). It
+paints the driveway (`apron` plus a path that runs until it meets a road; `paint: pavers` for grey
+pavers) and adds a numbered mailbox at the curb, the hero-car slot (`car`), an optional hoop and front
+walk, and the yard from `hero_house.yard_layout`: mulch beds with brick edging along the front, shrubs
+(every third one flowering), trees, an AC unit, bins, a patio, a fence, and a pool with a screened cage.
+Budgets: the house model has at most 800 near triangles by default (`near_max` in the spec overrides
+it). When over budget, details are dropped in a fixed order, shutters last. The far stand-in is a box
+and roof per block (at most 60). Colliders are one per block, each at its own mean roof height.
+Iterate on a spec without a zone build:
+`tools/.venv/bin/python tools/preview_hero.py private/hero/<zone>.yaml --out tools/cache/previews/<zone>/hero/model`.
+Specs describe a real house, so they stay in `private/`. Only the generator is public.
 
 ### Adding a home or any private place
 Homes go in the **private overlay** (docs/FORMATS.md): `private/regions.yaml` (gitignored, same schema

@@ -1,0 +1,42 @@
+# Generic 2010s-2020s Northeast Florida production-builder community ("coastal craftsman" models).
+# Public profile: no place-specific data. Observed traits: mostly 2-storey; a front-facing 1-storey
+# garage wing with a street gable beside a 2-storey block with its own front gable and a recessed
+# covered entry; stucco or lap / board-and-batten siding in muted greys, greiges, sages and off-whites;
+# stacked-stone (ledgestone) accents; dark architectural shingle roofs (no tile); white trim, divided-lite
+# windows, black/charcoal shutters on about half; carriage-style garage doors; narrow deep lots
+# (18-22 m) with short concrete or paver driveways; screened pool cages; palms at the entries.
+# `build: craftsman` = the street-gable/shutter builder (models/house.py florida_house()).
+# In Florida profiles `brick` / `front_brick_share` mean the STONE accent (colour / share).
+id: florida_2010s_coastal
+base_style: florida_suburb
+house_types:
+  - {type: two_storey_coastal, weight: 0.42, floors: 2, roof: cross_gable, garage: front_load_2, porch: covered_small, build: craftsman}
+  - {type: two_storey_full_porch, weight: 0.18, floors: 2, roof: cross_gable, garage: front_load_2, porch: covered_full, build: craftsman}
+  - {type: ranch_craftsman, weight: 0.28, floors: 1, roof: cross_gable, garage: front_load_2, porch: covered_small, build: craftsman}
+  - {type: ranch_hip_stucco, weight: 0.12, floors: 1, roof: hip, garage: front_load_2, porch: stoop, build: stucco}
+materials:
+  front_brick_share: 0.3
+  full_brick_share: 0.0
+  brick: [["#9C8466", 0.4], ["#B8A184", 0.3], ["#7A6650", 0.2], ["#A8A39A", 0.1]]     # ledgestone
+  siding: [["#C9C8C0", 0.20], ["#D8D3C6", 0.16], ["#A7AD97", 0.14], ["#E9E6DE", 0.14], ["#B9BEC0", 0.12],
+           ["#D6C9AE", 0.12], ["#9AA3A6", 0.07], ["#C3B9A3", 0.05]]
+  tile_share: 0.0
+  roof: [["#4F5155", 0.34], ["#5D5F62", 0.22], ["#4B4743", 0.14], ["#7A6D5F", 0.18], ["#8C7F70", 0.12]]
+  trim: "#EEEBE3"
+  shutters: [["#2E2F31", 0.38], ["#3A3A3C", 0.10], ["#2B3A4A", 0.05], ["#34402F", 0.03], ["none", 0.44]]
+  door: [["#2E2F31", 0.25], ["#6B2A20", 0.2], ["#2B3A4A", 0.15], ["#5A4030", 0.15], ["#EEEBE3", 0.15], ["#34402F", 0.1]]
+  garage_door: "#E4E2DA"
+roof_pitch_deg: [26, 32]
+front_gable_pitch_deg: [36, 42]
+front_gables: [[1, 0.35], [2, 0.65]]
+features: {dormer_share: 0.0, chimney_share: 0.0, window_grids: true, coach_lights: true}
+lot:
+  driveway_width_m: 5.6
+  mailbox: post_black
+  street_tree_spacing_m: 22
+  sidewalk: both
+  curb: valley
+  fences_share: 0.05
+  # zone_suburb.STYLE overrides inside this profile's area (procedural lots and yards)
+  layout: {pack: true, pool_in_woods: true, side_yard: 1.8, spacing: [19.0, 22.5], setback: [6.0, 7.5], w: [14.0, 16.5], d: [15.0, 19.0], pool: 0.42, lanai: 0.85,
+           street_tree: 0.45, front_tree: 0.35, car: 0.35, lamp_variant: 1, lamp_spacing: 70.0}

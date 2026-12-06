@@ -44,6 +44,8 @@ typedef struct {
     char id[32], name[48], dir[160];
     double origin_lat, origin_lon;
     float y_ref_m;
+    float terrain_mesh_m;       /* drawn terrain grid (0 = twice the heightfield cell, the pipeline default) */
+    float paint_lift_m;         /* ground paint (roads, lawns, walks) sits this far above the terrain mesh */
     double poly[MAX_POLY * 2];  /* lat,lon interleaved */
     int npoly;
     int chunk_size, chunk_range[4];

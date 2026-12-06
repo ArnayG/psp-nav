@@ -105,18 +105,21 @@ repeat collider_count:           // building footprints for free-roam collision
 - `kind`: 1 terrain, 2 building walls+roofs, 3 ground paint (paths/roads/lawns draped on terrain, slightly raised), 4 trees, 5 water, 6 landmark model, 7 misc props.
 - Positions are absolute zone coordinates in metres.
 - `top_dm` is the building's roof height in decimetres, relative to `y_ref_m`, the same reference as `y`. The value 0 means unknown, and data written before this field existed has 0. The game uses it to land on roofs and to anchor the grapple.
+- **Prop colliders.** Props get plain box rings in the same list, written by `tools/prop_colliders.py`, with `top_dm` set to the prop's top. Covered: parked cars (and hero cars such as the Mercedes), lanai cages, mailboxes, hydrants, bins, sign/light posts, hoops, AC units, hero fences and tree trunks (0.5 m squares). A collider is written only if its mesh survived the chunk triangle budget, so there are no invisible walls. The game treats them like buildings: you can't walk through them, you can stand on a car roof and jump a mailbox. It also ignores colliders smaller than 1.2 m for camera pull-in, and smaller than 2.5 m as grapple anchors and grapple line-of-sight blockers.
 
 ## Heightfield `height.bin`, magic `PNHF`
 ```
 struct HfHeader { char magic[4]="PNHF"; u16 version=1; u16 pad; float x0, z0, cell; u32 nx, nz; }   // 28 B
 i16 h_dm[nx*nz];   // row-major, row = z index; height in decimetres relative to y_ref_m
 ```
-Used for spawn snapping and walking. Sample it bilinearly. Points outside the grid get the nearest edge value.
+Used for spawn snapping and walking. Points outside the grid get the nearest edge value. To stand on the drawn surface, the game samples it the way the terrain mesh is built: every `terrain_mesh_m / cell` node, interpolated over triangles split along (i,j)-(i+1,j+1). It then adds `paint_lift_m` (`phys_mesh_height`). A plain bilinear sample of the finer grid can be decimetres off the visible ground on slopes.
 
 ## `zone.json`
 ```json
 { "id": "stanford", "name": "Stanford Campus", "format": 1,
   "origin": [37.4274, -122.1702], "y_ref_m": 0.0,
+  "terrain_mesh_m": 8.0,                 // drawn terrain grid (every Nth height.bin node, split (i,j)-(i+1,j+1)); absent = 2 x cell
+  "paint_lift_m": 0.15,                  // roads/lawns/walks are draped this far above the mesh; absent = 0.15
   "polygon": [[lat, lon], ...],          // TP is offered when the GPS fix is inside this polygon
   "chunk_size": 128, "chunk_range": [cx0, cz0, cx1, cz1],
   "pak": "chunks.pak", "height": "height.bin",

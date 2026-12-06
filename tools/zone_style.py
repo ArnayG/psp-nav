@@ -48,6 +48,7 @@ PAL = {
     "stall_line":  hexrgb("#E4E2DA"),
     # suburb paint (unused by Stanford)
     "driveway":    hexrgb("#BDB9AE"),
+    "pavers":      hexrgb("#8D8A85"),          # grey concrete-paver driveways
     "water_edge":  hexrgb("#3C6577"),          # shallow, darker rim of retention ponds
     "pond_bank":   hexrgb("#5E9A3E"),          # lush mown grass on pond banks
     "sidewalk":    hexrgb("#CCC8BE"),
@@ -111,7 +112,7 @@ ROAD_STYLE = {
 }
 PAINT_PRIORITY = ["pond_bank", "lawn_paint", "golf_rough", "golf_fairway", "golf_tee", "golf_green", "bunker",
                   "oval_lawn", "pitch", "track", "lakebed", "dirt", "island", "mulch", "parking", "pool_deck",
-                  "plaza", "path", "footway", "sidewalk", "driveway", "curb", "apron", "road_minor", "road",
+                  "plaza", "path", "footway", "sidewalk", "driveway", "pavers", "curb", "apron", "road_minor", "road",
                   "stall_line", "lane_line", "road_line", "crosswalk", "flowers"]
 DECAL_KEYS = {"curb", "stall_line", "lane_line", "road_line", "crosswalk"}
 

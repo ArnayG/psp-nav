@@ -44,6 +44,18 @@ test: $(BUILD)/test_pspnav
 	rm -rf $(BUILD)/testdata_public && cp -R $(BUILD)/testdata $(BUILD)/testdata_public && rm -rf $(BUILD)/testdata_public/private
 	$(BUILD)/test_pspnav $(BUILD)/testdata data
 
+# Physics stress test on a built zone (tests/phys_stress.c): bots walk/ride/grapple into buildings and props.
+#   make -f Makefile.desktop phys-stress ZONE=data/private/zones/<zone>
+ZONE ?= data/zones/stanford
+STRESS_SRC := tests/phys_stress.c src/world3d/phys.c src/world3d/chunks.c src/world3d/lod.c src/world3d/mesh.c src/core/prof.c \
+              src/data/pak.c src/core/json.c tests/plat_stub.c
+$(BUILD)/phys_stress: $(STRESS_SRC) $(wildcard src/*/*.h)
+	@mkdir -p $(BUILD)
+	$(CC) -std=c99 -O2 -g -Wall -Wextra -Wno-unused-parameter -D_POSIX_C_SOURCE=200809L -o $@ $(STRESS_SRC) -lm
+phys-stress: $(BUILD)/phys_stress
+	$(BUILD)/phys_stress $(ZONE)
+.PHONY: phys-stress
+
 clean:
 	rm -rf $(BUILD)
 

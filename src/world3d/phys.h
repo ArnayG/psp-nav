@@ -12,6 +12,11 @@
 #define PHYS_DT (1.0f / 60.0f)
 #define PHYS_RADIUS 0.6f      /* player collision radius (> camera near plane) */
 #define PHYS_STEP 0.35f       /* step-up height: kerbs, and walking onto a roof that is level with you */
+#define PHYS_FOOT 0.4f        /* a roof still holds you while your centre is within this of its edge, so
+                               * stepping off an edge never leaves the body deep inside the wall below */
+#define BIKE_FRONT 0.55f      /* wheel contact points ahead of / behind the bike origin (avatar.c layout) */
+#define BIKE_REAR 0.52f
+#define BIKE_WHEEL_R 0.36f    /* collision circle round each wheel (tyre radius 0.34 + a little) */
 
 typedef struct {
     const float *xz;          /* closed ring, interleaved x,z */
@@ -58,6 +63,8 @@ typedef struct {
     /* bike */
     float bike_v;             /* signed speed along yaw */
     float lean;               /* degrees, + = leaning right */
+    float pitch;              /* degrees, + = nose up: the line through both wheel contacts */
+    float ride_y;             /* height of the bike origin so both tyres touch their floor */
     /* grapple */
     int attached, zipping;
     float anchor[3], rope_len, rope_target, reel_rate, zip_time;   /* auto-reel to rope_target at reel_rate */
@@ -75,6 +82,16 @@ int   phys_in_ring(const PRing *r, float x, float z);
 float phys_floor(const PEnv *e, float x, float z, float y, int *on_roof);
 /* 1 if the point is inside a building volume (inside a ring and below its roof). */
 int   phys_solid(const PEnv *e, float x, float y, float z);
+/* Like phys_solid but ignores rings whose bounding box is smaller than min_size m (mailboxes, posts):
+ * the camera does not pull in for those. */
+int   phys_solid_big(const PEnv *e, float x, float y, float z, float min_size);
 /* Push a circle at (x,z) (feet height y) out of walls. Returns 1 if moved; (nx,nz) = push direction. */
 int   phys_collide(const PEnv *e, float *x, float *z, float y, float radius, float *nx, float *nz);
+/* Distance from (x,z) to the ring's outline (0 on an edge). */
+float phys_ring_dist(const PRing *r, float x, float z);
+/* Height of the rendered terrain mesh at (x,z): the heightfield (dm, row-major nx*nz, cell m, origin
+ * x0,z0) sampled every `step` nodes and triangulated along the (i,j)-(i+1,j+1) diagonal, exactly as the
+ * pipeline meshes it (zone_terrain.chunk_mesh). Bilinear sampling of the finer grid differs from the
+ * drawn surface by decimetres on slopes. Edge clamped; 0 without data. */
+float phys_mesh_height(const short *dm, int nx, int nz, float x0, float z0, float cell, int step, float x, float z);
 #endif

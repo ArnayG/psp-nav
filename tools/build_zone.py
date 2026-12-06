@@ -263,12 +263,21 @@ def suburb_buildings(sub, S, T, Z, chunks, bfps, landmark_mesh, landmark_cols, c
     from models import house as H, suburb_props as SP, suburb_extra as SX, props as PR
     n = 0
     for h in sub.houses:
-        if h["poly"] is None:
+        if h.get("hero") is not None:
+            # hero house (zone_hero / models/hero_house.py): built once by the planner, placed here
+            res = h["hero_res"]
+            ox, oz, hyaw = h["hero_origin"]
+            fp = h["hero_fp"]
+            ty = T.min_under(fp)
+            near = res["near"].transformed(yaw_deg=hyaw, tx=ox, ty=ty, tz=oz)
+            far = res["far"].transformed(yaw_deg=hyaw, tx=ox, ty=ty, tz=oz)
+        elif h["poly"] is None:
             fp = zone_suburb._rect(h["cx"], h["cz"], h["w"], h["d"], h["yaw"])
             res = H.house(h["w"], h["d"], h["storeys"], h["roof"], wall=h["wall"], roof_col=h["roof_col"], trim=H.TRIM_WHITE,
                           window=H.WINDOW, door=h["door"], garage=h["garage"], style=S.house_style, seed=int(h["key"]) % 2 ** 31,
-                          brick=h.get("brick"), porch=h.get("porch"), tile=h.get("tile", False),
-                          near_max=H.HOME_NEAR_MAX if h["home"] else H.budget(h["src"], S.house_style))
+                          brick=h.get("brick"), porch=h.get("porch"), tile=h.get("tile", False), spec=h.get("spec"),
+                          near_max=H.HOME_NEAR_MAX if h["home"] else H.budget(h["src"], S.house_style, h["storeys"],
+                                                                              h.get("spec") is not None))
             ty = T.min_under(fp)
             near = res["near"].transformed(yaw_deg=h["yaw"], tx=h["cx"], ty=ty, tz=h["cz"])
             far = res["far"].transformed(yaw_deg=h["yaw"], tx=h["cx"], ty=ty, tz=h["cz"])
@@ -283,7 +292,9 @@ def suburb_buildings(sub, S, T, Z, chunks, bfps, landmark_mesh, landmark_cols, c
                                     window=H.WINDOW, door=h["door"], front=(math.sin(th), -math.cos(th)), brick=h.get("brick"),
                                     porch=bool(h.get("porch")), style=S.house_style, seed=int(h["key"]) % 2 ** 31,
                                     tile=h.get("tile", False),
-                                    layout=h.get("layout"), near_max=H.HOME_NEAR_MAX if h["home"] else H.budget("osm_poly", S.house_style))
+                                    layout=h.get("layout"), spec=h.get("spec"),
+                                    near_max=H.HOME_NEAR_MAX if h["home"] else H.budget("osm_poly", S.house_style, h["storeys"] or 1,
+                                                                                        h.get("spec") is not None))
             near = res["near"].transformed(tx=c.x, ty=ty, tz=c.y)
             far = res["far"].transformed(tx=c.x, ty=ty, tz=c.y)
         P, C = near.bake()
@@ -294,7 +305,12 @@ def suburb_buildings(sub, S, T, Z, chunks, bfps, landmark_mesh, landmark_cols, c
         rec = {"parts": [fp], "base_y": ty, "top_y": ty + res["ridge"], "walks": [ty + res["walk_top"]], "level": 0,
                "fixed": True, "P": P, "C": C, "far": (FP, FC), "id": h["key"], "home": h["home"]}
         chunks[ck].bld.append(rec)
-        colliders_for(chunks, Z, fp, ty + res["walk_top"], owner=ck)
+        if h.get("hero") is not None:      # one collider per block, each at its own roof height
+            import zone_hero
+            for bp, wt in res["blocks"]:
+                colliders_for(chunks, Z, zone_hero._poly_world(h, bp), ty + wt, owner=ck)
+        else:
+            colliders_for(chunks, Z, fp, ty + res["walk_top"], owner=ck)
         bfps.append(fp)
         n += 1
 
@@ -304,13 +320,15 @@ def suburb_buildings(sub, S, T, Z, chunks, bfps, landmark_mesh, landmark_cols, c
             chunks[ck].props.append((pc[0], pc[1], prio))
             return True
         return False
+    import zone_hero
     rng = np.random.default_rng(777)
     cnt = collections.Counter()
     for kind, x, z, yaw, var, prio, scale in sub.props:
         y = float(T.y_at(x, z))
         r = np.random.default_rng(int(abs(x * 131 + z * 7919)) % 2 ** 32)
         if kind == "mailbox":
-            pc = _pc(SP.mailbox(x, y, z, yaw, r, far=True))        # 7-tri version: thousands of these
+            pc = _pc(SP.mailbox(x, y, z, yaw, r, far=True,          # 7-tri version: thousands of these
+                                style=scale if scale in SP.MAILBOX_STYLES else "classic"))
         elif kind == "stop_sign":
             pc = _pc(SP.stop_sign(x, y, z, yaw, r))
         elif kind == "street_sign":
@@ -329,6 +347,8 @@ def suburb_buildings(sub, S, T, Z, chunks, bfps, landmark_mesh, landmark_cols, c
             pc = SX.instance("streetlight", x, y, z, yaw, variant=var)
         elif kind in ("bush", "artwork"):
             pc = PR.instance(kind, x, y - (0.1 if kind == "bush" else 0), z, yaw, scale=scale or (1, 1, 1), variant=var)
+        elif kind in zone_hero.HERO_KINDS:
+            pc = _pc(zone_hero.prop_pc(kind, x, y, z, yaw, scale))
         else:
             continue
         if put(x, z, pc, prio):
@@ -337,12 +357,16 @@ def suburb_buildings(sub, S, T, Z, chunks, bfps, landmark_mesh, landmark_cols, c
         y = float(T.y_at(cx, cz))
         if put(cx, cz, SX.lanai(w, d, bronze=int(abs(cx * 7.0 + cz * 13.0)) % 3 == 0).transformed(yaw_deg=yaw, tx=cx, ty=y, tz=cz).bake()):
             cnt["lanai"] += 1
+    from models import entry_props as EP
     for x, z, r_ in sub.fountains:
-        from models.prims import frustum
-        m = Mesh()
-        frustum(m, 0, 0, r_, 0.0, 0.0, r_ * 2.2, 4, np.array([0.93, 0.95, 0.97]), cap=False)
-        if put(x, z, m.transformed(tx=x, ty=float(T.y_at(x, z)) + 0.1, tz=z).bake()):
+        if put(x, z, EP.pond_fountain(r_).transformed(tx=x, ty=float(T.y_at(x, z)) + 0.1, tz=z).bake()):
             cnt["pond_fountain"] += 1
+    for x, z, yaw, wd in getattr(sub, "gates", []):          # gated-community gates and entry monuments
+        if put(x, z, EP.gate(wd).transformed(yaw_deg=yaw, tx=x, ty=float(T.y_at(x, z)), tz=z).bake()):
+            cnt["gate"] += 1
+    for x, z, yaw in getattr(sub, "entries", []):
+        if put(x, z, EP.entry_sign().transformed(yaw_deg=yaw, tx=x, ty=float(T.y_at(x, z)), tz=z).bake()):
+            cnt["entry_sign"] += 1
     corn_lo, corn_hi = np.array([0.30, 0.45, 0.17]), np.array([0.50, 0.62, 0.26])
     for ring in sub.corn:
         L = ring.length
@@ -728,7 +752,7 @@ def build(zone_id):
     PAINT_AMP = {"pond_bank": 0.08, "oval_lawn": 0.08, "pitch": 0.06, "lakebed": 0.10, "lawn_paint": 0.08, "dirt": 0.06, "path": 0.05,
                  "road": 0.035, "road_minor": 0.035, "parking": 0.04, "plaza": 0.06, "footway": 0.035,
                  "golf_fairway": 0.07, "golf_rough": 0.08, "golf_green": 0.04, "bunker": 0.05, "island": 0.08,
-                 "mulch": 0.10, "driveway": 0.03, "sidewalk": 0.03, "apron": 0.08, "pool_deck": 0.03}
+                 "mulch": 0.10, "driveway": 0.03, "pavers": 0.07, "sidewalk": 0.03, "apron": 0.08, "pool_deck": 0.03}
 
     order_all = [k for k in reversed(PAINT_PRIORITY + ["pool", "water", "water_edge"]) if k in paint_trees]
     order_all = sorted(order_all, key=lambda k: 0 if k in WATER_KINDS else 1)        # water on top of all
@@ -786,7 +810,7 @@ def build(zone_id):
 
     # surfaces where nothing may stand (props, procedural trees, bushes)
     hard_keys = [k for k in ("road", "road_minor", "parking", "track", "pitch", "oval_lawn", "water", "pool",
-                             "footway", "path", "plaza", "flowers", "driveway", "sidewalk", "pool_deck", "apron",
+                             "footway", "path", "plaza", "flowers", "driveway", "pavers", "sidewalk", "pool_deck", "apron",
                              "golf_green", "bunker", "golf_tee") if k in paint_trees]
     hard_u = unary_union([unary_union(paint_trees[k][0]) for k in hard_keys])
     shapely.prepare(hard_u)
@@ -1127,6 +1151,9 @@ def build(zone_id):
 
     lm_polys = [(p if p.geom_type == "Polygon" else p, t) for poly, t in landmark_cols for p in zone_osm.iter_polygons(poly)]
     lm_tree = shapely.STRtree([p for p, _ in lm_polys]) if lm_polys else None
+    import prop_colliders                     # box colliders for cars, cages, mailboxes, trunks (props)
+    report["prop_colliders"] = prop_colliders.add_all(chunks, Z, T, sub, report)
+    log(f"prop colliders: {report['prop_colliders']}")
     for (cx, cz), cd in chunks.items():
         V, Cv = T.chunk_mesh(cx, cz, node_abgr)
         cd.parts[F.SUB_TERRAIN].insert(0, (V.reshape(-1, 3, 3), Cv.reshape(-1, 3)))
@@ -1168,7 +1195,7 @@ def build(zone_id):
         counts[(cx, cz)] = cd.tri_count()
         ground_far_counts[(cx, cz)] = sum(len(P_) for _, P_, _ in gfar)
         far_counts[(cx, cz)] = sum(len(P) for k, P, C, l in subs if l == 2) - ground_far_counts[(cx, cz)]
-        blobs[F.chunk_key(cx, cz)] = F.encode_chunk_np(cx, cz, subs, cd.colliders)
+        blobs[F.chunk_key(cx, cz)] = F.encode_chunk_np(cx, cz, subs, cd.colliders + prop_colliders.surviving(cd, chunks))
     pak = os.path.join(Z.out_dir, "chunks.pak")
     F.write_pak(pak, F.PAK_KIND_CHUNKS, blobs)
     hfp = os.path.join(Z.out_dir, "height.bin")
@@ -1202,6 +1229,7 @@ def build(zone_id):
     zj = {
         "id": zone_id, "name": Z.cfg.get("name", zone_id), "format": 1,
         "origin": [Z.proj.lat0, Z.proj.lon0], "y_ref_m": round(T.y_ref, 2),
+        "terrain_mesh_m": T.mc, "paint_lift_m": PAINT_LIFT,      # the app stands on the drawn surface
         "polygon": Z.cfg["polygon"],
         "chunk_size": int(Z.cs), "chunk_range": list(Z.chunk_range),
         "pak": "chunks.pak", "height": "height.bin",

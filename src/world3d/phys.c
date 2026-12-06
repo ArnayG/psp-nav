@@ -5,10 +5,15 @@
 
 #define DEG2RAD 0.01745329252f
 #define HAND_Y 1.8f           /* rope attaches this far above the feet */
-#define SNAP_DOWN 0.6f        /* stay glued to the floor over drops smaller than this (slopes, stairs) */
+#define SNAP_DOWN PHYS_STEP   /* stay glued to the floor over drops up to a step (slopes, stairs); bigger
+                               * ledges are a short fall, not a one-frame teleport down */
+#define COLLIDE_PASSES 4      /* wall resolution passes (stops early): corners between two buildings converge */
 #define MAX_MOVE 0.25f        /* horizontal sub-step length: well under PHYS_RADIUS, so no tunnelling */
 #define MAX_FALL 45.0f
 #define AUTO_REEL_T 1.0f      /* s: right after firing, the line shortens to rope_target in about this time */
+#define REEL_MAX 16.0f        /* m/s: ...but never faster than this (a 70 m line used to reel at 60 m/s) */
+#define ROPE_CORR 0.3f        /* m: largest rope-constraint position correction per step */
+#define MAX_SPEED 40.0f       /* m/s: hard cap on the player's speed outside a zip (swings, falls) */
 
 void phys_defaults(Tunables *t) {
     t->walk_speed = 1.6f;
@@ -58,36 +63,76 @@ int phys_in_ring(const PRing *r, float x, float z) {
 
 static float ground(const PEnv *e, float x, float z) { return e->ground ? e->ground(e->u, x, z) : 0.0f; }
 
+float phys_ring_dist(const PRing *r, float x, float z) {
+    const float *p = r->xz;
+    float bd = 1e30f;
+    int k, n = r->n;
+    for (k = 0; k < n; k++) {
+        int j = k + 1 == n ? 0 : k + 1;
+        float ax = p[2 * k], az = p[2 * k + 1], ex = p[2 * j] - ax, ez = p[2 * j + 1] - az;
+        float l2 = ex * ex + ez * ez, t = l2 > 1e-8f ? ((x - ax) * ex + (z - az) * ez) / l2 : 0, qx, qz, d2;
+        t = t < 0 ? 0 : t > 1 ? 1 : t;
+        qx = ax + ex * t - x; qz = az + ez * t - z;
+        d2 = qx * qx + qz * qz;
+        if (d2 < bd) bd = d2;
+    }
+    return sqrtf(bd);
+}
+
+float phys_mesh_height(const short *dm, int nx, int nz, float x0, float z0, float cell, int step, float x, float z) {
+    int mnx, mnz, i, j;
+    float mc, fx, fz, u, v, ha, hb, hc, hd;
+    if (!dm || nx < 1 || nz < 1 || !(cell > 0)) return 0;
+    if (step < 1) step = 1;
+    mnx = (nx - 1) / step + 1; mnz = (nz - 1) / step + 1;
+    if (mnx < 2 || mnz < 2) return dm[0] * 0.1f;
+    mc = cell * step;
+    fx = (x - x0) / mc; fz = (z - z0) / mc;
+    if (!(fx > 0)) fx = 0;                       /* also NaN */
+    if (!(fz > 0)) fz = 0;
+    if (fx > mnx - 1.0001f) fx = mnx - 1.0001f;
+    if (fz > mnz - 1.0001f) fz = mnz - 1.0001f;
+    i = (int)fx; j = (int)fz; u = fx - i; v = fz - j;
+#define MH(a, b) (dm[(size_t)((b) * step) * nx + (size_t)((a) * step)] * 0.1f)
+    ha = MH(i, j); hb = MH(i + 1, j); hc = MH(i + 1, j + 1); hd = MH(i, j + 1);
+#undef MH
+    return u >= v ? ha + (hb - ha) * u + (hc - hb) * v : ha + (hc - hd) * u + (hd - ha) * v;
+}
+
 float phys_floor(const PEnv *e, float x, float z, float y, int *on_roof) {
     float best = ground(e, x, z);
     int i, roof = 0;
     for (i = 0; i < e->nrings; i++) {
         const PRing *r = e->rings[i];
         if (!r->has_top || r->top <= best || r->top > y + PHYS_STEP) continue;
-        if (phys_in_ring(r, x, z)) { best = r->top; roof = 1; }
+        if (x < r->x0 - PHYS_FOOT || x > r->x1 + PHYS_FOOT || z < r->z0 - PHYS_FOOT || z > r->z1 + PHYS_FOOT) continue;
+        if (phys_in_ring(r, x, z) || phys_ring_dist(r, x, z) < PHYS_FOOT) { best = r->top; roof = 1; }
     }
     if (on_roof) *on_roof = roof;
     return best;
 }
 
-int phys_solid(const PEnv *e, float x, float y, float z) {
+int phys_solid_big(const PEnv *e, float x, float y, float z, float min_size) {
     int i;
     for (i = 0; i < e->nrings; i++) {
         const PRing *r = e->rings[i];
         if (r->has_top && y >= r->top) continue;
+        if (r->x1 - r->x0 < min_size && r->z1 - r->z0 < min_size) continue;
         if (phys_in_ring(r, x, z)) return 1;
     }
     return 0;
 }
 
+int phys_solid(const PEnv *e, float x, float y, float z) { return phys_solid_big(e, x, y, z, 0); }
+
 /* Is this ring a wall for feet at height y? Above (or just below) its roof it is not. */
 static int is_wall(const PRing *r, float y) { return !r->has_top || y < r->top - PHYS_STEP; }
 
 int phys_collide(const PEnv *e, float *x, float *z, float y, float radius, float *nx, float *nz) {
-    int pass, i, k, moved = 0;
+    int pass, i, k, moved = 0, any = 1;
     float sx = *x, sz = *z;
-    for (pass = 0; pass < 2; pass++)
-        for (i = 0; i < e->nrings; i++) {
+    for (pass = 0; pass < COLLIDE_PASSES && any; pass++)
+        for (any = 0, i = 0; i < e->nrings; i++) {
             const PRing *r = e->rings[i];
             const float *p = r->xz;
             int n = r->n;
@@ -108,7 +153,7 @@ int phys_collide(const PEnv *e, float *x, float *z, float y, float radius, float
                 {
                     float d = sqrtf(bd);
                     if (d > 1e-5f) { *x = bqx + (bqx - *x) / d * radius; *z = bqz + (bqz - *z) / d * radius; }
-                    moved = 1;
+                    moved = any = 1;
                 }
                 continue;
             }
@@ -126,7 +171,7 @@ int phys_collide(const PEnv *e, float *x, float *z, float y, float radius, float
                     if (d < 1e-5f) { ddx = -ez; ddz = ex; d = sqrtf(l2) + 1e-6f; }
                     *x = qx + ddx / d * radius;
                     *z = qz + ddz / d * radius;
-                    moved = 1;
+                    moved = any = 1;
                 }
             }
         }
@@ -186,6 +231,51 @@ static void bike_controls(Player *p, const PInput *in, const Tunables *t, const 
     }
 }
 
+/* Tyres on the ground: the floor under each wheel contact (terrain or roof) gives the frame's pitch and
+ * the origin height, so on a slope neither wheel sinks in nor floats. A wheel over a ledge (floor more
+ * than a step below) is treated as level with the other. In the air the bike levels out. */
+static void bike_ground_pose(Player *p, const PEnv *e, float dt) {
+    float a = p->yaw * DEG2RAD, fx = sinf(a), fz = -cosf(a), want = 0, y = p->pos[1];
+    if (p->on_ground) {
+        float gf = phys_floor(e, p->pos[0] + fx * BIKE_FRONT, p->pos[2] + fz * BIKE_FRONT, y, NULL);
+        float gr = phys_floor(e, p->pos[0] - fx * BIKE_REAR, p->pos[2] - fz * BIKE_REAR, y, NULL);
+        if (gf < y - PHYS_STEP) gf = y;
+        if (gr < y - PHYS_STEP) gr = y;
+        want = atan2f(gf - gr, BIKE_FRONT + BIKE_REAR) / DEG2RAD;
+        if (want > 30) want = 30;
+        if (want < -30) want = -30;
+        p->pitch = approach(p->pitch, want, 25.0f, dt);
+        {   /* origin height on the line through both contacts; never below the floor at the origin */
+            float line = gr + (gf - gr) * BIKE_REAR / (BIKE_FRONT + BIKE_REAR);
+            p->ride_y = line > y ? line : y;
+        }
+    } else {
+        p->pitch = approach(p->pitch, 0, 3.0f, dt);
+        p->ride_y = y;
+    }
+}
+
+/* The bike is 1.8 m long but the body circle sits at its middle: also keep a circle round each wheel
+ * out of walls (moving the whole bike), so the front wheel can't poke into a car or a wall. */
+static int bike_wheels_collide(Player *p, const PEnv *e, float y, float *nx, float *nz) {
+    float a = p->yaw * DEG2RAD, fx = sinf(a), fz = -cosf(a), sx = 0, sz = 0;
+    static const float OFF[2] = {BIKE_FRONT + 0.05f, -(BIKE_REAR + 0.05f)};
+    int k, hit = 0;
+    for (k = 0; k < 2; k++) {
+        float wx = p->pos[0] + fx * OFF[k], wz = p->pos[2] + fz * OFF[k], ox = wx, oz = wz;
+        if (phys_collide(e, &wx, &wz, y, BIKE_WHEEL_R, NULL, NULL)) {
+            p->pos[0] += wx - ox; p->pos[2] += wz - oz;
+            sx += wx - ox; sz += wz - oz;
+            hit = 1;
+        }
+    }
+    if (hit) {
+        float l = sqrtf(sx * sx + sz * sz);
+        if (l > 1e-6f) { *nx = sx / l; *nz = sz / l; }
+    }
+    return hit;
+}
+
 void phys_step(Player *p, const PInput *in, const Tunables *t, const PEnv *e, float dt) {
     float a = in->cam_yaw * DEG2RAD, fx = sinf(a), fz = -cosf(a), rx = cosf(a), rz = sinf(a);
     float wx = rx * in->ax - fx * in->ay, wz = rz * in->ax - fz * in->ay;   /* wish direction (|w| <= ~1.4) */
@@ -210,6 +300,7 @@ void phys_step(Player *p, const PInput *in, const Tunables *t, const PEnv *e, fl
             if (p->rope_target < 2.0f) p->rope_target = 2.0f;
             p->reel_rate = (p->rope_len - p->rope_target) / AUTO_REEL_T;
             if (p->reel_rate < 4.0f) p->reel_rate = 4.0f;
+            if (p->reel_rate > REEL_MAX) p->reel_rate = REEL_MAX;
             if (p->on_ground) { p->vel[1] += 3.0f; p->on_ground = 0; }
         }
         if (p->attached && !p->zipping && !in->fire_held) p->attached = 0;   /* release R: fly */
@@ -278,6 +369,13 @@ void phys_step(Player *p, const PInput *in, const Tunables *t, const PEnv *e, fl
         if (p->vel[1] < -MAX_FALL) p->vel[1] = -MAX_FALL;
     }
     if (!p->on_ground) { float k = 1.0f - 0.03f * dt; p->vel[0] *= k; p->vel[2] *= k; }
+    if (!p->zipping) {
+        float s2 = p->vel[0] * p->vel[0] + p->vel[1] * p->vel[1] + p->vel[2] * p->vel[2];
+        if (s2 > MAX_SPEED * MAX_SPEED) {
+            float k = MAX_SPEED / sqrtf(s2);
+            p->vel[0] *= k; p->vel[1] *= k; p->vel[2] *= k;
+        }
+    }
 
     /* ---- integrate: horizontal in short sub-steps against walls, then vertical ---- */
     dx = p->vel[0] * dt; dz = p->vel[2] * dt;
@@ -288,13 +386,21 @@ void phys_step(Player *p, const PInput *in, const Tunables *t, const PEnv *e, fl
         float nx = 0, nz = 0, y = oy + p->vel[1] * dt * s / steps;
         p->pos[0] += dx / steps;
         p->pos[2] += dz / steps;
-        if (phys_collide(e, &p->pos[0], &p->pos[2], y < oy ? y : oy, PHYS_RADIUS, &nx, &nz)) {
+        if (phys_collide(e, &p->pos[0], &p->pos[2], y < oy ? y : oy, PHYS_RADIUS, &nx, &nz) |
+            (p->gear == GEAR_BIKE && bike_wheels_collide(p, e, y < oy ? y : oy, &nx, &nz))) {
             float vn = p->vel[0] * nx + p->vel[2] * nz;
             p->wall_hit = 1;
             if (vn < 0) { p->vel[0] -= vn * nx; p->vel[2] -= vn * nz; }   /* slide along the wall */
-            if (p->gear == GEAR_BIKE) {                                   /* scrape: lose speed */
+            if (p->gear == GEAR_BIKE) {   /* scrape: steer along the wall and lose a little speed */
+                float sp = sqrtf(p->vel[0] * p->vel[0] + p->vel[2] * p->vel[2]);
                 float ya = p->yaw * DEG2RAD, along = p->vel[0] * sinf(ya) - p->vel[2] * cosf(ya);
-                p->bike_v = along * 0.97f;
+                if (sp > 0.3f && along > 0) {
+                    float want = atan2f(p->vel[0], -p->vel[2]) / DEG2RAD;
+                    p->yaw = wrap360(p->yaw + angdiff(want, p->yaw) * 0.25f);
+                    p->bike_v = sp * 0.985f;
+                } else {
+                    p->bike_v = along * 0.97f;
+                }
             }
             dx = p->vel[0] * dt;   /* remaining sub-steps follow the new (sliding) velocity */
             dz = p->vel[2] * dt;
@@ -309,14 +415,22 @@ void phys_step(Player *p, const PInput *in, const Tunables *t, const PEnv *e, fl
         if (L > p->rope_len && L > 1e-4f) {
             float ux = hx / L, uy = hy / L, uz = hz / L, vr = p->vel[0] * ux + p->vel[1] * uy + p->vel[2] * uz;
             float tx = p->anchor[0] + ux * p->rope_len, tz = p->anchor[2] + uz * p->rope_len;
-            float cdx = tx - p->pos[0], cdz = tz - p->pos[2];
-            float cd = sqrtf(cdx * cdx + cdz * cdz);
-            int n = cd < 64.0f ? (int)(cd / MAX_MOVE) + 1 : 257, k;
-            p->pos[1] = p->anchor[1] + uy * p->rope_len - HAND_Y;
+            float cdx = tx - p->pos[0], cdz = tz - p->pos[2], cdy = p->anchor[1] + uy * p->rope_len - HAND_Y - p->pos[1];
+            float cd = sqrtf(cdx * cdx + cdy * cdy + cdz * cdz);
+            int n, k;
+            /* at most ROPE_CORR per step: where the line runs through a corner (ropes don't wrap) the full
+             * correction used to drag the body around it by metres in one frame; the rest follows over
+             * the next steps, driven by the velocity fix below */
+            if (cd > ROPE_CORR) { float s = ROPE_CORR / cd; cdx *= s; cdy *= s; cdz *= s; }
+            cd = sqrtf(cdx * cdx + cdz * cdz);
+            n = cd < 64.0f ? (int)(cd / MAX_MOVE) + 1 : 257;
+            p->pos[1] += cdy;
             /* remove outward speed; while the line is being reeled in, it pulls inward at the reel speed,
              * which the pendulum turns into swing speed */
             {
-                float pull = in->reel ? t->reel_speed : p->rope_len > p->rope_target + 1e-3f ? p->reel_rate * 0.3f : 0;
+                /* the full reel speed goes into velocity, so the body moves by its velocity rather than
+                 * being dragged by position corrections (which looked like teleports) */
+                float pull = in->reel ? t->reel_speed : p->rope_len > p->rope_target + 1e-3f ? p->reel_rate : 0;
                 if (vr > -pull) { float dv = vr + pull; p->vel[0] -= dv * ux; p->vel[1] -= dv * uy; p->vel[2] -= dv * uz; }
             }
             /* move to the rope sphere in short steps so the correction never pushes us through a wall */
@@ -358,7 +472,10 @@ void phys_step(Player *p, const PInput *in, const Tunables *t, const PEnv *e, fl
 
     if (p->gear == GEAR_BIKE) {
         if (!p->on_ground) p->lean = approach(p->lean, 0, 3.0f, dt);
+        bike_ground_pose(p, e, dt);
     } else {
+        p->pitch = 0;
+        p->ride_y = p->pos[1];
         face_velocity(p, p->attached ? 4.0f : 10.0f, dt);
     }
 }

@@ -37,6 +37,9 @@
 #define EYE_H 1.65f
 #define ZNEAR 0.5f
 #define MAX_RINGS 384
+#define CAM_CLEAR 0.7f             /* camera keeps this far from walls (near-plane corner at 74 deg FOV ~0.66 m) */
+#define CAM_MIN_OBST 1.2f          /* the camera does not pull in for colliders smaller than this (mailboxes) */
+#define ANCHOR_MIN 2.5f            /* grapple ignores colliders smaller than this (cars, bins, mailboxes) */
 #define RING_R 48.0f               /* colliders gathered around the player for physics and the camera */
 #define HAND_DRAW_Y 1.95f
 
@@ -78,7 +81,16 @@ static const char *GEAR_NAME[GEAR_COUNT] = {"Walk", "Bike", "Grapple"};
 
 static float wrap360(float a) { a = fmodf(a, 360.0f); return a < 0 ? a + 360.0f : a; }
 static float angdiff(float to, float from) { return fmodf(to - from + 540.0f, 360.0f) - 180.0f; }
-static float ground(float x, float z) { return W.have_hf ? hf_sample(&W.hf, x, z) : 0.0f; }
+/* Standing height: the drawn terrain mesh (not a bilinear sample of the finer heightfield) plus the
+ * ground paint lift, so feet and tyres sit on the visible road/lawn surface instead of 15 cm under it. */
+static float ground(float x, float z) {
+    float cell, mesh;
+    if (!W.have_hf) return 0.0f;
+    cell = W.hf.h.cell;
+    mesh = W.zone && W.zone->terrain_mesh_m > 0 ? W.zone->terrain_mesh_m : 2 * cell;
+    return phys_mesh_height(W.hf.dm, (int)W.hf.h.nx, (int)W.hf.h.nz, W.hf.h.x0, W.hf.h.z0, cell,
+                            (int)(mesh / cell + 0.5f), x, z) + (W.zone ? W.zone->paint_lift_m : 0.15f);
+}
 static float ground_cb(void *u, float x, float z) { (void)u; return ground(x, z); }
 static void gps_target(float *x, float *z) { geo_zone_fwd(&W.zone->geo, g_app.fix.lat, g_app.fix.lon, x, z); }
 
@@ -280,6 +292,29 @@ static void escape_buildings(void) {
 }
 
 /* ---- grapple aim: best anchor ahead of the camera (roof corners/edges, landmark tops, treetops) ---- */
+/* An anchor must be in the open: not buried in a taller neighbouring block (a roof corner tucked against
+ * a higher wing), and the line from the hand must not pass through a building on the way (rings near
+ * the player, sampled every metre). */
+static int anchor_clear(float x, float y, float z) {
+    PEnv e = env();
+    float hx = W.P.pos[0], hy = W.P.pos[1] + 1.8f, hz = W.P.pos[2];
+    float dx = x - hx, dy = y - hy, dz = z - hz, L = sqrtf(dx * dx + dy * dy + dz * dz);
+    int i, n;
+    for (i = 0; i < W.nrings; i++) {
+        const PRing *r = W.rings[i];
+        if (r->has_top && r->top <= y + 0.3f) continue;
+        if (x < r->x0 - 0.3f || x > r->x1 + 0.3f || z < r->z0 - 0.3f || z > r->z1 + 0.3f) continue;
+        if (phys_in_ring(r, x, z) || phys_ring_dist(r, x, z) < 0.3f) return 0;
+    }
+    n = (int)(L - 1.0f);                 /* stop a metre short: the anchor itself sits on a ring edge */
+    if (n > 80) n = 80;
+    for (i = 1; i <= n; i++) {
+        float t = (float)i / (L > 1e-3f ? L : 1.0f);
+        if (phys_solid_big(&e, hx + dx * t, hy + dy * t, hz + dz * t, ANCHOR_MIN)) return 0;
+    }
+    return 1;
+}
+
 static void consider(float x, float y, float z, float penalty, float *best, float *bx, float *by, float *bz) {
     const Tunables *t = &g_app.cfg.tun;
     float hx = x - W.P.pos[0], hz = z - W.P.pos[2], hy = y - (W.P.pos[1] + 1.8f);
@@ -294,7 +329,7 @@ static void consider(float x, float y, float z, float penalty, float *best, floa
     sc = adiff + d * 0.35f + fabsf(elev - 40.0f) * 0.3f + penalty;
     if (W.have_target && fabsf(x - W.target[0]) < 0.01f && fabsf(z - W.target[2]) < 0.01f && fabsf(y - W.target[1]) < 0.01f)
         sc -= 6.0f;                                                    /* hysteresis: don't flicker */
-    if (sc < *best) { *best = sc; *bx = x; *by = y; *bz = z; }
+    if (sc < *best && anchor_clear(x, y, z)) { *best = sc; *bx = x; *by = y; *bz = z; }
 }
 
 static void find_anchor(void) {
@@ -309,6 +344,7 @@ static void find_anchor(void) {
             for (i = 0; i < w->ncols; i++) {
                 const PRing *g = &w->cols[i];
                 if (!g->has_top) continue;
+                if (g->x1 - g->x0 < ANCHOR_MIN && g->z1 - g->z0 < ANCHOR_MIN) continue;   /* cars, bins, posts */
                 if (g->x1 < W.P.pos[0] - 75 || g->x0 > W.P.pos[0] + 75 || g->z1 < W.P.pos[2] - 75 || g->z0 > W.P.pos[2] + 75) continue;
                 for (k = 0; k < g->n; k++) {
                     int j = k + 1 == g->n ? 0 : k + 1;
@@ -508,12 +544,14 @@ static void setup_camera(void) {
         /* pull the camera in front of walls between it and the avatar (0.5 m steps, roof-height aware) */
         for (s = 0.5f; s <= d; s += 0.5f) {
             float q = s + 0.4f;
-            if (phys_solid(&e, W.at[0] - fx * cosf(p) * q, W.at[1] + sinf(p) * q - 0.3f, W.at[2] - fz * cosf(p) * q)) { d = s; break; }
+            if (phys_solid_big(&e, W.at[0] - fx * cosf(p) * q, W.at[1] + sinf(p) * q - 0.3f, W.at[2] - fz * cosf(p) * q, CAM_MIN_OBST)) { d = s; break; }
         }
         if (d < 1.2f) d = 1.2f;
         W.eye[0] = W.at[0] - fx * cosf(p) * d;
         W.eye[1] = W.at[1] + sinf(p) * d;
         W.eye[2] = W.at[2] - fz * cosf(p) * d;
+        /* keep the near plane out of walls beside the camera too (a wall parallel to the view) */
+        phys_collide(&e, &W.eye[0], &W.eye[2], W.eye[1], CAM_CLEAR, NULL, NULL);
         g = ground(W.eye[0], W.eye[2]) + 1.0f;
         if (W.eye[1] < g) W.eye[1] = g;
         if (phys_solid(&e, W.eye[0], W.eye[1], W.eye[2])) {   /* never inside a building: go over the avatar */
@@ -530,13 +568,17 @@ static void setup_camera(void) {
  * the hill ring below are clipped here the same way: the GE does not clip at the near plane. */
 #define NEARCLIP_D 1.0f
 
-/* Model matrix: lean (roll about the forward axis, + = right), then yaw, then translate. */
-static void model_yaw_roll(float m[16], float yaw, float roll, float x, float y, float z) {
-    float ym[16], rm[16], r = -roll * DEG2RAD;
+/* Model matrix: lean (roll about the forward axis, + = right), then pitch (+ = nose up, about the
+ * wheel axis line), then yaw, then translate. */
+static void model_yaw_roll(float m[16], float yaw, float pitch, float roll, float x, float y, float z) {
+    float ym[16], rm[16], pm[16], t[16], r = -roll * DEG2RAD, q = pitch * DEG2RAD;
     mat_yaw_translate(ym, yaw, x, y, z);
     mat_identity(rm);
     rm[0] = cosf(r); rm[1] = sinf(r); rm[4] = -sinf(r); rm[5] = cosf(r);
-    mat_mul(m, ym, rm);
+    mat_identity(pm);                  /* nose (-z) up: y' = y cos - z sin, z' = y sin + z cos */
+    pm[5] = cosf(q); pm[6] = sinf(q); pm[9] = -sinf(q); pm[10] = cosf(q);
+    mat_mul(t, pm, rm);
+    mat_mul(m, ym, t);
 }
 
 static void draw_avatar(void) {
@@ -544,7 +586,7 @@ static void draw_avatar(void) {
     int n, pose = AV_WALK, gear = W.live ? GEAR_WALK : W.P.gear;
     const Vertex *v;
     if (gear == GEAR_BIKE) {
-        model_yaw_roll(m, W.yaw, W.P.lean, W.px, W.py, W.pz);
+        model_yaw_roll(m, W.yaw, W.P.pitch, W.P.lean, W.px, W.P.ride_y > W.py ? W.P.ride_y : W.py, W.pz);
         r_set_model(m);
         v = bike_mesh(&n);
         r_draw_tris(v, n, R_PERSIST);
@@ -777,7 +819,7 @@ static void draw_beams(void) {
         const Landmark *l = &g_app.lm[i];
         float x, z, y0, y1 = 0, w = 0.8f, d2;
         uint32_t c, ct;
-        if (!l->show3d) continue;
+        if (!l->show3d || l->icon == ICON_HOME) continue;     /* homes get draw_home_markers() */
         geo_zone_fwd(&W.zone->geo, l->lat, l->lon, &x, &z);
         d2 = (x - W.px) * (x - W.px) + (z - W.pz) * (z - W.pz);
         if (d2 > W.far_m * W.far_m * 4) continue;
@@ -799,6 +841,169 @@ static void draw_beams(void) {
     }
 }
 
+/* Shade an ABGR colour by k (0..1.3), keeping alpha. */
+static uint32_t shade_c(uint32_t c, float k) {
+    int r = (int)((c & 255) * k), g = (int)(((c >> 8) & 255) * k), b = (int)(((c >> 16) & 255) * k);
+    if (r > 255) r = 255;
+    if (g > 255) g = 255;
+    if (b > 255) b = 255;
+    return (c & 0xff000000u) | ((uint32_t)b << 16) | ((uint32_t)g << 8) | (uint32_t)r;
+}
+
+/* Home markers (3D): a small floating low-poly house in the landmark colour with a gold roof and a
+ * cream door, turning slowly and bobbing above the home, plus a soft gold light shaft down to the
+ * roofs. It grows with distance so it stays findable across the neighbourhood (art style: flat
+ * baked shading, no textures). 20 tris + 4 for the shaft per home, transient vertices. */
+#define HOME_ICON_TOP 30.0f        /* screen y the icon top must stay below (HUD bar + label room) */
+static float g_home_sx[MAX_LANDMARKS], g_home_sy[MAX_LANDMARKS];
+static int g_home_ok[MAX_LANDMARKS];
+static void draw_home_markers(void) {
+    Vertex v[2 * 72];
+    int i, nv = 0, nb = 0;
+    Vertex b[2 * 12];
+    memset(g_home_ok, 0, sizeof(g_home_ok));
+    for (i = 0; i < g_app.nlm && nv + 60 <= 2 * 72; i++) {
+        const Landmark *l = &g_app.lm[i];
+        float x, z, d, s, y, ang, ca, sa, hw, hd, he, hr, ov;
+        uint32_t body, roof, door;
+        float P[10][3];
+        int k, nv0;
+        if (!l->show3d || l->icon != ICON_HOME) continue;
+        geo_zone_fwd(&W.zone->geo, l->lat, l->lon, &x, &z);
+        d = sqrtf((x - W.px) * (x - W.px) + (z - W.pz) * (z - W.pz));
+        if (d > W.far_m * 3.0f) continue;
+        nv0 = nv;
+        s = 1.0f + (d > 40.0f ? (d - 40.0f) / 70.0f : 0.0f);
+        if (s > 5.0f) s = 5.0f;
+        y = ground(x, z) + 10.8f + 3.0f * (s - 1.0f) + 0.45f * s * sinf((float)g_app.now * 1.7f);
+        {
+            /* keep the icon in frame: near the home the chase camera looks down, so a marker floating
+             * over the roof would sit above the top of the screen. Lower it (never below 3 m over the
+             * ground) until its top clears the HUD bar; the label (draw_labels) hangs under it. */
+            float sx, sy, lo = ground(x, z) + 3.0f, hi = y;
+            int it;
+            if (mat_project(W.clip, x, y + 2.75f * s, z, &sx, &sy, NULL) && sy < HOME_ICON_TOP) {
+                for (it = 0; it < 10; it++) {
+                    float mid = 0.5f * (lo + hi);
+                    if (mat_project(W.clip, x, mid + 2.75f * s, z, &sx, &sy, NULL) && sy >= HOME_ICON_TOP) lo = mid;
+                    else hi = mid;
+                }
+                y = lo;
+            }
+            g_home_ok[i] = mat_project(W.clip, x, y, z, &g_home_sx[i], &g_home_sy[i], NULL);
+        }
+        ang = (float)g_app.now * 0.6f;
+        ca = cosf(ang); sa = sinf(ang);
+        hw = 1.15f * s; hd = 0.85f * s; he = 1.6f * s; hr = 2.75f * s; ov = 0.22f * s;
+        body = WITH_ALPHA(l->color, 255);
+        roof = RGB(255, 196, 64);
+        door = RGB(246, 238, 220);
+        /* local corners: 0-3 base, 4-7 eave (with overhang for the roof), 8-9 ridge ends */
+        {
+            const float L[10][3] = {
+                {-hw, 0, -hd}, {hw, 0, -hd}, {hw, 0, hd}, {-hw, 0, hd},
+                {-hw - ov, he - ov * 0.8f, -hd - ov}, {hw + ov, he - ov * 0.8f, -hd - ov},
+                {hw + ov, he - ov * 0.8f, hd + ov}, {-hw - ov, he - ov * 0.8f, hd + ov},
+                {-hw - ov, hr, 0}, {hw + ov, hr, 0}};
+            for (k = 0; k < 10; k++) {
+                P[k][0] = x + L[k][0] * ca - L[k][2] * sa;
+                P[k][1] = y + L[k][1];
+                P[k][2] = z + L[k][0] * sa + L[k][2] * ca;
+            }
+        }
+#define V(Q, C) v[nv].abgr = (C); v[nv].x = (Q)[0]; v[nv].y = (Q)[1]; v[nv].z = (Q)[2]; nv++
+#define VP(X, Y, Z, C) v[nv].abgr = (C); v[nv].x = (X); v[nv].y = (Y); v[nv].z = (Z); nv++
+#define QUAD(A, B, C_, D, COL) V(A, COL); V(B, COL); V(C_, COL); V(A, COL); V(C_, COL); V(D, COL)
+        {
+            /* walls: shade by the face direction against a fixed south-west sun (like the baked art) */
+            float e0[3], e1[3], e2[3], e3[3];
+            int f;
+            for (f = 0; f < 4; f++) {
+                int a = f, c = (f + 1) % 4;
+                float nx = (P[a][2] - P[c][2]), nz = (P[c][0] - P[a][0]);     /* outward-ish normal */
+                float ln = sqrtf(nx * nx + nz * nz) + 1e-6f;
+                float k_ = 0.72f + 0.30f * (-(nx / ln) * 0.64f + (nz / ln) * 0.77f > 0 ? (-(nx / ln) * 0.64f + (nz / ln) * 0.77f) : 0);
+                e0[0] = P[a][0]; e0[1] = y; e0[2] = P[a][2];
+                e1[0] = P[c][0]; e1[1] = y; e1[2] = P[c][2];
+                e2[0] = P[c][0]; e2[1] = y + he; e2[2] = P[c][2];
+                e3[0] = P[a][0]; e3[1] = y + he; e3[2] = P[a][2];
+                QUAD(e0, e1, e2, e3, shade_c(body, k_));
+            }
+            /* gable triangles (x ends) */
+            e0[0] = P[0][0]; e0[1] = y + he; e0[2] = P[0][2];
+            e1[0] = P[3][0]; e1[1] = y + he; e1[2] = P[3][2];
+            VP((P[0][0] + P[3][0]) * 0.5f, y + hr, (P[0][2] + P[3][2]) * 0.5f, shade_c(body, 0.8f));
+            V(e0, shade_c(body, 0.8f)); V(e1, shade_c(body, 0.8f));
+            e0[0] = P[1][0]; e0[2] = P[1][2];
+            e1[0] = P[2][0]; e1[2] = P[2][2];
+            VP((P[1][0] + P[2][0]) * 0.5f, y + hr, (P[1][2] + P[2][2]) * 0.5f, shade_c(body, 0.95f));
+            V(e0, shade_c(body, 0.95f)); V(e1, shade_c(body, 0.95f));
+            /* roof slopes, underside of the base */
+            QUAD(P[4], P[5], P[9], P[8], roof);
+            QUAD(P[7], P[6], P[9], P[8], shade_c(roof, 0.82f));
+            QUAD(P[0], P[1], P[2], P[3], shade_c(body, 0.55f));
+            /* cream doors on the two long faces, 3 cm proud */
+            for (f = 0; f < 2; f++) {
+                float sz = f ? hd + 0.03f * s : -hd - 0.03f * s;
+                float dw = 0.28f * s, dh = 0.95f * s;
+                float q[4][3];
+                const float lx[4] = {-dw, dw, dw, -dw}, ly[4] = {0, 0, dh, dh};
+                for (k = 0; k < 4; k++) {
+                    q[k][0] = x + lx[k] * ca - sz * sa;
+                    q[k][1] = y + ly[k];
+                    q[k][2] = z + lx[k] * sa + sz * ca;
+                }
+                QUAD(q[0], q[1], q[2], q[3], door);
+            }
+        }
+        {
+            /* the icon is drawn without the depth test (it may hang in front of the roof near the home),
+             * so keep only the triangles facing the camera: front faces of a convex shape never overlap.
+             * Normals are oriented away from the icon centre, so the winding above does not matter. */
+            float cx = x, cy = y + he * 0.6f, cz = z;
+            int t, w = nv0;
+            for (t = nv0; t + 2 < nv; t += 3) {
+                const Vertex *a = &v[t], *b_ = &v[t + 1], *c = &v[t + 2];
+                float ux = b_->x - a->x, uy = b_->y - a->y, uz = b_->z - a->z;
+                float wx = c->x - a->x, wy = c->y - a->y, wz = c->z - a->z;
+                float nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx;
+                float mx = (a->x + b_->x + c->x) / 3, my = (a->y + b_->y + c->y) / 3, mz = (a->z + b_->z + c->z) / 3;
+                float o = nx * (mx - cx) + ny * (my - cy) + nz * (mz - cz);
+                float e = nx * (W.eye[0] - mx) + ny * (W.eye[1] - my) + nz * (W.eye[2] - mz);
+                if ((o >= 0) == (e > 0)) {
+                    if (w != t) { v[w] = *a; v[w + 1] = *b_; v[w + 2] = *c; }
+                    w += 3;
+                }
+            }
+            nv = w;
+        }
+        /* light shaft from under the icon down to the ground: crossed quads fading out */
+        if (nb + 12 <= 2 * 12) {
+            float w = 0.22f * s, y0 = ground(x, z), y1 = y;
+            uint32_t ct = RGBA(255, 214, 110, 120), cb = RGBA(255, 214, 110, 0);
+#define VB(X, Y, Z, C) b[nb].abgr = (C); b[nb].x = (X); b[nb].y = (Y); b[nb].z = (Z); nb++
+            VB(x - w, y1, z, ct); VB(x + w, y1, z, ct); VB(x + w, y0, z, cb);
+            VB(x - w, y1, z, ct); VB(x + w, y0, z, cb); VB(x - w, y0, z, cb);
+            VB(x, y1, z - w, ct); VB(x, y1, z + w, ct); VB(x, y0, z + w, cb);
+            VB(x, y1, z - w, ct); VB(x, y0, z + w, cb); VB(x, y0, z - w, cb);
+#undef VB
+        }
+#undef QUAD
+#undef VP
+#undef V
+    }
+    if (nb) {
+        r_blend(1);
+        r_draw_tris(b, nb, 0);
+        r_blend(0);
+    }
+    if (nv) {
+        r_depth(0);
+        r_draw_tris(v, nv, 0);
+        r_depth(1);
+    }
+}
+
 static void draw_labels(void) {
     int i;
     for (i = 0; i < g_app.nlm; i++) {
@@ -809,7 +1014,10 @@ static void draw_labels(void) {
         geo_zone_fwd(&W.zone->geo, l->lat, l->lon, &x, &z);
         d = sqrtf((x - W.px) * (x - W.px) + (z - W.pz) * (z - W.pz));
         if (d > 1500) continue;
-        if (!mat_project(W.clip, x, ground(x, z) + (d < 60 ? 8.0f : 25.0f), z, &sx, &sy, &dep)) continue;
+        if (l->icon == ICON_HOME && g_home_ok[i]) {          /* hang the label under the home icon */
+            sx = g_home_sx[i];
+            sy = g_home_sy[i] + 20.0f;
+        } else if (!mat_project(W.clip, x, ground(x, z) + (d < 60 ? 8.0f : 25.0f), z, &sx, &sy, &dep)) continue;
         if (sx < -60 || sx > SCR_W + 60 || sy < 16 || sy > SCR_H - 20) continue;
         app_format_dist(d, dist, sizeof(dist));
         d2_circle(sx, sy, 4, l->color);
@@ -842,6 +1050,7 @@ void world_draw(void) {
         draw_rope();
         draw_beams();
         r_fog(0, 0, 0, 0);
+        draw_home_markers();      /* unfogged: the home icon stays readable from afar */
     }
 
     d2_begin();

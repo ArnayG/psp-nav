@@ -43,6 +43,10 @@ NO_HOUSE_AMENITY = {"school", "parking", "place_of_worship", "university", "coll
                     "grave_yard", "fuel", "library", "townhall", "fire_station", "police"}
 NO_HOUSE_NATURAL = {"water", "wetland", "wood", "scrub", "heath", "grassland", "sand", "beach"}
 HOME_TINT = hexrgb("#F3D680")          # soft gold, blended into the home's walls
+# default style profile per house style (tools/style_profiles/); a zone may override it with
+# `style_profile:` and add neighbourhood areas with `style_profiles:` (regions.yaml)
+PROFILE_DEFAULT = {"midwest": "midwest_2000s_traditional", "florida": "florida_2000s_stucco"}
+LEAN_FILL_M, LEAN_FILL_TRIS = 2400.0, 56   # midwest profile houses on procedural lots beyond 1.5 mi: near cap
 
 STYLE = {
     "midwest": dict(spacing=(24.0, 31.0), setback=(9.0, 13.0), w=(13.0, 19.0), d=(10.0, 14.0), two_storey=0.42,
@@ -89,6 +93,8 @@ class Plan:
         self.props = []           # (kind, x, z, yaw, variant, prio, scale)
         self.lanais = []          # (cx, cz, w, d, yaw)
         self.fountains = []       # (x, z, r)
+        self.gates = []           # (x, z, yaw, road width): barrier=gate on a private street (models/entry_props)
+        self.entries = []         # (x, z, yaw): subdivision entry monuments where a gated street meets a public road
         self.corn = []            # LineStrings (field edges)
         self.home = None          # dict(x, z, front_x, front_z, spawn_x, spawn_z, spawn_yaw, osm_id)
         self.poi = collections.defaultdict(list)   # roundabout / pond centres etc. (previews, tests)
@@ -104,6 +110,40 @@ def plan(Z, T, S, ways, polys, nodes, bld_feats, cfg, seed=20261205):
     P = Plan()
     st = STYLE[S.house_style]
     proj = Z.proj
+    # style profiles (docs/NEIGHBORHOODS.md): the zone default + neighbourhood areas (midwest builders)
+    prof_default, prof_areas = None, []
+    if S.house_style in PROFILE_DEFAULT:
+        import style_profile as SPf
+        prof_default, areas = SPf.zone_profiles(cfg, default=PROFILE_DEFAULT[S.house_style])
+        for pr_, ll in areas:
+            ax_, az_ = proj.fwd([a for a, _ in ll], [b for _, b in ll])
+            pg = Polygon(list(zip(ax_, az_)))
+            if pg.is_valid and pg.area > 0:
+                shapely.prepare(pg)
+                prof_areas.append((pr_, pg))
+                print(f"  style profile {pr_.get('id')}: area {pg.area / 1e4:.1f} ha")
+
+    def profile_at(x, z):
+        for pr_, pg in prof_areas:
+            if pg.contains(Point(x, z)):
+                return pr_
+        return prof_default
+
+    st_cache = {}
+    # zones may thin per-lot extras beyond `detail_radius_m` from the home (regions.yaml; pak size)
+    detail_r = float(cfg.get("detail_radius_m") or 0.0)
+    detail_c = tuple(float(v) for v in proj.fwd(*cfg["home"])) if (detail_r and cfg.get("home")) else (0.0, 0.0)
+
+    def st_at(x, z):
+        """STYLE parameters at (x, z): the zone style, with the local profile's `lot.layout` overrides."""
+        pr_ = profile_at(x, z) if (prof_default is not None or prof_areas) else None
+        lay = ((pr_ or {}).get("lot") or {}).get("layout")
+        if not lay:
+            return st
+        k = pr_.get("id")
+        if k not in st_cache:
+            st_cache[k] = {**st, **{a: (tuple(b) if isinstance(b, list) else b) for a, b in lay.items()}}
+        return st_cache[k]
     rng = np.random.default_rng(seed)
     grid = box(Z.chunk_range[0] * Z.cs, Z.chunk_range[1] * Z.cs, (Z.chunk_range[2] + 1) * Z.cs, (Z.chunk_range[3] + 1) * Z.cs)
     bbox_poly = box(*Z.bbox_xz)
@@ -134,7 +174,7 @@ def plan(Z, T, S, ways, polys, nodes, bld_feats, cfg, seed=20261205):
     shapely.prepare(path_surf)
 
     # ------------------------------------------------------------ where houses may (not) go
-    blocked, resid = [], []
+    blocked, resid, hard = [], [], []
     for f in polys:
         t = f["tags"]
         g = f["xz"]
@@ -144,8 +184,13 @@ def plan(Z, T, S, ways, polys, nodes, bld_feats, cfg, seed=20261205):
                 t.get("amenity") in NO_HOUSE_AMENITY or t.get("natural") in NO_HOUSE_NATURAL or \
                 "water" in t or t.get("golf") or t.get("man_made") in ("wastewater_plant", "works", "reservoir_covered"):
             blocked.append(g)
+            if t.get("natural") not in ("wood", "scrub", "grassland", "heath"):
+                hard.append(g)
     blocked_u = unary_union([g if g.is_valid else g.buffer(0) for g in blocked]) if blocked else Polygon()
     shapely.prepare(blocked_u)
+    # without woods/scrub: back yards may be cut into mapped woods (profile layouts with pool_in_woods)
+    hard_u = unary_union([g if g.is_valid else g.buffer(0) for g in hard]) if hard else Polygon()
+    shapely.prepare(hard_u)
     resid_u = unary_union([g if g.is_valid else g.buffer(0) for g in resid]) if resid else None
     if resid_u is not None:
         shapely.prepare(resid_u)
@@ -154,15 +199,15 @@ def plan(Z, T, S, ways, polys, nodes, bld_feats, cfg, seed=20261205):
     placed = []                       # polygons of everything placed (houses, pools, lanais)
     placed_tree = [None]
 
-    def occupied(poly, bld_margin=3.0):
+    def occupied(poly, bld_margin=3.0, placed_margin=2.5, woods_ok=False):
         if bld_tree is not None and len(bld_tree.query(poly.buffer(bld_margin), predicate="intersects")):
             return True
-        if road_surf.intersects(poly) or path_surf.intersects(poly) or blocked_u.intersects(poly):
+        if road_surf.intersects(poly) or path_surf.intersects(poly) or (hard_u if woods_ok else blocked_u).intersects(poly):
             return True
         if placed:
             if placed_tree[0] is None or len(placed_tree[0].geometries) != len(placed):
                 placed_tree[0] = shapely.STRtree(placed)
-            if len(placed_tree[0].query(poly.buffer(2.5), predicate="intersects")):
+            if len(placed_tree[0].query(poly.buffer(placed_margin), predicate="intersects")):
                 return True
         return not grid.contains(poly)
 
@@ -216,6 +261,9 @@ def plan(Z, T, S, ways, polys, nodes, bld_feats, cfg, seed=20261205):
 
     def add_house(cx, cz, w, d, yaw, key, osm_id=None, poly=None, storeys=None, src="proc"):
         """Register a house (front = local -z faces yaw). Adds driveway, mailbox, yard details."""
+        prof = profile_at(cx, cz) if (prof_default is not None or prof_areas) else None
+        if prof is not None:
+            return add_profile_house(prof, cx, cz, w, d, yaw, key, osm_id, poly, storeys, src)
         r = stable_rand(key, 12)
         florida = S.house_style == "florida"
         wall, brick, roof_col, door, tile = colours(r, florida)
@@ -239,14 +287,43 @@ def plan(Z, T, S, ways, polys, nodes, bld_feats, cfg, seed=20261205):
         P.stats["houses_" + src] += 1
         return rec
 
+    def add_profile_house(prof, cx, cz, w, d, yaw, key, osm_id, poly, storeys, src):
+        """A house drawn from a style profile (style_profile.sample_house): colours, storeys, roof,
+        garage (front/side load), porch; the spec travels to the builders in rec['spec']."""
+        import style_profile as SPf
+        sp = SPf.sample_house(prof, int(key) % 2 ** 31)
+        if src == "proc" and math.hypot(cx, cz) > LEAN_FILL_M and S.house_style == "midwest":
+            sp["near_cap"] = LEAN_FILL_TRIS            # procedural fill far from the zone centre: leaner
+        if storeys is None:
+            storeys = sp["floors"] if (w >= 11 or sp["floors"] == 1) else 1
+        roof = "hip" if sp["roof"] == "hip" else "gable"
+        garage = None if (w < 11 or sp["garage"] == "none") else ("left" if sp["garage_left"] else "right")
+        porch = {"covered_full": "full", "covered_small": "door"}.get(sp["porch"])
+        rec = dict(cx=cx, cz=cz, w=w, d=d, yaw=yaw, storeys=storeys, roof=roof, garage=garage, wall=sp["siding"],
+                   brick=sp["brick"], porch=porch, tile=bool(sp.get("tile")), roof_col=sp["roof_col"], door=sp["door"], key=key,
+                   osm_id=osm_id, poly=poly, home=False, src=src, spec=sp,
+                   side_load=bool(garage) and sp["garage"].startswith("side_load"))
+        P.houses.append(rec)
+        P.stats["houses_" + src] += 1
+        P.stats["houses_profiled"] += 1
+        return rec
+
     def driveway_and_yard(rec, garage_x):
         """Driveway from the garage door (or the front door side) to the street, mailbox at the curb,
         yard trees, shrubs, a car, pool/lanai behind."""
+        if rec.get("hero") is not None:        # hero home: its lot comes from the spec (zone_hero.lot)
+            import zone_hero
+            zone_hero.lot(P, rec, dict(roads=roads, S=S, tree=_tree, pick=_pick))
+            return
         cx, cz, w, d, yaw, key = rec["cx"], rec["cz"], rec["w"], rec["d"], rec["yaw"], rec["key"]
         florida = S.house_style == "florida"
+        st = st_at(cx, cz)                                # profile lot overrides (pool / lanai shares ...)
+        if detail_r and math.hypot(cx - detail_c[0], cz - detail_c[1]) > detail_r:
+            st = {**st, "car": st["car"] * 0.35, "hoop": 0.0, "bin": 0.0, "bush2": False}   # pak budget: thinner yard clutter far from home
         r = stable_rand(key + 77, 16)
         gx = garage_x if garage_x is not None else (w / 2 - 2.0) * (1 if r[0] < 0.5 else -1)
-        ax, az = _local_to_world(cx, cz, yaw, gx, -d / 2)
+        # side-load garages: the driveway starts beside the house, level with the side garage door
+        ax, az = _local_to_world(cx, cz, yaw, gx, -d / 2 + (5.0 if rec.get("side_load") and rec["poly"] is None else 0.0))
         if rec.get("garage_world") is not None:
             ax, az = rec["garage_world"]                 # footprint house: its attached garage door
             th_ = math.radians(yaw)
@@ -263,7 +340,11 @@ def plan(Z, T, S, ways, polys, nodes, bld_feats, cfg, seed=20261205):
             side_ = 1 if r[0] < 0.5 else -1
             ext = along.max() if side_ > 0 else along.min()
             off_ = ext - side_ * 1.8
-            ax, az = cx + ux_ * off_ + fx_ * fwd_.max(), cz + uz_ * off_ + fz_ * fwd_.max()
+            back_ = 0.0
+            if rec.get("side_load"):
+                # side-load garage: a full-width driveway past the side wall to the garage doors
+                off_, back_ = ext + side_ * 2.4, 5.5
+            ax, az = cx + ux_ * off_ + fx_ * (fwd_.max() - back_), cz + uz_ * off_ + fz_ * (fwd_.max() - back_)
             gx = off_
         nr = None
         if rec.get("street") is not None:
@@ -282,7 +363,7 @@ def plan(Z, T, S, ways, polys, nodes, bld_feats, cfg, seed=20261205):
             fx, fz = math.sin(th), -math.cos(th)                 # front unit vector (world)
             ux, uz = math.cos(th), math.sin(th)                  # local +x (world)
             ex, ez = q.x, q.y
-            hwid = 2.7 if rec["garage"] else 1.6
+            hwid = 2.7 if (rec["garage"] or rec.get("side_load")) else 1.6
             dw = Polygon([(ax - ux * hwid, az - uz * hwid), (ax + ux * hwid, az + uz * hwid),
                           (ex + ux * hwid, ez + uz * hwid), (ex - ux * hwid, ez - uz * hwid)])
             if dw.is_valid and dist < 36 and not (bld_tree is not None and len(bld_tree.query(dw.buffer(-0.6), predicate="intersects")) > 1):
@@ -292,7 +373,9 @@ def plan(Z, T, S, ways, polys, nodes, bld_feats, cfg, seed=20261205):
                 curb = dist - hw_ - 0.7
                 mx, mz = ax + (ex - ax) * (curb / max(dist, 1e-6)) + ux * (hwid + 0.9), az + (ez - az) * (curb / max(dist, 1e-6)) + uz * (hwid + 0.9)
                 if curb > 2:
-                    P.props.append(("mailbox", mx, mz, _yaw_towards(mx, mz, ex, ez), int(r[1] * 4), 1, None))
+                    mstyle = ((rec.get("spec") or {}).get("mailbox") or "classic")
+                    P.props.append(("mailbox", mx, mz, _yaw_towards(mx, mz, ex, ez), int(r[1] * 4), 1,
+                                    None if mstyle == "classic" else mstyle))
                     P.stats["mailboxes"] += 1
                 if rec["home"]:
                     # hero-prop slot: centred on the driveway between the garage and the sidewalk,
@@ -313,18 +396,22 @@ def plan(Z, T, S, ways, polys, nodes, bld_feats, cfg, seed=20261205):
                 if r[6] < st["bin"]:
                     P.props.append(("trash_bin", ax + ux * (hwid + 0.6) - fx * 1.5, az + uz * (hwid + 0.6) - fz * 1.5, yaw, 0, 1, None))
                 # street tree in the tree lawn between curb and sidewalk
-                if r[7] < st["street_tree"] and dist > hw_ + 4:
+                sp_ = rec.get("spec") or {}
+                if r[7] < sp_.get("street_tree", st["street_tree"]) and dist > hw_ + 4:
                     off = hw_ + 1.1
                     tx = ex + (ax - ex) * off / dist - ux * (hwid + 4.5)
                     tz = ez + (az - ez) * off / dist - uz * (hwid + 4.5)
-                    P.trees.append(_tree(_pick(S.trees, r[8]), tx, tz, 6.5 + 4 * r[9], key * 10 + 1))
+                    if sp_.get("street_tree_kind"):          # profile: young street trees of one species
+                        P.trees.append(_tree(sp_["street_tree_kind"], tx, tz, 5.0 + 2.0 * r[9], key * 10 + 1))
+                    else:
+                        P.trees.append(_tree(_pick(S.trees, r[8]), tx, tz, 6.5 + 4 * r[9], key * 10 + 1))
         # front yard tree on the side opposite the driveway
         side = -1 if gx > 0 else 1
         if r[10] < st["front_tree"]:
             tx, tz = _local_to_world(cx, cz, yaw, side * (w * 0.25 + 1.5 * r[11]), -d / 2 - 4.5 - 2 * r[12])
             P.trees.append(_tree(_pick(S.trees, r[13]), tx, tz, 7.0 + 5 * r[14], key * 10 + 2))
         # foundation shrubs along the front
-        for k in range(1 + int(r[15] * 2)):
+        for k in range(1 + (int(r[15] * 2) if st.get("bush2", True) else 0)):
             sx = (k - 0.5) * (w / 3.0)
             if gx is not None and abs(sx - gx) < 3.2:
                 continue
@@ -349,7 +436,11 @@ def plan(Z, T, S, ways, polys, nodes, bld_feats, cfg, seed=20261205):
                 lan = _rect(lcx, lcz, lw, ld, yaw)
             test = (lan if lan is not None else deck).buffer(0.3)
             own = (rec["poly"] if rec["poly"] is not None else _rect(cx, cz, w, d, yaw)).buffer(2.0)
-            if not occupied(test.difference(own).difference(_rect(cx, cz, w + 1.0, d + 1.0, yaw)), bld_margin=0.0):
+            # note: with the default placed margin a procedural house's own lot polygon blocks its pool, so
+            # only mapped houses get pools; profile layouts with pool_in_woods use a tight margin instead
+            pin = bool(st.get("pool_in_woods"))
+            if not occupied(test.difference(own).difference(_rect(cx, cz, w + 1.0, d + 1.0, yaw)), bld_margin=0.0,
+                            placed_margin=0.3 if pin else 2.5, woods_ok=pin):
                 P.paint["pool"].append(pool)
                 P.paint["pool_deck"].append(deck)
                 placed.append(test)
@@ -365,7 +456,8 @@ def plan(Z, T, S, ways, polys, nodes, bld_feats, cfg, seed=20261205):
         fp = rec["poly"].simplify(0.6, preserve_topology=True)
         c = fp.centroid
         th = math.radians(rec["yaw"])
-        lay = H.poly_layout(translate(fp, -c.x, -c.y), (math.sin(th), -math.cos(th)), seed=int(rec["key"]) % 2 ** 31)
+        lay = H.poly_layout(translate(fp, -c.x, -c.y), (math.sin(th), -math.cos(th)), seed=int(rec["key"]) % 2 ** 31,
+                            garage_ok=not rec.get("side_load"))      # side-load: driveway beside the house
         rec["fp"], rec["layout"] = fp, lay
         rec["garage"] = "poly" if lay["garage"] is not None else None
         rec["garage_world"] = None if lay["garage_pt"] is None else (c.x + lay["garage_pt"][0], c.y + lay["garage_pt"][1])
@@ -444,20 +536,27 @@ def plan(Z, T, S, ways, polys, nodes, bld_feats, cfg, seed=20261205):
         rec["wall"] = np.clip(rec["wall"] * 0.7 + HOME_TINT * 0.3, 0, 1)
         if rec["porch"] is None:
             rec["porch"] = "door"
+        import zone_hero                       # hero house spec (private) -> models/hero_house.py
+        hero_spec = zone_hero.load_spec(cfg)
+        if hero_spec is not None:
+            zone_hero.setup_home(rec, hero_spec, proj, cfg, placed)
 
     # ------------------------------------------------------------ 3. procedural houses
     proc = []
     def try_lot(cx, cz, yaw, key, w=None, d=None):
+        st = st_at(cx, cz)
         r = stable_rand(key, 4)
         w = w or st["w"][0] + (st["w"][1] - st["w"][0]) * r[0]
         d = d or st["d"][0] + (st["d"][1] - st["d"][0]) * r[1]
         poly = _rect(cx, cz, w, d, yaw)
         if not in_resid(cx, cz):
             return False
-        lot = _rect(*_local_to_world(cx, cz, yaw, 0, 3.0), w + 5.0, d + 9.0, yaw)    # side yards + back yard
-        if occupied(lot.difference(_front_strip(cx, cz, w + 5, d, yaw)), bld_margin=2.0) or occupied(poly, bld_margin=5.0):
+        sy = st.get("side_yard", 2.5)                    # profile layouts may pack lots tighter
+        lot = _rect(*_local_to_world(cx, cz, yaw, 0, 3.0), w + 2 * sy, d + 9.0, yaw)    # side yards + back yard
+        if (occupied(lot.difference(_front_strip(cx, cz, w + 2 * sy, d, yaw)), bld_margin=min(2.0, sy), placed_margin=min(2.5, sy))
+                or occupied(poly, bld_margin=5.0)):
             return False
-        placed.append(poly.buffer(1.5))
+        placed.append(poly.buffer(min(1.5, sy * 0.6)))
         proc.append(add_house(cx, cz, w, d, yaw, key))
         return True
 
@@ -480,38 +579,49 @@ def plan(Z, T, S, ways, polys, nodes, bld_feats, cfg, seed=20261205):
             if try_lot(cx, cz, _yaw_towards(cx, cz, q.x, q.y), int(n["id"]) % 10 ** 9):
                 P.stats["houses_from_addr"] += 1
 
+    def street_lot(ln, L, hw_, wid, side, s, k, rr, stl):
+        """One procedural lot at arc length s on this side of the street; -> placed or not."""
+        p = ln.interpolate(s)
+        q = ln.interpolate(min(L, s + 1.0))
+        dx, dz = q.x - p.x, q.y - p.y
+        n_ = math.hypot(dx, dz) or 1.0
+        ux, uz = dx / n_, dz / n_
+        nx, nz = -uz * side, ux * side                       # normal towards this side
+        sb = stl["setback"][0] + (stl["setback"][1] - stl["setback"][0]) * rr[0]
+        d = stl["d"][0] + (stl["d"][1] - stl["d"][0]) * rr[1]
+        off = hw_ + sb + d / 2
+        cx, cz = p.x + nx * off, p.y + nz * off
+        # corner lots: keep clear of other streets
+        if road_tree is not None:
+            for j in road_tree.query(Point(cx, cz), predicate="dwithin", distance=off + 4.0):
+                if road_lines[int(j)] is not ln and road_lines[int(j)].distance(Point(cx, cz)) < d / 2 + 9.0:
+                    return False
+        yaw = _yaw_towards(cx, cz, p.x, p.y)
+        return try_lot(cx, cz, yaw, wid * 1000 + k * 2 + (side > 0), d=d)
+
     # 3b. along both sides of residential streets
     for li, (ln, hw_, hw, nm, wid, tg) in enumerate(res):
         L = ln.length
         if L < 25:
             continue
         r0 = stable_rand(wid, 3)
-        sp = st["spacing"][0] + (st["spacing"][1] - st["spacing"][0]) * r0[0]
+        mid_ = ln.interpolate(0.5, normalized=True)
+        stl = st_at(mid_.x, mid_.y)                        # a street takes the lot layout of its midpoint
+        sp = stl["spacing"][0] + (stl["spacing"][1] - stl["spacing"][0]) * r0[0]
         for side in (-1, 1):
             s = 8.0 + sp * 0.5 * r0[1 if side < 0 else 2]
             k = 0
             while s < L - 8.0:
-                p = ln.interpolate(s)
-                q = ln.interpolate(min(L, s + 1.0))
-                dx, dz = q.x - p.x, q.y - p.y
-                n_ = math.hypot(dx, dz) or 1.0
-                ux, uz = dx / n_, dz / n_
-                nx, nz = -uz * side, ux * side                       # normal towards this side
                 rr = stable_rand(wid * 31 + k * 2 + (side > 0), 3)
-                sb = st["setback"][0] + (st["setback"][1] - st["setback"][0]) * rr[0]
-                d = st["d"][0] + (st["d"][1] - st["d"][0]) * rr[1]
-                off = hw_ + sb + d / 2
-                cx, cz = p.x + nx * off, p.y + nz * off
-                # corner lots: keep clear of other streets
-                ok = True
-                if road_tree is not None:
-                    for j in road_tree.query(Point(cx, cz), predicate="dwithin", distance=off + 4.0):
-                        if road_lines[int(j)] is not ln and road_lines[int(j)].distance(Point(cx, cz)) < d / 2 + 9.0:
-                            ok = False
-                            break
-                if ok:
-                    yaw = _yaw_towards(cx, cz, p.x, p.y)
-                    try_lot(cx, cz, yaw, wid * 1000 + k * 2 + (side > 0), d=d)
+                # profile layouts with `pack`: when a lot is blocked (e.g. by the home or a mapped house),
+                # slide it along the street and continue the spacing from where it landed
+                for shift in ((0.0, 0.25, 0.5) if stl.get("pack") else (0.0,)):
+                    s_ = s + sp * shift
+                    if s_ >= L - 8.0:
+                        break
+                    if street_lot(ln, L, hw_, wid, side, s_, k, rr, stl):
+                        s = s_
+                        break
                 s += sp * (0.92 + 0.16 * rr[2])
                 k += 1
     # 3c. radial lots around cul-de-sac turning circles
@@ -539,6 +649,8 @@ def plan(Z, T, S, ways, polys, nodes, bld_feats, cfg, seed=20261205):
         if rec["poly"] is None and rec["garage"]:
             gw = 6.0
             rec["garage_x"] = (rec["w"] / 2 - gw / 2 - 0.4) * (-1 if rec["garage"] == "left" else 1)
+            if rec.get("side_load"):
+                rec["garage_x"] = (rec["w"] / 2 + 3.0) * (-1 if rec["garage"] == "left" else 1)
         driveway_and_yard(rec, rec["garage_x"])
 
     # ------------------------------------------------------------ home + spawn
@@ -547,6 +659,9 @@ def plan(Z, T, S, ways, polys, nodes, bld_feats, cfg, seed=20261205):
             continue
         cx, cz, yaw = rec["cx"], rec["cz"], rec["yaw"]
         nr = nearest_road(cx, cz, maxd=150.0, res_only=True) or nearest_road(cx, cz, maxd=300.0)
+        if rec.get("hero_road") is not None:   # hero home: spawn on the street its driveway meets
+            hr_ = rec["hero_road"]
+            nr = (hr_, hr_[0].interpolate(hr_[0].project(Point(cx, cz))), hr_[0].distance(Point(cx, cz)))
         if nr is not None:
             (ln, hw_, *_), q, dist = nr
             fx, fz = _local_to_world(cx, cz, yaw, 0, -rec["d"] / 2)
@@ -581,18 +696,77 @@ def plan(Z, T, S, ways, polys, nodes, bld_feats, cfg, seed=20261205):
     if len(lamps_osm) < 50:
         for li, (ln, hw_, hw, nm, wid, tg) in enumerate(res):
             L = ln.length
-            for k, s in enumerate(np.arange(15.0, L - 5.0, st["lamp_spacing"])):
+            mid_ = ln.interpolate(0.5, normalized=True)
+            stl = st_at(mid_.x, mid_.y)                    # profile lamp style / spacing
+            for k, s in enumerate(np.arange(15.0, L - 5.0, stl["lamp_spacing"])):
                 p = ln.interpolate(s); q = ln.interpolate(min(L, s + 1.0))
                 dx, dz = q.x - p.x, q.y - p.y
                 n_ = math.hypot(dx, dz) or 1.0
                 side = 1 if (k + li) % 2 else -1
                 off = hw_ + 1.0
                 x, z = p.x - dz / n_ * off * side, p.y + dx / n_ * off * side
-                P.props.append(("streetlight", x, z, _yaw_towards(x, z, p.x, p.y), st["lamp_variant"], 1, None))
+                P.props.append(("streetlight", x, z, _yaw_towards(x, z, p.x, p.y), stl["lamp_variant"], 1, None))
                 P.stats["streetlights"] += 1
                 if k % 2 == 1:
                     hx, hz = x + dx / n_ * 6, z + dz / n_ * 6
                     P.props.append(("hydrant", hx, hz, 0.0, 0, 1, None))
+    # gated communities: gates on private streets (OSM barrier=gate) and an entry monument where such a
+    # street meets a public road (Florida / Sun Belt builder communities)
+    GATE_ROADS = ("residential", "unclassified", "tertiary", "living_street")
+    priv = [r_ for r_ in roads if r_[2] in GATE_ROADS and r_[5].get("access") in ("private", "permissive", "destination")
+            and r_[5].get("service") is None]
+    if priv:
+        ptree = shapely.STRtree([r_[0] for r_ in priv])
+        gated = set()
+        gx_ = [n for n in nodes if n["tags"].get("barrier") in ("gate", "lift_gate")]
+        if gx_:
+            gxs, gzs = proj.fwd([n["lat"] for n in gx_], [n["lon"] for n in gx_])
+            for gxx, gzz in zip(gxs, gzs):
+                pt = Point(float(gxx), float(gzz))
+                if not grid.contains(pt):
+                    continue
+                j = ptree.query_nearest(pt, max_distance=1.5)
+                if len(j) == 0:
+                    continue
+                ln, hw_ = priv[int(j[0])][0], priv[int(j[0])][1]
+                s_ = ln.project(pt)
+                a_, b_ = ln.interpolate(max(0.0, s_ - 1.0)), ln.interpolate(min(ln.length, s_ + 1.0))
+                yaw = math.degrees(math.atan2(b_.x - a_.x, -(b_.y - a_.y))) % 360.0   # facing along the road
+                P.gates.append((pt.x, pt.y, yaw, 2 * hw_))
+                gated.add(priv[int(j[0])][4])
+                P.stats["gates"] += 1
+        pub = [r_ for r_ in roads if r_[2] in ("primary", "secondary", "tertiary", "trunk") and
+               r_[5].get("access") not in ("private",)]
+        if gated and pub:
+            pubtree = shapely.STRtree([r_[0] for r_ in pub])
+            named = {r_[3] for r_ in priv if r_[4] in gated and r_[3]}
+            # the entry segment outside the gate is often public: match the gated street by name too
+            for ln, hw_, hw, nm, wid, tg in roads:
+                if hw not in GATE_ROADS or (wid not in gated and not (nm and nm in named)):
+                    continue
+                for end in (0, 1):
+                    c = list(ln.coords)
+                    e, nxt = (c[0], c[1]) if end == 0 else (c[-1], c[-2])
+                    j = pubtree.query_nearest(Point(e), max_distance=3.0)
+                    if len(j) == 0:
+                        continue
+                    phw = pub[int(j[0])][1]
+                    ux, uz = nxt[0] - e[0], nxt[1] - e[1]
+                    n_ = math.hypot(ux, uz) or 1.0
+                    ux, uz = ux / n_, uz / n_                        # into the community
+                    rx, rz = -uz, ux                                 # right of the entering driver
+                    back = phw + 8.0
+                    for side_ in (1, -1):                        # right of the entering driver first
+                        x, z = (e[0] + ux * back + side_ * rx * (hw_ + 5.5), e[1] + uz * back + side_ * rz * (hw_ + 5.5))
+                        yw_ = math.degrees(math.atan2(-ux, uz)) % 360.0
+                        foot = _rect(x, z, 9.4, 1.2, yw_)
+                        if (not grid.contains(Point(x, z)) or road_surf.intersects(foot) or path_surf.intersects(foot.buffer(-0.3))
+                                or hard_u.intersects(foot) or any(foot.distance(Point(q_[0], q_[1])) < 20 for q_ in P.entries)):
+                            continue
+                        # face the approach: the wall runs across the entering road, its front out of the community
+                        P.entries.append((x, z, yw_))
+                        P.stats["entries"] += 1
+                        break
     # stop signs: where a residential street ends on another road, on the right of the approach
     ends = collections.defaultdict(list)
     for ln, hw_, hw, nm, wid, tg in roads:

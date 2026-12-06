@@ -54,3 +54,42 @@ lot: {driveway_width_m: 5.5, mailbox: post_black, street_tree_spacing_m: 18, sid
 ```
 Builders read the profile through `tools/style_profile.py` (`load_profile`, `sample_house(seed)`), so new
 features become profile fields instead of code forks.
+
+### What the builders read today (`tools/style_profile.py`)
+- `load_profile(id | path)` looks in `private/style_profiles/` first, then `tools/style_profiles/`. A
+  profile may set `parent: <id>`; fields it leaves out come from the parent (`materials`, `features`
+  and `lot` are merged key by key).
+- `sample_house(profile, seed)` returns one deterministic house: `type`, `floors`, `roof`
+  (`gable` | `hip` | `cross_gable`), `garage` (`none`, `front_load_1..3`, `side_load_2..3`), `porch`
+  (`none`, `stoop`, `covered_small`, `covered_full`), `brick` + `brick_mode` (`full` = the whole front
+  and its street gables, `lower` = ground floor under siding, or none), `siding`, `roof_col`, `trim`,
+  `shutters` (or none), `door`, `garage_door`, `pitch_deg`, `gable_pitch_deg`, `front_gables`,
+  `mailbox`.
+- Extra optional fields: `materials.full_brick_share`, `materials.door`, `materials.garage_door`,
+  `roof_pitch_deg: [lo, hi]`, `front_gable_pitch_deg: [lo, hi]`, `front_gables: [[count, weight], ...]`,
+  and per house type `brick: full | lower | none | any`.
+- Zones: `style_profile: <id>` sets the zone default (midwest_suburb defaults to
+  `midwest_2000s_traditional`); `style_profiles: [<id> | {id:, area: [[lat, lon], ...]}]` applies
+  profiles inside areas (a profile's own `area` field is used when the entry has none). Areas of
+  private places belong in the private overlay only.
+- The midwest builders (`house.house()` and `house.footprint_house()`, argument `spec=`) build from the
+  sample: steep street gables, shuttered windows, full brick fronts, side-load garages (door on the side
+  wall, driveway beside the house), sky-tinted glass. `features.dormer_share` / `chimney_share` /
+  `coach_lights` and the `lot` fields other than `mailbox` are not built yet.
+- Florida (`base_style: florida_suburb`; default profile `florida_2000s_stucco`, others
+  `florida_ne_2000s`, `florida_2010s_coastal`):
+  - Per house type `build: stucco | craftsman`. `stucco` is the hip-roof stucco builder. `craftsman`
+    uses the street-gable/garage-wing builder with siding; in Florida profiles `brick` means stacked stone
+    (lower front on 2-storey houses only).
+  - `materials.roof_tile` (palette) with `materials.tile_share`: clay barrel tile instead of shingle on
+    that share of stucco houses (never on craftsman). Returned as `tile`, along with `build`.
+- `lot.layout` overrides the zone's procedural lot style inside the profile's area. Keys: `spacing`,
+  `setback`, `w`, `d` ([lo, hi] m); `side_yard` (m, default 2.5); `pack` (retry each street lot at
+  quarter/half shifts so lots fill tight streets); `pool`, `lanai`, `street_tree`, `front_tree`, `car`
+  (shares); `pool_in_woods` (back-yard pools and cages may cut into mapped woods, as in subdivisions
+  backing onto conservation land); `lamp_variant` (0 cobra head, 1 black post-top lantern);
+  `lamp_spacing` (m).
+- Entrance props (`tools/models/entry_props.py`): `barrier=gate|lift_gate` nodes on private residential
+  streets get a gate (two lantern pillars, dark swing leaves). Where a gated street meets a
+  tertiary-or-bigger road, an entry monument (stone base, plank sign wall, pillars) goes beside the
+  entrance if the verge is free. Retention ponds get `pond_fountain` aerator sprays.

@@ -307,6 +307,16 @@ def suburb_views(zone_id, zj, hf, data_dir=None):
         "aerial_home.png": ((sx - fx * 45 - rx * 25, 38, sz - fz * 45 - rz * 25), (sx + fx * 15, 0, sz + fz * 15), 2.5),
         "aerial_wide.png": ((sx - fx * 300, 220, sz - fz * 300), (sx + fx * 250, 0, sz + fz * 250), 6.0),
     }
+    hm = rp.get("home") or {}
+    if hm.get("house_xz"):
+        # hero-house close-ups: a front-3/4 from the sidewalk corner and an aerial over the back yard
+        hx, hz = hm["house_xz"]
+        dd = math.hypot(hx - sx, hz - sz) or 1.0
+        ux, uz = (hx - sx) / dd, (hz - sz) / dd          # street -> house
+        px, pz = -uz, ux
+        v["eye_home_34.png"] = ((sx + px * 16 + ux * 3, 1.7, sz + pz * 16 + uz * 3), (hx, 3.5, hz), 1.0)
+        v["eye_home_34b.png"] = ((sx - px * 16 + ux * 3, 1.7, sz - pz * 16 + uz * 3), (hx, 3.5, hz), 1.0)
+        v["aerial_home_back.png"] = ((hx + ux * 38 + px * 18, 26, hz + uz * 38 + pz * 18), (hx, 0, hz), 2.5)
     poi = rp.get("poi", {})
     for i, (x, z, r) in enumerate(sorted(poi.get("roundabout", []), key=lambda t: math.hypot(t[0] - sx, t[1] - sz))[:2]):
         v[f"aerial_roundabout{i}.png"] = ((x - 40, 32, z + 40), (x, 0, z), 2.5)

@@ -1,0 +1,29 @@
+# Generic 1995-2010 Midwest production-builder subdivision (Great Lakes / Ohio Valley suburbs).
+# Public profile: no place-specific data. Observed traits: 2-storey "brick-front" traditionals with
+# siding on the sides and back, steep street-facing gables, black/dark shutters on every front window,
+# white trim, architectural shingles; ranches with steep front gables; 2-3 car attached garages,
+# front- or side-loaded; concrete driveways, tree lawns, rolled curbs, black post mailboxes.
+id: midwest_2000s_traditional
+base_style: midwest_suburb
+house_types:
+  - {type: two_storey_brick_front, weight: 0.30, floors: 2, roof: cross_gable, garage: front_load_2, porch: covered_small, brick: full}
+  - {type: two_storey_side_load, weight: 0.25, floors: 2, roof: cross_gable, garage: side_load_3, porch: covered_small, brick: full}
+  - {type: two_storey_brick_wainscot, weight: 0.17, floors: 2, roof: cross_gable, garage: front_load_2, porch: covered_full, brick: lower}
+  - {type: two_storey_siding, weight: 0.06, floors: 2, roof: gable, garage: front_load_2, porch: covered_full, brick: none}
+  - {type: ranch_front_gable, weight: 0.17, floors: 1, roof: cross_gable, garage: front_load_2, porch: stoop}
+  - {type: ranch_hip, weight: 0.05, floors: 1, roof: hip, garage: front_load_2, porch: stoop}
+materials:
+  front_brick_share: 0.8
+  full_brick_share: 0.6
+  brick:  [["#8E4A3A", 0.30], ["#9C5642", 0.25], ["#A65A45", 0.15], ["#7E4436", 0.15], ["#6E4038", 0.07], ["#B79A7C", 0.08]]
+  siding: [["#CFC3A6", 0.30], ["#D8CDB3", 0.20], ["#B9B8B0", 0.18], ["#E9E6DC", 0.14], ["#8E979B", 0.10], ["#9AA594", 0.08]]
+  roof:   [["#6D645C", 0.35], ["#5A5856", 0.30], ["#4E4C4A", 0.20], ["#75685A", 0.15]]
+  trim: "#F2F1EC"
+  shutters: [["#1E1F22", 0.55], ["#2F4A38", 0.15], ["#6E2A28", 0.12], ["#3E3128", 0.08], ["none", 0.10]]
+  door: [["#1E1F22", 0.35], ["#6E2A28", 0.20], ["#2F4A38", 0.15], ["#F2F1EC", 0.15], ["#5A4030", 0.15]]
+  garage_door: "#ECEAE3"
+roof_pitch_deg: [36, 42]
+front_gable_pitch_deg: [42, 47]
+front_gables: [[1, 0.45], [2, 0.45], [3, 0.10]]
+features: {dormer_share: 0.0, chimney_share: 0.15, window_grids: true, coach_lights: true}
+lot: {driveway_width_m: 5.5, mailbox: post_black, street_tree_spacing_m: 25, street_tree_share: 0.6, street_tree_kind: maple, sidewalk: both, curb: rolled, fences_share: 0.1}

@@ -1,0 +1,28 @@
+# Generic 1990s-2000s Northeast/Central Florida production-builder subdivision. Public profile: no
+# place-specific data. Observed traits: 1-storey stucco "Mediterranean-lite" ranches with hip roofs,
+# clay barrel tile or grey/brown shingle, arched entry porticos, cream/sand/peach/white stucco, white
+# trim, few shutters; some 2-storey stucco; front-load 2-car garages; concrete driveways; screened pool
+# cages (lanais) behind; St. Augustine lawns, sabal palms, live oaks; retention ponds with fountains.
+# `build: stucco` = the classic Florida house builder (models/house.py house(style="florida")).
+id: florida_2000s_stucco
+base_style: florida_suburb
+house_types:
+  - {type: ranch_hip_stucco, weight: 0.62, floors: 1, roof: hip, garage: front_load_2, porch: stoop, build: stucco}
+  - {type: ranch_gable_stucco, weight: 0.16, floors: 1, roof: gable, garage: front_load_2, porch: covered_small, build: stucco}
+  - {type: two_storey_stucco, weight: 0.14, floors: 2, roof: hip, garage: front_load_2, porch: covered_small, build: stucco}
+  - {type: ranch_no_garage, weight: 0.08, floors: 1, roof: hip, garage: none, porch: stoop, build: stucco}
+materials:
+  front_brick_share: 0.0
+  # stucco: cream, soft peach, white, pale grey, sand, warm tan, pale butter, light coral-peach
+  siding: [["#EDE3CC", 0.18], ["#F0D2B4", 0.12], ["#F2F0EA", 0.16], ["#D3D1CA", 0.12], ["#E6D6B3", 0.14],
+           ["#E2C7A6", 0.12], ["#EEE2B9", 0.08], ["#EDC8B0", 0.08]]
+  tile_share: 0.6
+  roof_tile: [["#B8643F", 0.2], ["#C47250", 0.2], ["#A9583A", 0.15], ["#B5714E", 0.15], ["#C0835F", 0.15], ["#9E5A3E", 0.15]]
+  roof: [["#6F6E6A", 0.4], ["#85847F", 0.3], ["#5E5D5A", 0.3]]
+  trim: "#F1EFE8"
+  shutters: [["none", 0.85], ["#2B3A4A", 0.08], ["#3E4A3A", 0.07]]
+  door: [["#7A2E2A", 0.2], ["#2F3B4C", 0.2], ["#2E4A3A", 0.15], ["#5A4030", 0.15], ["#ECE9E0", 0.2], ["#3A3A3A", 0.1]]
+  garage_door: "#E6E3DA"
+roof_pitch_deg: [20, 25]
+features: {dormer_share: 0.0, chimney_share: 0.0, window_grids: false, coach_lights: true}
+lot: {driveway_width_m: 5.4, mailbox: classic, street_tree_spacing_m: 30, sidewalk: one, curb: valley, fences_share: 0.1}

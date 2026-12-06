@@ -274,6 +274,10 @@ static int load_zone(const char *id, int priv) {
     z->origin_lat = json_num(json_at(n, 0), 37.4274);
     z->origin_lon = json_num(json_at(n, 1), -122.1702);
     z->y_ref_m = (float)json_num(json_get(r, "y_ref_m"), 0);
+    z->terrain_mesh_m = (float)json_num(json_get(r, "terrain_mesh_m"), 0);
+    if (!(z->terrain_mesh_m >= 0 && z->terrain_mesh_m <= 256)) z->terrain_mesh_m = 0;
+    z->paint_lift_m = (float)json_num(json_get(r, "paint_lift_m"), 0.15);
+    if (!(z->paint_lift_m >= 0 && z->paint_lift_m <= 1)) z->paint_lift_m = 0.15f;
     n = json_get(r, "polygon");
     for (it = n ? n->child : NULL; it && z->npoly < MAX_POLY; it = it->next) {
         z->poly[z->npoly * 2] = json_num(json_at(it, 0), 0);

@@ -157,6 +157,168 @@ static void test_bike(void) {
     TCHECK(p.bike_v < 0 && p.bike_v >= -2.5f, "brakes then slowly reverses (v %.2f)", p.bike_v);
 }
 
+/* ---- regression tests for the glitches found by tests/phys_stress.c on real zones ---- */
+static float slope02(void *u, float x, float z) { (void)u; (void)x; return -0.2f * z; }   /* rises to the north */
+
+static void test_glitches(void) {
+    Tunables t; Player p; PInput in; PEnv e = env();
+    int i;
+    float worst, px, pz;
+    phys_defaults(&t);
+
+    /* walking off a roof edge: the body used to be pushed 0.24 m sideways in one frame once it dropped
+     * below the roof (it was still 0.6 m deep in the wall below); now it stays on until mostly clear */
+    memset(&p, 0, sizeof(p)); memset(&in, 0, sizeof(in));
+    phys_reset(&p, 9.0f, 12.0f, 5, 90);
+    p.on_roof = 1;
+    in.ax = 1;
+    worst = 0; px = p.pos[0];
+    for (i = 0; i < 120; i++) {
+        phys_step(&p, &in, &t, &e, PHYS_DT);
+        if (fabsf(p.pos[0] - px) > worst) worst = fabsf(p.pos[0] - px);
+        px = p.pos[0];
+    }
+    TCHECK(worst < 0.08f, "no sideways snap stepping off a roof edge (max %.3f m/step)", worst);
+    TCHECK(p.pos[0] > 10.5f, "...and the walker does fall off (x %.2f)", p.pos[0]);
+
+    /* the roof still holds you with your centre within PHYS_FOOT of the edge */
+    {
+        int roof;
+        float f = phys_floor(&e, 10.3f, 5, 12.0f, &roof);
+        TCHECK(roof && f == 12.0f, "roof support reaches past the edge (%.2f %d)", f, roof);
+        f = phys_floor(&e, 10.6f, 5, 12.0f, &roof);
+        TCHECK(!roof && f == 0.0f, "...but not further than PHYS_FOOT (%.2f %d)", f, roof);
+    }
+
+    /* drops bigger than a step are a fall, not a one-frame teleport down */
+    {
+        static const float LOW[] = {20, 0, 30, 0, 30, 10, 20, 10};
+        static PRing low = {LOW, 4, 1, 0.5f, 20, 0, 30, 10};
+        const PRing *rs[1] = {&low};
+        PEnv e2 = e;
+        float maxdy = 0, py;
+        e2.rings = rs; e2.nrings = 1;
+        memset(&p, 0, sizeof(p)); memset(&in, 0, sizeof(in));
+        phys_reset(&p, 29.0f, 0.5f, 5, 90);
+        in.ax = 1;
+        py = p.pos[1];
+        for (i = 0; i < 120; i++) { phys_step(&p, &in, &t, &e2, PHYS_DT); if (py - p.pos[1] > maxdy) maxdy = py - p.pos[1]; py = p.pos[1]; }
+        TCHECK(maxdy < 0.2f && p.pos[1] == 0.0f, "0.5 m ledge: falls down smoothly (max drop %.3f m/step)", maxdy);
+    }
+
+    /* long grapple line: the auto-reel used to run at (length - target) / 1 s (60 m/s on a 70 m line) and
+     * drag the body by position, >1 m per frame, building up 100+ m/s; now capped and velocity driven */
+    memset(&p, 0, sizeof(p)); memset(&in, 0, sizeof(in));
+    p.gear = GEAR_GRAPPLE;
+    phys_reset(&p, -60, 0, 60, 0);
+    in.have_target = 1; in.target[0] = -60; in.target[1] = 40; in.target[2] = 0;   /* 72 m away */
+    in.fire = 1; in.fire_held = 1;
+    worst = 0; px = p.pos[0]; pz = p.pos[2];
+    {
+        float vmax = 0, py = p.pos[1];
+        for (i = 0; i < 300; i++) {
+            float d, v;
+            phys_step(&p, &in, &t, &e, PHYS_DT);
+            in.fire = 0;
+            d = sqrtf((p.pos[0] - px) * (p.pos[0] - px) + (p.pos[1] - py) * (p.pos[1] - py) + (p.pos[2] - pz) * (p.pos[2] - pz));
+            v = sqrtf(p.vel[0] * p.vel[0] + p.vel[1] * p.vel[1] + p.vel[2] * p.vel[2]);
+            if (d > worst) worst = d;
+            if (v > vmax) vmax = v;
+            px = p.pos[0]; py = p.pos[1]; pz = p.pos[2];
+        }
+        TCHECK(p.reel_rate <= 16.0f + 1e-3f, "auto-reel speed capped (%.1f m/s)", p.reel_rate);
+        TCHECK(worst < 0.75f, "no rope yank: max %.2f m per step", worst);
+        TCHECK(vmax <= 40.0f + 1e-3f, "speed stays under the cap (%.1f m/s)", vmax);
+    }
+
+    /* rope through a building corner: the correction is spread over steps, never metres at once */
+    {
+        memset(&p, 0, sizeof(p)); memset(&in, 0, sizeof(in));
+        p.gear = GEAR_GRAPPLE;
+        phys_reset(&p, -1.0f, 4.0f, 14.0f, 0);
+        p.on_ground = 0;
+        p.attached = 1; p.anchor[0] = 14; p.anchor[1] = 13; p.anchor[2] = -4;   /* line runs through the box */
+        p.rope_len = p.rope_target = 12; p.reel_rate = 4;
+        in.fire_held = 1;
+        worst = 0; px = p.pos[0]; pz = p.pos[2];
+        for (i = 0; i < 60; i++) {
+            float d;
+            phys_step(&p, &in, &t, &e, PHYS_DT);
+            d = sqrtf((p.pos[0] - px) * (p.pos[0] - px) + (p.pos[2] - pz) * (p.pos[2] - pz));
+            if (d > worst) worst = d;
+            px = p.pos[0]; pz = p.pos[2];
+            TCHECK(!inside_box(&p), "rope never pulls the body into the building (step %d)", i);
+        }
+        TCHECK(worst < 0.75f, "rope round a corner: max %.2f m per step", worst);
+    }
+
+    /* bike nose-first into a wall: the front wheel stays out (it used to poke 0.3 m into cars) */
+    memset(&p, 0, sizeof(p)); memset(&in, 0, sizeof(in));
+    p.gear = GEAR_BIKE;
+    phys_reset(&p, -6, 0, 5, 90);
+    p.bike_v = 9;
+    in.ay = -1; in.cam_yaw = 90;
+    for (i = 0; i < 120; i++) phys_step(&p, &in, &t, &e, PHYS_DT);
+    TCHECK(p.pos[0] + BIKE_FRONT <= -BIKE_WHEEL_R + 0.02f, "front wheel stays out of the wall (wheel x %.2f)", p.pos[0] + BIKE_FRONT);
+    /* glancing scrape: the bike turns along the wall and keeps most of its speed */
+    phys_reset(&p, -1.5f, 0, 1, 160);           /* 20 deg off the wall line */
+    p.bike_v = 9;
+    in.cam_yaw = 160;
+    for (i = 0; i < 40; i++) phys_step(&p, &in, &t, &e, PHYS_DT);
+    TCHECK(p.bike_v > 6 && p.pos[2] > 3, "glancing scrape keeps speed along the wall (v %.1f z %.1f)", p.bike_v, p.pos[2]);
+
+    /* bike on a 20 % slope: pitched with the ground, both tyres on it */
+    {
+        PEnv e3 = e;
+        e3.ground = slope02; e3.nrings = 0;
+        memset(&p, 0, sizeof(p)); memset(&in, 0, sizeof(in));
+        p.gear = GEAR_BIKE;
+        phys_reset(&p, 0, 0, 0, 0);                      /* facing north = uphill */
+        for (i = 0; i < 60; i++) phys_step(&p, &in, &t, &e3, PHYS_DT);
+        {
+            float pr = p.pitch * 0.01745329f, fz = p.pos[2];
+            float front_y = p.ride_y + sinf(pr) * BIKE_FRONT, rear_y = p.ride_y - sinf(pr) * BIKE_REAR;
+            float gf = slope02(NULL, 0, fz - BIKE_FRONT), gr = slope02(NULL, 0, fz + BIKE_REAR);
+            TCHECK(fabsf(p.pitch - 11.31f) < 0.5f, "pitch follows a 20%% slope (%.2f deg)", p.pitch);
+            TCHECK(fabsf(front_y - gf) < 0.03f && fabsf(rear_y - gr) < 0.03f, "both tyres on the slope (front %.3f/%.3f rear %.3f/%.3f)",
+                   front_y, gf, rear_y, gr);
+        }
+    }
+
+    /* corner between two buildings that touch: resolves without leaving the body inside either */
+    {
+        static const float B2[] = {10, 2, 20, 2, 20, 12, 10, 12};
+        static PRing b2 = {B2, 4, 1, 6, 10, 2, 20, 12};
+        const PRing *rs[2] = {&g_box, &b2};
+        float x = 9.8f, z = 10.3f;
+        PEnv e2 = e;
+        e2.rings = rs; e2.nrings = 2;
+        phys_collide(&e2, &x, &z, 0, PHYS_RADIUS, NULL, NULL);
+        TCHECK(phys_ring_dist(&g_box, x, z) >= PHYS_RADIUS - 0.01f && phys_ring_dist(&b2, x, z) >= PHYS_RADIUS - 0.01f &&
+               !phys_in_ring(&g_box, x, z) && !phys_in_ring(&b2, x, z), "inner corner of two buildings resolves (%.2f, %.2f)", x, z);
+    }
+
+    /* camera ignores small props, the grapple's LOS test too */
+    {
+        static const float MB[] = {0, 0, 0.3f, 0, 0.3f, 0.6f, 0, 0.6f};
+        static PRing mb = {MB, 4, 1, 1.35f, 0, 0, 0.3f, 0.6f};
+        const PRing *rs[1] = {&mb};
+        PEnv e2 = e;
+        e2.rings = rs; e2.nrings = 1;
+        TCHECK(phys_solid(&e2, 0.15f, 1.0f, 0.3f) && !phys_solid_big(&e2, 0.15f, 1.0f, 0.3f, 1.2f), "small props: solid, but not for the camera");
+    }
+
+    /* terrain sampler matches the drawn mesh: triangles split along (i,j)-(i+1,j+1), every 2nd node */
+    {
+        static const short dm[9] = {0, 0, 100, 0, 0, 0, 0, 0, 0};   /* 3x3, cell 4, node (2,0) = 10 m */
+        float h1 = phys_mesh_height(dm, 3, 3, 0, 0, 4, 2, 6, 2);     /* u .75 v .25: upper triangle */
+        float h2 = phys_mesh_height(dm, 3, 3, 0, 0, 4, 2, 2, 6);     /* u .25 v .75: lower triangle */
+        TCHECK(fabsf(h1 - 5.0f) < 1e-4f && fabsf(h2 - 0.0f) < 1e-4f, "mesh-exact terrain height (%.3f %.3f)", h1, h2);
+        TCHECK(phys_mesh_height(dm, 3, 3, 0, 0, 4, 2, -50, -50) == 0 && phys_mesh_height(NULL, 3, 3, 0, 0, 4, 2, 1, 1) == 0,
+               "edge clamp and no data");
+    }
+}
+
 /* Roof heights for colliders with top_dm = 0 come from building vertices (this or a neighbour chunk).
  * Some rings at the edge of the streamed area keep has_top = 0 until their mesh chunk loads. */
 void test_chunk_tops(const char *path) {
@@ -188,5 +350,6 @@ void test_phys_all(const char *chunks_path) {
     test_roof();
     test_walls();
     test_bike();
+    test_glitches();
     if (chunks_path) test_chunk_tops(chunks_path);
 }
