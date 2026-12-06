@@ -1,0 +1,157 @@
+# Performance: 3D campus and 2D map on the PSP-3000
+
+Targets: a steady 30 fps in campus mode (60 where cheap) and 60 fps on the map. The hardware budget: GE about 1–2 M vertices/s in practice, 333 MHz MIPS, ~50 MB of usable RAM, 2 MB VRAM.
+
+## How it is measured
+
+- **Profiler** (`src/core/prof.h`). It records per-frame section times:
+  - update
+  - draw (CPU list building)
+  - GPU wait (`sceGuSync` on PSP, `glFinish` on desktop when measuring)
+  - vblank
+  - cull, clip, stream, tiles
+
+  It also keeps counters: visible chunks, near chunks, cells, draw calls, triangles, clipped triangles, display-list bytes (`sceGuCheckList`), chunk and tile cache KB, loads, and the current near/far distances.
+- **Overlay**: L+R+SELECT toggles it in either mode (the SELECT press is swallowed), or set `[debug] perf = 1`.
+- **Logging**:
+  - PSP autotest: `perf N` logs a line of window averages and maxima every N frames to `log.txt`. These lines are exempt from the 300-line log cap.
+  - Desktop: `PN_PERF=N` does the same on stderr.
+  - `scripts/ppsspp-autotest.sh` passes `perf` through. `PN_LATLON=lat,lon` sets the spawn for `--gps fixed`, and `PN_CONFIG_EXTRA` appends to the emulated config.
+- **Bench** (`make -f Makefile.desktop bench`, or `build/bench_render <zone dir> [near] [far]`). It links the real `wrender.c` and `chunks.c` and counts draws instead of drawing. For each worst-case view it sweeps 16 yaws and reports:
+  - triangles for the old and new render paths
+  - GE time at **1.5 M vertices/s** (non-indexed lists, 3 vertices per triangle)
+  - resident chunk memory
+
+  It also simulates streaming at 30 fps with a modelled Memory Stick (2 MB/s plus 6 ms per read) at bike and grapple speed.
+- **PPSSPP caveat:** its CPU clock is emulated and the GE is not timed at all (`gpu 0.0` in the logs). Use the PPSSPP numbers for **relative CPU cost** and counts only, and the bench for GE time. Logs and frames are in `docs/perf/`.
+
+## Before vs after
+
+### GE estimate at the worst yaw, Stanford with the pipeline's LOD data (2026-12-06), near 90 m, far 240 m
+
+| view | old renderer: tris / GE ms / chunks | new: tris / GE ms / cells | chunk RAM old → new |
+|---|---|---|---|
+| Main Quad (inner, eye level) | 56,407 / 112.8 / 11 | 18,804 / **37.6** / 73 | 4.15 → 1.37 MB |
+| Quad front / Oval | 52,769 / 105.5 / 10 | 17,282 / **34.6** / 74 | 4.33 → 1.60 MB |
+| Hoover top (grapple), looking down 20° | 55,990 / 112.0 / 11 | 19,356 / **38.7** / 80 | 4.11 → 1.37 MB |
+| Hoover top, level | 48,936 / 97.9 / 10 | 15,491 / **31.0** / 67 | 4.11 → 1.37 MB |
+| Palm Drive, bike at 13 m/s (FOV 74°) | 30,832 / 61.7 / 10 | 9,001 / **18.0** / 78 | 2.84 → 0.94 MB |
+| Engineering Quad | 48,950 / 97.9 / 10 | 14,215 / **28.4** / 78 | 3.60 → 1.39 MB |
+| Green Library | 50,433 / 100.9 / 10 | 13,388 / **26.8** / 74 | 3.42 → 1.58 MB |
+
+Notes on this table:
+- The "old" path is the previous `draw_chunks`: every submesh of every chunk within fog_end + 20 m that passed the frustum test, with no LOD.
+- At **near 60 m** the new path gives Quad 26.5, Hoover 17.7, Palm Drive 14.6, Eng Quad 28.4 and Quad front 34.6 ms.
+- The adaptive controller (below) moves between 90 m and 40 m as the measured frame time requires.
+- With the old non-LOD data, cell culling alone halved the triangles (Quad 54k → 25k).
+
+### PPSSPP, real EBOOT, Main Quad walk (`docs/perf/log_*.txt`)
+
+| | before (old path, old data) | after (new path, LOD data) |
+|---|---|---|
+| draw CPU (emulated) | 12.8 ms | 4.7 ms (clip 3.2) |
+| busy (frame minus vblank) | 13.4 ms | 5.3 ms |
+| triangles submitted | (not counted by the old path; bench: ~54k) | 11.5k |
+| chunks resident / RAM | 16 / 3.6 MB | 19 / 1.7 MB |
+| display list | 66 KB | 63 KB peak |
+
+- Palm Drive on the bike at full speed: busy 2.5–4.9 ms, 7–8.5k triangles, 9–10 chunks visible with 4 near, 0.9–1.0 MB.
+- Long view from the Oval: 11–12.5k triangles.
+- Map: panning is busy ~5.8 ms with zero tile rebuilds (tiles 0.00 ms). Zoom-bucket changes average at most 1.2 ms of tile work per log window, and every non-screenshot frame stays within 33 ms. The 60–70 ms frames in these logs are the BMP screenshot frames.
+
+### Streaming (bench, 30 fps, modelled Memory Stick)
+
+| run | frames | holes | frames with lod 1 late | loads |
+|---|---|---|---|---|
+| Palm Drive to the Oval, bike 13 m/s | 1800 | 0 | 0 | 52 |
+| Palm Drive, grapple 30 m/s | 900 | 0 | 2 | 63 |
+| campus east–west, grapple 30 m/s | 2700 | 0 | 52 | 189 |
+
+- A **hole** is a chunk in the unfogged view that is not loaded. There were never any.
+- **Late lod 1** means a near chunk still drawn with its far stand-in while its detail streams in. It happens only at grapple speed.
+- In PPSSPP, finishing one chunk read (parse plus the 8-byte conversion) costs ~16 ms of emulated CPU in that frame. That fits the 33 ms frame at current render cost.
+
+## What changed and what helped
+
+| change | result | kept |
+|---|---|---|
+| **32 m cells**: triangles bucketed by centroid into 4×4 cells per chunk at load, each with its own bbox; frustum and distance culling per cell | about 2× fewer triangles than chunk-level culling. Cull CPU 0.2 ms | yes |
+| **LOD**: per-chunk near/far choice by 3D distance to the bbox, with hysteresis (near below `near_dist`, far again above `near_dist + max(8 m, 12%)`); inside a cell the layout is `[lod1][lod0][lod2]`, so either view is **one draw per cell** | another 25–40% on top of cells; the Hoover top view drops the most (far views) | yes |
+| **lod 1 residency**: dropped at load for chunks beyond near + 50 m, stripped when moving away, re-read ("upgrade") when coming back | chunk RAM 4.1 → 1.4 MB at the Quad | yes |
+| **16-bit vertices on PSP**: `GU_COLOR_5650 \| GU_VERTEX_16BIT`, 8 B instead of 16 B, decoded by a per-chunk model matrix T(o)·S(s); desktop keeps floats (`PN_MESH16=1` checks the encoding on desktop) | halves chunk memory (desktop 4.3 MB vs PSP 2.2 MB, same scene) and GE vertex fetch. Precision ~2 mm, colour within 5/255. No visible change in PPSSPP frames | yes |
+| **CPU clip only where needed**: a cell is clipped only if it reaches within 1 m of the near plane, or is closer than `E/4 + 1 m` (E = the cell's largest triangle extent) and crosses a side plane | clip CPU 6.0 → 1–3 ms emulated (2,985 → ~1,000–1,800 triangles tested). Everything else is drawn untouched from the cache, with no copies | yes |
+| **front-to-back**: chunks sorted by distance, cells sorted inside each chunk | free on the CPU. The early-Z benefit only shows on real hardware (fill rate) | yes |
+| **async streaming**: `sceIoReadAsync` into one staging buffer sized to the largest entry; one read in flight; one chunk finished per frame; nearest-first, upgrades after missing chunks | no read stalls the frame (a 130 KB chunk is about 60 ms of Memory Stick time) | yes |
+| **no per-frame malloc** in the render path: static draw-item, cull and clip arrays; blobs reuse the staging buffer | | yes |
+| **map**: road quads cached per half-zoom bucket, at most 3 rebuilds per frame (other tiles keep the previous bucket's quads for a frame or two); profiled | zero rebuilds while panning; no zoom hitch | yes |
+| **per-chunk GU call lists** | not done: each visible cell is already one `sceGuDrawArray` from cached memory. Chunk geometry costs about 80–115 draws, 24–64 KB of list per frame, and a call list cannot skip culled cells | no (measured unnecessary) |
+
+The display list stays at 1.5 MB. The measured peak is 63 KB in campus and 134 KB on the map. Every draw now checks the real list usage (`sceGuCheckList`) and is dropped rather than overrunning the list. It could shrink to 512 KB if RAM is ever short.
+
+## Adaptive quality (`src/world3d/lod.c`, `wrender.c`)
+
+- **Input:** the measured **busy time** of each frame, i.e. frame wall time minus vblank wait. That includes the CPU and the `sceGuSync` GPU wait, so on real hardware it reacts to the GE, not to an estimate.
+- **Budget:** 33.3 ms (30 fps).
+- **Shrink:**
+  - Trigger: busy > 95% of the budget for **6 consecutive frames**.
+  - First `near_m ×= 0.8` down to its floor of **40 m**, then `far_m ×= 0.88` down to its floor of **160 m**.
+  - A 20-frame cooldown follows each step, so the effect shows up before the next judgement.
+- **Grow:**
+  - Trigger: busy < 60% of the budget for **90 consecutive frames** (3 s at 30 fps).
+  - First `far_m += 15`, then `near_m += 8`, up to the configured values.
+  - Frames between 60% and 95% of the budget change nothing. That band plus the long window is the recovery hysteresis.
+- **Ignored frames:** the first 30 frames after entering a zone (the bulk load), and isolated spikes such as one stream load. Unit tests cover this.
+- **Fog** scales with `far_m` (`fog_end = far_m − 20`, `fog_start` proportional), so the load edge always sits in full fog. Chunks load to `far_m + 16 m`.
+- **Config** (`config.ini`):
+
+  ```
+  [gfx]
+  near_dist = 90     ; m, lod 1 detail inside this
+  far_dist = 0       ; m, 0 = zone fog_end + 20 (240 for Stanford)
+  adaptive = 1
+  [debug]
+  perf = 1           ; profiler overlay on at start
+  ```
+
+**View distance:** the bench shows the cost of a farther view at near 60 m.
+- 300 m costs +2.5–5 ms of GE time per view compared with 240 m.
+- 360 m costs +7–12 ms (Quad front reaches 45.6 ms).
+
+The default therefore stays at the zone's fog end + 20 m. Real hardware with headroom can set `far_dist = 300`, and the adaptive controller pulls it back if needed.
+
+## Tests
+
+`make -f Makefile.desktop test` (in `tests/test_lod.c`) covers:
+- LOD choice and hysteresis: boundary jitter flips once
+- the adaptive controller: shrink order, spike rejection, floors, dead band, slow recovery
+- the S16/565 codec, round trip and matrix
+- the chunk cache on a synthetic pack with lod 0/1/2:
+  - near and far view counts and memory
+  - cell bboxes and lod order
+  - collider copies
+  - strip and upgrade through the async path
+  - unload and byte accounting
+- robustness:
+  - 40 corrupt chunks (no hang)
+  - a 4 GB index entry (rejected)
+  - collider rings staying valid for the rest of the frame after their chunk is evicted
+
+## Verification frames (PPSSPP, software renderer, real EBOOT, LOD data)
+
+`docs/perf/` holds:
+- `quad_before.png` / `quad_after.png`: the same spot, before and after
+- `quad_walk.png`
+- `palm_bike_start.png`, `palm_bike_10ms.png`, `palm_bike_13ms.png`: Palm Drive at full speed
+- `oval_long_view.png`, `oval_long_view_east.png`: the long view up Palm Drive and across the Oval
+
+There are no missing chunks and no holes between LODs. Far stand-ins fill the distance and the fog hides the load edge.
+
+## Risks only real hardware can settle
+
+- **GE throughput.** Every GE number here assumes 1.5 M vertices/s. At 1 M the worst views (near 90 m) take ~56 ms, and the adaptive controller has to fall to near 40–60 m. At 2 M everything fits at 90 m.
+- **The far ring is dominated by lod 0.** Terrain and ground paint are lod 0, about 1,000 triangles per chunk, drawn at every distance. In the far views that is most of the triangles. A coarse lod 2 terrain/paint (with the detailed version as lod 1) would cut the far cost about in half. That is a pipeline change.
+- **LOD swaps happen at 90–101 m, before fog starts (120 m).** Hysteresis stops flicker, but a building visibly changes from detailed to box at that distance. A screenshot diff while moving cannot separate this from motion.
+- **16-bit positions** (`GU_VERTEX_16BIT` normalised by the model matrix) match PPSSPP's decoder. Precision on hardware, and whether the vertex-fetch saving matters there, are unverified.
+- **`sceIoReadAsync` on a real Memory Stick:** actual throughput, and any interaction with the GPS module's USB traffic.
+- **Guard-band side clip.** The `E/4 + 1 m` rule comes from the ±2048 px limit. The original missing-lawn case was only seen in PPSSPP.
+- **Chunk-finish CPU spike.** Parse plus conversion costs ~16 ms of emulated CPU in one frame. If real-hardware frames are near budget, this spreads over two frames.

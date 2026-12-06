@@ -1,0 +1,217 @@
+#!/usr/bin/env python3
+"""Fetch bare-earth terrain (USGS 3DEP, public domain) for a 3D zone bbox.
+
+Two sources, chosen by the zone's `dem_source` in regions.yaml:
+  export  (default)  the 3DEP ImageServer `exportImage` endpoint, which resamples the best available
+                     3DEP DEM (1 m LiDAR-derived over Stanford) to the requested grid. This sends
+                     the zone bbox to the server.
+  tiles              whole 1x1 degree USGS 3DEP 1/3 arc-second (~10 m) GeoTIFF tiles from the
+                     public staged-products bucket (prd-tnm.s3.amazonaws.com), cached in
+                     tools/cache/dem3dep/ and cropped locally. The request only names the 1-degree
+                     tile, so nothing about the exact area of interest leaves the machine (use this
+                     for private places such as a home).
+Output is a float32 GeoTIFF in geographic lon/lat cached at tools/cache/dem_<zone>.tif, plus a
+small JSON sidecar with the grid georeference.
+
+    tools/.venv/bin/python tools/fetch_dem.py [--zone stanford] [--res 2.0] [--force]
+"""
+import argparse
+import json
+import math
+import os
+import sys
+
+import numpy as np
+import requests
+import tifffile
+import yaml
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+CACHE = os.path.join(HERE, "cache")
+URL = "https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer/exportImage"
+UA = {"User-Agent": "psp-nav-pipeline/0.1"}
+PAD_DEG = 0.0018  # fetch beyond the bbox so the whole chunk grid (which overhangs the bbox) has real data
+
+
+def load_zone(zone_id):
+    import osm_common   # merges the private overlay (private/regions.yaml)
+    return osm_common.load_config()["zones"][zone_id]
+
+
+def dem_paths(zone_id):
+    return (os.path.join(CACHE, f"dem_{zone_id}.tif"), os.path.join(CACHE, f"dem_{zone_id}.json"))
+
+
+TILE_URL = "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/13/TIFF/current/{t}/USGS_13_{t}.tif"
+TILE_DIR = os.path.join(CACHE, "dem3dep")
+
+
+def tile_name(lat, lon):
+    """USGS staged-product tile holding (lat, lon): n40w087 covers 39..40 N, 87..86 W."""
+    n = int(math.floor(lat)) + 1
+    w = -int(math.floor(lon))
+    return f"{'n' if n >= 0 else 's'}{abs(n):02d}{'w' if w > 0 else 'e'}{abs(w):03d}"
+
+
+def tiles_for_bbox(bbox):
+    lon0, lat0, lon1, lat1 = bbox
+    out = []
+    for la in range(int(math.floor(lat0)), int(math.floor(lat1)) + 1):
+        for lo in range(int(math.floor(lon0)), int(math.floor(lon1)) + 1):
+            out.append(tile_name(la + 0.5, lo + 0.5))
+    return out
+
+
+def fetch_tile(name, force=False):
+    """Download one whole 1x1 degree 3DEP tile (cached) -> local path."""
+    os.makedirs(TILE_DIR, exist_ok=True)
+    path = os.path.join(TILE_DIR, f"USGS_13_{name}.tif")
+    if os.path.exists(path) and not force:
+        return path
+    url = TILE_URL.format(t=name)
+    print(f"downloading 3DEP tile {name} (~300-470 MB) ...")
+    tmp = path + ".part"
+    with requests.get(url, headers=UA, stream=True, timeout=(20, 900)) as r:
+        r.raise_for_status()
+        with open(tmp, "wb") as f:
+            for chunk in r.iter_content(1 << 22):
+                f.write(chunk)
+    os.replace(tmp, path)
+    return path
+
+
+def _read_tile(path):
+    """-> (array float32, lon_left, lat_top, res_lon, res_lat) of a 3DEP GeoTIFF tile."""
+    with tifffile.TiffFile(path) as t:
+        p = t.pages[0]
+        sx, sy, _ = p.tags["ModelPixelScaleTag"].value
+        tp = p.tags["ModelTiepointTag"].value
+        a = p.asarray()
+        nod = p.tags["GDAL_NODATA"].value if "GDAL_NODATA" in p.tags else None
+    a = a.astype(np.float32)
+    if nod is not None:
+        a[a == float(str(nod).strip().strip(chr(0)))] = np.nan
+    return a, float(tp[3]) - float(tp[0]) * sx, float(tp[4]) + float(tp[1]) * sy, float(sx), float(sy)
+
+
+def fetch_from_tiles(zone_id, bbox, force=False):
+    """Crop (and mosaic, if the bbox straddles a degree line) whole 3DEP 1/3" tiles to bbox."""
+    tif, meta = dem_paths(zone_id)
+    lon0, lat0, lon1, lat1 = bbox
+    names = tiles_for_bbox(bbox)
+    res = None
+    parts = []
+    for nm in names:
+        a, left, top, sx, sy = _read_tile(fetch_tile(nm, force=False))
+        res = (sx, sy)
+        parts.append((a, left, top))
+    sx, sy = res
+    # output grid aligned to the tile pixel grid, covering bbox
+    ref_left, ref_top = parts[0][1], parts[0][2]
+    c0 = int(math.floor((lon0 - ref_left) / sx)); c1 = int(math.ceil((lon1 - ref_left) / sx))
+    r0 = int(math.floor((ref_top - lat1) / sy)); r1 = int(math.ceil((ref_top - lat0) / sy))
+    out = np.full((r1 - r0, c1 - c0), np.nan, np.float32)
+    for a, left, top in parts:
+        dc = int(round((left - ref_left) / sx)); dr = int(round((ref_top - top) / sy))
+        # rows/cols of this tile inside the output window
+        rr0, rr1 = max(r0, dr), min(r1, dr + a.shape[0])
+        cc0, cc1 = max(c0, dc), min(c1, dc + a.shape[1])
+        if rr1 <= rr0 or cc1 <= cc0:
+            continue
+        sub = a[rr0 - dr:rr1 - dr, cc0 - dc:cc1 - dc]
+        win = out[rr0 - r0:rr1 - r0, cc0 - c0:cc1 - c0]
+        fill = np.isnan(win)
+        win[fill] = sub[fill]
+    if np.isnan(out).all():
+        raise RuntimeError("3DEP tiles have no data over the zone bbox")
+    os.makedirs(CACHE, exist_ok=True)
+    tifffile.imwrite(tif, out)
+    w_, s_ = ref_left + c0 * sx, ref_top - r1 * sy
+    e_, n_ = ref_left + c1 * sx, ref_top - r0 * sy
+    with open(meta, "w") as f:
+        json.dump({"bbox": [w_, s_, e_, n_], "width": int(out.shape[1]), "height": int(out.shape[0]),
+                   "res_m": round(sy * 110574, 2), "tiles": names,
+                   "source": "USGS 3DEP 1/3 arc-second DEM (staged 1x1 degree tiles, cropped locally)"}, f, indent=1)
+    print(f"  -> {tif} {out.shape[1]}x{out.shape[0]} px from {names}, elev {np.nanmin(out):.1f}..{np.nanmax(out):.1f} m")
+    return tif, meta
+
+
+def fetch(zone_id, res_m=2.0, force=False):
+    tif, meta = dem_paths(zone_id)
+    if os.path.exists(tif) and os.path.exists(meta) and not force:
+        return tif, meta
+    z = load_zone(zone_id)
+    if z.get("dem_source", "export") == "tiles":
+        lon0, lat0, lon1, lat1 = z["bbox"]
+        pad = PAD_DEG * 3
+        return fetch_from_tiles(zone_id, (lon0 - pad, lat0 - pad, lon1 + pad, lat1 + pad), force)
+    lon0, lat0, lon1, lat1 = z["bbox"]
+    lon0 -= PAD_DEG; lat0 -= PAD_DEG; lon1 += PAD_DEG; lat1 += PAD_DEG
+    latc = 0.5 * (lat0 + lat1)
+    w = int(math.ceil((lon1 - lon0) * 111320 * math.cos(math.radians(latc)) / res_m))
+    h = int(math.ceil((lat1 - lat0) * 110574 / res_m))
+    params = {
+        "bbox": f"{lon0},{lat0},{lon1},{lat1}", "bboxSR": 4326, "imageSR": 4326,
+        "size": f"{w},{h}", "format": "tiff", "pixelType": "F32",
+        "noDataInterpretation": "esriNoDataMatchAny", "interpolation": "RSP_BilinearInterpolation",
+        "f": "image",
+    }
+    print(f"fetching 3DEP DEM {w}x{h} px (~{res_m} m) for {zone_id} ...")
+    r = requests.get(URL, params=params, headers=UA, timeout=300)
+    r.raise_for_status()
+    if not r.content.startswith((b"II", b"MM")):
+        raise RuntimeError("3DEP did not return a TIFF: " + r.content[:300].decode("utf-8", "replace"))
+    os.makedirs(CACHE, exist_ok=True)
+    with open(tif, "wb") as f:
+        f.write(r.content)
+    arr = tifffile.imread(tif).astype(np.float32)
+    if arr.shape != (h, w):
+        raise RuntimeError(f"unexpected DEM shape {arr.shape}, wanted {(h, w)}")
+    with open(meta, "w") as f:
+        json.dump({"bbox": [lon0, lat0, lon1, lat1], "width": w, "height": h, "res_m": res_m,
+                   "source": "USGS 3DEP Bare Earth DEM (exportImage)", "url": URL}, f, indent=1)
+    print(f"  -> {tif}  elev {np.nanmin(arr):.1f}..{np.nanmax(arr):.1f} m")
+    return tif, meta
+
+
+class Dem:
+    """Bilinear sampler over the cached 4326 grid. Row 0 is the north edge; pixel centres."""
+
+    def __init__(self, zone_id):
+        tif, meta = dem_paths(zone_id)
+        if not os.path.exists(tif):
+            fetch(zone_id)
+        self.a = tifffile.imread(tif).astype(np.float64)
+        m = json.load(open(meta))
+        self.lon0, self.lat0, self.lon1, self.lat1 = m["bbox"]
+        self.h, self.w = self.a.shape
+        bad = ~np.isfinite(self.a) | (self.a < -100) | (self.a > 9000)
+        if bad.any():
+            self.a[bad] = np.nanmedian(self.a[~bad])
+
+    def sample(self, lat, lon):
+        lat = np.asarray(lat, dtype=np.float64)
+        lon = np.asarray(lon, dtype=np.float64)
+        fx = (lon - self.lon0) / (self.lon1 - self.lon0) * self.w - 0.5
+        fy = (self.lat1 - lat) / (self.lat1 - self.lat0) * self.h - 0.5
+        fx = np.clip(fx, 0, self.w - 1.000001)
+        fy = np.clip(fy, 0, self.h - 1.000001)
+        ix = np.floor(fx).astype(int); iy = np.floor(fy).astype(int)
+        tx = fx - ix; ty = fy - iy
+        a = self.a
+        return ((a[iy, ix] * (1 - tx) + a[iy, ix + 1] * tx) * (1 - ty)
+                + (a[iy + 1, ix] * (1 - tx) + a[iy + 1, ix + 1] * tx) * ty)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--zone", default="stanford")
+    ap.add_argument("--res", type=float, default=2.0, help="target pixel size in metres")
+    ap.add_argument("--force", action="store_true")
+    a = ap.parse_args()
+    fetch(a.zone, a.res, a.force)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

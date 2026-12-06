@@ -1,0 +1,201 @@
+#ifndef PN_AUDIO_OUT_H
+#define PN_AUDIO_OUT_H
+
+#include "sfx.h"
+
+/* Call from the game thread. SFX_RATE is the only supported rate.
+ * Start returns 0 on success or a negative value if audio is unavailable. */
+int audio_out_start(int rate);
+void audio_out_stop(void);
+void audio_out_set_volume(float volume); /* 0..1, initially 1 */
+
+/* One producer (the game thread). A returned handle identifies a queued
+ * play, which may still be dropped if all synth voices are busy. A zero
+ * handle means the request was not queued. Expired handles are ignored.
+ * A full queue drops the newest command, including updates and stops. */
+SfxHandle snd_play(SfxId id, float vol, float pan, float param);
+void snd_loop_param(SfxHandle handle, float param);
+void snd_stop(SfxHandle handle);
+
+/* Diagnostic counters, reset at start. May be read during playback. */
+typedef struct {
+    uint32_t rendered_blocks;
+    uint32_t started_effects;
+    uint32_t dropped_commands;
+} AudioOutStats;
+
+AudioOutStats audio_out_stats(void);
+
+#ifdef PN_AUDIO_OUT_IMPLEMENTATION
+/* Shared by the two backend translation units. Link one backend per build.
+ * GCC/Clang word loads and stores inline on desktop and Allegrex. No
+ * read-modify-write atomics are needed, even for the diagnostic counters. */
+#include <string.h>
+
+enum { AUDIO_FRAMES = 1024, AUDIO_CHANNELS = 2, AUDIO_GAIN_ONE = 32768 };
+enum { AUDIO_QUEUE_CAPACITY = 128, AUDIO_QUEUE_MASK = AUDIO_QUEUE_CAPACITY - 1 };
+
+typedef enum { AUDIO_PLAY, AUDIO_PARAM, AUDIO_STOP } AudioCommandType;
+typedef struct {
+    AudioCommandType type;
+    SfxHandle handle;
+    SfxId id;
+    float vol, pan, param;
+} AudioCommand;
+
+typedef struct {
+    SfxHandle queued, synth;
+    int frames_left; /* zero is a free slot, -1 is a loop */
+} AudioVoice;
+
+/* Keep in sync with sfx.c's duration_ms and RELEASE. The synth has no
+ * voice-liveness query, so mirror its lifetimes in rendered frames. */
+static const int audio_duration_ms[SFX_COUNT] = {
+    [SFX_BIKE_BELL] = 680,
+    [SFX_FOOTSTEP] = 185,
+    [SFX_GRAPPLE_FIRE] = 320,
+    [SFX_LANDING] = 310,
+    [SFX_TP_WARP] = 850,
+    [SFX_UI_CLICK] = 45,
+    [SFX_UI_CONFIRM] = 190,
+    [SFX_UI_BACK] = 145,
+    [SFX_MAP_PIN] = 270,
+    [SFX_AIRPORT_CHIME] = 1250
+};
+enum { AUDIO_RELEASE_FRAMES = 512 };
+
+static AudioCommand audio_commands[AUDIO_QUEUE_CAPACITY];
+static AudioVoice audio_voices[SFX_MAX_VOICES];
+static uint32_t audio_read, audio_write, audio_active;
+static uint32_t audio_gain = AUDIO_GAIN_ONE;
+static AudioOutStats audio_stats;
+static SfxHandle audio_next_handle; /* game thread only, persists across restarts */
+
+static int audio_prepare(int rate)
+{
+    if (sfx_init(rate) < 0) return -1;
+    audio_read = audio_write = 0;
+    memset(audio_voices, 0, sizeof audio_voices);
+    __atomic_store_n(&audio_stats.rendered_blocks, 0, __ATOMIC_RELAXED);
+    __atomic_store_n(&audio_stats.started_effects, 0, __ATOMIC_RELAXED);
+    __atomic_store_n(&audio_stats.dropped_commands, 0, __ATOMIC_RELAXED);
+    return 0;
+}
+
+static int audio_enqueue(AudioCommand command)
+{
+    if (!__atomic_load_n(&audio_active, __ATOMIC_ACQUIRE)) return 0;
+    uint32_t write = __atomic_load_n(&audio_write, __ATOMIC_RELAXED);
+    uint32_t read = __atomic_load_n(&audio_read, __ATOMIC_ACQUIRE);
+    if (write - read == AUDIO_QUEUE_CAPACITY) {
+        uint32_t drops = __atomic_load_n(&audio_stats.dropped_commands, __ATOMIC_RELAXED);
+        __atomic_store_n(&audio_stats.dropped_commands, drops + 1, __ATOMIC_RELAXED);
+        return 0;
+    }
+    audio_commands[write & AUDIO_QUEUE_MASK] = command;
+    __atomic_store_n(&audio_write, write + 1, __ATOMIC_RELEASE);
+    return 1;
+}
+
+SfxHandle snd_play(SfxId id, float vol, float pan, float param)
+{
+    if ((unsigned)id >= SFX_COUNT) return SFX_INVALID_HANDLE;
+    SfxHandle handle = audio_next_handle + 1;
+    if (handle == SFX_INVALID_HANDLE) ++handle;
+    AudioCommand command = { AUDIO_PLAY, handle, id, vol, pan, param };
+    if (!audio_enqueue(command)) return SFX_INVALID_HANDLE;
+    audio_next_handle = handle;
+    return handle;
+}
+
+void snd_loop_param(SfxHandle handle, float param)
+{
+    if (handle != SFX_INVALID_HANDLE)
+        audio_enqueue((AudioCommand){ .type = AUDIO_PARAM, .handle = handle, .param = param });
+}
+
+void snd_stop(SfxHandle handle)
+{
+    if (handle != SFX_INVALID_HANDLE)
+        audio_enqueue((AudioCommand){ .type = AUDIO_STOP, .handle = handle });
+}
+
+void audio_out_set_volume(float volume)
+{
+    if (!(volume > 0.0f)) volume = 0.0f;
+    if (volume > 1.0f) volume = 1.0f;
+    uint32_t gain = (uint32_t)(volume * AUDIO_GAIN_ONE);
+    __atomic_store_n(&audio_gain, gain, __ATOMIC_RELAXED);
+}
+
+AudioOutStats audio_out_stats(void)
+{
+    return (AudioOutStats){
+        __atomic_load_n(&audio_stats.rendered_blocks, __ATOMIC_RELAXED),
+        __atomic_load_n(&audio_stats.started_effects, __ATOMIC_RELAXED),
+        __atomic_load_n(&audio_stats.dropped_commands, __ATOMIC_RELAXED)
+    };
+}
+
+static unsigned audio_dispatch(const AudioCommand *command)
+{
+    for (int i = 0; i < SFX_MAX_VOICES; ++i) {
+        AudioVoice *voice = &audio_voices[i];
+        if (command->type == AUDIO_PLAY) {
+            if (voice->frames_left) continue;
+            SfxHandle synth = sfx_play(command->id, command->vol, command->pan, command->param);
+            if (synth == SFX_INVALID_HANDLE) return 0;
+            int ms = audio_duration_ms[command->id];
+            *voice = (AudioVoice){ command->handle, synth, ms ? ms * SFX_RATE / 1000 : -1 };
+            return 1;
+        }
+        if (!voice->frames_left || voice->queued != command->handle) continue;
+        if (command->type == AUDIO_PARAM) {
+            sfx_set_loop_param(voice->synth, command->param);
+        } else {
+            sfx_stop(voice->synth);
+            if (voice->frames_left < 0 || voice->frames_left > AUDIO_RELEASE_FRAMES)
+                voice->frames_left = AUDIO_RELEASE_FRAMES;
+        }
+        break;
+    }
+    return 0;
+}
+
+static void audio_render(int16_t *out, int frames, int muted)
+{
+    uint32_t read = __atomic_load_n(&audio_read, __ATOMIC_RELAXED);
+    /* Take a snapshot so ongoing enqueues cannot prolong a render block. */
+    uint32_t write = __atomic_load_n(&audio_write, __ATOMIC_ACQUIRE);
+    uint32_t started = 0;
+    while (read != write) {
+        started += audio_dispatch(&audio_commands[read & AUDIO_QUEUE_MASK]);
+        ++read;
+    }
+    __atomic_store_n(&audio_read, read, __ATOMIC_RELEASE);
+
+    sfx_render(out, frames, AUDIO_CHANNELS);
+    for (int i = 0; i < SFX_MAX_VOICES; ++i) {
+        int left = audio_voices[i].frames_left;
+        if (left > 0) audio_voices[i].frames_left = left > frames ? left - frames : 0;
+    }
+
+    int32_t gain = (int32_t)__atomic_load_n(&audio_gain, __ATOMIC_RELAXED);
+    size_t samples = (size_t)frames * AUDIO_CHANNELS;
+    if (muted || gain == 0) {
+        memset(out, 0, samples * sizeof *out);
+    } else if (gain != AUDIO_GAIN_ONE) {
+        for (size_t i = 0; i < samples; ++i)
+            out[i] = (int16_t)((int32_t)out[i] * gain / AUDIO_GAIN_ONE);
+    }
+
+    if (started) {
+        uint32_t total = __atomic_load_n(&audio_stats.started_effects, __ATOMIC_RELAXED);
+        __atomic_store_n(&audio_stats.started_effects, total + started, __ATOMIC_RELAXED);
+    }
+    uint32_t blocks = __atomic_load_n(&audio_stats.rendered_blocks, __ATOMIC_RELAXED);
+    __atomic_store_n(&audio_stats.rendered_blocks, blocks + 1, __ATOMIC_RELAXED);
+}
+#endif
+
+#endif

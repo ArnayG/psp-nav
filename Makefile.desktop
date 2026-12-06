@@ -1,0 +1,61 @@
+# Desktop build (macOS/Linux): SDL2 + legacy OpenGL.  make -f Makefile.desktop [test]
+CC      ?= cc
+BUILD   := build
+TARGET  := $(BUILD)/pspnav-desktop
+UNAME   := $(shell uname -s)
+
+COMMON_SRC := $(wildcard src/*.c src/core/*.c src/data/*.c src/gps/*.c src/ui/*.c src/map2d/*.c src/world3d/*.c src/travel/*.c)
+COMMON_SRC := $(filter-out src/gps/gps_usb_psp.c,$(COMMON_SRC))
+SRC     := $(COMMON_SRC) $(wildcard src/platform/desktop/*.c)
+OBJ     := $(patsubst src/%.c,$(BUILD)/obj/%.o,$(SRC))
+
+CFLAGS  ?= -O2 -g
+CFLAGS  += -std=c99 -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers \
+           -D_POSIX_C_SOURCE=200809L -DGL_SILENCE_DEPRECATION $(shell sdl2-config --cflags)
+LDLIBS  := $(shell sdl2-config --libs) -lm
+ifeq ($(UNAME),Darwin)
+LDLIBS  += -framework OpenGL
+else
+LDLIBS  += -lGL
+endif
+
+all: $(TARGET)
+
+$(TARGET): $(OBJ)
+	$(CC) $(CFLAGS) -o $@ $^ $(LDLIBS)
+
+$(BUILD)/obj/%.o: src/%.c
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -MMD -MP -c $< -o $@
+
+-include $(OBJ:.o=.d)
+
+# ---- unit tests: geo / pak / tile / chunk / heightfield / json parsing / free-roam physics ----
+TEST_SRC := tests/test_main.c tests/test_phys.c tests/test_travel.c src/travel/tmath.c src/gps/gps_sim.c src/core/config.c src/core/geo.c src/core/json.c src/core/smooth.c src/data/pak.c \
+            src/world3d/phys.c src/world3d/chunks.c tests/plat_stub.c
+TEST_SRC += tests/test_lod.c src/core/prof.c src/world3d/lod.c src/world3d/mesh.c   # render path (LOD, codec, cache)
+TEST_SRC += tests/test_overlay.c src/app.c src/ui/dest.c src/gps/gps.c src/gps/gps_usb_stub.c   # private overlay, categories
+$(BUILD)/test_pspnav: $(TEST_SRC) $(wildcard src/*/*.h tests/*.h)
+	@mkdir -p $(BUILD)
+	$(CC) -std=c99 -O1 -g -Wall -Wextra -Wno-unused-parameter -D_POSIX_C_SOURCE=200809L -o $@ $(TEST_SRC) -lm
+
+test: $(BUILD)/test_pspnav
+	tools/.venv/bin/python tools/make_testdata.py --out $(BUILD)/testdata >/dev/null
+	rm -rf $(BUILD)/testdata_public && cp -R $(BUILD)/testdata $(BUILD)/testdata_public && rm -rf $(BUILD)/testdata_public/private
+	$(BUILD)/test_pspnav $(BUILD)/testdata data
+
+clean:
+	rm -rf $(BUILD)
+
+.PHONY: all test clean
+
+# ---- render-path bench: old vs new triangles, GE estimate, memory, streaming at speed ----
+BENCH_SRC := tests/bench_render.c src/world3d/wrender.c src/world3d/chunks.c src/world3d/lod.c src/world3d/mesh.c \
+             src/core/mat.c src/core/prof.c src/data/pak.c
+$(BUILD)/bench_render: $(BENCH_SRC) $(wildcard src/*/*.h)
+	@mkdir -p $(BUILD)
+	$(CC) -std=c99 -O2 -g -Wall -Wextra -Wno-unused-parameter -D_POSIX_C_SOURCE=200809L -o $@ $(BENCH_SRC) -lm
+bench: $(BUILD)/bench_render
+	$(BUILD)/bench_render data/zones/stanford
+
+.PHONY: bench

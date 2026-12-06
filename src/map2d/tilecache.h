@@ -1,0 +1,54 @@
+/* Vector tile cache: pak blobs -> GPU-ready meshes in tile units (0..4096), LRU with a memory budget. */
+#ifndef PN_TILECACHE_H
+#define PN_TILECACHE_H
+#include "../data/pak.h"
+
+typedef struct {
+    float x, y;          /* tile units */
+    float min_zoom;      /* only shown at view zoom >= this */
+    int16_t prio;        /* lower = more important */
+    uint8_t kind;        /* layer kind of origin (place / road / waterway) */
+    char name[40];
+} TileLabel;
+
+typedef struct TileMesh {
+    int region, z, x, y;
+    int in_use;
+    void *blob; uint32_t blob_size;   /* kept for rebuilding line meshes at other zoom buckets */
+    Vertex *fill; int nfill;          /* area triangles (water, landuse, buildings), draw order */
+    int nfill_nobuild;                /* vertex count before the building layer starts */
+    Vertex *lines; int nlines; int lines_bucket;  /* road/waterway quads for zoom bucket (x2) */
+    TileLabel *labels; int nlabels;
+    size_t bytes;
+    int last_used;
+} TileMesh;
+
+#define TILECACHE_MAX 160
+typedef struct {
+    TileMesh t[TILECACHE_MAX];
+    size_t bytes, budget;
+    int frame;
+    int loads_this_frame, load_budget;
+    int rebuilds_this_frame;          /* road-quad rebuilds for a new zoom bucket, capped per frame */
+    int stat_loads, stat_evictions;
+} TileCache;
+
+void tc_init(TileCache *c, size_t budget_bytes, int loads_per_frame);
+void tc_clear(TileCache *c);
+void tc_begin_frame(TileCache *c);
+/* Get (and possibly load) a tile. Returns NULL if absent from the pack or over the per-frame load budget.
+ * *absent is set to 1 when the pack has no such tile. */
+TileMesh *tc_get(TileCache *c, Pak *pak, int region, int z, int x, int y, int *absent);
+/* Peek without loading. */
+TileMesh *tc_peek(TileCache *c, int region, int z, int x, int y);
+/* Make sure the line mesh matches zoom bucket (view zoom * 2, rounded). A tile that already has quads
+ * for another bucket keeps them (drawn slightly too thin/thick) once TC_REBUILDS_PER_FRAME rebuilds
+ * happened this frame, so crossing a bucket spreads the work over a few frames instead of one hitch.
+ * Panning never rebuilds anything. */
+#define TC_REBUILDS_PER_FRAME 3
+void tc_build_lines(TileCache *c, TileMesh *m, int bucket);
+
+/* Exposed for tests: style */
+float road_width_px(int cls, float zoom);
+int   road_visible(int cls, float zoom);
+#endif

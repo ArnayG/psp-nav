@@ -1,0 +1,80 @@
+/* Free-roam player physics: walk, bike and grapple, at a fixed timestep.
+ *
+ * Pure C with no platform calls, so the desktop unit tests run it directly. The world is described by
+ * a PEnv: a ground-height callback (heightfield) and the building collider rings near the player.
+ * A ring is a wall below its roof height (`top`) and a floor at `top` (roofs you can stand on);
+ * rings with unknown height (has_top = 0) are walls of unlimited height.
+ *
+ * Coordinates: zone metres, +x east, +z south, y up; yaw 0 = north (-z), clockwise (compass). */
+#ifndef PN_PHYS_H
+#define PN_PHYS_H
+
+#define PHYS_DT (1.0f / 60.0f)
+#define PHYS_RADIUS 0.6f      /* player collision radius (> camera near plane) */
+#define PHYS_STEP 0.35f       /* step-up height: kerbs, and walking onto a roof that is level with you */
+
+typedef struct {
+    const float *xz;          /* closed ring, interleaved x,z */
+    int n;
+    int has_top;
+    float top;                /* roof height (same reference as y) when has_top */
+    float x0, z0, x1, z1;     /* bounding box */
+} PRing;
+
+typedef struct {
+    float (*ground)(void *u, float x, float z);
+    void *u;
+    const PRing *const *rings;   /* rings near the player (gathered by the caller) */
+    int nrings;
+} PEnv;
+
+enum { GEAR_WALK, GEAR_BIKE, GEAR_GRAPPLE, GEAR_COUNT };
+
+typedef struct {
+    float walk_speed, sprint_speed;
+    float bike_speed, bike_sprint, bike_accel, bike_brake;
+    float gravity, jump_speed;
+    float grapple_range, reel_speed, swing_force, zip_speed, air_control;
+} Tunables;
+
+typedef struct {
+    float ax, ay;             /* stick, -1..1, +y = down (toward the player) */
+    float cam_yaw;            /* stick directions are relative to this */
+    int jump;                 /* CROSS pressed this step */
+    int fire, fire_held;      /* R pressed this step / R held */
+    int sprint;               /* R held (walk/bike) */
+    int reel;                 /* L held (grapple) */
+    int have_target;          /* grapple anchor available */
+    float target[3];
+} PInput;
+
+typedef struct {
+    float pos[3], vel[3];     /* feet position, velocity m/s */
+    float yaw;                /* facing, degrees */
+    int gear;
+    int on_ground;            /* standing on terrain or a roof */
+    int on_roof;              /* standing on a roof */
+    float floor_y;            /* floor height under the player at the last step */
+    /* bike */
+    float bike_v;             /* signed speed along yaw */
+    float lean;               /* degrees, + = leaning right */
+    /* grapple */
+    int attached, zipping;
+    float anchor[3], rope_len, rope_target, reel_rate, zip_time;   /* auto-reel to rope_target at reel_rate */
+    int wall_hit;             /* touched a wall during the last step */
+} Player;
+
+void phys_defaults(Tunables *t);
+void phys_reset(Player *p, float x, float y, float z, float yaw);
+void phys_set_gear(Player *p, int gear);
+void phys_step(Player *p, const PInput *in, const Tunables *t, const PEnv *e, float dt);
+
+/* Helpers (also used by the camera and the unit tests). */
+int   phys_in_ring(const PRing *r, float x, float z);
+/* Highest floor at (x,z) reachable from height y (terrain, or a roof whose top <= y + PHYS_STEP). */
+float phys_floor(const PEnv *e, float x, float z, float y, int *on_roof);
+/* 1 if the point is inside a building volume (inside a ring and below its roof). */
+int   phys_solid(const PEnv *e, float x, float y, float z);
+/* Push a circle at (x,z) (feet height y) out of walls. Returns 1 if moved; (nx,nz) = push direction. */
+int   phys_collide(const PEnv *e, float *x, float *z, float y, float radius, float *nx, float *nz);
+#endif

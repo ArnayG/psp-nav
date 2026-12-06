@@ -1,0 +1,308 @@
+/* LOD / render-path tests: LOD choice with hysteresis, the adaptive quality controller, the compact
+ * vertex codec, and the chunk cache's cell/LOD layout, lod 1 residency (drop, strip, upgrade) on a
+ * synthetic pack with lod 0/1/2 submeshes. */
+#include "../src/world3d/lod.h"
+#include "../src/world3d/mesh.h"
+#include "../src/world3d/chunks.h"
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+extern int g_tfail, g_tpass;
+#define TCHECK(c, ...) do { if (c) g_tpass++; else { g_tfail++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
+
+static void test_lod_choose(void) {
+    float nd = 90, h = lod_hysteresis(nd);
+    int s = 0, flips = 0, i;
+    TCHECK(h >= 8 && h < 20, "hysteresis %f", h);
+    TCHECK(lod_choose(0, 89.9f, nd) == 1, "far -> near inside near_dist");
+    TCHECK(lod_choose(0, 90.5f, nd) == 0, "stays far just outside");
+    TCHECK(lod_choose(1, 90.5f, nd) == 1, "near stays near inside the hysteresis band");
+    TCHECK(lod_choose(1, nd + h + 0.1f, nd) == 0, "near -> far beyond the band");
+    /* a camera jittering +-3 m around the boundary must not flip every frame */
+    for (i = 0; i < 200; i++) {
+        float d = nd + ((i & 1) ? 3.0f : -3.0f);
+        int n = lod_choose(s, d, nd);
+        flips += n != s;
+        s = n;
+    }
+    TCHECK(flips == 1, "jitter at the boundary flips once (got %d)", flips);
+    {
+        float p[3] = {0, 0, 0}, bmin[3] = {3, -1, 4}, bmax[3] = {10, 1, 10};
+        TCHECK(fabsf(lod_box_dist(p, bmin, bmax) - 5.0f) < 1e-4f, "box distance");
+        p[0] = 5; p[1] = 50; p[2] = 5;
+        TCHECK(lod_box_dist_xz(p, bmin, bmax) == 0 && fabsf(lod_box_dist(p, bmin, bmax) - 49) < 1e-4f, "box distance above");
+    }
+}
+
+static void test_adapt(void) {
+    Adapt a;
+    int i, r, shrunk = 0;
+    adapt_init(&a, 90, 280, 33.3f);
+    for (i = 0; i < ADAPT_OVER_FRAMES - 1; i++) TCHECK(adapt_step(&a, 50) == 0, "no change before %d slow frames", ADAPT_OVER_FRAMES);
+    TCHECK(adapt_step(&a, 50) == -1 && a.near_m < 90 && a.far_m == 280, "slow frames shrink near first (%f %f)", a.near_m, a.far_m);
+    /* a single spike (stream load) does not count */
+    adapt_init(&a, 90, 280, 33.3f);
+    for (i = 0; i < 200; i++) TCHECK(adapt_step(&a, (i % 5) == 0 ? 60 : 20) == 0, "isolated spikes ignored");
+    /* sustained overload walks down to the floors and stops */
+    adapt_init(&a, 90, 280, 33.3f);
+    for (i = 0; i < 2000; i++) shrunk += adapt_step(&a, 80) == -1;
+    TCHECK(a.near_m == a.near_min && a.far_m == a.far_min, "floors reached (%f %f)", a.near_m, a.far_m);
+    TCHECK(a.near_min >= 40 && a.far_min >= 160, "floors keep it playable");
+    TCHECK(shrunk >= 3, "several shrink steps (%d)", shrunk);
+    /* in-budget (but not well under) frames neither shrink nor grow */
+    for (i = 0; i < 1000; i++) TCHECK(adapt_step(&a, 25) == 0, "no change in the dead band");
+    /* recovery is slow: needs ADAPT_UNDER_FRAMES frames well under budget per step, far first */
+    for (i = 0, r = 0; i < ADAPT_UNDER_FRAMES - 1; i++) r |= adapt_step(&a, 10);
+    TCHECK(r == 0, "no growth before %d fast frames", ADAPT_UNDER_FRAMES);
+    TCHECK(adapt_step(&a, 10) == 1 && a.far_m > a.far_min && a.near_m == a.near_min, "grows far first");
+    for (i = 0; i < 20000; i++) adapt_step(&a, 10);
+    TCHECK(a.near_m == 90 && a.far_m == 280, "fully recovered (%f %f)", a.near_m, a.far_m);
+}
+
+static void test_mesh_codec(void) {
+    Vertex v[4] = {{0xff102030u, -64.0f, -3.5f, 12.25f}, {0xffffffffu, 63.9f, 87.0f, -50.0f},
+                   {0xff000000u, 0.0f, 0.0f, 0.0f}, {0xff7f80c0u, 10.123f, 20.456f, 30.789f}};
+    float bmin[3] = {-64, -3.5f, -50}, bmax[3] = {63.9f, 87, 31.0f}, o[3], s[3];
+    MeshV16 q[4];
+    Vertex d[4];
+    int i, k, ok = 1, cok = 1;
+    TCHECK(mesh_vsize(MESH_S16) == 8 && mesh_vsize(MESH_F32) == 16, "vertex sizes");
+    mesh_frame(bmin, bmax, o, s);
+    mesh_encode(MESH_S16, q, v, 4, o, s);
+    mesh_decode(MESH_S16, d, q, 4, o, s);
+    for (i = 0; i < 4; i++) {
+        for (k = 0; k < 3; k++) if (fabsf((&d[i].x)[k] - (&v[i].x)[k]) > 0.004f) ok = 0;
+        for (k = 0; k < 24; k += 8) {
+            int a = (v[i].abgr >> k) & 0xff, b = (d[i].abgr >> k) & 0xff;
+            if (abs(a - b) > 5) cok = 0;
+        }
+    }
+    TCHECK(ok, "s16 positions within 4 mm over a 128 m chunk");
+    TCHECK(cok, "565 colours within 5/255");
+    {   /* the model matrix maps q/32768 to the same position */
+        float m[16], x = q[1].x / 32768.0f, y = q[1].y / 32768.0f, z = q[1].z / 32768.0f;
+        mesh_matrix(m, o, s);
+        TCHECK(fabsf(m[0] * x + m[12] - d[1].x) < 1e-3f && fabsf(m[5] * y + m[13] - d[1].y) < 1e-3f &&
+               fabsf(m[10] * z + m[14] - d[1].z) < 1e-3f, "mesh_matrix matches mesh_decode");
+    }
+}
+
+/* ---- synthetic pack: 3 chunks in a row along +x, each with lod 0 terrain, lod 1 detail, lod 2 stand-in ---- */
+static void put(FILE *f, const void *p, size_t n) { fwrite(p, 1, n, f); }
+static void quad(Vertex *v, float x0, float z0, float sz, float y, uint32_t c) {
+    Vertex a = {c, x0, y, z0}, b = {c, x0 + sz, y, z0}, cc = {c, x0 + sz, y, z0 + sz}, d = {c, x0, y, z0 + sz};
+    v[0] = a; v[1] = b; v[2] = cc; v[3] = a; v[4] = cc; v[5] = d;
+}
+/* per chunk: lod0 = 16x16 ground quads (8 m), lod1 = 64 small boxes-as-quads, lod2 = 4 big quads */
+#define N0 (16 * 16 * 6)
+#define N1 (64 * 6)
+#define N2 (4 * 6)
+static size_t chunk_blob(uint8_t *out, int cx) {
+    static Vertex v0[N0], v1[N1], v2[N2];
+    ChunkHeader h;
+    SubMesh s;
+    size_t o = 0;
+    int i, j;
+    float ox = cx * 128.0f;
+    for (i = 0; i < 16; i++) for (j = 0; j < 16; j++) quad(&v0[(i * 16 + j) * 6], ox + j * 8, i * 8, 8, 0, 0xff00ff00u);
+    for (i = 0; i < 64; i++) quad(&v1[i * 6], ox + (i % 8) * 16 + 4, (i / 8) * 16 + 4, 2, 3, 0xff0000ffu);
+    for (i = 0; i < 4; i++) quad(&v2[i * 6], ox + (i % 2) * 64 + 8, (i / 2) * 64 + 8, 48, 2, 0xffff0000u);
+    memset(&h, 0, sizeof(h));
+    memcpy(h.magic, "PNCK", 4);
+    h.version = 1; h.submesh_count = 3; h.cx = (int16_t)cx; h.cz = 0; h.collider_count = 1;
+    h.bmin[0] = ox; h.bmin[1] = 0; h.bmin[2] = 0; h.bmax[0] = ox + 128; h.bmax[1] = 3; h.bmax[2] = 128;
+    memcpy(out + o, &h, sizeof(h)); o += sizeof(h);
+    s.kind = 1; s.prim = 3; s.lod = 0; s.vertex_count = N0; memcpy(out + o, &s, 8); o += 8; memcpy(out + o, v0, sizeof(v0)); o += sizeof(v0);
+    s.kind = 7; s.prim = 3; s.lod = 1; s.vertex_count = N1; memcpy(out + o, &s, 8); o += 8; memcpy(out + o, v1, sizeof(v1)); o += sizeof(v1);
+    s.kind = 2; s.prim = 3; s.lod = 2; s.vertex_count = N2; memcpy(out + o, &s, 8); o += 8; memcpy(out + o, v2, sizeof(v2)); o += sizeof(v2);
+    {
+        uint16_t n = 4;
+        int16_t top = 30;
+        float xz[8] = {ox + 10, 10, ox + 20, 10, ox + 20, 20, ox + 10, 20};
+        memcpy(out + o, &n, 2); memcpy(out + o + 2, &top, 2); memcpy(out + o + 4, xz, 32); o += 36;
+    }
+    return o;
+}
+static int write_pak(const char *path) {
+    static uint8_t blob[3][N0 * 16 + N1 * 16 + N2 * 16 + 512];
+    size_t sz[3], off = 16 + 3 * 20;
+    FILE *f = fopen(path, "wb");
+    PakHeader ph;
+    int i;
+    if (!f) return -1;
+    memset(&ph, 0, sizeof(ph));
+    memcpy(ph.magic, "PNPK", 4); ph.version = 1; ph.kind = PAK_KIND_CHUNKS; ph.count = 3;
+    put(f, &ph, sizeof(ph));
+    off = (off + 15) & ~(size_t)15;
+    for (i = 0; i < 3; i++) {
+        PakEntry e;
+        sz[i] = chunk_blob(blob[i], i);
+        e.k0 = (uint32_t)(i + 32768); e.k1 = 32768; e.k2 = 0; e.offset = (uint32_t)off; e.size = (uint32_t)sz[i];
+        put(f, &e, sizeof(e));
+        off = (off + sz[i] + 15) & ~(size_t)15;
+    }
+    for (i = 0; i < 3; i++) {
+        long pos = ftell(f), pad = ((pos + 15) & ~15L) - pos;
+        static const uint8_t zero[16];
+        put(f, zero, (size_t)pad);
+        put(f, blob[i], sz[i]);
+    }
+    fclose(f);
+    return 0;
+}
+
+static uint32_t view_verts(const WChunk *w, int near_view) {
+    uint32_t n = 0;
+    int k;
+    for (k = 0; k < WC_CELLS; k++) n += wc_count(&w->cell[k], near_view);
+    return n;
+}
+
+/* Every kept triangle is inside its cell's bbox, cells tile the chunk, ranges don't overlap. */
+static int check_layout(const WChunk *w) {
+    static Vertex dec[N0 + N1 + N2];
+    uint32_t total = w->vbytes / mesh_vsize(w->fmt), next = 0, i;
+    int k, j;
+    if (total > N0 + N1 + N2) return 0;
+    mesh_decode(w->fmt, dec, w->vbuf, total, w->mo, w->ms);
+    for (k = 0; k < WC_CELLS; k++) {
+        const WCell *c = &w->cell[k];
+        uint32_t n = c->n_near + c->n_always + c->n_far;
+        if (c->start != next) return 0;
+        for (i = c->start; i < c->start + n; i++)
+            for (j = 0; j < 3; j++)
+                if ((&dec[i].x)[j] < c->bmin[j] - 0.01f || (&dec[i].x)[j] > c->bmax[j] + 0.01f) return 0;
+        /* lod order inside the cell: near detail (blue, y 3) first, far stand-ins (red, y 2) last */
+        for (i = c->start; i < c->start + c->n_near; i++) if (fabsf(dec[i].y - 3) > 0.01f) return 0;
+        for (i = c->start + c->n_near + c->n_always; i < c->start + n; i++) if (fabsf(dec[i].y - 2) > 0.01f) return 0;
+        next += n;
+    }
+    return next == total;
+}
+
+static void test_cache_lod(const char *dir, int fmt) {
+    char path[512], err[128];
+    ChunkCache c;
+    int range[4] = {0, 0, 2, 0}, f;
+    WChunk *a, *b;
+    snprintf(path, sizeof(path), "%s/lodtest.pak", dir);
+    if (write_pak(path) != 0) { TCHECK(0, "write %s", path); return; }
+    if (cc_open(&c, path, 128, range, 8u << 20, err, sizeof(err)) != 0) { TCHECK(0, "cc_open: %s", err); return; }
+    c.fmt = fmt;
+    c.near_load = 60;
+    /* standing in chunk 0 near its west edge: chunk 0 near, chunk 1 (>= 118 m away) and 2 far */
+    TCHECK(cc_stream(&c, 10, 64, 400, 10, 1) == 3, "3 chunks loaded");
+    a = cc_get(&c, 0, 0);
+    b = cc_get(&c, 2, 0);
+    TCHECK(a && b && cc_get(&c, 1, 0), "chunks present");
+    if (!a || !b) { cc_close(&c); return; }
+    TCHECK(a->has_near && a->file_near_verts == N1, "near chunk keeps lod 1");
+    TCHECK(!b->has_near && b->file_near_verts == N1, "far chunk drops lod 1 but knows it exists");
+    TCHECK(view_verts(a, 1) == N0 + N1 && view_verts(a, 0) == N0 + N2, "near chunk: near view %u, far view %u",
+           view_verts(a, 1), view_verts(a, 0));
+    TCHECK(view_verts(b, 0) == N0 + N2 && view_verts(b, 1) == N0, "far chunk: far view lod 0+2 (%u)", view_verts(b, 0));
+    TCHECK(a->vbytes == (uint32_t)(N0 + N1 + N2) * mesh_vsize(fmt) && b->vbytes == (uint32_t)(N0 + N2) * mesh_vsize(fmt),
+           "memory: only what is needed is kept (%u / %u bytes)", a->vbytes, b->vbytes);
+    TCHECK(check_layout(a) && check_layout(b), "cell layout and lod order");
+    TCHECK(a->ncols == 1 && a->cols[0].has_top && fabsf(a->cols[0].top - 3.0f) < 1e-4f && a->cols[0].xz[0] == 10,
+           "colliders copied out of the blob");
+    /* walk east to chunk 2: chunk 2 gets an lod 1 upgrade (async path), chunk 0 is stripped */
+    for (f = 2; f < 40; f++) cc_update(&c, 300, 64, 400, f);
+    a = cc_get(&c, 0, 0);
+    b = cc_get(&c, 2, 0);
+    TCHECK(b && b->has_near && view_verts(b, 1) == N0 + N1 && check_layout(b), "upgrade brought lod 1 in");
+    TCHECK(a && !a->has_near && view_verts(a, 0) == N0 + N2 && check_layout(a), "moving away stripped lod 1");
+    TCHECK(c.upgrades >= 1 && c.downgrades >= 1, "upgrade/strip counters (%d %d)", c.upgrades, c.downgrades);
+    {   /* resident byte count matches the slots */
+        uint32_t sum = 0;
+        int i;
+        for (i = 0; i < WC_SLOTS; i++) if (c.slot[i].used) sum += c.slot[i].size;
+        TCHECK(sum == c.bytes, "byte accounting %u vs %u", sum, c.bytes);
+    }
+    /* far away: everything beyond the radius + margin is unloaded */
+    for (f = 40; f < 80; f++) cc_update(&c, 2000, 64, 200, f);
+    TCHECK(c.bytes == 0 && !cc_get(&c, 0, 0), "unloaded when far away (%u bytes left)", c.bytes);
+    cc_close(&c);
+    remove(path);
+}
+
+
+/* ---- robustness (review 2026-12-06 #1, #2, #7): many corrupt chunks, an oversized index entry, and
+ * collider rings that must outlive their chunk until the next cc_update ---- */
+static int write_pak_grid(const char *path, int n, int nbad, int huge) {
+    static uint8_t blob[N0 * 16 + N1 * 16 + N2 * 16 + 512];
+    static uint8_t zero[16];
+    FILE *f = fopen(path, "wb");
+    PakHeader ph;
+    size_t sz, off;
+    int i;
+    if (!f) return -1;
+    memset(&ph, 0, sizeof(ph));
+    memcpy(ph.magic, "PNPK", 4); ph.version = 1; ph.kind = PAK_KIND_CHUNKS; ph.count = (uint32_t)n;
+    put(f, &ph, sizeof(ph));
+    sz = chunk_blob(blob, 0);             /* same geometry for every chunk; keys differ (sorted by k0, k1) */
+    off = (16 + (size_t)n * 20 + 15) & ~(size_t)15;
+    for (i = 0; i < n; i++) {             /* key order: cx major, cz minor */
+        PakEntry e;
+        e.k0 = (uint32_t)(i / 8 + 32768); e.k1 = (uint32_t)(i % 8 + 32768); e.k2 = 0;
+        e.offset = (uint32_t)off; e.size = (uint32_t)sz;
+        if (huge && i == 0) e.size = 0xfffffff0u;   /* corrupt index: would wrap stage_cap + 16 */
+        put(f, &e, sizeof(e));
+        off = (off + sz + 15) & ~(size_t)15;
+    }
+    for (i = 0; i < n; i++) {
+        long pos = ftell(f), pad = ((pos + 15) & ~15L) - pos;
+        put(f, zero, (size_t)pad);
+        if (i < nbad) { blob[0] = 'X'; put(f, blob, sz); blob[0] = 'P'; }   /* bad magic */
+        else put(f, blob, sz);
+    }
+    fclose(f);
+    return 0;
+}
+
+static void test_cache_robust(const char *dir) {
+    char path[512], err[128];
+    ChunkCache c;
+    int range[4] = {0, 0, 7, 7}, r, f, loaded = 0, i;
+    snprintf(path, sizeof(path), "%s/robust.pak", dir);
+    /* 64 chunks around the spawn, the first 40 corrupt: entry must not hang and must load the rest */
+    if (write_pak_grid(path, 64, 40, 0) != 0) { TCHECK(0, "write %s", path); return; }
+    if (cc_open(&c, path, 128, range, 64u << 20, err, sizeof(err)) != 0) { TCHECK(0, "cc_open: %s", err); return; }
+    r = cc_stream(&c, 512, 512, 2000, 96, 1);
+    TCHECK(r == 24 && c.nbad == 40, "40 bad chunks skipped, 24 loaded, no hang (%d loaded, %d bad)", r, c.nbad);
+    for (f = 2; f < 10; f++) cc_update(&c, 512, 512, 2000, f);
+    TCHECK(!c.pending || c.nbad == 40, "async streaming does not retry bad chunks");
+    cc_close(&c);
+    /* an index entry claiming ~4 GB is rejected at open and never sizes or reaches a read */
+    if (write_pak_grid(path, 8, 0, 1) != 0) { TCHECK(0, "write %s", path); return; }
+    if (cc_open(&c, path, 128, range, 64u << 20, err, sizeof(err)) != 0) { TCHECK(0, "cc_open: %s", err); return; }
+    TCHECK(c.nbad == 1 && c.stage_cap < (1u << 20), "oversized entry marked bad (stage %u B)", (unsigned)c.stage_cap);
+    TCHECK(cc_stream(&c, 64, 64, 2000, 96, 1) == 7 && !cc_get(&c, 0, 0), "the other 7 chunks load");
+    /* rings gathered this frame stay valid after their chunk is evicted, until the next cc_update */
+    {
+        WChunk *w = cc_get(&c, 0, 1);
+        const PRing *ring = w && w->ncols ? &w->cols[0] : NULL;
+        float x0 = ring ? ring->xz[0] : 0;
+        TCHECK(ring != NULL, "ring present");
+        cc_update(&c, 50000, 50000, 200, 100);          /* teleport far away: unloads one chunk per call */
+        for (f = 101; f < 120 && cc_get(&c, 0, 1); f++) cc_update(&c, 50000, 50000, 200, f);
+        TCHECK(!cc_get(&c, 0, 1), "chunk evicted");
+        for (i = 0; i < c.ngrave; i++) if (c.grave[i] == (const WCol *)ring) loaded = 1;
+        TCHECK(loaded && ring && ring->xz[0] == x0, "evicted chunk's rings still readable this frame");
+        cc_update(&c, 50000, 50000, 200, 200);
+        TCHECK(c.ngrave <= 1, "released at the next update (%d left)", c.ngrave);
+    }
+    cc_close(&c);
+    remove(path);
+}
+
+void test_lod_all(const char *tmpdir) {
+    test_lod_choose();
+    test_adapt();
+    test_mesh_codec();
+    test_cache_lod(tmpdir, MESH_F32);
+    test_cache_lod(tmpdir, MESH_S16);
+    test_cache_robust(tmpdir);
+}

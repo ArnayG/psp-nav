@@ -1,0 +1,36 @@
+# build outputs
+build/
+*.o
+*.elf
+*.prx
+EBOOT.PBP
+PARAM.SFO
+pspnav-desktop
+# pipeline caches (large downloads, regenerate with tools/)
+tools/cache/
+data/regions/*/tiles/
+data/regions/*/tiles.pak
+data/zones/*/chunks/
+data/zones/*/models/
+# python
+__pycache__/
+.venv/
+.pytest_cache/
+# os
+.DS_Store
+tools/.venv/
+toolchain/
+
+# emulator sandbox (scripts/run-emulator.sh)
+emu/
+data/zones/*/chunks.pak
+data/zones/*/height.bin
+data-test/
+emu-nav/
+emu-test/
+emu-perf/
+.orchestrator/
+
+# private overlay (homes): never committed, see docs/FORMATS.md
+private/
+data/private/

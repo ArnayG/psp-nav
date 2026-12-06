@@ -1,0 +1,8 @@
+{ "landmarks": [
+  {"name": "Hoover Tower", "lat": 37.42752, "lon": -122.16677, "category": "landmark", "icon": "star", "color": "#ffcc00", "note": "Observation deck", "show3d": true},
+  {"name": "Memorial Church", "lat": 37.42668, "lon": -122.17023, "category": "landmark", "icon": "star", "color": "#ffcc00", "note": "South side of the Main Quad", "show3d": true},
+  {"name": "The Oval", "lat": 37.42995, "lon": -122.16955, "category": "park", "icon": "heart", "color": "#2e9e4f", "show3d": true},
+  {"name": "Green Library", "lat": 37.42692, "lon": -122.16743, "category": "study", "icon": "book", "color": "#3366cc", "show3d": true},
+  {"name": "Stanford Stadium", "lat": 37.43456, "lon": -122.16107, "category": "sports", "icon": "flag", "color": "#8c1515", "show3d": true},
+  {"name": "Palo Alto Caltrain", "lat": 37.44295, "lon": -122.1652, "category": "transit", "icon": "pin", "color": "#555555", "note": "University Ave station", "show3d": false}
+] }

@@ -1,0 +1,249 @@
+/* Render-path bench (desktop, no GPU): loads a real chunks.pak and reports, for the worst-case campus
+ * views, the triangles the old and the new render paths submit, an estimated PSP GE time, resident
+ * chunk memory, and a streaming simulation (holes / missing near detail at bike and grapple speed with
+ * a modelled Memory Stick).
+ *
+ *   build/bench_render <zone dir> [near_dist] [far_dist]      (make -f Makefile.desktop bench)
+ *
+ * GE estimate: non-indexed triangle lists, 3 vertices per triangle, at GE_VPS vertices per second.
+ * "old" = the previous renderer: every chunk within fog_end + 20 m (2D, bbox) that passes the frustum
+ * test, all submeshes (no LOD, no sub-chunk culling). "new" = wrender.c exactly (it is linked here),
+ * with the draw calls counted instead of drawn. */
+#include "../src/world3d/chunks.h"
+#include "../src/world3d/wrender.h"
+#include "../src/world3d/lod.h"
+#include "../src/world3d/mesh.h"
+#include "../src/core/mat.h"
+#include "../src/core/prof.h"
+#include <math.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+#define GE_VPS 1.5e6
+#define MS_BPS (2.0 * 1024 * 1024)   /* Memory Stick Pro Duo through sceIo, conservative */
+#define MS_SEEK 0.006                /* per-read latency, s */
+
+App g_app;
+
+/* ---- platform stubs: files (with a simulated async read), timing, no-op rendering that counts ---- */
+static double g_sim_t;                /* simulated clock for async reads */
+static long g_verts;
+void plat_log(const char *fmt, ...) { va_list ap; va_start(ap, fmt); vfprintf(stderr, fmt, ap); va_end(ap); fputc('\n', stderr); }
+void *plat_alloc_aligned(size_t size) { void *p = NULL; return posix_memalign(&p, 16, size ? size : 16) ? NULL : p; }
+void plat_free_aligned(void *p) { free(p); }
+void plat_cache_flush(const void *p, size_t size) { (void)p; (void)size; }
+double plat_time(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec + t.tv_nsec * 1e-9; }
+int plat_frame_index(void) { return 0; }
+int r_mesh_format(void) { return MESH_S16; }
+void r_draw_mesh(const void *v, int n, int fmt, const float o[3], const float s[3]) { (void)v; (void)fmt; (void)o; (void)s; g_verts += n; }
+void r_draw_tris(const Vertex *v, int n, int flags) { (void)v; (void)flags; g_verts += n; }
+void r_set_model(const float *m) { (void)m; }
+struct PlatFile { FILE *f; int pending, result; double done_t; };
+PlatFile *plat_fopen(const char *path) { FILE *f = fopen(path, "rb"); PlatFile *p; if (!f) return NULL; p = calloc(1, sizeof(*p)); p->f = f; return p; }
+int plat_fread_at(PlatFile *f, uint32_t off, void *dst, uint32_t n) { if (fseek(f->f, (long)off, SEEK_SET)) return -1; return (int)fread(dst, 1, n, f->f); }
+void plat_fclose(PlatFile *f) { fclose(f->f); free(f); }
+void *plat_load_file(const char *path, size_t *n) {
+    FILE *f = fopen(path, "rb");
+    long len;
+    char *b;
+    if (!f) return NULL;
+    fseek(f, 0, SEEK_END); len = ftell(f); fseek(f, 0, SEEK_SET);
+    b = plat_alloc_aligned((size_t)len + 1);
+    if (fread(b, 1, (size_t)len, f) != (size_t)len) { fclose(f); free(b); return NULL; }
+    b[len] = 0;
+    fclose(f);
+    if (n) *n = (size_t)len;
+    return b;
+}
+int plat_fread_async(PlatFile *f, uint32_t off, void *dst, uint32_t n) {
+    f->result = plat_fread_at(f, off, dst, n);
+    f->pending = 1;
+    f->done_t = g_sim_t + MS_SEEK + n / MS_BPS;
+    return f->result < 0 ? -1 : 0;
+}
+int plat_fread_poll(PlatFile *f, int wait) {
+    if (!f->pending) return -1;
+    if (!wait && g_sim_t < f->done_t) return -2;
+    f->pending = 0;
+    return f->result;
+}
+
+/* ---- views ---- */
+static Heightfield g_hf;
+static ZoneInfo g_zone;
+typedef struct { float eye[3]; float planes[6][4]; } View;
+static void make_view(View *v, float x, float y, float z, float yaw, float pitch, float fov, float far_m) {
+    float proj[16], view[16], clip[16], at[3], up[3] = {0, 1, 0}, a = yaw * 0.0174533f, p = pitch * 0.0174533f;
+    v->eye[0] = x; v->eye[1] = y; v->eye[2] = z;
+    at[0] = x + sinf(a) * cosf(p); at[1] = y - sinf(p); at[2] = z - cosf(a) * cosf(p);
+    mat_perspective(proj, fov, 480.0f / 272.0f, 0.5f, far_m);
+    mat_look_at(view, v->eye, at, up);
+    mat_mul(clip, proj, view);
+    mat_frustum_planes(clip, v->planes);
+}
+
+/* old renderer: chunk-level distance + frustum, every vertex of the chunk */
+static long old_verts(ChunkCache *c, const View *v, float far_m, int *nchunks) {
+    long n = 0;
+    int i, k;
+    *nchunks = 0;
+    for (i = 0; i < WC_SLOTS; i++) {
+        WChunk *w = &c->slot[i];
+        if (!w->used || lod_box_dist_xz(v->eye, w->bmin, w->bmax) > far_m) continue;
+        if (!mat_aabb_visible(v->planes, w->bmin, w->bmax)) continue;
+        (*nchunks)++;
+        for (k = 0; k < WC_CELLS; k++) n += w->cell[k].n_near + w->cell[k].n_always + w->cell[k].n_far;
+    }
+    return n;
+}
+
+static int g_frame = 10;
+static long new_verts(ChunkCache *c, const View *v, int *cells, int *clip_tris) {
+    int r;
+    g_verts = 0;
+    for (r = 0; r < 3; r++) {          /* settle the LOD hysteresis state */
+        g_verts = 0;
+        wr_draw(c, v->eye, (const float (*)[4])v->planes, g_frame++);
+        prof_frame();
+    }
+    *cells = prof_count(PC_CELLS);
+    *clip_tris = prof_count(PC_CLIP_TRIS);
+    return g_verts;
+}
+
+/* Old-style resident set: whole blobs of every chunk within fog_end + 20 of the player (10 MB cap). */
+static uint32_t old_bytes(ChunkCache *c, float x, float z, float r) {
+    uint32_t b = 0;
+    int ix, iz, cs = c->chunk_size;
+    for (iz = c->range[1]; iz <= c->range[3]; iz++)
+        for (ix = c->range[0]; ix <= c->range[2]; ix++) {
+            float dx = x < ix * cs ? ix * cs - x : x > (ix + 1) * cs ? x - (ix + 1) * cs : 0;
+            float dz = z < iz * cs ? iz * cs - z : z > (iz + 1) * cs ? z - (iz + 1) * cs : 0;
+            const PakEntry *e;
+            if (dx * dx + dz * dz > r * r) continue;
+            e = pak_find(&c->pak, (uint32_t)(ix + 32768), (uint32_t)(iz + 32768), 0);
+            if (e) b += e->size;
+        }
+    return b > 10u << 20 ? 10u << 20 : b;
+}
+
+typedef struct { const char *name; float x, z, yfix, pitch, fov; int sweep; float yaw; } Spot;
+
+static void bench_spot(const char *pak, const Spot *s) {
+    char err[128];
+    ChunkCache all, real;
+    int range[4] = {-14, -13, 13, 15}, i, best_i = 0;
+    float far_old = g_zone.fog_end + 20, far_new = wr_far_m(&g_zone), near_m = wr_near_m();
+    float gy = hf_sample(&g_hf, s->x, s->z), eye_y = s->yfix > 0 ? s->yfix : gy + 3.2f;
+    long worst_old = 0, worst_new = 0;
+    int wo_ch = 0, wn_cells = 0, wn_clip = 0, steps = s->sweep ? 16 : 1;
+    if (cc_open(&all, pak, 128, range, 1u << 30, err, sizeof(err)) != 0) { printf("%s\n", err); exit(1); }
+    all.near_load = 1e9f;   /* every chunk with all its lods: enough to count both renderers */
+    cc_stream(&all, s->x, s->z, far_old > far_new ? far_old + 16 : far_new + 16, 999, 1);
+    for (i = 0; i < steps; i++) {
+        View v;
+        float yaw = s->sweep ? i * 22.5f : s->yaw;
+        long o, n;
+        int ch, cells, clip;
+        make_view(&v, s->x, eye_y, s->z, yaw, s->pitch, s->fov, far_new);
+        o = old_verts(&all, &v, far_old, &ch);
+        n = new_verts(&all, &v, &cells, &clip);
+        if (n > worst_new) { worst_new = n; best_i = i; wn_cells = cells; wn_clip = clip; }
+        if (o > worst_old) { worst_old = o; wo_ch = ch; }
+    }
+    cc_close(&all);
+    /* resident memory with the real policy (lod 1 only within near + 50 m, S16 vertices) */
+    if (cc_open(&real, pak, 128, range, 1u << 30, err, sizeof(err)) != 0) { printf("%s\n", err); exit(1); }
+    real.near_load = near_m + 50;
+    cc_stream(&real, s->x, s->z, far_new + 16, 999, 1);
+    printf("| %-22s | %7ld | %5.1f | %3d | %7ld | %5.1f | %4d | %5d | %5.2f | %5.2f |   %3.0f |\n", s->name,
+           worst_old / 3, worst_old / GE_VPS * 1000, wo_ch, worst_new / 3, worst_new / GE_VPS * 1000, wn_cells, wn_clip / 3 * 3 / 3,
+           old_bytes(&real, s->x, s->z, far_old) / 1048576.0, real.bytes / 1048576.0, s->sweep ? best_i * 22.5f : s->yaw);
+    cc_close(&real);
+}
+
+/* Ride a straight line at `speed` for `secs` at 30 fps; count frames with a visible chunk missing (hole)
+ * or a near chunk drawn without its lod 1 (detail late), and the worst frame's stream CPU time. */
+static void bench_stream(const char *pak, const char *name, float x0, float z0, float yaw, float speed, float secs) {
+    char err[128];
+    ChunkCache c;
+    int range[4] = {-14, -13, 13, 15}, f, frames = (int)(secs * 30), holes = 0, late = 0, loads = 0;
+    float far_m = wr_far_m(&g_zone), near_m = wr_near_m(), a = yaw * 0.0174533f;
+    double worst = 0, sum = 0;
+    if (cc_open(&c, pak, 128, range, 10u << 20, err, sizeof(err)) != 0) { printf("%s\n", err); exit(1); }
+    c.near_load = near_m + 50;
+    cc_stream(&c, x0, z0, far_m + 16, 999, 1);
+    g_sim_t = 0;
+    for (f = 0; f < frames; f++) {
+        float x = x0 + sinf(a) * speed * f / 30.0f, z = z0 - cosf(a) * speed * f / 30.0f;
+        View v;
+        int i, ix, iz, cs = 128, hole = 0, lt = 0;
+        double t0 = plat_time();
+        g_sim_t = f / 30.0;
+        loads += cc_update(&c, x, z, far_m + 16, 100 + f);
+        t0 = plat_time() - t0;
+        sum += t0;
+        if (t0 > worst) worst = t0;
+        make_view(&v, x - sinf(a) * 6, hf_sample(&g_hf, x, z) + 3.2f, z + cosf(a) * 6, yaw, 12, 74, far_m);
+        for (iz = c.range[1]; iz <= c.range[3]; iz++)
+            for (ix = c.range[0]; ix <= c.range[2]; ix++) {
+                float bmin[3] = {ix * cs, -50, iz * cs}, bmax[3] = {(ix + 1) * cs, 150, (iz + 1) * cs};
+                WChunk *w;
+                if (lod_box_dist_xz(v.eye, bmin, bmax) > far_m - 40 || !mat_aabb_visible(v.planes, bmin, bmax)) continue;
+                if (!pak_find(&c.pak, (uint32_t)(ix + 32768), (uint32_t)(iz + 32768), 0)) continue;
+                w = cc_get(&c, ix, iz);
+                if (!w) { hole = 1; continue; }   /* inside the unfogged part of the view and not loaded */
+                if (w->file_near_verts && !w->has_near && lod_box_dist(v.eye, w->bmin, w->bmax) < near_m) lt = 1;
+            }
+        holes += hole;
+        late += lt;
+        g_verts = 0;
+        wr_draw(&c, v.eye, (const float (*)[4])v.planes, 100 + f);
+        for (i = 0; i < 1; i++) prof_frame();
+    }
+    printf("| %-26s | %4.1f m/s | %5d | %5d | %5d | %5d | %5.2f | %4.1f MB |\n", name, speed, frames, holes, late, loads,
+           worst * 1000, c.bytes / 1048576.0);
+    (void)sum;
+    cc_close(&c);
+}
+
+int main(int argc, char **argv) {
+    char p[512], err[128];
+    const char *dir = argc > 1 ? argv[1] : "data/zones/stanford";
+    g_app.cfg.near_dist = argc > 2 ? (float)atof(argv[2]) : 90;
+    g_app.cfg.far_dist = argc > 3 ? (float)atof(argv[3]) : 0;
+    g_app.cfg.adaptive = 0;
+    g_zone.fog_start = 120;
+    g_zone.fog_end = 220;
+    snprintf(p, sizeof(p), "%s/height.bin", dir);
+    if (hf_load(&g_hf, p, err, sizeof(err)) != 0) { printf("%s\n", err); return 1; }
+    snprintf(p, sizeof(p), "%s/chunks.pak", dir);
+    printf("zone %s  near %.0f m  far %.0f m (old far %.0f m)  GE %.1fM verts/s\n\n", dir, wr_near_m(),
+           wr_far_m(&g_zone), g_zone.fog_end + 20, GE_VPS / 1e6);
+    printf("| view (worst yaw)       | old tri | GE ms | chk | new tri | GE ms | cells | clipT | oldMB | newMB | yaw   |\n");
+    printf("|---|---|---|---|---|---|---|---|---|---|---|\n");
+    {
+        static const Spot S[] = {
+            {"Main Quad (inner)", -15, -35, 0, 12, 60, 1, 0},
+            {"Quad front / Oval", 10, -190, 0, 12, 60, 1, 0},
+            {"Hoover top (grapple)", 290, -22, 81, 20, 66, 1, 0},
+            {"Hoover top, level", 290, -22, 81, 2, 66, 1, 0},
+            {"Palm Drive, bike 13m/s", 182, -705, 0, 10, 74, 0, 194},
+            {"Eng Quad", -380, -110, 0, 12, 60, 1, 0},
+            {"Green Library", 245, 120, 0, 12, 60, 1, 0},
+        };
+        unsigned i;
+        for (i = 0; i < sizeof(S) / sizeof(S[0]); i++) bench_spot(p, &S[i]);
+    }
+    printf("\nstreaming (30 fps, %.1f MB/s + %.0f ms per read; hole = a chunk in the unfogged view not loaded)\n\n",
+           MS_BPS / 1048576.0, MS_SEEK * 1000);
+    printf("| run                        | speed    | frames | holes | late lod1 | loads | worst stream ms (desktop) | cache |\n");
+    printf("|---|---|---|---|---|---|---|---|\n");
+    bench_stream(p, "Palm Drive to the Oval, bike", 300, -1300, 330 - 180 + 15, 13, 60);
+    bench_stream(p, "Palm Drive, grapple", 300, -1300, 165, 30, 30);
+    bench_stream(p, "Campus E-W, grapple", -1500, 0, 90, 30, 90);
+    return 0;
+}

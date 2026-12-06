@@ -1,0 +1,95 @@
+/* Zone chunk streaming from chunks.pak.
+ *
+ * A chunk blob is read whole (one pak entry), then turned into a render buffer and freed:
+ *   - triangles are bucketed by centroid into WC_GRID x WC_GRID cells (32 m for 128 m chunks), each with
+ *     its own bounding box, so the renderer culls and clips per cell instead of per 128 m chunk;
+ *   - inside a cell the vertices are ordered [lod 1][lod 0][lod 2], so the near view (lod 0+1) and the
+ *     far view (lod 0+2) are each ONE contiguous draw;
+ *   - vertices are stored in the backend's static mesh format (world3d/mesh.h: 8 B on the PSP);
+ *   - chunks beyond near_load keep no lod 1 at all (dropped at load, or stripped later when the player
+ *     moves away); coming back near re-reads the blob ("upgrade").
+ * Colliders are copied out of the blob; grapple anchors and unknown roof heights are found at load.
+ * Streaming is asynchronous (cc_update): one read in flight, at most one chunk finished per frame. */
+#ifndef PN_CHUNKS_H
+#define PN_CHUNKS_H
+#include "../data/pak.h"
+#include "phys.h"
+
+#define WC_GRID 4
+#define WC_CELLS (WC_GRID * WC_GRID)
+#define WC_SLOTS 128
+
+/* Building collider ring with roof height: top_dm from the data, or (top_dm == 0, unknown) the highest
+ * building vertex over the footprint; has_top = 0 when neither is available (wall of unlimited height). */
+typedef PRing WCol;
+#define WC_MAX_ANCHORS 40
+enum { ANCHOR_LANDMARK = 1, ANCHOR_TREE = 2 };
+typedef struct { float x, y, z; int kind; } WAnchor;   /* grapple points that are not roof edges */
+
+typedef struct {
+    float bmin[3], bmax[3];
+    uint32_t start;                      /* first vertex of the cell in the chunk's vertex buffer */
+    uint32_t n_near, n_always, n_far;    /* vertex counts, laid out [lod 1][lod 0][lod 2] */
+    float max_ext;                       /* largest triangle bbox extent in the cell, metres (clip test) */
+} WCell;
+
+typedef struct {
+    int used, cx, cz, last_used;
+    float bmin[3], bmax[3];
+    /* render buffer */
+    void *vbuf;
+    uint32_t vbytes;
+    int fmt;                    /* MESH_F32 / MESH_S16 */
+    float mo[3], ms[3];         /* S16 decode: p = mo + ms * q / 32768 */
+    WCell cell[WC_CELLS];
+    int has_near;               /* vbuf holds the lod 1 detail */
+    uint32_t file_near_verts;   /* lod 1 vertices in the file (0: nothing to upgrade) */
+    int lod_near;               /* renderer's current LOD choice for this chunk (hysteresis state) */
+    /* gameplay data */
+    WCol *cols;
+    int ncols;
+    WAnchor anchors[WC_MAX_ANCHORS];   /* landmark tops (kind 6) and treetops (kind 4), found at load */
+    int nanchors;
+    uint32_t size;              /* resident bytes: vertex buffer + colliders */
+} WChunk;
+
+typedef struct {
+    Pak pak;
+    int open;
+    WChunk slot[WC_SLOTS];
+    uint32_t bytes, budget;
+    int range[4];            /* cx0, cz0, cx1, cz1 */
+    int chunk_size;
+    int fmt;                 /* vertex format for new buffers (r_mesh_format() at open) */
+    float near_load;         /* chunks whose bbox is within this of the streaming centre keep lod 1 */
+    int loads, failures, upgrades, downgrades, unloads;   /* stats */
+    uint8_t *bad;            /* per pack entry: 1 = oversized, unreadable or corrupt, never tried again */
+    int nbad;
+    /* collider allocations of freed chunks: world.c may still hold ring pointers from this frame's
+     * gather_rings (camera collision runs in world_draw), so they are released at the next cc_update */
+    WCol *grave[WC_SLOTS * 2];
+    int ngrave;
+    /* streaming */
+    void *stage;             /* read buffer, sized to the largest pak entry (no per-load malloc of blobs) */
+    uint32_t stage_cap;
+    int pending, pend_cx, pend_cz, pend_near;
+    const PakEntry *pend_e;
+    float cx_, cz_;          /* last streaming centre */
+    double read_s;           /* total seconds reads were in flight (stats) */
+    double pend_t0;
+} ChunkCache;
+
+int  cc_open(ChunkCache *c, const char *path, int chunk_size, const int range[4], uint32_t budget, char *err, int errn);
+void cc_close(ChunkCache *c);
+WChunk *cc_get(ChunkCache *c, int cx, int cz);           /* loaded chunk or NULL */
+/* Synchronous: load up to max_loads missing chunks within `radius` of (x,z), nearest first (used when
+ * entering a zone). Chunks within near_load get their lod 1 detail. Returns loads done. */
+int  cc_stream(ChunkCache *c, float x, float z, float radius, int max_loads, int frame);
+/* Per frame, asynchronous: finish the read in flight (at most one chunk per frame), start the next
+ * (missing chunks nearest first, then lod 1 upgrades), drop lod 1 from chunks well beyond near_load and
+ * unload chunks well beyond `radius`. Returns 1 when a chunk was finished this call. */
+int  cc_update(ChunkCache *c, float x, float z, float radius, int frame);
+/* Draw-range helpers: first vertex and count of a cell for the near (lod 0+1) or far (lod 0+2) view. */
+static inline uint32_t wc_first(const WCell *k, int near_view) { return k->start + (near_view ? 0 : k->n_near); }
+static inline uint32_t wc_count(const WCell *k, int near_view) { return k->n_always + (near_view ? k->n_near : k->n_far); }
+#endif

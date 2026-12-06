@@ -1,0 +1,12 @@
+pytest
+pyyaml
+requests
+numpy
+shapely>=2.0
+mapbox-earcut
+osmium
+tifffile
+pillow
+matplotlib
+pyproj
+imagecodecs

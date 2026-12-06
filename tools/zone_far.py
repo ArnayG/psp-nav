@@ -1,0 +1,223 @@
+"""Far-LOD stand-ins (FORMATS.md SubMesh.lod 2) for a zone chunk.
+
+Drawn instead of the lod-1 detail when the chunk is beyond the app's near distance (~90 m), so they
+only have to read as the right mass and colour through fog:
+  * buildings: footprint simplified to a few metres, plain walls to the roof's mean height and a flat
+    top in the roof colour (wall colour pre-mixed with the window colour so the average tone matches);
+    suburban house models bring their own 12-triangle far mesh;
+  * landmarks: their collider footprints clipped to the chunk, extruded to top_dm, in the mean wall /
+    roof colour of the landmark triangles in that chunk (small landmark pieces stay lod 0 instead);
+  * trees: merged into grounded canopy masses (one 13-triangle rounded blob per grid cell of trees);
+  * props: nothing.
+`fit_far()` keeps every chunk under the far cap by simplifying harder, boxing, dropping the smallest
+buildings and coarsening the tree grid, in that order.
+"""
+import math
+
+import numpy as np
+import shapely
+from shapely.geometry import Polygon
+
+from zone_common import Mesh, earcut_polygon, pack_abgr, shade
+from zone_buildings import flat_roof, walls
+
+FAR_TOLS = (1.5, 3.0, 6.0)
+BLOB_CELLS = (36.0, 48.0, 64.0, 128.0)
+BLOB_TRIS = 13
+LANDMARK_LOD0_MAX = 400       # a chunk's landmark pieces up to this many tris are simply drawn always
+
+
+def _abgr_to_rgb(C):
+    C = np.asarray(C, np.uint32)
+    return np.stack([(C >> s) & 255 for s in (0, 8, 16)], -1).astype(np.float64) / 255.0
+
+
+def _extrude(poly, y0, y1, wall, roof):
+    m = Mesh()
+    poly = shapely.geometry.polygon.orient(poly, 1.0)
+    walls(m, poly, y0, y1, np.asarray(wall, float))
+    flat_roof(m, poly, y1, np.asarray(roof, float))
+    return m
+
+
+def _simplify(p, tol, box_it):
+    if box_it:
+        q = p.minimum_rotated_rectangle
+        return q if q.geom_type == "Polygon" else None
+    q = p.simplify(tol, preserve_topology=False)
+    if q.is_empty or not q.is_valid or q.geom_type != "Polygon" or q.area < 0.6 * p.area:
+        q = p.minimum_rotated_rectangle
+    if len(q.interiors) and tol >= 3.0:
+        q = Polygon(q.exterior)
+    return q if q.geom_type == "Polygon" else None
+
+
+def far_building(rec, tol=1.5, box_it=False):
+    """-> (P, C) far stand-in for a build_zone building record."""
+    if rec.get("far") is not None:
+        return rec["far"]
+    st = rec["st"]
+    mix = 0.15 if rec["level"] >= 1 else 0.0
+    wall = st.wall * (1 - mix) + st.window * mix
+    m = Mesh()
+    for p, top in zip(rec["parts"], rec.get("walks") or [rec["top_y"]] * len(rec["parts"])):
+        q = _simplify(p, tol, box_it)
+        if q is None:
+            continue
+        m.extend(_extrude(q, rec["base_y"], max(top, rec["base_y"] + 2.5), wall, rec["roof_col"]))
+    return m.bake()
+
+
+def landmark_standin(chunk_box, cols, P, C):
+    """Landmark footprints (ring, top_m) clipped to the chunk, coloured from the landmark tris P/C."""
+    if not len(P):
+        return np.zeros((0, 3, 3)), np.zeros((0, 3), np.uint32)
+    n = np.cross(P[:, 1] - P[:, 0], P[:, 2] - P[:, 0])
+    ln = np.linalg.norm(n, axis=1) + 1e-12
+    ny = n[:, 1] / ln
+    rgb = _abgr_to_rgb(C).mean(axis=1)
+    area = 0.5 * ln
+    up, side = ny > 0.5, np.abs(ny) < 0.3
+    roof = (rgb[up] * area[up, None]).sum(0) / max(area[up].sum(), 1e-9) if up.any() else rgb.mean(0)
+    wall = (rgb[side] * area[side, None]).sum(0) / max(area[side].sum(), 1e-9) if side.any() else rgb.mean(0)
+    # undo the baked shading roughly (stand-ins get re-lit)
+    roof, wall = np.clip(roof / 0.9, 0, 1), np.clip(wall / 0.8, 0, 1)
+    ymin = float(P[..., 1].min())
+    m = Mesh()
+    for ring, top in cols:
+        poly = ring if isinstance(ring, Polygon) else Polygon(ring)
+        if not poly.is_valid:
+            poly = poly.buffer(0)
+        g = poly.intersection(chunk_box)
+        for p in (g.geoms if hasattr(g, "geoms") else [g]):
+            if p.geom_type != "Polygon" or p.area < 4:
+                continue
+            q = p.simplify(1.0, preserve_topology=True)
+            if q.is_empty or q.geom_type != "Polygon":
+                continue
+            t = top if top > ymin + 1.0 else ymin + 6.0
+            m.extend(_extrude(q, ymin - 0.3, t, wall, roof))
+    return m.bake()
+
+
+_KIND_RGB = {}
+
+
+def kind_rgb(kind):
+    """Average canopy colour (lit) of a tree template, for its far blobs."""
+    if kind not in _KIND_RGB:
+        from models import trees
+        try:
+            P, C = trees.templates(kind)[0]
+        except Exception:
+            P, C = trees.templates("broadleaf")[0]
+        cen = P.mean(axis=1)
+        sel = cen[:, 1] > 0.45
+        rgb = _abgr_to_rgb(C).mean(axis=1)
+        _KIND_RGB[kind] = (rgb[sel] if sel.any() else rgb).mean(0)
+    return _KIND_RGB[kind]
+
+
+def _blob(x, y, z, r, h0, h1, rgb, phase=0.0):
+    """Grounded, rounded canopy mass from y=h0 to h1, radius r: three triangular rings alternating by
+    60 deg (0.8 r just above the ground, r at 52%, 0.6 r at 90%) and a flat cap = 6 + 6 + 1 = 13 tris.
+    Its silhouette is a rounded hexagon from every side (no diamond tips); darker underneath, lit
+    from the top. It never floats."""
+    H = h1 - h0
+
+    N = 3
+
+    def ring(rr, yy, ph):
+        return [(x + rr * math.cos(a), h0 + yy * H, z + rr * math.sin(a)) for a in np.arange(N) * 2 * math.pi / N + ph]
+    lo, mid, hi = ring(0.8 * r, 0.06, phase), ring(r, 0.52, phase + math.pi / N), ring(0.6 * r, 0.9, phase)
+    dark, midc, lit = rgb * 0.68, rgb * 0.92, rgb * 1.05
+    tris, cols = [], []
+
+    def band(A, B, ca, cb):
+        # A ring at 0 deg offset, B ring at +45: B[k] sits between A[k] and A[k+1]
+        for k in range(N):
+            tris.append([A[k], A[(k + 1) % N], B[k]]); cols.append([ca, ca, cb])
+            tris.append([B[(k - 1) % N], A[k], B[k]]); cols.append([cb, ca, cb])
+    band(lo, mid, dark, midc)
+    band(hi, mid, lit, midc)
+    tris.append([hi[0], hi[1], hi[2]]); cols.append([lit] * 3)
+    P = np.asarray(tris, float)
+    Cc = np.asarray(cols, float)
+    n = np.cross(P[:, 1] - P[:, 0], P[:, 2] - P[:, 0])
+    cen = P.mean(axis=1) - np.array([x, h0 + 0.45 * H, z])
+    bad = np.einsum("ij,ij->i", n, cen) < 0
+    P[bad] = P[bad][:, [0, 2, 1]]
+    Cc[bad] = Cc[bad][:, [0, 2, 1]]
+    s = shade(P)
+    return P, pack_abgr(np.clip(Cc * s[:, None, None], 0, 1))
+
+
+def tree_blobs(pts, cell):
+    """pts: [(x, y, z, height, width, kind)] -> (P, C) one blob per occupied grid cell."""
+    if not pts:
+        return np.zeros((0, 3, 3)), np.zeros((0, 3), np.uint32)
+    A = np.array([(p[0], p[1], p[2], p[3], p[4]) for p in pts], float)
+    kinds = [p[5] for p in pts]
+    key = np.floor(A[:, 0] / cell).astype(np.int64) * 100003 + np.floor(A[:, 2] / cell).astype(np.int64)
+    Ps, Cs = [], []
+    for k in np.unique(key):
+        sel = np.nonzero(key == k)[0]
+        a = A[sel]
+        x, z = a[:, 0].mean(), a[:, 2].mean()
+        spread = math.sqrt(((a[:, 0] - x) ** 2 + (a[:, 2] - z) ** 2).mean()) if len(a) > 1 else 0.0
+        crown = (a[:, 3] * a[:, 4]).mean() * 0.35
+        r = min(cell * 0.75, spread + crown)
+        if len(a) >= 3:
+            r = max(r, cell * 0.6)               # neighbouring cluster masses overlap into a tree line
+        # ... but a mass never reaches more than 8 m past its trunks (stays near its own chunk)
+        r = min(r, min(x - a[:, 0].min(), a[:, 0].max() - x, z - a[:, 2].min(), a[:, 2].max() - z) + 8.0)
+        y = a[:, 1].min()
+        h = a[:, 3].mean()
+        rgb = np.mean([kind_rgb(kinds[i]) for i in sel], axis=0)
+        # a cluster spread over a big cell reads as a wide, not a tall, mass
+        P, C = _blob(x, y - 0.3, z, r, y - 0.3, y + h * 0.88, rgb, phase=(k % 7) * 0.2)
+        Ps.append(P); Cs.append(C)
+    return np.concatenate(Ps), np.concatenate(Cs)
+
+
+def fit_far(recs, fixed, tree_pts, cap):
+    """Choose stand-ins for one chunk under `cap` triangles.
+    recs: building records; fixed: [(P, C)] that must stay (landmark stand-ins).
+    -> (building (P, C) list, tree (P, C), steps)"""
+    nfix = sum(len(P) for P, _ in fixed)
+    steps = []
+    best = None
+    for tol, box_it in [(t, False) for t in FAR_TOLS] + [(0, True)]:
+        parts = [(r, far_building(r, tol, box_it)) for r in recs]
+        n = nfix + sum(len(P) for _, (P, _) in parts)
+        best = parts
+        if n <= cap:
+            break
+        steps.append(f"tol{tol}" if not box_it else "box")
+    parts = best
+    n = nfix + sum(len(P) for _, (P, _) in parts)
+    if n > cap:
+        # drop the smallest buildings from the far set (never the home)
+        order = sorted(range(len(parts)), key=lambda i: sum(p.area for p in parts[i][0]["parts"]))
+        keep = set(range(len(parts)))
+        for i in order:
+            if n <= cap:
+                break
+            if parts[i][0].get("home"):
+                continue
+            keep.discard(i)
+            n -= len(parts[i][1][0])
+        parts = [parts[i] for i in sorted(keep)]
+        steps.append("drop_small")
+    bld = [pc for _, pc in parts]
+    budget = cap - n
+    tp = (np.zeros((0, 3, 3)), np.zeros((0, 3), np.uint32))
+    if tree_pts and budget >= BLOB_TRIS:
+        for cell in BLOB_CELLS:
+            tp = tree_blobs(tree_pts, cell)
+            if len(tp[0]) <= budget:
+                break
+        if len(tp[0]) > budget:
+            tp = (tp[0][:budget // BLOB_TRIS * BLOB_TRIS], tp[1][:budget // BLOB_TRIS * BLOB_TRIS])
+            steps.append("blobs_cut")
+    return bld, tp, steps

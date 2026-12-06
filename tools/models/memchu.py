@@ -1,0 +1,110 @@
+"""Memorial Church (original low-poly model): gabled facade with a mosaic suggested by coloured
+triangle panels, a nave, a transept crossing with an octagonal drum, and an apse.
+Local frame: facade faces local -z (towards the Inner Quad), origin at the footprint centre.
+Dimensions are fitted to the footprint length L (along the nave) and width W (transepts)."""
+import math
+
+from zone_common import Mesh, hexrgb
+from models.prims import box, frustum, gable, panel_z
+
+STONE = hexrgb("#D9C3A0")
+WALK_TOP = 17.5        # collider top: midway between the nave eave (14) and ridge (21)
+STONE_LIGHT = hexrgb("#E6D5B6")
+ROOF = hexrgb("#B5523B")
+DARK = hexrgb("#3A322C")
+GOLD = hexrgb("#D6A93A")
+MOSAIC = [hexrgb(h) for h in ("#2F5DA8", "#B83A2E", "#3E8A4E", "#E3C25A", "#7A4A9A", "#F2E6C8")]
+
+
+def _mosaic(m, x0, x1, y0, y1, z, peak):
+    """Gold field with figures suggested by coloured triangles, in the facade plane z (facing -z).
+    Covers the rectangle [x0,x1]x[y0,y1] plus the gable triangle up to `peak`."""
+    n_x, n_y = 8, 4
+    dx, dy = (x1 - x0) / n_x, (y1 - y0) / n_y
+    for i in range(n_x):
+        for j in range(n_y):
+            xa, ya = x0 + i * dx, y0 + j * dy
+            # figures (robed saints) in a band, gold elsewhere
+            c1 = MOSAIC[(i * 3 + j) % 5] if 1 <= j <= 2 and 1 <= i <= n_x - 2 else GOLD
+            c2 = MOSAIC[(i + 2 * j + 1) % 6] if 1 <= j <= 2 and 1 <= i <= n_x - 2 else GOLD * 0.93
+            m.tri((xa, ya, z), (xa + dx, ya, z), (xa + dx, ya + dy, z), c1, out=(0, 0, -1))
+            m.tri((xa, ya, z), (xa + dx, ya + dy, z), (xa, ya + dy, z), c2, out=(0, 0, -1))
+    # gable field: gold triangle fan with a blue centre (Christ in glory)
+    xm = (x0 + x1) / 2
+    m.tri((x0, y1, z), (xm, y1, z), (xm, peak, z), GOLD, out=(0, 0, -1))
+    m.tri((xm, y1, z), (x1, y1, z), (xm, peak, z), GOLD * 0.95, out=(0, 0, -1))
+    w = (x1 - x0) * 0.12
+    m.tri((xm - w, y1 + 0.3, z - 0.06), (xm + w, y1 + 0.3, z - 0.06), (xm, y1 + (peak - y1) * 0.7, z - 0.06), MOSAIC[0], out=(0, 0, -1))
+
+
+def build(L=62.0, W=40.0):
+    m = Mesh()
+    zf, zb = -L / 2, L / 2               # facade / back
+    nave_w = max(14.0, W * 0.42)
+    fac_w = nave_w + 4.0
+    tr_z0, tr_z1 = zf + 0.52 * L, zf + 0.74 * L   # transept span along the nave
+    apse_r = nave_w * 0.5
+    nave_end = zb - apse_r
+    eave, ridge = 14.0, 21.0
+
+    # nave
+    box(m, 0, (zf + 3 + nave_end) / 2, nave_w, nave_end - zf - 3, 0, eave, STONE, top=False)
+    gable(m, -nave_w / 2 - 0.4, nave_w / 2 + 0.4, zf + 3, nave_end, eave, ridge, STONE, ROOF, "z", gable_ends=False)
+    # transept
+    box(m, 0, (tr_z0 + tr_z1) / 2, W, tr_z1 - tr_z0, 0, eave, STONE, top=False)
+    gable(m, -W / 2, W / 2, tr_z0 - 0.4, tr_z1 + 0.4, eave, ridge, STONE, ROOF, "x")
+    # apse: half 8-gon
+    pts = [(math.cos(a) * apse_r, nave_end + math.sin(a) * apse_r) for a in [math.pi * k / 6 for k in range(7)]]
+    for (ax, az), (bx, bz) in zip(pts[:-1], pts[1:]):
+        out = ((ax + bx) / 2, 0, (az + bz) / 2 - nave_end)
+        m.quad((ax, 0, az), (bx, 0, bz), (bx, eave - 1, bz), (ax, eave - 1, az), STONE, out=out)
+        m.tri((ax, eave - 1, az), (bx, eave - 1, bz), (0, ridge - 2, nave_end), ROOF, out=(out[0], 2, out[2]))
+    m.tri((-apse_r, eave - 1, nave_end), (apse_r, eave - 1, nave_end), (0, ridge - 2, nave_end), STONE, out=(0, 0, -1))
+    # crossing: octagonal drum + pyramid roof
+    zc = (tr_z0 + tr_z1) / 2
+    rc = nave_w * 0.55
+    frustum(m, 0, zc, rc, rc, ridge - 2, ridge + 5, 8, STONE_LIGHT, cap=False)
+    frustum(m, 0, zc, rc + 0.4, 0.0, ridge + 5, ridge + 10, 8, ROOF)
+    # facade block with gable
+    fz0, fz1 = zf, zf + 3.0
+    box(m, 0, (fz0 + fz1) / 2, fac_w, 3.0, 0, 16.0, STONE, top=True)
+    peak = 24.0
+    m.tri((-fac_w / 2, 16, fz0), (fac_w / 2, 16, fz0), (0, peak, fz0), STONE, out=(0, 0, -1))
+    m.tri((-fac_w / 2, 16, fz1), (fac_w / 2, 16, fz1), (0, peak, fz1), STONE, out=(0, 0, 1))
+    m.quad((-fac_w / 2, 16, fz0), (0, peak, fz0), (0, peak, fz1), (-fac_w / 2, 16, fz1), ROOF, out=(-1, 1, 0))
+    m.quad((fac_w / 2, 16, fz0), (0, peak, fz0), (0, peak, fz1), (fac_w / 2, 16, fz1), ROOF, out=(1, 1, 0))
+    # facade side turrets
+    for sx in (-1, 1):
+        x = sx * (fac_w / 2 + 1.2)
+        box(m, x, fz0 + 1.5, 2.6, 3.0, 0, 19.0, STONE_LIGHT)
+        frustum(m, x, fz0 + 1.5, 1.8, 0.0, 19.0, 22.5, 4, ROOF, phase=math.pi / 4)
+    # mosaic + portals (dark arched doorways)
+    zm = fz0 - 0.12
+    _mosaic(m, -fac_w / 2 + 1.5, fac_w / 2 - 1.5, 8.2, 15.4, zm, peak - 1.5)
+    for k in (-1, 0, 1):
+        x = k * fac_w * 0.28
+        w = 1.9 if k == 0 else 1.5
+        panel_z(m, x - w, x + w, 0.0, 5.0 if k == 0 else 4.4, zm, DARK, arch=w)
+    # rose band under mosaic
+    panel_z(m, -fac_w / 2 + 1.0, fac_w / 2 - 1.0, 7.4, 8.0, zm, STONE_LIGHT)
+    return m
+
+
+def fit_from_footprint(poly_xz, quad_center_xz):
+    """-> (cx, cz, yaw_deg, L, W) for a church footprint: long axis is the nave, the facade end is
+    the one nearer to the Inner Quad centre."""
+    mrr = poly_xz.minimum_rotated_rectangle
+    c = list(mrr.exterior.coords)[:4]
+    e1 = (c[1][0] - c[0][0], c[1][1] - c[0][1])
+    e2 = (c[2][0] - c[1][0], c[2][1] - c[1][1])
+    l1, l2 = math.hypot(*e1), math.hypot(*e2)
+    ax = e1 if l1 >= l2 else e2
+    L, W = max(l1, l2), min(l1, l2)
+    ux, uz = ax[0] / max(L, 1e-9), ax[1] / max(L, 1e-9)
+    cen = poly_xz.centroid
+    qx, qz = quad_center_xz
+    if (qx - cen.x) * ux + (qz - cen.y) * uz < 0:
+        ux, uz = -ux, -uz
+    # facade direction (ux, uz) in zone coords -> compass yaw (north = -z, east = +x)
+    yaw = math.degrees(math.atan2(ux, -uz))
+    return cen.x, cen.y, yaw, L, W

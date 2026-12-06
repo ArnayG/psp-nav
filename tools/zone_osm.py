@@ -1,0 +1,237 @@
+"""Minimal OSM fetch + parse for a 3D zone bbox (Overpass, cached in tools/cache/).
+
+Data © OpenStreetMap contributors, ODbL. One Overpass request per zone, cached forever
+(delete the cache file or pass force=True to refresh).
+
+Returns plain Python features with geometry projected later by the zone builder:
+  ways:      list of dict(id, tags, coords=[(lat, lon), ...], closed=bool)
+  polygons:  list of dict(id, kind='way'|'rel', tags, geom=shapely Polygon/MultiPolygon in (lon, lat))
+  trees:     list of dict(id, tags, lat, lon)
+"""
+import json
+import os
+import time
+
+import requests
+from shapely.geometry import LineString, MultiPolygon, Polygon
+from shapely.ops import linemerge, polygonize, unary_union
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+CACHE = os.path.join(HERE, "cache")
+ENDPOINTS = ["https://overpass-api.de/api/interpreter",
+             "https://overpass.kumi.systems/api/interpreter",
+             "https://overpass.private.coffee/api/interpreter"]
+UA = {"User-Agent": "psp-nav-pipeline/0.1"}
+
+AREA_KEYS = ("building", "landuse", "leisure", "natural", "amenity", "area:highway", "water",
+             "place", "surface", "man_made", "parking", "landcover", "golf")
+
+
+def fetch_raw(zone_id, bbox, force=False):
+    """bbox = (minLon, minLat, maxLon, maxLat). Returns parsed Overpass JSON."""
+    path = os.path.join(CACHE, f"osm_zone_{zone_id}.json")
+    if os.path.exists(path) and not force:
+        with open(path) as f:
+            return json.load(f)
+    w, s, e, n = bbox
+    q = f"""[out:json][timeout:300];
+(
+  way({s},{w},{n},{e});
+  relation["type"="multipolygon"]({s},{w},{n},{e});
+  node["natural"="tree"]({s},{w},{n},{e});
+);
+out geom;"""
+    last = None
+    for attempt in range(3):
+        for url in ENDPOINTS:
+            try:
+                print(f"overpass: {url} (attempt {attempt + 1})")
+                r = requests.post(url, data={"data": q}, headers=UA, timeout=400)
+                if r.status_code == 200 and r.content.lstrip().startswith(b"{"):
+                    data = r.json()
+                    os.makedirs(CACHE, exist_ok=True)
+                    with open(path, "w") as f:
+                        json.dump(data, f)
+                    print(f"  -> {path} ({len(data.get('elements', []))} elements)")
+                    return data
+                last = f"HTTP {r.status_code}: {r.text[:200]}"
+            except requests.RequestException as ex:  # try the next mirror
+                last = str(ex)
+            time.sleep(5)
+    raise RuntimeError(f"Overpass failed: {last}")
+
+
+def _ring_poly(coords):
+    if len(coords) < 4:
+        return None
+    p = Polygon(coords)
+    if not p.is_valid:
+        p = p.buffer(0)
+    return p if not p.is_empty else None
+
+
+def _assemble_mp(members):
+    outers, inners = [], []
+    for m in members:
+        if m.get("type") != "way" or "geometry" not in m:
+            continue
+        pts = [(g["lon"], g["lat"]) for g in m["geometry"] if g]
+        if len(pts) < 2:
+            continue
+        (inners if m.get("role") == "inner" else outers).append(LineString(pts))
+
+    def rings(lines):
+        if not lines:
+            return None
+        merged = linemerge(lines)
+        polys = list(polygonize(merged))
+        if not polys:
+            return None
+        return unary_union(polys)
+
+    o = rings(outers)
+    if o is None or o.is_empty:
+        return None
+    i = rings(inners)
+    if i is not None and not i.is_empty:
+        o = o.difference(i)
+    if not o.is_valid:
+        o = o.buffer(0)
+    return o if not o.is_empty else None
+
+
+def is_area(tags, closed):
+    if not closed:
+        return False
+    if tags.get("area") == "no":
+        return False
+    if tags.get("area") == "yes":
+        return True
+    if "highway" in tags and "area:highway" not in tags:
+        return tags.get("highway") == "pedestrian" and tags.get("area") == "yes"
+    if tags.get("barrier") or tags.get("natural") == "tree_row":
+        return False
+    return any(k in tags for k in AREA_KEYS)
+
+
+def load(zone_id, bbox, force=False):
+    raw = fetch_raw(zone_id, bbox, force)
+    ways, polys, trees = [], [], []
+    for el in raw["elements"]:
+        t = el.get("tags", {})
+        if el["type"] == "node":
+            if t.get("natural") == "tree":
+                trees.append({"id": el["id"], "tags": t, "lat": el["lat"], "lon": el["lon"]})
+        elif el["type"] == "way":
+            g = el.get("geometry")
+            if not g or not t:
+                continue
+            coords = [(p["lat"], p["lon"]) for p in g if p]
+            closed = len(coords) >= 4 and coords[0] == coords[-1]
+            ways.append({"id": el["id"], "tags": t, "coords": coords, "closed": closed})
+            if is_area(t, closed):
+                p = _ring_poly([(lon, lat) for lat, lon in coords])
+                if p is not None:
+                    polys.append({"id": el["id"], "kind": "way", "tags": t, "geom": p})
+        elif el["type"] == "relation":
+            if not t:
+                continue
+            p = _assemble_mp(el.get("members", []))
+            if p is not None:
+                polys.append({"id": el["id"], "kind": "rel", "tags": t, "geom": p})
+    return ways, polys, trees
+
+
+def iter_polygons(geom):
+    if isinstance(geom, Polygon):
+        yield geom
+    elif isinstance(geom, MultiPolygon):
+        yield from geom.geoms
+    elif hasattr(geom, "geoms"):
+        for g in geom.geoms:
+            yield from iter_polygons(g)
+
+
+# ---------------------------------------------------------------- street furniture / POI nodes
+FURNITURE_FILTERS = [
+    '["highway"="street_lamp"]', '["amenity"="bench"]', '["leisure"="picnic_table"]',
+    '["amenity"="bicycle_parking"]', '["amenity"="waste_basket"]', '["amenity"="recycling"]',
+    '["amenity"="fountain"]', '["amenity"="drinking_water"]', '["man_made"="flagpole"]',
+    '["highway"="crossing"]', '["tourism"="artwork"]',
+]
+
+
+def load_nodes(zone_id, bbox, force=False):
+    """Tagged furniture/POI nodes (lamps, benches, bike parking, bins, fountains, crossings,
+    artworks) in the zone bbox, from a second cached Overpass query.
+    -> list of dict(id, tags, lat, lon)."""
+    path = os.path.join(CACHE, f"osm_zone_{zone_id}_nodes.json")
+    if os.path.exists(path) and not force:
+        raw = json.load(open(path))
+    else:
+        w, s, e, n = bbox
+        body = "\n".join(f"  node{flt}({s},{w},{n},{e});" for flt in FURNITURE_FILTERS)
+        q = f"[out:json][timeout:180];\n(\n{body}\n);\nout;"
+        raw, last = None, None
+        for attempt in range(3):
+            for url in ENDPOINTS:
+                try:
+                    print(f"overpass nodes: {url} (attempt {attempt + 1})")
+                    r = requests.post(url, data={"data": q}, headers=UA, timeout=240)
+                    if r.status_code == 200 and r.content.lstrip().startswith(b"{"):
+                        raw = r.json()
+                        break
+                    last = f"HTTP {r.status_code}: {r.text[:200]}"
+                except requests.RequestException as ex:
+                    last = str(ex)
+                time.sleep(5)
+            if raw is not None:
+                break
+        if raw is None:
+            raise RuntimeError(f"Overpass failed: {last}")
+        os.makedirs(CACHE, exist_ok=True)
+        with open(path, "w") as f:
+            json.dump(raw, f)
+    return [{"id": el["id"], "tags": el.get("tags", {}), "lat": el["lat"], "lon": el["lon"]}
+            for el in raw["elements"] if el["type"] == "node"]
+
+
+# ---------------------------------------------------------------- local .osm.pbf source (private places)
+def load_pbf(zone_id, bbox, region_pbf, pad_deg=0.003):
+    """Zone OSM from a LOCAL extract instead of Overpass (nothing about the zone leaves the machine):
+    the region's clipped .osm.pbf (osm_common.fetch_region) is clipped again to the zone bbox (+pad)
+    into tools/cache/osm_zone_<zone>.osm.pbf and parsed with osmium.
+    -> (ways, polys, trees, nodes) in the same dict shapes as load() / load_nodes(); `nodes` holds
+    every tagged node (furniture, addresses, stop signs, crossings ...)."""
+    import osm_common as oc
+    from pathlib import Path
+    w, s, e, n = bbox
+    zb = (w - pad_deg, s - pad_deg, e + pad_deg, n + pad_deg)
+    src = Path(region_pbf)
+    out = Path(CACHE) / f"osm_zone_{zone_id}.osm.pbf"
+    if not out.exists() or out.stat().st_mtime < src.stat().st_mtime:
+        print(f"clipping {src.name} -> {out.name}")
+        oc._clip_pbf(src, zb, out)
+    osm = oc.load_osm(str(out), bbox=zb)
+    ways, polys, trees, nodes = [], [], [], []
+    for f in osm.lines:
+        coords = [(y, x) for x, y in f.geom.coords]
+        closed = len(coords) >= 4 and coords[0] == coords[-1]
+        ways.append({"id": f.osm_id, "tags": f.tags, "coords": coords, "closed": closed})
+    for f in osm.areas:
+        if f.osm_type == "way" and not is_area(f.tags, True):
+            continue
+        if f.osm_type == "relation" and f.tags.get("type") not in ("multipolygon", None):
+            continue
+        g = f.geom
+        if not g.is_valid:
+            g = g.buffer(0)
+        if g.is_empty:
+            continue
+        polys.append({"id": f.osm_id, "kind": "way" if f.osm_type == "way" else "rel", "tags": f.tags, "geom": g})
+    for f in osm.nodes:
+        d = {"id": f.osm_id, "tags": f.tags, "lat": f.geom.y, "lon": f.geom.x}
+        if f.tags.get("natural") == "tree":
+            trees.append(d)
+        nodes.append(d)
+    return ways, polys, trees, nodes

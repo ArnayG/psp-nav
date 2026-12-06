@@ -1,0 +1,140 @@
+"""Cantor Arts Center and the Rodin Sculpture Garden (original low-poly models).
+
+Cantor: the real footprint extruded as a two-storey sandstone museum with tall blind arched
+bays and a red tile roof, plus a classical entrance portico (columns, entablature, pediment) on
+the edge facing Lomita Drive (east). Rodin garden: bronze figure blocks on stone plinths, with the
+Gates of Hell as a tall dark slab with a frame and a small Thinker on top, and the six Burghers of
+Calais grouped on one low plinth."""
+import math
+
+import numpy as np
+from shapely.geometry import Point, Polygon
+
+from zone_common import Mesh, hexrgb
+from models import facade
+from models.prims import box, frustum
+
+BRONZE = hexrgb("#6B4A2B")
+BRONZE_DARK = hexrgb("#47321F")
+VERDIGRIS = hexrgb("#5E7D68")
+PLINTH = hexrgb("#BDB4A3")
+
+EAVE_H = 13.0
+
+
+def portico(m, a, u, n, s_mid, width, gy, h=10.5, depth=5.0):
+    """Classical portico in front of a wall edge (start a, unit direction u, outward normal n)."""
+    def P(s, d, y):
+        return (a[0] + u[0] * s + n[0] * d, y, a[1] + u[1] * s + n[1] * d)
+    s0, s1 = s_mid - width / 2, s_mid + width / 2
+    # steps
+    for i, (d, y) in enumerate(((depth + 1.6, 0.35), (depth + 0.8, 0.7))):
+        c = (s0 - 1 + s1 + 1) / 2
+        x, _, z = P(c, d / 2, 0)
+        box(m, x, z, width + 2 - i, d, gy, gy + y, facade.SANDSTONE_LIGHT, yaw=math.atan2(u[1], u[0]))
+    ncol = 6
+    for k in range(ncol):
+        s = s0 + 0.8 + (width - 1.6) * k / (ncol - 1)
+        x, _, z = P(s, depth - 0.6, 0)
+        frustum(m, x, z, 0.55, 0.48, gy + 0.7, gy + h - 1.4, 6, facade.SANDSTONE_LIGHT)
+    # entablature
+    x, _, z = P(s_mid, depth / 2, 0)
+    box(m, x, z, width, depth + 0.4, gy + h - 1.4, gy + h, facade.SANDSTONE, top_col=facade.TILE, yaw=math.atan2(u[1], u[0]))
+    # pediment
+    peak = gy + h + 2.6
+    m.tri(P(s0, depth + 0.2, gy + h), P(s1, depth + 0.2, gy + h), P(s_mid, depth + 0.2, peak), facade.SANDSTONE_LIGHT, out=(n[0], 0, n[1]))
+    m.quad(P(s0, depth + 0.2, gy + h), P(s_mid, depth + 0.2, peak), P(s_mid, -0.5, peak), P(s0, -0.5, gy + h), facade.TILE,
+           out=(-u[0] + n[0] * 0.01, 1, -u[1] + n[1] * 0.01))
+    m.quad(P(s1, depth + 0.2, gy + h), P(s_mid, depth + 0.2, peak), P(s_mid, -0.5, peak), P(s1, -0.5, gy + h), facade.TILE,
+           out=(u[0] + n[0] * 0.01, 1, u[1] + n[1] * 0.01))
+    # dark doorway behind the columns
+    d = 0.08
+    m.quad(P(s_mid - 1.8, d, gy), P(s_mid + 1.8, d, gy), P(s_mid + 1.8, d, gy + 5.0), P(s_mid - 1.8, d, gy + 5.0), facade.OPENING, out=(n[0], 0, n[1]))
+
+
+def build_cantor(fp, base_y, lomita_xz):
+    """-> (Mesh, walk_top_y) (walk_top_y = mean roof height inside the footprint)."""
+    poly = fp if fp.geom_type == "Polygon" else max(fp.geoms, key=lambda p: p.area)
+    poly = poly.simplify(0.4, preserve_topology=True)
+    eave = base_y + 0.4 + EAVE_H
+    m, walk = facade.footprint_building(poly, base_y, eave, wall=facade.SANDSTONE, roof_col=facade.TILE, roof="hip",
+                                       floors=2, windows="arch", bay=4.6, win_w=1.6, win_col=hexrgb("#8F7A5C"),
+                                       min_edge=5.0)
+    e = facade.edges_facing(poly, lomita_xz, min_len=20.0)
+    if e:
+        a, b, L, u, n = facade.edge_info(poly, next(iter(e)))
+        portico(m, a, u, n, L / 2, min(22.0, L * 0.45), base_y + 0.4)
+    return m, walk
+
+
+def _figure(m, x, z, gy, h, yaw, col=BRONZE, plinth_h=1.2, pose=0):
+    if plinth_h > 0:
+        box(m, x, z, 1.4, 1.4, gy, gy + plinth_h, PLINTH, top_col=PLINTH * 1.05, yaw=yaw)
+    y = gy + plinth_h
+    frustum(m, x, z, 0.36, 0.26, y, y + h * 0.48, 4, col * 0.9, phase=yaw + math.pi / 4)        # legs / robe
+    frustum(m, x, z, 0.34, 0.22, y + h * 0.48, y + h * 0.82, 4, col, phase=yaw + math.pi / 4)   # torso
+    box(m, x, z, 0.28, 0.28, y + h * 0.84, y + h, col * 1.1, yaw=yaw)                            # head
+    ux, uz = math.cos(yaw), math.sin(yaw)
+    for side in (-1, 1):                                                                         # arms
+        ax, az = x + ux * side * 0.36, z + uz * side * 0.36
+        lift = h * (0.30 if (pose == 1 and side > 0) else 0.0)
+        box(m, ax, az, 0.16, 0.16, y + h * 0.45 + lift, y + h * 0.80 + lift, col * 0.95, yaw=yaw)
+
+
+def build_rodin(garden, ground_y, cantor_xz):
+    """Sculptures in the garden polygon. -> (Mesh, colliders [(Polygon, top_y)])."""
+    m, cols = Mesh(), []
+    c = garden.centroid
+    # orientation: Gates of Hell stands at the garden end nearest the museum, facing into the garden
+    dx, dz = cantor_xz[0] - c.x, cantor_xz[1] - c.y
+    dl = math.hypot(dx, dz) or 1.0
+    dx, dz = dx / dl, dz / dl
+    inner = garden.buffer(-5.0)
+    # walk from the centre towards the museum until near the garden edge
+    t = 0.0
+    while inner.contains(Point(c.x + dx * (t + 1), c.y + dz * (t + 1))) and t < 60:
+        t += 1
+    gx, gz = c.x + dx * t, c.y + dz * t
+    gy = float(ground_y(gx, gz))
+    yaw = math.atan2(dz, dx) + math.pi / 2                  # slab plane perpendicular to the axis
+    W, H, D = 6.4, 6.4, 1.2
+    box(m, gx, gz, W + 1.2, D + 1.0, gy, gy + 0.6, PLINTH, yaw=yaw)
+    box(m, gx, gz, W, D, gy + 0.6, gy + H, BRONZE_DARK, top_col=BRONZE, yaw=yaw)
+    box(m, gx, gz, W + 0.8, D + 0.4, gy + H, gy + H + 0.6, BRONZE, yaw=yaw)                   # lintel
+    for side in (-1, 1):                                                                        # pilasters
+        px, pz = gx + math.cos(yaw) * side * (W / 2 + 0.2), gz + math.sin(yaw) * side * (W / 2 + 0.2)
+        box(m, px, pz, 0.7, D + 0.3, gy + 0.6, gy + H, BRONZE, yaw=yaw)
+    # door relief panels on the garden-facing side
+    fx, fz = -dx * (D / 2 + 0.03), -dz * (D / 2 + 0.03)
+    for side in (-1, 1):
+        ox, oz = math.cos(yaw) * side * 1.3, math.sin(yaw) * side * 1.3
+        cx, cz = gx + fx + ox, gz + fz + oz
+        ux, uz = math.cos(yaw), math.sin(yaw)
+        m.quad((cx - ux * 1.1, gy + 1.0, cz - uz * 1.1), (cx + ux * 1.1, gy + 1.0, cz + uz * 1.1),
+               (cx + ux * 1.1, gy + 4.6, cz + uz * 1.1), (cx - ux * 1.1, gy + 4.6, cz - uz * 1.1), BRONZE * 0.8, out=(-dx, 0, -dz))
+    tx, tz = gx - dx * 0.9, gz - dz * 0.9                   # the Thinker above the doors
+    box(m, tx, tz, 0.6, 0.6, gy + H - 1.6, gy + H - 0.9, BRONZE, yaw=yaw)
+    box(m, tx, tz, 0.35, 0.35, gy + H - 0.9, gy + H - 0.5, BRONZE * 1.1, yaw=yaw)
+    slab = Polygon([(gx + math.cos(yaw) * sx * (W / 2 + 0.6) + dx * sz * (D / 2 + 0.5),
+                     gz + math.sin(yaw) * sx * (W / 2 + 0.6) + dz * sz * (D / 2 + 0.5)) for sx, sz in ((-1, -1), (1, -1), (1, 1), (-1, 1))])
+    cols.append((slab, gy + H + 0.6))
+    # the Burghers of Calais: six figures on one low plinth at the garden centre
+    by = float(ground_y(c.x, c.y))
+    box(m, c.x, c.y, 6.0, 4.0, by, by + 0.5, PLINTH, yaw=yaw)
+    for k in range(6):
+        i, j = k % 3 - 1, k // 3
+        ox = math.cos(yaw) * i * 1.7 + dx * (j - 0.5) * 1.6
+        oz = math.sin(yaw) * i * 1.7 + dz * (j - 0.5) * 1.6
+        _figure(m, c.x + ox, c.y + oz, by + 0.5, 2.1 + 0.15 * ((k * 5) % 3), yaw + 0.3 * i, plinth_h=0.0, pose=k % 2)
+    bp = Polygon([(c.x + math.cos(yaw) * sx * 3.0 + dx * sz * 2.0, c.y + math.sin(yaw) * sx * 3.0 + dz * sz * 2.0)
+                  for sx, sz in ((-1, -1), (1, -1), (1, 1), (-1, 1))])
+    cols.append((bp, by + 0.5))
+    # single figures on plinths spread around the garden edge
+    ring = garden.buffer(-4.0).exterior
+    for k in range(10):
+        p = ring.interpolate(k / 10.0, normalized=True)
+        if Point(p.x, p.y).distance(Point(gx, gz)) < 7 or Point(p.x, p.y).distance(c) < 6:
+            continue
+        col = VERDIGRIS if k % 4 == 3 else BRONZE
+        _figure(m, p.x, p.y, float(ground_y(p.x, p.y)), 2.2 + 0.3 * (k % 3), yaw + k, col=col, pose=k % 2)
+    return m, cols

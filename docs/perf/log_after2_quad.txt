@@ -1,0 +1,24 @@
+autotest: 6 commands
+PSP Nav (psp), data dir: ms0:/PSP/GAME/PSPNAV/data/
+data: ms0:/PSP/GAME/PSPNAV/data/  regions=1 zones=1 landmarks=7
+sim: route ms0:/PSP/GAME/PSPNAV/data/sim/stanford.gpx
+perf f=30 n=30 ms: frame 16.1 (max 16.7) busy 4.9 (max 10.5) upd 0.5 draw 5.4 gpu 0.0 vbl 11.2 cull 0.00 clip 0.00 stream 0.00 tiles 0.00 | vis 0 near 0 cells 0 draws 0 tris 0 (max 0) clip 0 list 55KB (max 56) cache 0KB tiles 0KB loaded 0 loads 0 near_m 0 far_m 0
+perf f=60 n=30 ms: frame 16.7 (max 16.7) busy 5.7 (max 15.9) upd 0.8 draw 4.8 gpu 0.0 vbl 11.0 cull 0.00 clip 0.00 stream 0.00 tiles 0.00 | vis 0 near 0 cells 0 draws 0 tris 0 (max 0) clip 0 list 58KB (max 59) cache 0KB tiles 0KB loaded 0 loads 0 near_m 0 far_m 0
+campus: zone stanford spawn 0.0,132.7 yaw 0 (live), 16 chunks 1.5 MB, roofs known 110/110
+perf f=90 n=30 ms: frame 36.7 (max 583.9) busy 25.8 (max 578.4) upd 21.0 draw 4.8 gpu 0.0 vbl 10.9 cull 0.19 clip 3.12 stream 1.37 tiles 0.00 | vis 9 near 3 cells 74 draws 112 tris 11167 (max 11553) clip 1780 list 63KB (max 63) cache 1585KB tiles 0KB loaded 17 loads 3 near_m 84 far_m 224
+perf f=120 n=30 ms: frame 16.7 (max 16.7) busy 5.3 (max 15.6) upd 0.5 draw 4.7 gpu 0.0 vbl 11.4 cull 0.20 clip 3.23 stream 0.00 tiles 0.00 | vis 10 near 4 cells 77 draws 116 tris 11553 (max 11553) clip 1842 list 63KB (max 63) cache 1709KB tiles 0KB loaded 19 loads 0 near_m 90 far_m 240
+perf f=150 n=30 ms: frame 16.7 (max 16.7) busy 5.3 (max 15.6) upd 0.5 draw 4.7 gpu 0.0 vbl 11.4 cull 0.20 clip 3.23 stream 0.00 tiles 0.00 | vis 10 near 4 cells 77 draws 116 tris 11553 (max 11553) clip 1842 list 63KB (max 63) cache 1709KB tiles 0KB loaded 19 loads 0 near_m 90 far_m 240
+perf f=180 n=30 ms: frame 16.7 (max 16.7) busy 5.3 (max 15.6) upd 0.5 draw 4.7 gpu 0.0 vbl 11.4 cull 0.20 clip 3.23 stream 0.00 tiles 0.00 | vis 10 near 4 cells 77 draws 116 tris 11553 (max 11553) clip 1842 list 63KB (max 63) cache 1709KB tiles 0KB loaded 19 loads 0 near_m 90 far_m 240
+autotest: saved shot_200.bmp
+perf f=210 n=30 ms: frame 18.4 (max 66.7) busy 7.2 (max 60.4) upd 0.5 draw 4.7 gpu 0.0 vbl 11.2 cull 0.20 clip 3.23 stream 0.00 tiles 0.00 | vis 10 near 4 cells 77 draws 116 tris 11553 (max 11553) clip 1842 list 63KB (max 63) cache 1709KB tiles 0KB loaded 19 loads 0 near_m 90 far_m 240
+perf f=240 n=30 ms: frame 16.7 (max 16.7) busy 5.3 (max 15.6) upd 0.5 draw 4.7 gpu 0.0 vbl 11.4 cull 0.20 clip 3.23 stream 0.00 tiles 0.00 | vis 10 near 4 cells 77 draws 116 tris 11553 (max 11553) clip 1842 list 63KB (max 63) cache 1709KB tiles 0KB loaded 19 loads 0 near_m 90 far_m 240
+perf f=270 n=30 ms: frame 16.7 (max 16.7) busy 6.1 (max 15.5) upd 0.5 draw 5.5 gpu 0.0 vbl 10.6 cull 0.19 clip 3.84 stream 0.00 tiles 0.00 | vis 9 near 4 cells 76 draws 111 tris 11435 (max 11755) clip 2475 list 78KB (max 87) cache 1709KB tiles 0KB loaded 19 loads 0 near_m 90 far_m 240
+perf f=300 n=30 ms: frame 16.7 (max 16.7) busy 5.9 (max 16.4) upd 0.5 draw 5.3 gpu 0.0 vbl 10.8 cull 0.18 clip 3.71 stream 0.00 tiles 0.00 | vis 9 near 4 cells 73 draws 128 tris 11936 (max 12566) clip 2309 list 69KB (max 87) cache 1709KB tiles 0KB loaded 19 loads 0 near_m 90 far_m 240
+perf f=330 n=30 ms: frame 16.7 (max 16.7) busy 5.5 (max 15.4) upd 0.5 draw 5.0 gpu 0.0 vbl 11.1 cull 0.17 clip 3.75 stream 0.00 tiles 0.00 | vis 8 near 4 cells 72 draws 116 tris 11936 (max 12791) clip 2113 list 41KB (max 51) cache 1709KB tiles 0KB loaded 19 loads 0 near_m 90 far_m 240
+autotest: saved shot_330.bmp
+perf f=360 n=30 ms: frame 18.9 (max 83.4) busy 7.4 (max 72.2) upd 0.5 draw 5.0 gpu 0.0 vbl 11.5 cull 0.16 clip 3.97 stream 0.00 tiles 0.00 | vis 8 near 4 cells 69 draws 103 tris 12488 (max 13392) clip 2377 list 24KB (max 29) cache 1709KB tiles 0KB loaded 19 loads 0 near_m 90 far_m 240
+perf f=390 n=30 ms: frame 16.7 (max 16.7) busy 5.1 (max 16.2) upd 0.5 draw 4.6 gpu 0.0 vbl 11.5 cull 0.16 clip 3.53 stream 0.00 tiles 0.00 | vis 8 near 4 cells 69 draws 110 tris 11851 (max 12720) clip 2155 list 23KB (max 24) cache 1709KB tiles 0KB loaded 19 loads 0 near_m 90 far_m 240
+perf f=420 n=30 ms: frame 16.7 (max 16.7) busy 4.8 (max 14.8) upd 0.5 draw 4.2 gpu 0.0 vbl 11.9 cull 0.17 clip 3.16 stream 0.00 tiles 0.00 | vis 9 near 4 cells 70 draws 123 tris 11733 (max 12723) clip 1680 list 26KB (max 26) cache 1709KB tiles 0KB loaded 19 loads 0 near_m 90 far_m 240
+perf f=450 n=30 ms: frame 16.7 (max 16.7) busy 5.0 (max 15.3) upd 0.5 draw 4.4 gpu 0.0 vbl 11.7 cull 0.18 clip 3.37 stream 0.00 tiles 0.00 | vis 9 near 4 cells 74 draws 121 tris 11709 (max 11709) clip 1805 list 26KB (max 26) cache 1709KB tiles 0KB loaded 19 loads 0 near_m 90 far_m 240
+autotest: saved shot_450.bmp
+perf f=480 n=30 ms: frame 18.9 (max 83.4) busy 6.9 (max 70.7) upd 0.5 draw 4.4 gpu 0.0 vbl 12.0 cull 0.18 clip 3.37 stream 0.00 tiles 0.00 | vis 9 near 4 cells 74 draws 121 tris 11709 (max 11709) clip 1805 list 26KB (max 26) cache 1709KB tiles 0KB loaded 19 loads 0 near_m 90 far_m 240

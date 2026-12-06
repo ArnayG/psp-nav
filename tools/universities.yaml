@@ -1,0 +1,361 @@
+# Universities shown on stanfordsimulator.com/world (51 unique, fetched 2026-12-06).
+# Facts only (name, place, coordinates, school colours); no code or assets from that site.
+# Each becomes a public map marker (category: university) and a flight destination; see docs/UNIVERSITIES.md.
+universities:
+  - id: stanford
+    name: "Stanford University"
+    where: "California"
+    abbr: "SU"
+    lat: 37.4275
+    lon: -122.1697
+    colors: ["#8C1515", "#FFFFFF"]
+  - id: mit
+    name: "MIT"
+    where: "Massachusetts"
+    abbr: ""
+    lat: 42.3601
+    lon: -71.0942
+    colors: ["#A31F34", "#8A8B8C"]
+  - id: berkeley
+    name: "UC Berkeley"
+    where: "California"
+    abbr: ""
+    lat: 37.8719
+    lon: -122.2585
+    colors: ["#003262", "#FDB515"]
+  - id: yale
+    name: "Yale University"
+    where: "Connecticut"
+    abbr: "YALE"
+    lat: 41.3163
+    lon: -72.9223
+    colors: ["#00356B", "#FFFFFF"]
+  - id: columbia
+    name: "Columbia University"
+    where: "New York"
+    abbr: "CU"
+    lat: 40.8075
+    lon: -73.9626
+    colors: ["#B9D9EB", "#1D4F91"]
+  - id: vanderbilt
+    name: "Vanderbilt University"
+    where: "Tennessee"
+    abbr: "VU"
+    lat: 36.1447
+    lon: -86.8027
+    colors: ["#CFAE70", "#1C1C1C"]
+  - id: utd
+    name: "UT Dallas"
+    where: "Texas"
+    abbr: ""
+    lat: 32.9858
+    lon: -96.7501
+    colors: ["#154734", "#E87500"]
+  - id: harvard
+    name: "Harvard University"
+    where: "Massachusetts"
+    abbr: "H"
+    lat: 42.377
+    lon: -71.1167
+    colors: ["#A51C30", "#FFFFFF"]
+  - id: uoft
+    name: "University of Toronto"
+    where: "Ontario, Canada"
+    abbr: "UofT"
+    lat: 43.6629
+    lon: -79.3957
+    colors: ["#1E3765", "#FFFFFF"]
+  - id: northwestern
+    name: "Northwestern University"
+    where: "Illinois"
+    abbr: "NU"
+    lat: 42.0565
+    lon: -87.6753
+    colors: ["#4E2A84", "#FFFFFF"]
+  - id: uchicago
+    name: "University of Chicago"
+    where: "Illinois"
+    abbr: "UC"
+    lat: 41.7886
+    lon: -87.5987
+    colors: ["#800000", "#FFFFFF"]
+  - id: georgetown
+    name: "Georgetown University"
+    where: "Washington, D.C."
+    abbr: "GU"
+    lat: 38.9076
+    lon: -77.0723
+    colors: ["#041E42", "#8D817B"]
+  - id: penn
+    name: "University of Pennsylvania"
+    where: "Pennsylvania"
+    abbr: "PENN"
+    lat: 39.9522
+    lon: -75.1932
+    colors: ["#011F5B", "#990000"]
+  - id: northeastern
+    name: "Northeastern University"
+    where: "Massachusetts"
+    abbr: "NEU"
+    lat: 42.3398
+    lon: -71.0892
+    colors: ["#D41B2C", "#000000"]
+  - id: cornell
+    name: "Cornell University"
+    where: "New York"
+    abbr: "CU"
+    lat: 42.4534
+    lon: -76.4735
+    colors: ["#B31B1B", "#FFFFFF"]
+  - id: princeton
+    name: "Princeton University"
+    where: "New Jersey"
+    abbr: "PU"
+    lat: 40.3431
+    lon: -74.6551
+    colors: ["#E77500", "#121212"]
+  - id: cmu
+    name: "Carnegie Mellon University"
+    where: "Pennsylvania"
+    abbr: ""
+    lat: 40.4433
+    lon: -79.9436
+    colors: ["#C41230", "#6D6E71"]
+  - id: uw-madison
+    name: "University of Wisconsin–Madison"
+    where: "Wisconsin"
+    abbr: "UW"
+    lat: 43.0766
+    lon: -89.4125
+    colors: ["#C5050C", "#FFFFFF"]
+  - id: ucsb
+    name: "UC Santa Barbara"
+    where: "California"
+    abbr: ""
+    lat: 34.414
+    lon: -119.8489
+    colors: ["#003660", "#FEBC11"]
+  - id: michigan
+    name: "University of Michigan"
+    where: "Michigan"
+    abbr: "UM"
+    lat: 42.278
+    lon: -83.7382
+    colors: ["#00274C", "#FFCB05"]
+  - id: ucla
+    name: "UCLA"
+    where: "California"
+    abbr: ""
+    lat: 34.0699
+    lon: -118.4438
+    colors: ["#2774AE", "#FFD100"]
+  - id: wellesley
+    name: "Wellesley College"
+    where: "Massachusetts"
+    abbr: "WEL"
+    lat: 42.2936
+    lon: -71.3061
+    colors: ["#002776", "#FFFFFF"]
+  - id: tamu
+    name: "Texas A&M University"
+    where: "Texas"
+    abbr: "TAMU"
+    lat: 30.6187
+    lon: -96.3365
+    colors: ["#500000", "#FFFFFF"]
+  - id: uva
+    name: "University of Virginia"
+    where: "Virginia"
+    abbr: ""
+    lat: 38.0336
+    lon: -78.508
+    colors: ["#232D4B", "#E57200"]
+  - id: umass
+    name: "UMass Amherst"
+    where: "Massachusetts"
+    abbr: "UMASS"
+    lat: 42.3868
+    lon: -72.5301
+    colors: ["#881C1C", "#FFFFFF"]
+  - id: waterloo
+    name: "University of Waterloo"
+    where: "Ontario, Canada"
+    abbr: "UW"
+    lat: 43.4723
+    lon: -80.5449
+    colors: ["#FFD54F", "#000000"]
+  - id: ucsd
+    name: "UC San Diego"
+    where: "California"
+    abbr: ""
+    lat: 32.8801
+    lon: -117.234
+    colors: ["#182B49", "#C69214"]
+  - id: purdue
+    name: "Purdue University"
+    where: "Indiana"
+    abbr: "PU"
+    lat: 40.4237
+    lon: -86.9212
+    colors: ["#CFB991", "#000000"]
+  - id: uiuc
+    name: "University of Illinois Urbana-Champaign"
+    where: "Illinois"
+    abbr: "UIUC"
+    lat: 40.1074
+    lon: -88.2272
+    colors: ["#E84A27", "#13294B"]
+  - id: manipal
+    name: "Manipal Institute of Technology"
+    where: "Karnataka, India"
+    abbr: "MNP"
+    lat: 13.3525
+    lon: 74.7928
+    colors: ["#E36C0A", "#1F3A60"]
+  - id: colgate
+    name: "Colgate University"
+    where: "New York"
+    abbr: "CLG"
+    lat: 42.8178
+    lon: -75.5378
+    colors: ["#821019", "#FFFFFF"]
+  - id: imperial
+    name: "Imperial College London"
+    where: "London, UK"
+    abbr: "ICL"
+    lat: 51.4988
+    lon: -0.1749
+    colors: ["#003E74", "#FFFFFF"]
+  - id: alabama
+    name: "University of Alabama"
+    where: "Alabama"
+    abbr: "UA"
+    lat: 33.214
+    lon: -87.5391
+    colors: ["#9E1B32", "#FFFFFF"]
+  - id: ecu
+    name: "East Carolina University"
+    where: "North Carolina"
+    abbr: ""
+    lat: 35.6066
+    lon: -77.3664
+    colors: ["#592A8A", "#FDC82F"]
+  - id: gatech
+    name: "Georgia Tech"
+    where: "Georgia"
+    abbr: "GT"
+    lat: 33.7756
+    lon: -84.3963
+    colors: ["#B3A369", "#003057"]
+  - id: bits-pilani
+    name: "BITS Pilani"
+    where: "Rajasthan, India"
+    abbr: "BITS"
+    lat: 28.364
+    lon: 75.587
+    colors: ["#1A4D8F", "#E8B000"]
+  - id: ut-austin
+    name: "UT Austin"
+    where: "Texas"
+    abbr: "UT"
+    lat: 30.2849
+    lon: -97.7341
+    colors: ["#BF5700", "#FFFFFF"]
+  - id: vt
+    name: "Virginia Tech"
+    where: "Virginia"
+    abbr: "VT"
+    lat: 37.2284
+    lon: -80.4234
+    colors: ["#861F41", "#E5751F"]
+  - id: merrimack
+    name: "Merrimack College"
+    where: "Massachusetts"
+    abbr: "MC"
+    lat: 42.668
+    lon: -71.1225
+    colors: ["#003768", "#FFC72C"]
+  - id: south-carolina
+    name: "University of South Carolina"
+    where: "South Carolina"
+    abbr: "USC"
+    lat: 33.9988
+    lon: -81.0274
+    colors: ["#73000A", "#000000"]
+  - id: eiu
+    name: "Eastern Illinois University"
+    where: "Illinois"
+    abbr: ""
+    lat: 39.4818
+    lon: -88.1756
+    colors: ["#004B83", "#8E9093"]
+  - id: babson
+    name: "Babson College"
+    where: "Massachusetts"
+    abbr: "BAB"
+    lat: 42.298
+    lon: -71.265
+    colors: ["#006644", "#FFFFFF"]
+  - id: jadavpur
+    name: "Jadavpur University"
+    where: "West Bengal, India"
+    abbr: "JU"
+    lat: 22.4989
+    lon: 88.3714
+    colors: ["#7A1F2B", "#F4C430"]
+  - id: rice
+    name: "Rice University"
+    where: "Texas"
+    abbr: "RICE"
+    lat: 29.7174
+    lon: -95.4018
+    colors: ["#00205B", "#C1C6C8"]
+  - id: ohio-state
+    name: "Ohio State University"
+    where: "Ohio"
+    abbr: "OSU"
+    lat: 40.0067
+    lon: -83.0305
+    colors: ["#BB0000", "#666666"]
+  - id: uf
+    name: "University of Florida"
+    where: "Florida"
+    abbr: ""
+    lat: 29.6436
+    lon: -82.3549
+    colors: ["#0021A5", "#FA4616"]
+  - id: lsu
+    name: "Louisiana State University"
+    where: "Louisiana"
+    abbr: "LSU"
+    lat: 30.4133
+    lon: -91.18
+    colors: ["#461D7C", "#FDD023"]
+  - id: uw
+    name: "University of Washington"
+    where: "Washington"
+    abbr: "UW"
+    lat: 47.6553
+    lon: -122.3035
+    colors: ["#4B2E83", "#B7A57A"]
+  - id: uga
+    name: "University of Georgia"
+    where: "Georgia"
+    abbr: "UGA"
+    lat: 33.948
+    lon: -83.3773
+    colors: ["#BA0C2F", "#000000"]
+  - id: ubc
+    name: "University of British Columbia"
+    where: "British Columbia, Canada"
+    abbr: ""
+    lat: 49.2606
+    lon: -123.246
+    colors: ["#002145", "#FFFFFF"]
+  - id: pku
+    name: "Peking University"
+    where: "Beijing, China"
+    abbr: ""
+    lat: 39.9928
+    lon: 116.3055
+    colors: ["#8C0000", "#FFFFFF"]

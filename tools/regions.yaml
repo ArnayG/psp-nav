@@ -1,0 +1,33 @@
+# Pipeline configuration. Add regions/zones here and re-run the pipeline; the app reads data/manifest.json.
+# Personal places (homes) go in private/regions.yaml (gitignored, same schema): the pipeline merges it on
+# top of this file and writes those outputs to data/private/. See docs/FORMATS.md (private overlay).
+regions:
+  paloalto:
+    name: Palo Alto
+    # minLon, minLat, maxLon, maxLat  (Stanford + Palo Alto + edges of Menlo Park / Mountain View)
+    bbox: [-122.2050, 37.3850, -122.0950, 37.4700]
+    data_zooms: [12, 14, 16]
+    min_view_zoom: 11
+    max_view_zoom: 19
+    source: overpass        # overpass (small bboxes) | pbf (large areas: Geofabrik extract clipped with osmium)
+    pbf_url: https://download.geofabrik.de/north-america/us/california/norcal-latest.osm.pbf
+
+zones:
+  stanford:
+    name: Stanford Campus
+    origin: [37.4274, -122.1702]      # Main Quad courtyard
+    chunk_size: 128
+    # TP is offered inside this polygon (lat, lon); roughly the core campus
+    polygon:
+      - [37.4380, -122.1820]
+      - [37.4380, -122.1580]
+      - [37.4180, -122.1530]
+      - [37.4130, -122.1650]
+      - [37.4180, -122.1850]
+    # Area that gets built in 3D (minLon, minLat, maxLon, maxLat); a bit larger than the polygon
+    bbox: [-122.1900, 37.4100, -122.1500, 37.4420]
+    terrain_cell_m: 4
+    default_spawn: [0, 30, 0]          # x, z, yaw_deg (just south of the Quad courtyard, facing north)
+    style: stanford
+    region: paloalto
+    airport: SFO

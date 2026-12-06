@@ -1,0 +1,341 @@
+#!/usr/bin/env python3
+"""Generate a small synthetic data tree (region + zone) for developing/testing the app before the real
+pipeline output exists.  Usage: tools/.venv/bin/python tools/make_testdata.py [--out data-test]
+
+Writes: manifest.json, config.ini, landmarks.json, world/conus.bin (copied from data/), two regions and two
+zones for multi-region / travel testing:
+  regions/testregion + zones/testzone   synthetic campus around the Main Quad (airport SFO)
+  private/regions/testtown + private/zones/testhome   the same synthetic layout moved to downtown Denver
+      (a public point, airport DEN, category "home"), as a private overlay with private/manifest.json and
+      private/landmarks.json, so the app's overlay merge is exercised (docs/FORMATS.md)
+  universities.json   three synthetic universities (one linked to testzone)
+and sim/<zone>.gpx loops along each zone's synthetic paths.  Uses tools/pnfmt.py writers.
+"""
+import argparse, json, math, os, shutil, sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import pnfmt as F  # noqa: E402
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ORIGIN = (37.4274, -122.1702)          # Main Quad
+TBBOX = (-122.1780, 37.4220, -122.1600, 37.4470)   # minLon, minLat, maxLon, maxLat
+ZOOMS = [12, 14, 16]
+
+
+# ---------------- geo helpers ----------------
+def to_tile(lat, lon, z):
+    n = 2 ** z
+    lr = math.radians(lat)
+    return (lon + 180) / 360 * n, (1 - math.log(math.tan(lr) + 1 / math.cos(lr)) / math.pi) / 2 * n
+
+
+def ll_to_tu(lat, lon, z, tx, ty):
+    fx, fy = to_tile(lat, lon, z)
+    return ((fx - tx) * F.VT_EXTENT, (fy - ty) * F.VT_EXTENT)
+
+
+def tri_rect(lat0, lon0, lat1, lon1):
+    """axis-aligned rect -> 2 triangles of (lat, lon)"""
+    a, b, c, d = (lat0, lon0), (lat0, lon1), (lat1, lon1), (lat1, lon0)
+    return [a, b, c, a, c, d]
+
+
+def circle_tris(lat, lon, r_m, n=20):
+    kx = 111320 * math.cos(math.radians(lat))
+    out = []
+    for i in range(n):
+        a0, a1 = 2 * math.pi * i / n, 2 * math.pi * (i + 1) / n
+        out += [(lat, lon), (lat + math.sin(a0) * r_m / 110574, lon + math.cos(a0) * r_m / kx),
+                (lat + math.sin(a1) * r_m / 110574, lon + math.cos(a1) * r_m / kx)]
+    return out
+
+
+# ---------------- synthetic map features (lat/lon) ----------------
+def features():
+    water = [("Lake Lagunita", circle_tris(37.4222, -122.1760, 180))]
+    landuse = [
+        (7, "", tri_rect(37.4230, -122.1780, 37.4330, -122.1610)),   # university
+        (1, "The Oval", tri_rect(37.4292, -122.1705, 37.4312, -122.1688)),
+        (8, "", tri_rect(37.4330, -122.1630, 37.4360, -122.1600)),
+        (4, "", tri_rect(37.4400, -122.1640, 37.4470, -122.1600)),
+        (3, "", tri_rect(37.4340, -122.1780, 37.4380, -122.1720)),
+    ]
+    buildings = []
+    # Main Quad ring of buildings around the courtyard
+    for (la0, lo0, la1, lo1) in [(37.4262, -122.1715, 37.4266, -122.1689), (37.4282, -122.1715, 37.4286, -122.1689),
+                                 (37.4266, -122.1715, 37.4282, -122.1711), (37.4266, -122.1693, 37.4282, -122.1689)]:
+        buildings.append(tri_rect(la0, lo0, la1, lo1))
+    for i in range(6):
+        for j in range(4):
+            la, lo = 37.4405 + i * 0.0010, -122.1638 + j * 0.0009
+            buildings.append(tri_rect(la, lo, la + 0.0004, lo + 0.0005))
+    buildings.append(tri_rect(37.42740, -122.16690, 37.42765, -122.16665))  # "Hoover"
+    roads = [
+        (3, "El Camino Real", [(37.4320, -122.1780), (37.4400, -122.1680), (37.4470, -122.1600)]),
+        (4, "Palm Drive", [(37.4398, -122.1666), (37.4316, -122.1692)]),
+        (5, "University Avenue", [(37.4398, -122.1666), (37.4433, -122.1645), (37.4470, -122.1590)]),
+        (6, "Jane Stanford Way", [(37.4288, -122.1780), (37.4288, -122.1600)]),
+        (6, "Lasuen Street", [(37.4250, -122.1680), (37.4330, -122.1680)]),
+        (7, "", [(37.4260, -122.1720), (37.4260, -122.1650)]),
+        (8, "", [(37.4286, -122.1702), (37.4262, -122.1702)]),
+        (8, "", [(37.4274, -122.1715), (37.4274, -122.1660)]),
+        (9, "", [(37.4240, -122.1760), (37.4255, -122.1700), (37.4250, -122.1640)]),
+        (10, "", [(37.4300, -122.1780), (37.4300, -122.1700)]),
+        (11, "Caltrain", [(37.4300, -122.1780), (37.4430, -122.1652), (37.4470, -122.1615)]),
+        (1, "US 101", [(37.4470, -122.1680), (37.4440, -122.1600)]),
+    ]
+    for i in range(6):   # residential grid
+        la = 37.4402 + i * 0.0010
+        roads.append((6, "Street %d" % (i + 1), [(la, -122.1640), (la, -122.1600)]))
+    waterways = [(2, "San Francisquito Creek", [(37.4470, -122.1700), (37.4420, -122.1760), (37.4380, -122.1780)])]
+    places = [(1, "Palo Alto", (37.4440, -122.1620)), (3, "Stanford", (37.4300, -122.1740)),
+              (4, "Main Quad", (37.4274, -122.1702)), (4, "Hoover Tower", (37.4275, -122.1668))]
+    return water, landuse, waterways, buildings, roads, places
+
+
+# second test zone: the same layout shifted to downtown Denver (a public point, synthetic "home")
+SHIFT2 = (39.7392 - ORIGIN[0], -104.9903 - ORIGIN[1])
+
+
+def shifted(feats, dla, dlo):
+    if not dla and not dlo:
+        return feats
+    def mv(p):
+        return (p[0] + dla, p[1] + dlo)
+    water, landuse, waterways, buildings, roads, places = feats
+    return ([(n, [mv(p) for p in t]) for n, t in water], [(c, n, [mv(p) for p in t]) for c, n, t in landuse],
+            [(c, n, [mv(p) for p in l]) for c, n, l in waterways], [[mv(p) for p in t] for t in buildings],
+            [(c, n, [mv(p) for p in l]) for c, n, l in roads], [(c, n, mv(p)) for c, n, p in places])
+
+
+def build_tiles(out_dir, rid="testregion", rname="Test Region", shift=(0.0, 0.0)):
+    water, landuse, waterways, buildings, roads, places = shifted(features(), *shift)
+    BBOX = (TBBOX[0] + shift[1], TBBOX[1] + shift[0], TBBOX[2] + shift[1], TBBOX[3] + shift[0])
+    blobs = {}
+    for z in ZOOMS:
+        x0, y0 = to_tile(BBOX[3], BBOX[0], z)
+        x1, y1 = to_tile(BBOX[1], BBOX[2], z)
+        for tx in range(int(x0), int(x1) + 1):
+            for ty in range(int(y0), int(y1) + 1):
+                tu = lambda ll: ll_to_tu(ll[0], ll[1], z, tx, ty)  # noqa: E731
+                def inside(pts):   # bbox overlap with the buffered tile
+                    xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+                    return min(xs) < 4700 and max(xs) > -600 and min(ys) < 4700 and max(ys) > -600
+                L = []
+                f = [(0, n, [[tu(p) for p in t]]) for n, t in water]
+                L.append((F.LAYER_WATER, F.GEOM_TRI, [x for x in f if inside(x[2][0])]))
+                f = [(c, n, [[tu(p) for p in t]]) for c, n, t in landuse]
+                L.append((F.LAYER_LANDUSE, F.GEOM_TRI, [x for x in f if inside(x[2][0])]))
+                f = [(c, n, [[tu(p) for p in l]]) for c, n, l in waterways]
+                L.append((F.LAYER_WATERWAY, F.GEOM_LINE, [x for x in f if inside(x[2][0])]))
+                if z >= 14:
+                    f = [(0, "", [[tu(p) for p in t]]) for t in buildings]
+                    L.append((F.LAYER_BUILDING, F.GEOM_TRI, [x for x in f if inside(x[2][0])]))
+                rs = sorted(roads, key=lambda r: -r[0])   # low class (minor) first -> drawn below
+                f = [(c, n, [[tu(p) for p in l]]) for c, n, l in rs if z >= 14 or c <= 5 or c == 11]
+                L.append((F.LAYER_ROAD, F.GEOM_LINE, [x for x in f if inside(x[2][0])]))
+                f = [(c, n, [[tu(p)]]) for c, n, p in places if z >= 15 or c <= 3]
+                L.append((F.LAYER_PLACE, F.GEOM_POINT,
+                          [x for x in f if 0 <= x[2][0][0][0] < 4096 and 0 <= x[2][0][0][1] < 4096]))
+                L = [l for l in L if l[2]]
+                blobs[(z, tx, ty)] = F.encode_tile(z, tx, ty, L)
+    d = os.path.join(out_dir, "regions", rid)
+    os.makedirs(d, exist_ok=True)
+    F.write_pak(os.path.join(d, "tiles.pak"), F.PAK_KIND_TILES, blobs)
+    json.dump({"id": rid, "name": rname, "format": 1, "bbox": list(BBOX), "data_zooms": ZOOMS,
+               "min_view_zoom": 11, "max_view_zoom": 19, "pak": "tiles.pak",
+               "attribution": "© OpenStreetMap contributors"},
+              open(os.path.join(d, "region.json"), "w"), indent=1)
+    return len(blobs)
+
+
+# ---------------- synthetic zone ----------------
+def height_at(x, z):
+    return 3.0 * math.sin(x / 90.0) * math.cos(z / 110.0) + 0.004 * (x - z)
+
+
+def shade(rgb, k):
+    return F.abgr(*[max(0, min(255, int(c * k))) for c in rgb])
+
+
+def box(x0, z0, x1, z1, y0, h, rgb):
+    """axis-aligned box: walls + roof, baked simple lighting, CCW from outside."""
+    y1 = y0 + h
+    v = []
+    def quad(a, b, c, d, col):
+        v.extend([(col, *a), (col, *b), (col, *c), (col, *a), (col, *c), (col, *d)])
+    quad((x0, y1, z0), (x1, y1, z0), (x1, y1, z1), (x0, y1, z1), shade(rgb, 1.05))       # roof
+    quad((x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1), shade(rgb, 0.95))       # south
+    quad((x1, y0, z0), (x0, y0, z0), (x0, y1, z0), (x1, y1, z0), shade(rgb, 0.65))       # north
+    quad((x1, y0, z1), (x1, y0, z0), (x1, y1, z0), (x1, y1, z1), shade(rgb, 0.85))       # east
+    quad((x0, y0, z0), (x0, y0, z1), (x0, y1, z1), (x0, y1, z0), shade(rgb, 0.75))       # west
+    return v
+
+
+def build_zone(out_dir, zid="testzone", zname="Test Campus", shift=(0.0, 0.0), extra=None):
+    cs = 128
+    rng = (-3, -3, 2, 2)
+    cell = 4.0
+    x0, z0 = rng[0] * cs, rng[1] * cs
+    nx, nz = int((rng[2] - rng[0] + 1) * cs / cell) + 1, int((rng[3] - rng[1] + 1) * cs / cell) + 1
+    heights = [height_at(x0 + i * cell, z0 + j * cell) for j in range(nz) for i in range(nx)]
+    d = os.path.join(out_dir, "zones", zid)
+    os.makedirs(d, exist_ok=True)
+    F.write_heightfield(os.path.join(d, "height.bin"), x0, z0, cell, nx, nz, heights)
+
+    buildings = [(-60, -40, 60, -28, 10, (226, 200, 160)), (-60, 28, 60, 40, 10, (226, 200, 160)),
+                 (-60, -28, -48, 28, 10, (226, 200, 160)), (48, -28, 60, 28, 10, (226, 200, 160)),
+                 (-15, 22, 15, 34, 22, (210, 180, 150)),   # "church"
+                 (150, -10, 170, 10, 6, (200, 190, 180))]
+    for i in range(5):
+        for j in range(3):
+            buildings.append((-300 + i * 50, 120 + j * 50, -270 + i * 50, 145 + j * 50, 8 + (i * 7 + j * 3) % 14,
+                              (190, 175, 160)))
+    blobs = {}
+    for cx in range(rng[0], rng[2] + 1):
+        for cz in range(rng[1], rng[3] + 1):
+            if (cx, cz) == (2, -3):
+                continue   # leave a hole: renderer must cope with missing chunks
+            subs, cols = [], []
+            terr, ground, trees = [], [], []
+            bx, bz = cx * cs, cz * cs
+            step = 8.0
+            n = int(cs / step)
+            for i in range(n):
+                for j in range(n):
+                    xa, za = bx + i * step, bz + j * step
+                    xb, zb = xa + step, za + step
+                    hs = [height_at(xa, za), height_at(xb, za), height_at(xb, zb), height_at(xa, zb)]
+                    g = 0.85 + 0.05 * math.sin(xa * 0.05) + 0.03 * ((i + j) % 2)
+                    col = shade((120, 170, 90), g)
+                    p = [(xa, hs[0], za), (xb, hs[1], za), (xb, hs[2], zb), (xa, hs[3], zb)]
+                    # CCW seen from above (+y): a, d, c ; a, c, b  (z is south)
+                    terr += [(col, *p[0]), (col, *p[3]), (col, *p[2]), (col, *p[0]), (col, *p[2]), (col, *p[1])]
+            subs.append((F.SUB_TERRAIN, terr))
+            # paths: a cross through the origin
+            for (pa, pb, w) in [((-200, 0), (200, 0), 4), ((0, -300), (0, 200), 6)]:
+                if pa[1] == pb[1]:
+                    za, zb2 = pa[1] - w / 2, pa[1] + w / 2
+                    xa, xb = max(pa[0], bx), min(pb[0], bx + cs)
+                    if xa < xb and bz <= pa[1] < bz + cs:
+                        for xs in range(int(xa), int(xb), 8):
+                            xe = min(xs + 8, xb)
+                            q = [(xs, za), (xe, za), (xe, zb2), (xs, zb2)]
+                            c = shade((215, 205, 185), 1)
+                            pts = [(c, x, height_at(x, z) + 0.15, z) for x, z in q]
+                            ground += [pts[0], pts[3], pts[2], pts[0], pts[2], pts[1]]
+                else:
+                    xa, xb = pa[0] - w / 2, pa[0] + w / 2
+                    za, zb2 = max(pa[1], bz), min(pb[1], bz + cs)
+                    if za < zb2 and bx <= pa[0] < bx + cs:
+                        for zs in range(int(za), int(zb2), 8):
+                            ze = min(zs + 8, zb2)
+                            q = [(xa, zs), (xb, zs), (xb, ze), (xa, ze)]
+                            c = shade((215, 205, 185), 1)
+                            pts = [(c, x, height_at(x, z) + 0.15, z) for x, z in q]
+                            ground += [pts[0], pts[3], pts[2], pts[0], pts[2], pts[1]]
+            if ground:
+                subs.append((F.SUB_GROUND, ground))
+            bv = []
+            for (ax, az, bx2, bz2, h, rgb) in buildings:
+                mx, mz = (ax + bx2) / 2, (az + bz2) / 2
+                if bx <= mx < bx + cs and bz <= mz < bz + cs:
+                    y0 = min(height_at(ax, az), height_at(bx2, bz2)) - 0.5
+                    bv += box(ax, az, bx2, bz2, y0, h, rgb)
+                    cols.append([(ax, az), (bx2, az), (bx2, bz2), (ax, bz2)])
+            if (cx, cz) == (1, -1):   # tower landmark at (166, -6) ~ Hoover-ish
+                y0 = height_at(160, -12)
+                bv_l = box(160, -12, 172, 0, y0, 60, (230, 210, 170)) + box(158, -14, 174, 2, y0 + 60, 6, (190, 90, 60))
+                subs.append((F.SUB_LANDMARK, bv_l))
+            if bv:
+                subs.append((F.SUB_BUILDING, bv))
+            for k in range(6):   # trees: simple tetrahedra
+                tx, tz = bx + 13 + (k * 37 + cx * 11) % 100, bz + 9 + (k * 53 + cz * 7) % 110
+                if any(ax - 3 <= tx <= bx2 + 3 and az - 3 <= tz <= bz2 + 3 for ax, az, bx2, bz2, _, _ in buildings):
+                    continue
+                ty = height_at(tx, tz)
+                c1, c2 = shade((60, 120, 60), 1.0), shade((60, 120, 60), 0.7)
+                top = (tx, ty + 7, tz)
+                a, b, c = (tx - 2, ty + 1, tz + 1.5), (tx + 2, ty + 1, tz + 1.5), (tx, ty + 1, tz - 2)
+                trees += [(c1, *a), (c1, *b), (c1, *top), (c2, *b), (c2, *c), (c2, *top), (c1, *c), (c1, *a), (c1, *top)]
+            if trees:
+                subs.append((F.SUB_TREE, trees))
+            blobs[F.chunk_key(cx, cz)] = F.encode_chunk(cx, cz, subs, cols)
+    F.write_pak(os.path.join(d, "chunks.pak"), F.PAK_KIND_CHUNKS, blobs)
+    polygon = [[la + shift[0], lo + shift[1]] for la, lo in
+               [[37.4330, -122.1760], [37.4330, -122.1620], [37.4230, -122.1620], [37.4230, -122.1760]]]
+    origin = [ORIGIN[0] + shift[0], ORIGIN[1] + shift[1]]
+    meta = {"id": zid, "name": zname, "format": 1, "origin": origin, "y_ref_m": 0.0,
+            "polygon": polygon, "chunk_size": cs, "chunk_range": list(rng), "pak": "chunks.pak",
+            "height": "height.bin", "sky_rgb": [150, 200, 240], "fog_rgb": [200, 220, 235], "fog_start": 120,
+            "fog_end": 260, "default_spawn": [0, 60, 0]}
+    meta.update(extra or {})
+    json.dump(meta, open(os.path.join(d, "zone.json"), "w"), indent=1)
+    write_sim_route(out_dir, zid, origin)
+    return len(blobs)
+
+
+def zone_ll(origin, x, z):
+    """zone metres -> (lat, lon), FORMATS.md projection"""
+    return origin[0] - z / 110574.0, origin[1] + x / (111320.0 * math.cos(math.radians(origin[0])))
+
+
+def write_sim_route(out_dir, zid, origin):
+    """closed loop along the synthetic path cross (x axis -200..200 at z=0, z axis -300..200 at x=0), 5 m steps"""
+    legs = [((0, 0), (180, 0)), ((180, 0), (0, 0)), ((0, 0), (0, -250)), ((0, -250), (0, 0)),
+            ((0, 0), (-180, 0)), ((-180, 0), (0, 0))]
+    pts = []
+    for (ax, az), (bx, bz) in legs:
+        n = max(1, int(math.hypot(bx - ax, bz - az) / 5))
+        pts += [(ax + (bx - ax) * i / n, az + (bz - az) * i / n) for i in range(n)]
+    pts.append((0, 0))
+    lines = ['<?xml version="1.0" encoding="UTF-8"?>', '<gpx version="1.1" creator="make_testdata.py">',
+             ' <trk><name>%s</name><trkseg>' % zid]
+    for x, z in pts:
+        la, lo = zone_ll(origin, x, z)
+        lines.append('  <trkpt lat="%.7f" lon="%.7f"></trkpt>' % (la, lo))
+    lines += [" </trkseg></trk>", "</gpx>", ""]
+    open(os.path.join(out_dir, "sim", zid + ".gpx"), "w").write("\n".join(lines))
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--out", default=os.path.join(ROOT, "data-test"))
+    a = ap.parse_args()
+    out = a.out
+    os.makedirs(os.path.join(out, "sim"), exist_ok=True)
+    nt = build_tiles(out)
+    nc = build_zone(out, extra={"region": "testregion", "airport": "SFO", "style": "stanford"})
+    priv = os.path.join(out, "private")
+    os.makedirs(os.path.join(priv, "sim"), exist_ok=True)
+    nt += build_tiles(priv, "testtown", "Test Town", SHIFT2)
+    home = list(zone_ll([ORIGIN[0] + SHIFT2[0], ORIGIN[1] + SHIFT2[1]], 0, 28))   # the "church" box, as a house
+    nc += build_zone(priv, "testhome", "Test Home, Colorado", SHIFT2,
+                     {"region": "testtown", "airport": "TST", "airport_ll": [39.8561, -104.6737],
+                      "style": "midwest_suburb", "home": home, "category": "home", "where": "Colorado"})
+    json.dump({"format": 1, "regions": ["testregion"], "zones": ["testzone"]},
+              open(os.path.join(out, "manifest.json"), "w"))
+    json.dump({"format": 1, "regions": ["testtown"], "zones": ["testhome"]},
+              open(os.path.join(priv, "manifest.json"), "w"))
+    json.dump({"landmarks": [{"name": "Test Home", "lat": home[0], "lon": home[1], "category": "home",
+                              "icon": "home", "color": "#8c1515", "show3d": True}]},
+              open(os.path.join(priv, "landmarks.json"), "w"))
+    json.dump({"format": 1, "universities": [
+        {"id": "testu", "name": "Test University", "where": "California", "abbr": "TU", "lat": ORIGIN[0],
+         "lon": ORIGIN[1], "colors": ["#8C1515", "#FFFFFF"], "airport": "SFO", "zone": "testzone"},
+        {"id": "mapu", "name": "Map Only College", "where": "Massachusetts", "abbr": "MOC", "lat": 42.3601,
+         "lon": -71.0942, "colors": ["#A31F34", "#8A8B8C"], "airport": "BOS", "airport_ll": [42.3656, -71.0096]},
+        {"id": "faru", "name": "Far Away Institute", "where": "England", "abbr": "", "lat": 51.7548,
+         "lon": -1.2544, "colors": ["#002147", "#FFFFFF"], "airport": "LHR", "airport_ll": [51.47, -0.4543]}]},
+        open(os.path.join(out, "universities.json"), "w"))
+    os.makedirs(os.path.join(out, "world"), exist_ok=True)
+    for rel in ("config.ini", "landmarks.json", os.path.join("world", "conus.bin")):
+        src = os.path.join(ROOT, "data", rel)
+        dst = os.path.join(out, rel)
+        if os.path.exists(src) and not (rel == "landmarks.json" and os.path.exists(dst)):
+            shutil.copyfile(src, dst)
+    print("testdata: %s  (%d tiles, %d chunks)" % (out, nt, nc))
+
+
+if __name__ == "__main__":
+    main()

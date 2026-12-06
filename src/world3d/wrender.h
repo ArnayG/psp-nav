@@ -1,0 +1,24 @@
+/* 3D chunk rendering: streaming policy, culling, LOD choice, CPU clipping, adaptive quality.
+ *
+ * Per frame: wr_update() (from world_update) streams chunks around the player and feeds the adaptive
+ * controller; wr_draw() (from world_draw, with depth + fog set up) draws the visible chunks.
+ *   cull     chunk bbox vs far distance and frustum, then each 32 m cell's bbox; LOD per chunk with
+ *            hysteresis (lod.h); chunks sorted front to back, cells front to back inside each chunk
+ *   submit   one draw per visible cell straight from the cached vertex buffer (near: lod 0+1, far: lod 0+2)
+ *   clip     only cells that come within 1 m of the near plane, or are close (< 40 m) and cross a side
+ *            plane, go through the CPU clipper (the PSP GE neither clips at the near plane nor keeps
+ *            triangles past its +-2048 px guard band); everything else is drawn untouched
+ * Distances: near_m from [gfx] near_dist (90), far_m from [gfx] far_dist (0 = zone fog_end + 20); both
+ * shrink under load when [gfx] adaptive = 1, and the fog range scales with far_m so the edge stays hidden. */
+#ifndef PN_WRENDER_H
+#define PN_WRENDER_H
+#include "chunks.h"
+#include "../app.h"
+
+float wr_far_m(const ZoneInfo *z);          /* current view/far-plane distance */
+float wr_near_m(void);                      /* current near-detail distance */
+float wr_fog_start(const ZoneInfo *z);
+float wr_fog_end(const ZoneInfo *z);
+void  wr_update(ChunkCache *cc, const ZoneInfo *z, float px, float pz, int frame);
+void  wr_draw(ChunkCache *cc, const float eye[3], const float planes[6][4], int frame);
+#endif

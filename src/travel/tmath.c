@@ -1,0 +1,93 @@
+#include "tmath.h"
+#include <math.h>
+#include <string.h>
+
+#define D2R (3.14159265358979323846 / 180.0)
+
+void gc_interp(double lat1, double lon1, double lat2, double lon2, double f, double *lat, double *lon) {
+    double p1 = lat1 * D2R, l1 = lon1 * D2R, p2 = lat2 * D2R, l2 = lon2 * D2R;
+    double a[3] = {cos(p1) * cos(l1), cos(p1) * sin(l1), sin(p1)};
+    double b[3] = {cos(p2) * cos(l2), cos(p2) * sin(l2), sin(p2)};
+    double d = a[0] * b[0] + a[1] * b[1] + a[2] * b[2], w = acos(d > 1 ? 1 : d < -1 ? -1 : d), ka, kb, v[3];
+    if (w < 1e-12) { *lat = lat1 + (lat2 - lat1) * f; *lon = lon1 + (lon2 - lon1) * f; return; }
+    ka = sin((1 - f) * w) / sin(w);
+    kb = sin(f * w) / sin(w);
+    v[0] = ka * a[0] + kb * b[0];
+    v[1] = ka * a[1] + kb * b[1];
+    v[2] = ka * a[2] + kb * b[2];
+    *lat = atan2(v[2], sqrt(v[0] * v[0] + v[1] * v[1])) / D2R;
+    *lon = atan2(v[1], v[0]) / D2R;
+}
+
+int region_pick(const double (*bbox)[4], int n, double lat, double lon) {
+    int i, best = -1;
+    double ba = 1e30;
+    for (i = 0; i < n; i++) {
+        const double *b = bbox[i];
+        double area = (b[2] - b[0]) * (b[3] - b[1]);
+        if (lon >= b[0] && lon <= b[2] && lat >= b[1] && lat <= b[3] && area < ba) { ba = area; best = i; }
+    }
+    return best;
+}
+
+int region_nearest(const double (*bbox)[4], int n, double lat, double lon) {
+    int i, best = -1;
+    double bd = 1e30;
+    for (i = 0; i < n; i++) {
+        const double *b = bbox[i];
+        double dx = lon < b[0] ? b[0] - lon : lon > b[2] ? lon - b[2] : 0;
+        double dy = lat < b[1] ? b[1] - lat : lat > b[3] ? lat - b[3] : 0;
+        double d;
+        dx *= cos(lat * D2R);
+        d = dx * dx + dy * dy;
+        if (d < bd) { bd = d; best = i; }
+    }
+    return best;
+}
+
+int airport_lookup(const char *code, double *lat, double *lon) {
+    static const struct { const char *c; double la, lo; } T[] = {
+        {"SFO", 37.6189, -122.3750}, {"SJC", 37.3626, -121.9291}, {"OAK", 37.7126, -122.2197},
+        {"ORD", 41.9742, -87.9073},  {"BOS", 42.3656, -71.0096},
+        {"ATL", 33.6407, -84.4277},  {"JFK", 40.6413, -73.7781},  {"LAX", 33.9416, -118.4085},
+        {"SEA", 47.4502, -122.3088}, {"DEN", 39.8561, -104.6737}, {"MCO", 28.4312, -81.3081}};
+    unsigned i;
+    if (!code) return 0;
+    for (i = 0; i < sizeof(T) / sizeof(T[0]); i++)
+        if (!strcmp(code, T[i].c)) { *lat = T[i].la; *lon = T[i].lo; return 1; }
+    return 0;
+}
+
+static float smoothstep(float a, float b, float x) {
+    float t = (x - a) / (b - a);
+    t = t < 0 ? 0 : t > 1 ? 1 : t;
+    return t * t * (3 - 2 * t);
+}
+
+/* Timeline (seconds): 0-2 takeoff roll and lift-off, 2-4.5 climb, 4.5-11.5 cruise, 11.5-14.5 descent,
+ * 14.5-15 flare and touchdown. The route fraction follows a speed curve: slow on the runway, fast in cruise. */
+int flight_profile(float t, float *s, float *alt, float *pitch) {
+    /* speed weights per second: integrate a piecewise speed curve, normalised to 1 at FLIGHT_SECONDS */
+    static const float K[5] = {0.0f, 2.0f, 4.5f, 11.5f, 15.0f};
+    float total, flown, x, a;
+    int ph;
+    /* speed(t): ramps 0->1 over 0..4.5 s, 1 in cruise, ramps 1->0.15 over 11.5..15 s */
+#define SPEED_INT(T) ((T) <= K[2] ? 0.5f * (T) * (T) / K[2] : \
+                      (T) <= K[3] ? 0.5f * K[2] + ((T) - K[2]) : \
+                      0.5f * K[2] + (K[3] - K[2]) + ((T) - K[3]) - 0.425f * ((T) - K[3]) * ((T) - K[3]) / (K[4] - K[3]))
+    if (t < 0) t = 0;
+    x = t > K[4] ? K[4] : t;
+    total = SPEED_INT(K[4]);
+    flown = SPEED_INT(x);
+#undef SPEED_INT
+    *s = flown / total;
+    if (*s > 1) *s = 1;
+    a = smoothstep(1.2f, K[2], t) * (1.0f - smoothstep(K[3], 14.6f, t));
+    *alt = a;
+    if (t < 1.2f) { ph = FL_TAKEOFF; *pitch = 0; }
+    else if (t < K[2]) { ph = t < K[1] ? FL_TAKEOFF : FL_CLIMB; *pitch = 14.0f * (1.0f - smoothstep(3.2f, K[2], t)); }
+    else if (t < K[3]) { ph = FL_CRUISE; *pitch = 0; }
+    else if (t < K[4]) { ph = FL_DESCENT; *pitch = t < 14.4f ? -6.0f * (1.0f - smoothstep(13.5f, 14.4f, t)) : 5.0f; }
+    else { ph = FL_LANDED; *pitch = 0; }
+    return ph;
+}

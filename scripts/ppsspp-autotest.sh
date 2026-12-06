@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# Run the real EBOOT in PPSSPP (isolated emu/ sandbox, software renderer, muted)
+# with a scripted button sequence, and collect the dumped frames as PNGs.
+#
+#   scripts/ppsspp-autotest.sh OUTDIR SCRIPT [--gps sim|fixed|usb]
+#
+# SCRIPT lines (see docs/APP.md "autotest"), button names allowed in place of masks:
+#   shot 120                 save frame 120
+#   hold triangle 150 220    hold buttons from frame 150 to 220 (names joined with +)
+#   stick 0 -1 150 300       analog stick at X Y (-1..1, +y = down) from frame 150 to 300 (passed through)
+#   quit 600                 exit at frame 600
+#   perf 30                  log profiler stats to log.txt every 30 frames (copied to OUTDIR/app-log.txt)
+# Env: PN_LATLON=LAT,LON sets the emulated config's [gps] fixed_lat/fixed_lon (spawn spot with --gps fixed);
+#      PN_CONFIG_EXTRA="text" is appended to the emulated config.ini (e.g. $'[gfx]\nnear_dist = 60').
+#      PN_PUBLIC=1 copies data/ without the private overlay (data/private/), to test public-only mode.
+# Buttons: up down left right cross circle square triangle l r start select
+set -euo pipefail
+REPO="$(cd "$(dirname "$0")/.." && pwd)"
+OUT="$1"; SCRIPT="$2"; shift 2
+GPS=fixed
+[ "${1:-}" = "--gps" ] && GPS="$2"
+EMU="${EMU_DIR:-$REPO/emu-test}"   # own sandbox so it never collides with the user's PPSSPP windows
+G="$EMU/memstick/PSP/GAME/PSPNAV"
+
+if pgrep -f "PPSSPPSDL.*$EMU/" >/dev/null; then
+  echo "A PPSSPP is already using $EMU. Close it first." >&2; exit 1
+fi
+EMU_DIR="$EMU" "$REPO/scripts/run-emulator.sh" --no-build --gps "$GPS" --timeout 2 >/dev/null 2>&1 || true
+if [ -n "${PN_LATLON:-}" ]; then
+  sed -i '' -e "s/^fixed_lat *=.*/fixed_lat = ${PN_LATLON%,*}/" -e "s/^fixed_lon *=.*/fixed_lon = ${PN_LATLON#*,}/" "$G/data/config.ini"
+fi
+[ -n "${PN_CONFIG_EXTRA:-}" ] && printf '\n%s\n' "$PN_CONFIG_EXTRA" >> "$G/data/config.ini"
+{ cat "$EMU/ppsspp-overrides.ini"; printf '[Graphics]\nSoftwareRenderer = True\n'; } > "$EMU/test-overrides.ini"
+
+mask() {
+  local m=0 b
+  IFS='+' read -ra bs <<< "$1"
+  for b in "${bs[@]}"; do
+    case "$b" in
+      up) m=$((m|1));; down) m=$((m|2));; left) m=$((m|4));; right) m=$((m|8));;
+      cross) m=$((m|16));; circle) m=$((m|32));; square) m=$((m|64));; triangle) m=$((m|128));;
+      l) m=$((m|256));; r) m=$((m|512));; start) m=$((m|1024));; select) m=$((m|2048));;
+      *[!0-9]*) echo "unknown button $b" >&2; exit 2;; *) m=$((m|b));;
+    esac
+  done
+  echo "$m"
+}
+rm -f "$G"/shot_*.bmp
+: > "$G/autotest.txt"
+while read -r cmd a b c d; do
+  case "$cmd" in
+    hold) echo "hold $(mask "$a") $b $c" >> "$G/autotest.txt" ;;
+    stick) echo "stick $a $b $c $d" >> "$G/autotest.txt" ;;
+    shot|quit|perf) echo "$cmd $a" >> "$G/autotest.txt" ;;
+    ""|\#*) ;;
+  esac
+done < "$SCRIPT"
+PID=""
+trap 'rm -f "$G/autotest.txt"; [ -n "$PID" ] && kill "$PID" 2>/dev/null || true' EXIT
+
+PPSSPP_BIN="$(ls -d /Applications/PPSSPP*.app | head -1)/Contents/MacOS/PPSSPPSDL"
+: > "$G/log.txt"
+HOME="$EMU/home" "$PPSSPP_BIN" --appendconfig="$EMU/test-overrides.ini" \
+  --log="$EMU/ppsspp.log" "$G/EBOOT.PBP" >/dev/null 2>&1 &
+PID=$!
+# PPSSPP stays open after the game exits, so stop once the last requested shot is saved.
+LAST="$(awk '$1=="shot"{print $2}' "$G/autotest.txt" | sort -n | tail -1)"
+for _ in $(seq 1 240); do
+  kill -0 "$PID" 2>/dev/null || break
+  [ -n "$LAST" ] && grep -q "saved shot_${LAST}.bmp" "$G/log.txt" 2>/dev/null && { sleep 1; break; }
+  sleep 1
+done
+kill "$PID" 2>/dev/null || true
+
+mkdir -p "$OUT"
+for f in "$G"/shot_*.bmp; do
+  [ -e "$f" ] || continue
+  n="$(basename "$f" .bmp)"
+  sips -s format png "$f" --out "$OUT/$n.png" >/dev/null && rm -f "$f"
+done
+cp "$G/log.txt" "$OUT/app-log.txt" 2>/dev/null || true
+ls "$OUT"
