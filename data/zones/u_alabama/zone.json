@@ -189,7 +189,7 @@
     -87.54610739510271
   ],
   "credits": {
-    "toast": "Data: OpenStreetMap · USGS 3DEP",
+    "toast": "Data: OpenStreetMap, USGS 3DEP",
     "lines": [
       "Map data: OpenStreetMap contributors (ODbL)",
       "Elevation: USGS 3DEP (public domain)"

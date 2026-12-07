@@ -189,9 +189,11 @@
     -0.17551945238079328
   ],
   "credits": {
-    "toast": "Data: OpenStreetMap",
+    "toast": "Data: OpenStreetMap, Imperial Simulator by Kailun Li, Environment Agency",
     "lines": [
-      "Map data: OpenStreetMap contributors (ODbL)"
+      "Map data: OpenStreetMap contributors (ODbL)",
+      "Imperial Simulator by Kailun Li (https://imperial-simulator.pages.dev): building heights, roofs and colours (OpenStreetMap; Environment Agency LiDAR, Open Government Licence)",
+      "Environment Agency: LiDAR DSM heights, (c) Environment Agency copyright and/or database right (Open Government Licence)"
     ]
   }
 }

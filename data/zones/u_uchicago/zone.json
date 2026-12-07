@@ -163,9 +163,9 @@
   "default_spawn": [
     -11.938737532761444,
     0.3292830424386608,
-    0.0
+    50.0
   ],
-  "attribution": "© OpenStreetMap contributors (ODbL); elevation: USGS 3DEP (public domain)",
+  "attribution": "© OpenStreetMap contributors (ODbL); elevation: USGS 3DEP (public domain); USGS 3DEP surface heights (public domain)",
   "style": "campus",
   "vehicles": [
     {
@@ -187,5 +187,12 @@
   "home": [
     41.788997022057245,
     -87.5996438391163
-  ]
+  ],
+  "credits": {
+    "toast": "Data: OpenStreetMap, USGS 3DEP",
+    "lines": [
+      "Map data: OpenStreetMap contributors (ODbL)",
+      "Elevation: USGS 3DEP (public domain)"
+    ]
+  }
 }

@@ -7,7 +7,7 @@
     -76.484
   ],
   "y_ref_m": 245.56,
-  "terrain_mesh_m": 16.0,
+  "terrain_mesh_m": 8.0,
   "paint_lift_m": 0.15,
   "polygon": [
     [
@@ -163,9 +163,9 @@
   "default_spawn": [
     0.0018910604186466173,
     0.042938692683821,
-    75.0
+    5.0
   ],
-  "attribution": "© OpenStreetMap contributors (ODbL); elevation: USGS 3DEP (public domain)",
+  "attribution": "© OpenStreetMap contributors (ODbL); elevation: USGS 3DEP (public domain); USGS 3DEP surface heights (public domain)",
   "style": "campus",
   "vehicles": [
     {
@@ -187,5 +187,12 @@
   "home": [
     42.4481996116746,
     -76.48399997697805
-  ]
+  ],
+  "credits": {
+    "toast": "Data: OpenStreetMap, USGS 3DEP",
+    "lines": [
+      "Map data: OpenStreetMap contributors (ODbL)",
+      "Elevation: USGS 3DEP (public domain)"
+    ]
+  }
 }

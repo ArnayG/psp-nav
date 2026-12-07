@@ -5,7 +5,7 @@
 #include "../platform/plat.h"
 
 #define CREDITS_LINES 10
-#define CREDITS_LEN 160
+#define CREDITS_LEN 256
 
 /* Parse a zone.json text (modified in place). Returns the number of credit lines (0 = none / no key). */
 int  credits_parse(char *json_text);

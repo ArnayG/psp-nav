@@ -3,6 +3,7 @@
  *   build/test_ambient <scratch dir>    (writes its ambient.json fixtures there) */
 #include "../src/world3d/ambient.h"
 #include "../src/world3d/daylight.h"
+#include "../src/world3d/phys.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -296,6 +297,251 @@ static void test_probe_budget(void) {
     CHECK(am_stats()->peak.index_builds <= 1, "ring index builds per update %d", am_stats()->peak.index_builds);
 }
 
+/* ---------------------------------------------------------------- nav.bin path following */
+/* Fixture graph: a building block (20..60 m square) with a sidewalk loop 5 m around it, a road loop
+ * (bike, 7 m wide) 15 m around it, a crossing between them, and optionally a chain straight through
+ * the building (to get a mover stuck). */
+typedef struct { float x, z; } P2;
+static P2 g_nn[64];
+static struct { int a, b, kind, flags, width_q4, n; P2 v[8]; } g_ch[64];
+static int g_nnn, g_nch;
+static int nn_add(float x, float z) { g_nn[g_nnn].x = x; g_nn[g_nnn].z = z; return g_nnn++; }
+static void ch_add(int a, int b, int kind, int flags, float width) {
+    g_ch[g_nch].a = a; g_ch[g_nch].b = b; g_ch[g_nch].kind = kind; g_ch[g_nch].flags = flags;
+    g_ch[g_nch].width_q4 = (int)(width * 4); g_ch[g_nch].n = 0; g_nch++;
+}
+static void write_nav(int left, int truncate) {
+    char path[400];
+    FILE *f;
+    int i, k, nv = 0;
+    unsigned char h[24] = {'P', 'N', 'N', 'V', 1, 0, 0, 0};
+    for (i = 0; i < g_nch; i++) nv += g_ch[i].n;
+    h[6] = (unsigned char)left;
+    h[8] = (unsigned char)g_nnn; h[12] = (unsigned char)g_nch; h[16] = (unsigned char)nv;
+    snprintf(path, sizeof(path), "%s/nav.bin", g_dir);
+    f = fopen(path, "wb");
+    if (!f) { perror(path); exit(2); }
+    fwrite(h, 1, 24, f);
+    for (i = 0; i < g_nnn; i++) {
+        int16_t n[4] = {(int16_t)(g_nn[i].x * 8), (int16_t)(g_nn[i].z * 8), 0, 0};
+        fwrite(n, 2, 4, f);
+    }
+    for (i = 0; i < g_nch; i++) {
+        uint16_t ab[2] = {(uint16_t)g_ch[i].a, (uint16_t)g_ch[i].b};
+        unsigned char r[4] = {(unsigned char)g_ch[i].n, (unsigned char)(g_ch[i].kind << 6 | g_ch[i].flags), (unsigned char)g_ch[i].width_q4, 0};
+        fwrite(ab, 2, 2, f); fwrite(r, 1, 4, f);
+    }
+    for (i = 0; i < g_nch; i++) {
+        float x = g_nn[g_ch[i].a].x, z = g_nn[g_ch[i].a].z;
+        for (k = 0; k < g_ch[i].n; k++) {
+            signed char d[2] = {(signed char)((g_ch[i].v[k].x - x) * 4), (signed char)((g_ch[i].v[k].z - z) * 4)};
+            fwrite(d, 1, 2, f);
+            x = g_ch[i].v[k].x; z = g_ch[i].v[k].z;
+        }
+    }
+    if (nv & 1) fputc(0, f), fputc(0, f);
+    fclose(f);
+    (void)truncate;
+}
+static void remove_nav(void) { char path[400]; snprintf(path, sizeof(path), "%s/nav.bin", g_dir); remove(path); }
+
+/* the block world: 3 x 3 chunks, nothing paved (movers must not need the paint), the building ring */
+static WCol *g_bld;
+static void block_world(int wall_chain) {
+    int i, j, s = 0, sw[4], rd[4], k;
+    static const float SQ[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+    reset_world();
+    for (j = -1; j <= 1; j++)
+        for (i = -1; i <= 1; i++) add_chunk(100 + s++, i, j);
+    g_bld = box(20, 20, 60, 60);
+    for (s = 0; s < 9; s++) if (g_cc.slot[100 + s].cx == 0 && g_cc.slot[100 + s].cz == 0) { g_cc.slot[100 + s].cols = g_bld; g_cc.slot[100 + s].ncols = 1; }
+    g_nnn = g_nch = 0;
+    for (k = 0; k < 4; k++) sw[k] = nn_add(15 + SQ[k][0] * 50, 15 + SQ[k][1] * 50);   /* sidewalk loop corners */
+    for (k = 0; k < 4; k++) rd[k] = nn_add(5 + SQ[k][0] * 70, 5 + SQ[k][1] * 70);     /* road loop corners */
+    for (k = 0; k < 4; k++) {
+        ch_add(sw[k], sw[(k + 1) % 4], 0, 2, 2.0f);
+        g_ch[g_nch - 1].v[0].x = (g_nn[sw[k]].x + g_nn[sw[(k + 1) % 4]].x) * 0.5f;   /* a midpoint vertex */
+        g_ch[g_nch - 1].v[0].z = (g_nn[sw[k]].z + g_nn[sw[(k + 1) % 4]].z) * 0.5f;
+        g_ch[g_nch - 1].n = 1;
+        ch_add(rd[k], rd[(k + 1) % 4], 1, 0, 7.0f);
+    }
+    ch_add(sw[0], rd[0], 2, 0, 3.0f);   /* a crossing to the road corner (walkers only) */
+    if (wall_chain) {   /* straight through the building: from the sidewalk's west midpoint to the east one */
+        int a = nn_add(15, 40), b = nn_add(65, 40);
+        ch_add(a, b, 0, 1, 2.0f);
+    }
+}
+static float seg_dist(float px, float pz, float ax, float az, float bx, float bz, float *side) {
+    float dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz, t = l2 > 0 ? ((px - ax) * dx + (pz - az) * dz) / l2 : 0, qx, qz;
+    t = t < 0 ? 0 : t > 1 ? 1 : t;
+    qx = ax + dx * t; qz = az + dz * t;
+    if (side) *side = (px - ax) * (-dz) + (pz - az) * dx;   /* > 0: right of a->b (x east, z south) */
+    return sqrtf((px - qx) * (px - qx) + (pz - qz) * (pz - qz));
+}
+/* distance to the nearest edge of a square loop [lo, hi]^2 */
+static float loop_dist(float x, float z, float lo, float hi) {
+    float d = 1e9f, t;
+    t = seg_dist(x, z, lo, lo, hi, lo, NULL); if (t < d) d = t;
+    t = seg_dist(x, z, hi, lo, hi, hi, NULL); if (t < d) d = t;
+    t = seg_dist(x, z, hi, hi, lo, hi, NULL); if (t < d) d = t;
+    t = seg_dist(x, z, lo, hi, lo, lo, NULL); if (t < d) d = t;
+    return d;
+}
+
+static void test_nav_follow(void) {
+    int left, f;
+    for (left = 0; left < 2; left++) {
+        AmNpc n;
+        int w, b, off_walk = 0, off_bike = 0, wrong_side = 0, samples = 0;
+        float wx0, wz0, moved_w = 0, moved_b = 0, lx, lz, bx, bz, lane_sum = 0;
+        block_world(0);
+        write_nav(left, 0);
+        write_fixture(NULL);
+        begin(37.4, -122.1);
+        CHECK(am_nav_nodes() == 8, "nav fixture loaded %d nodes", am_nav_nodes());
+        am_hold_spawns(1);
+        w = am_npc_place(AM_WALK, 40, 14, 1.57f, 1.3f);
+        b = am_npc_place(AM_BIKE, 40, 5, 1.57f, 4.5f);
+        am_npc_get(w, &n); wx0 = n.x; wz0 = n.z; lx = n.x; lz = n.z;
+        am_npc_get(b, &n); bx = n.x; bz = n.z;
+        CHECK(n.route, "placed cyclist is not on the graph");
+        for (f = 0; f < 60 * 60; f++) {
+            float d, side;
+            am_update(40, 0, 40, 0, 1 / 60.0f);
+            if (!am_npc_get(w, &n)) break;
+            moved_w += sqrtf((n.x - lx) * (n.x - lx) + (n.z - lz) * (n.z - lz)); lx = n.x; lz = n.z;
+            if (f > 300 && loop_dist(n.x, n.z, 15, 65) > 1.2f && seg_dist(n.x, n.z, 15, 15, 5, 5, NULL) > 1.2f && loop_dist(n.x, n.z, 5, 75) > 1.2f) off_walk++;
+            if (phys_in_ring(g_bld, n.x, n.z)) off_walk += 1000;
+            if (!am_npc_get(b, &n)) break;
+            moved_b += sqrtf((n.x - bx) * (n.x - bx) + (n.z - bz) * (n.z - bz)); bx = n.x; bz = n.z;
+            d = loop_dist(n.x, n.z, 5, 75);
+            if (f > 300) {
+                /* travel direction from yaw: forward (sin, -cos); right of it = (cos, sin) */
+                float rx = cosf(n.yaw), rz = sinf(n.yaw), cx = n.x - 40, cz = n.z - 40, r = sqrtf(cx * cx + cz * cz) + 1e-4f;
+                float out = (cx * rx + cz * rz) / r;   /* > 0: the right side faces away from the block centre */
+                (void)side;
+                if (d > 3.2f) off_bike++;
+                samples++; lane_sum += d;
+                /* going round the loop, the lane is outside (right-hand traffic) when the right side faces out
+                 * and the cyclist is outside the centre line */
+                {
+                    float m = fmaxf(fabsf(n.x - 40), fabsf(n.z - 40));   /* square "radius": 35 on the centre line */
+                    if (d > 0.4f && d < 3.2f && ((m > 35) != (out > 0)) != (left != 0)) wrong_side++;
+                }
+            }
+        }
+        printf("ambient nav (%s traffic): walker %.0f m, cyclist %.0f m, mean lane offset %.2f m\n", left ? "left" : "right",
+               moved_w, moved_b, samples ? lane_sum / samples : 0);
+        CHECK(moved_w > 40, "walker made %.1f m in 60 s on the graph", moved_w);
+        CHECK(moved_b > 150, "cyclist made %.1f m in 60 s on the graph", moved_b);
+        CHECK(off_walk == 0, "walker off its edges / in the building (%d frames, %s)", off_walk, left ? "left" : "right");
+        CHECK(off_bike == 0, "cyclist off the road (%d frames)", off_bike);
+        CHECK(wrong_side < samples / 10, "cyclist on the wrong side of the road %d / %d frames (%s traffic)", wrong_side, samples, left ? "left" : "right");
+        CHECK(samples && lane_sum / samples > 1.0f && lane_sum / samples < 2.6f, "lane offset %.2f", samples ? lane_sum / samples : 0);
+        (void)wx0; (void)wz0;
+    }
+    remove_nav();
+}
+
+static void test_nav_stuck(void) {
+    int f, inside = 0, gone = 0, rerouted = 0;
+    AmNpc n;
+    int id;
+    block_world(1);
+    write_nav(0, 0);
+    write_fixture(NULL);
+    begin(37.4, -122.1);
+    am_hold_spawns(1);
+    id = am_npc_place(AM_WALK, 15.5f, 40, 1.57f, 1.3f);   /* at the wall chain's west end, facing east into the wall */
+    for (f = 0; f < 60 * 30; f++) {
+        am_update(0, 0, -30, 0, 1 / 60.0f);
+        if (!am_npc_get(id, &n)) { gone = 1; break; }
+        if (phys_in_ring(g_bld, n.x, n.z)) inside++;
+    }
+    rerouted = am_stats()->total.reroutes;
+    printf("ambient nav stuck: %d reroutes, %d fades, gone %d\n", rerouted, am_stats()->total.fades, gone);
+    CHECK(inside == 0, "walker inside the building %d frames", inside);
+    CHECK(rerouted + am_stats()->total.fades > 0 || gone, "a blocked walker was never re-routed or faded");
+    /* a walker boxed in by props (a pen it cannot leave): re-routed after 2 s, faded after 4 s, then
+     * respawned elsewhere out of view; never inside a collider meanwhile */
+    block_world(0);
+    box(37.0f, 8.0f, 43.0f, 8.4f); box(37.0f, 11.6f, 43.0f, 12.0f); box(37.0f, 8.0f, 37.4f, 12.0f); box(42.6f, 8.0f, 43.0f, 12.0f);
+    for (f = 0; f < WC_SLOTS; f++) if (g_cc.slot[f].used && g_cc.slot[f].cols == g_bld) g_cc.slot[f].ncols = 5;
+    write_nav(0, 0);
+    begin(37.4, -122.1);
+    am_hold_spawns(1);
+    id = am_npc_place(AM_WALK, 40, 10, 1.57f, 1.3f);
+    {
+        int r_at = -1, f_at = -1, in_pen = 0, k;
+        for (f = 0; f < 60 * 8; f++) {
+            am_update(40, 0, 40, 0, 1 / 60.0f);
+            if (r_at < 0 && am_stats()->total.reroutes > 0) r_at = f;
+            if (f_at < 0 && am_stats()->total.fades > 0) f_at = f;
+            if (am_npc_get(id, &n)) for (k = 0; k < 5; k++) if (phys_in_ring(&g_rings[k], n.x, n.z)) in_pen++;
+        }
+        am_npc_get(id, &n);
+        printf("ambient nav pen: re-routed at %.2f s, faded at %.2f s, now at %.1f %.1f (used %d)\n", r_at / 60.0f, f_at / 60.0f, n.x, n.z, n.used);
+        /* the first window may still see it walk into the pen wall; then 2 s windows without 0.3 m */
+        CHECK(r_at >= 110 && r_at <= 250, "re-route within two 2 s windows (frame %d)", r_at);
+        CHECK(f_at - r_at >= 115 && f_at - r_at <= 125, "fade one window after the re-route (frames %d -> %d)", r_at, f_at);
+        CHECK(in_pen == 0, "walker inside a collider %d frames", in_pen);
+        CHECK(!n.used || n.x < 37 || n.x > 43 || n.z < 8 || n.z > 12, "the faded walker came back inside the pen");
+        CHECK(!n.used || n.route, "the respawned walker is off the graph");
+    }
+    remove_nav();
+}
+
+/* Five simulated minutes of a full scene on the graph with the player walking about: nobody inside a
+ * collider, every mover on the graph, people actually spawn and move. */
+static void test_nav_long_run(void) {
+    int f, bad = 0, routed = 0, movers = 0, i;
+    float t = 0;
+    block_world(0);
+    write_nav(0, 0);
+    write_fixture("{\"format\":1,\"benches\":[[16,30,90]],\"picnic\":[],\"fountains\":[],\"flags\":[]}");
+    begin(37.4, -122.1);
+    for (f = 0; f < 60 * 300; f++, t += 1 / 60.0f) {
+        float px = 40 + 45 * cosf(t * 0.05f), pz = 40 + 45 * sinf(t * 0.05f);
+        AmNpc n;
+        am_update(px, 0, pz, 1.2f, 1 / 60.0f);
+        if (f % 30) continue;
+        for (i = 0; i < 12; i++) {
+            if (!am_npc_get(i, &n) || n.kind == AM_SIT || n.kind == AM_LAWN) continue;
+            movers++;
+            if (n.route) routed++;
+            if (phys_in_ring(g_bld, n.x, n.z)) bad++;
+        }
+    }
+    printf("ambient nav long run: %d mover samples, %d on the graph, %d spawns, %d reroutes, %d fades\n", movers, routed,
+           am_stats()->total.nav_spawns, am_stats()->total.reroutes, am_stats()->total.fades);
+    CHECK(movers > 100, "too few movers in 5 min on the graph (%d samples)", movers);
+    CHECK(routed == movers, "movers off the graph: %d of %d", movers - routed, movers);
+    CHECK(bad == 0, "movers inside the building footprint: %d samples", bad);
+    CHECK(am_stats()->peak.ring_tests <= 1500 && am_stats()->peak.probes <= AM_STEER_PROBES + 12 * 6, "nav update cost: %d ring tests %d probes",
+          am_stats()->peak.ring_tests, am_stats()->peak.probes);
+    write_fixture(NULL);
+    remove_nav();
+}
+
+static void test_nav_fallback(void) {
+    int i, routed = 0, movers = 0;
+    AmNpc n;
+    remove_nav();
+    paved_world(); begin(37.4, -122.1); run(5, 5, 1 / 60.0f, 120);
+    CHECK(am_nav_nodes() == 0, "no nav.bin, yet a graph is loaded");
+    for (i = 0; i < 12; i++) if (am_npc_get(i, &n) && (n.kind == AM_WALK || n.kind == AM_BIKE)) { movers++; routed += n.route; }
+    CHECK(movers > 0 && routed == 0, "without nav.bin movers wander the paint (%d movers, %d routed)", movers, routed);
+    /* a corrupt file (bad chain index) is ignored the same way */
+    block_world(0);
+    g_ch[0].b = 200;
+    write_nav(0, 0);
+    paved_world(); begin(37.4, -122.1); run(5, 5, 1 / 60.0f, 120);
+    CHECK(am_nav_nodes() == 0, "corrupt nav.bin was loaded");
+    for (i = 0, movers = 0; i < 12; i++) if (am_npc_get(i, &n) && (n.kind == AM_WALK || n.kind == AM_BIKE)) movers++;
+    CHECK(movers > 0, "corrupt nav.bin: no wandering movers either");
+    remove_nav();
+}
+
 int main(int argc, char **argv) {
     snprintf(g_dir, sizeof(g_dir), "%s", argc > 1 ? argv[1] : "build/ambient-test");
     unsetenv("PN_AMBIENT"); unsetenv("PN_AMB_DEMO"); unsetenv("PN_AMB_BUDGET");
@@ -314,6 +560,10 @@ int main(int argc, char **argv) {
     test_narrow_path(1 / 60.0f);
     test_sim_time();
     test_probe_budget();
+    test_nav_follow();
+    test_nav_stuck();
+    test_nav_long_run();
+    test_nav_fallback();
     am_end();
     printf("test_ambient: %d checks, %d failed\n", g_checks, g_fail);
     return g_fail ? 1 : 0;

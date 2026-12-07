@@ -58,6 +58,14 @@ class Terrain:
 
     def min_under(self, geom):
         """Lowest rendered terrain height under a polygon (boundary vertices + interior samples)."""
+        return float(self.heights_under(geom).min())
+
+    def max_under(self, geom):
+        """Highest rendered terrain height under a polygon (same samples as min_under)."""
+        return float(self.heights_under(geom).max())
+
+    def heights_under(self, geom):
+        """Rendered terrain heights at a polygon's boundary vertices and an interior mesh-cell grid."""
         pts = [np.asarray(geom.exterior.coords)] if geom.geom_type == "Polygon" else \
             [np.asarray(g.exterior.coords) for g in geom.geoms]
         P = np.concatenate(pts)
@@ -68,7 +76,7 @@ class Terrain:
         inside = shapely.contains_xy(geom, GX.ravel(), GZ.ravel())
         xs = np.concatenate([P[:, 0], GX.ravel()[inside]])
         zs = np.concatenate([P[:, 1], GZ.ravel()[inside]])
-        return float(self.y_at(xs, zs).min())
+        return self.y_at(xs, zs)
 
     # -------------------------------------------------- mesh
     def node_normals(self):

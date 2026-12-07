@@ -11,7 +11,6 @@
     "u_harvard",
     "u_uoft",
     "u_northwestern",
-    "u_uchicago",
     "u_penn",
     "u_cornell",
     "u_princeton",
@@ -48,7 +47,9 @@
     "u_pku",
     "u_imperial",
     "u_northeastern",
-    "u_uw"
+    "u_uw",
+    "u_georgetown",
+    "u_uchicago"
   ],
   "zones": [
     "stanford",
@@ -61,7 +62,6 @@
     "u_harvard",
     "u_uoft",
     "u_northwestern",
-    "u_uchicago",
     "u_penn",
     "u_cornell",
     "u_princeton",
@@ -98,6 +98,8 @@
     "u_pku",
     "u_imperial",
     "u_northeastern",
-    "u_uw"
+    "u_uw",
+    "u_georgetown",
+    "u_uchicago"
   ]
 }

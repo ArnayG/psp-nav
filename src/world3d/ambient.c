@@ -2,6 +2,7 @@
  * a yaw/scale/translate transform; geometry is lit with the ART.md RGB light model (warm key from the
  * south-west, cool fill) and then passed through the zone grade so it matches the graded chunks. */
 #include "ambient.h"
+#include "ambnav.h"
 #include "grade.h"
 #include "daylight.h"
 #include "../core/json.h"
@@ -14,7 +15,7 @@
 #define TRI_BUDGET_DEF 600
 #define TRI_BUDGET g_budget
 #define MAX_OV (2400 * 3 + 96)    /* opaque vertices (a final item may overrun the budget slightly) */
-#define MAX_BV 480                      /* blended vertices: shadows, water */
+#define MAX_BV 576                      /* blended vertices: shadows, water, a fading figure */
 #define MAX_NPC 12
 #define MAX_DRAWN 8
 #define NPC_FULL_M 25.0f
@@ -54,6 +55,10 @@ typedef struct {
     float dx, dz, dyaw, dphase;          /* the dog */
     uint32_t bike_col, dog_col;
     Look look;
+    /* path following (nav.bin): the current chain's points in travel order, the next one to reach */
+    int route, rc, rnode, rn, ri, rkind, rflags, st_n;
+    float rwidth, lat, avoid, dodge, dodge_t, vcur, wait, fade, st_t, st_x, st_z, slowed;
+    float rp[NAV_MAX_PTS * 2];
 } Npc;
 typedef struct {
     float ox, oz, yaw, peck, hop;
@@ -69,7 +74,7 @@ typedef struct {
 typedef struct { float x, z, a; int k; } APt;   /* bench / picnic (a = yaw rad), fountain (a = r), flag */
 
 static struct {
-    int on, kind, squirrels, demo;   /* demo: PN_AMB_DEMO=1 lines everyone up in front of the player (captures) */
+    int on, kind, squirrels, demo, audit;   /* audit: PN_AMB_AUDIT=1 logs mover checks once a second; demo: PN_AMB_DEMO=1 lines everyone up in front of the player (captures) */
     ChunkCache *cc;
     AmGroundFn ground;
     uint32_t accent[3];
@@ -88,6 +93,7 @@ static struct {
     uint32_t rng;
     AmCounters st;                   /* this update (A.stats keeps the last, peak and total) */
     AmStats stats;
+    NavGraph nav;                    /* nav.bin: walkers and cyclists follow it when loaded */
 } A;
 
 static Vertex g_ov[2][MAX_OV] __attribute__((aligned(16)));
@@ -131,7 +137,6 @@ static void tri(const float *a, const float *b, const float *c, uint32_t col) {
     g_no += 3;
     g_tris++;
 }
-static void quad(const float *a, const float *b, const float *c, const float *d, uint32_t col) { tri(a, b, c, col); tri(a, c, d, col); }
 static void btri(const float *a, const float *b, const float *c, uint32_t col) {
     Vertex *v;
     if (g_nb + 3 > MAX_BV) return;
@@ -139,6 +144,15 @@ static void btri(const float *a, const float *b, const float *c, uint32_t col) {
     put(v, a, col); put(v + 1, b, col); put(v + 2, c, col);
     g_nb += 3;
     g_tris++;
+}
+static int g_alpha = 255;   /* < 255: quads go to the blended buffer at this alpha (a figure fading out) */
+static void quad(const float *a, const float *b, const float *c, const float *d, uint32_t col) {
+    if (g_alpha < 255) {
+        uint32_t k = (col & 0x00ffffffu) | ((uint32_t)g_alpha << 24);
+        btri(a, b, c, k); btri(a, c, d, k);
+        return;
+    }
+    tri(a, b, c, col); tri(a, c, d, col);
 }
 
 /* Model transform: yaw (radians, forward = (sin, -cos)), uniform scale, translation. */
@@ -659,7 +673,8 @@ static int step_ok_chunk(const WChunk *w, float x0, float z0, float x1, float z1
     }
     return 1;
 }
-static int step_ok(float x0, float z0, float x1, float z1) {
+/* `paint`: stay on the paved ground paint too (the wandering movers); path followers only avoid walls. */
+static int step_ok(float x0, float z0, float x1, float z1, int paint) {
     WChunk *a, *b;
     if (!A.cc) return 1;
     if (!in_range(x1, z1)) return 0;
@@ -667,15 +682,16 @@ static int step_ok(float x0, float z0, float x1, float z1) {
     if (!b) return 0;
     if (!step_ok_chunk(b, x0, z0, x1, z1)) return 0;
     if (a && a != b && !step_ok_chunk(a, x0, z0, x1, z1)) return 0;
-    return paved(x1, z1) || !paved(x0, z0);
+    return !paint || paved(x1, z1) || !paved(x0, z0);
 }
 /* Move toward (x1, z1); a blocked step slides along x or z, else stays. 1 = moved as asked. */
 static int try_move(Npc *n, float x1, float z1) {
+    int paint = !n->route;
     A.st.steps++;
-    if (step_ok(n->x, n->z, x1, z1)) { n->x = x1; n->z = z1; return 1; }
+    if (step_ok(n->x, n->z, x1, z1, paint)) { n->x = x1; n->z = z1; return 1; }
     A.st.steps_blocked++;
-    if (step_ok(n->x, n->z, x1, n->z)) n->x = x1;
-    else if (step_ok(n->x, n->z, n->x, z1)) n->z = z1;
+    if (step_ok(n->x, n->z, x1, n->z, paint)) n->x = x1;
+    else if (step_ok(n->x, n->z, n->x, z1, paint)) n->z = z1;
     return 0;
 }
 
@@ -742,11 +758,13 @@ void am_begin(const ZoneInfo *z, ChunkCache *cc, AmGroundFn ground) {
     char *text;
     const char *env = getenv("PN_AMBIENT");
     int i;
+    nav_free(&A.nav);
     memset(&A, 0, sizeof(A));
     A.on = AMBIENT_DEFAULT && g_app.cfg.ambient;
     A.night_override = -1;
     if (env) A.on = atoi(env) != 0;
     A.demo = getenv("PN_AMB_DEMO") ? atoi(getenv("PN_AMB_DEMO")) : 0;
+    A.audit = getenv("PN_AMB_AUDIT") ? atoi(getenv("PN_AMB_AUDIT")) : 0;
     g_budget = getenv("PN_AMB_BUDGET") ? atoi(getenv("PN_AMB_BUDGET")) : TRI_BUDGET_DEF;
     if (g_budget < 0 || g_budget > 2400) g_budget = TRI_BUDGET_DEF;
     if (!z || !A.on) { A.on = 0; return; }
@@ -790,11 +808,16 @@ void am_begin(const ZoneInfo *z, ChunkCache *cc, AmGroundFn ground) {
         }
         plat_free_aligned(text);
     }
-    plat_log("ambient: %s kind %d, %d benches, %d picnic, %d fountains, %d flags", z->id, A.kind, A.nbench, A.npicnic,
-             A.nfount, A.nflag);
+    if (!getenv("PN_AMB_NAV") || atoi(getenv("PN_AMB_NAV")) != 0) {   /* PN_AMB_NAV=0: the old wandering, for comparisons */
+        snprintf(rel, sizeof(rel), "%snav.bin", z->dir);
+        text = plat_load_file(app_path(rel), &sz);
+        if (text && !nav_load(&A.nav, text, sz)) plat_free_aligned(text);
+    }
+    plat_log("ambient: %s kind %d, %d benches, %d picnic, %d fountains, %d flags, nav %d nodes %d chains%s", z->id, A.kind,
+             A.nbench, A.npicnic, A.nfount, A.nflag, A.nav.nn, A.nav.nc, A.nav.ok && A.nav.left ? " (left traffic)" : "");
 }
 
-void am_end(void) { A.on = 0; A.cc = NULL; }
+void am_end(void) { A.on = 0; A.cc = NULL; nav_free(&A.nav); }
 void am_set_night(float k) { A.night_override = k < 0 ? -1 : k > 1 ? 1 : k; }
 
 /* ---------------------------------------------------------------- spawning */
@@ -835,9 +858,10 @@ static void make_look(Look *L, int kind) {
 /* Where to try a spawn (angle about the player, distance). First fill: mostly inside the camera's view,
  * 8-45 m. Later: out of view (behind or beside the camera) 22-50 m, or at the far edge in view, where a
  * newcomer is a 12-triangle impostor a few pixels tall. */
-static void spawn_spot(int fill, float *a, float *d) {
+static void spawn_spot(int fill, float *a, float *d) {   /* fill 2: out of view only (a respawn) */
     float fwd = atan2f(A.pz - A.ez, A.px - A.ex), r = rnd();
-    if (fill) { *a = r < 0.65f ? fwd + rnd2(-0.8f, 0.8f) : rnd2(0, TWO_PI); *d = rnd2(8, 45); }
+    if (fill == 2) { *a = fwd + 3.14159f + rnd2(-1.9f, 1.9f); *d = rnd2(22, 50); }
+    else if (fill) { *a = r < 0.65f ? fwd + rnd2(-0.8f, 0.8f) : rnd2(0, TWO_PI); *d = rnd2(8, 45); }
     else if (r < 0.6f) { *a = fwd + 3.14159f + rnd2(-1.9f, 1.9f); *d = rnd2(22, 50); }
     else { *a = fwd + rnd2(-0.8f, 0.8f); *d = rnd2(50, 58); }
 }
@@ -850,9 +874,26 @@ static int crowded(float x, float z) {
     return 0;
 }
 
-/* Start a mover on the pavement 20-58 m away (closer on the first fill), facing along the paved ground. */
+static int spawn_nav(Npc *n, int kind, int fill);
+static void init_mover(Npc *n, int kind, float x, float z, float yaw) {
+    memset(n, 0, sizeof(*n));
+    n->used = 1; n->kind = kind; n->seat = -1; n->rc = -1;
+    n->x = x; n->z = z; n->y = gnd(x, z);
+    n->yaw = n->want_yaw = yaw;
+    n->speed = kind == NK_BIKE ? rnd2(3.8f, 5.2f) : kind == NK_JOG ? rnd2(2.6f, 3.2f) : kind == NK_DOG ? rnd2(1.0f, 1.25f) : rnd2(1.15f, 1.45f);
+    n->phase = rnd2(0, TWO_PI);
+    n->turn_bias = rnd2(-0.3f, 0.3f);
+    make_look(&n->look, kind);
+    n->bike_col = rnd() < 0.5f ? A.accent[rndi(3)] : HX(NEUTRAL[rndi(4)]);
+    n->dog_col = HX(DOG[rndi(4)]);
+    n->dx = x + sinf(yaw) * 1.4f; n->dz = z - cosf(yaw) * 1.4f; n->dyaw = yaw;
+}
+
+/* Start a mover on the pavement 20-58 m away (closer on the first fill), facing along the paved ground.
+ * With a nav graph movers start on it instead (and only there). */
 static int spawn_mover(Npc *n, int kind, int fill) {
     int tries;
+    if (A.nav.ok) return spawn_nav(n, kind, fill);
     for (tries = 0; tries < 4; tries++) {
         float a, d, x, z, y0 = rnd2(0, TWO_PI);
         spawn_spot(fill, &a, &d);
@@ -862,17 +903,7 @@ static int spawn_mover(Npc *n, int kind, int fill) {
         for (k = 0; k < 8; k++) {
             float yaw = y0 + k * (TWO_PI / 8);
             if (walkable(x + sinf(yaw) * 3, z - cosf(yaw) * 3) && walkable(x + sinf(yaw) * 6, z - cosf(yaw) * 6)) {
-                memset(n, 0, sizeof(*n));
-                n->used = 1; n->kind = kind; n->seat = -1;
-                n->x = x; n->z = z; n->y = gnd(x, z);
-                n->yaw = n->want_yaw = yaw;
-                n->speed = kind == NK_BIKE ? rnd2(3.8f, 5.2f) : kind == NK_JOG ? rnd2(2.6f, 3.2f) : kind == NK_DOG ? rnd2(1.0f, 1.25f) : rnd2(1.15f, 1.45f);
-                n->phase = rnd2(0, TWO_PI);
-                n->turn_bias = rnd2(-0.3f, 0.3f);
-                make_look(&n->look, kind);
-                n->bike_col = rnd() < 0.5f ? A.accent[rndi(3)] : HX(NEUTRAL[rndi(4)]);
-                n->dog_col = HX(DOG[rndi(4)]);
-                n->dx = x + sinf(yaw) * 1.4f; n->dz = z - cosf(yaw) * 1.4f; n->dyaw = yaw;
+                init_mover(n, kind, x, z, yaw);
                 return 1;
             }
         }
@@ -932,6 +963,254 @@ static int spawn_lawn_sitter(Npc *n, int fill) {
 static void free_npc(Npc *n) {
     if (n->seat >= 0) A.seat_used[n->seat] = 0;
     n->used = 0;
+}
+
+/* ---------------------------------------------------------------- path following (nav.bin)
+ * A mover on the graph holds its current chain's points in travel order (rp, rn points, aiming at
+ * index ri) and steers straight at the next point, shifted sideways by its own lane: the cyclist's lane
+ * offset (right of travel, left in left-traffic zones), a walker's small personal offset, and the local
+ * avoidance offset (the player, other people, small props). At the chain's end node it picks the next
+ * chain (no U-turns except at dead ends), sometimes pausing at a bench or a POI first. A mover that makes
+ * less than AM_STUCK_M of progress in AM_STUCK_S is re-routed to the nearest node; still stuck, it fades
+ * out and respawns out of view. Costs per mover and update: a few multiplies, one collider-checked step,
+ * a prop probe every AM_PROBE_S (more only when that probe is blocked). */
+#define AM_STUCK_S 2.0f
+#define AM_STUCK_M 0.3f
+#define AM_FADE_S 0.6f
+#define AM_PROBE_S 0.3f
+static float g_pts[NAV_MAX_PTS * 2];
+
+static int nav_mode_of(int kind) { return kind == NK_BIKE ? NAV_MODE_BIKE : NAV_MODE_WALK; }
+static int chain_ok(int kind, const NavChain *c, int from) {
+    int k = nav_kind(c);
+    if (kind == NK_BIKE) return k == NAV_BIKE && (!(nav_flags(c) & NAV_EF_ONEWAY) || c->a == from);
+    return k == NAV_WALK || k == NAV_CROSS;
+}
+static float chain_weight(const Npc *n, const NavChain *c, float turn_cos) {
+    int k = nav_kind(c), f = nav_flags(c);
+    float w = 1.0f;
+    if (n->kind == NK_BIKE) return 0.3f + 0.85f * (1.0f + turn_cos);   /* cyclists mostly ride on */
+    if (k == NAV_CROSS) w = n->kind == NK_WALK ? 0.45f : 0.3f;
+    else if (n->kind == NK_DOG) w = (f & (NAV_EF_PATH | NAV_EF_LAWN)) ? 3.0f : 0.7f;
+    else if (n->kind == NK_JOG && (f & NAV_EF_STEPS)) w = 0.1f;
+    return w * (0.55f + 0.45f * (1.0f + turn_cos));
+}
+static float lane_of(const Npc *n) {
+    float l;
+    if (n->rkind != NAV_BIKE) return 0;
+    l = n->rwidth * 0.25f;                     /* half the half-width: the middle of the lane */
+    l = l < 0.6f ? 0.6f : l > 2.5f ? 2.5f : l;
+    return A.nav.left ? -l : l;
+}
+static void route_set(Npc *n, int ci, int from) {
+    const NavChain *c = &A.nav.chain[ci];
+    n->rn = nav_chain_pts(&A.nav, ci, from, n->rp);
+    n->rc = ci; n->ri = 1;
+    n->rnode = c->a == from ? c->b : c->a;
+    n->rkind = nav_kind(c); n->rflags = nav_flags(c); n->rwidth = c->width * 0.25f;
+    n->route = 1;
+}
+/* Head for node v from where the mover stands (spawn by placement, re-route). */
+static void route_to_node(Npc *n, int v) {
+    n->rp[0] = n->x; n->rp[1] = n->z; n->rp[2] = nav_nx(&A.nav, v); n->rp[3] = nav_nz(&A.nav, v);
+    n->rn = 2; n->ri = 1; n->rc = -1; n->rnode = v; n->route = 1;
+    n->rkind = n->kind == NK_BIKE ? NAV_BIKE : NAV_WALK; n->rflags = 0;
+    if (n->rwidth <= 0) n->rwidth = n->kind == NK_BIKE ? 6.0f : 2.0f;
+}
+/* At the end node: choose the next chain. 0 = nowhere to go. */
+static int route_next(Npc *n) {
+    int v = n->rnode, cand[16], nc = 0, i;
+    float w[16], tot = 0, ix = n->rp[2 * (n->rn - 1)] - n->rp[2 * (n->rn - 2)], iz = n->rp[2 * (n->rn - 1) + 1] - n->rp[2 * (n->rn - 2) + 1];
+    float il = sqrtf(ix * ix + iz * iz) + 1e-4f;
+    uint32_t k, s = A.nav.adj_start[v], e = A.nav.adj_start[v + 1];
+    for (k = s; k < e && nc < 16; k++) {
+        int ci = A.nav.adj[k], np;
+        const NavChain *c = &A.nav.chain[ci];
+        float ox, oz, ol;
+        if (ci == n->rc || !chain_ok(n->kind, c, v)) continue;
+        np = nav_chain_pts(&A.nav, ci, v, g_pts);
+        if (np < 2) continue;
+        ox = g_pts[2] - g_pts[0]; oz = g_pts[3] - g_pts[1]; ol = sqrtf(ox * ox + oz * oz) + 1e-4f;
+        cand[nc] = ci;
+        w[nc] = chain_weight(n, c, (ix * ox + iz * oz) / (il * ol));
+        tot += w[nc++];
+    }
+    if (!nc) {   /* dead end: back the way it came, if that is allowed */
+        if (n->rc >= 0 && chain_ok(n->kind, &A.nav.chain[n->rc], v)) { route_set(n, n->rc, v); return 1; }
+        return 0;
+    }
+    {
+        float r = rnd() * tot;
+        for (i = 0; i < nc - 1 && r >= w[i]; i++) r -= w[i];
+    }
+    route_set(n, cand[i], v);
+    return 1;
+}
+static int reroute(Npc *n) {
+    int v = nav_nearest(&A.nav, n->x, n->z, nav_mode_of(n->kind), 40.0f);
+    A.st.reroutes++;
+    if (v < 0) return 0;
+    n->lat = n->avoid = n->dodge = 0;
+    route_to_node(n, v);
+    return 1;
+}
+
+/* Start a mover on the graph: near a spawn spot, on a random point of a chain it may use. */
+static int spawn_nav(Npc *n, int kind, int fill) {
+    int tries;
+    for (tries = 0; tries < 5; tries++) {
+        float a, d, x, z, px, pz, t, sx, sz, sl, dd, off;
+        int v, deg, ci, np, sg, pick, k;
+        spawn_spot(fill, &a, &d);
+        x = A.px + cosf(a) * d; z = A.pz + sinf(a) * d;
+        v = nav_nearest(&A.nav, x, z, nav_mode_of(kind), 24.0f);
+        if (v < 0) continue;
+        deg = nav_degree(&A.nav, v);
+        for (pick = -1, k = 0; k < deg && pick < 0; k++) {
+            int cj = A.nav.adj[A.nav.adj_start[v] + (uint32_t)((k + rndi(deg)) % deg)];
+            if (chain_ok(kind, &A.nav.chain[cj], v)) pick = cj;
+        }
+        if (pick < 0) continue;
+        ci = pick;
+        np = nav_chain_pts(&A.nav, ci, v, g_pts);
+        if (np < 2) continue;
+        sg = rndi(np - 1); t = rnd();
+        sx = g_pts[2 * sg + 2] - g_pts[2 * sg]; sz = g_pts[2 * sg + 3] - g_pts[2 * sg + 1];
+        sl = sqrtf(sx * sx + sz * sz);
+        if (sl < 0.2f) continue;
+        init_mover(n, kind, 0, 0, atan2f(sx, -sz));
+        route_set(n, ci, v);
+        n->ri = sg + 1;
+        n->lat = kind == NK_BIKE ? rnd2(-0.2f, 0.2f) : rnd2(-0.35f, 0.35f);
+        off = n->lat + lane_of(n);
+        px = g_pts[2 * sg] + sx * t - sz / sl * off; pz = g_pts[2 * sg + 1] + sz * t + sx / sl * off;
+        dd = sqrtf((px - A.px) * (px - A.px) + (pz - A.pz) * (pz - A.pz));
+        if (dd < (fill == 1 ? 6.0f : 18.0f) || dd > 62.0f || !loaded(px, pz) || blocked(px, pz, 0.4f) || crowded(px, pz)) {
+            n->used = 0;
+            continue;
+        }
+        n->x = px; n->z = pz; n->y = gnd(px, pz);
+        n->dx = px + sinf(n->yaw) * 1.4f; n->dz = pz - cosf(n->yaw) * 1.4f;
+        n->vcur = n->speed; n->st_x = px; n->st_z = pz;
+        A.st.nav_spawns++;
+        return 1;
+    }
+    return 0;
+}
+
+/* The mover's lateral avoidance target: away from the player and other people ahead on its line, and
+ * around a collider (small props are not cut out of the graph) found by a probe ahead. */
+static float avoid_target(Npc *n, float ux, float uz, float *slow, float dt) {
+    float want = 0, rx = -uz, rz = ux, lim;
+    int i;
+    *slow = 1;
+    for (i = -1; i < MAX_NPC; i++) {
+        const Npc *o = i < 0 ? NULL : &A.npc[i];
+        float ox, oz, ah, la;
+        if (o && (o == n || !o->used || o->fade > 0)) continue;
+        ox = (o ? o->x : A.px) - n->x; oz = (o ? o->z : A.pz) - n->z;
+        ah = ox * ux + oz * uz; la = ox * rx + oz * rz;
+        if (ah <= 0 || ah > 3.5f || fabsf(la) > 1.1f) continue;
+        want += (la > 0 ? -1.1f : 1.1f) * (1.15f - ah / 3.5f);
+        if (ah < 1.5f && (i < 0 || n->kind != NK_BIKE)) *slow = i < 0 ? 0.35f : 0.5f;
+        if (i < 0 && ah < 1.5f) n->slowed = 1;
+    }
+    n->dodge_t -= dt;
+    if (n->dodge_t <= 0) {   /* probe ahead on the current offset for a prop in the way */
+        float look = n->kind == NK_BIKE ? 3.0f : 1.6f, cur = n->avoid;
+        n->dodge_t = AM_PROBE_S;
+        if (blocked(n->x + ux * look + rx * cur, n->z + uz * look + rz * cur, 0.3f)) {
+            static const float TRY[4] = {0.9f, -0.9f, 1.6f, -1.6f};
+            int k;
+            n->dodge = 0;
+            for (k = 0; k < 4; k++)
+                if (!blocked(n->x + ux * look + rx * (cur + TRY[k]), n->z + uz * look + rz * (cur + TRY[k]), 0.3f)) { n->dodge = TRY[k]; break; }
+            n->dodge_t = 1.0f;
+        } else if (n->dodge != 0 && fabsf(n->avoid - n->dodge) < 0.1f) n->dodge *= 0.5f;
+    }
+    want += n->dodge;
+    lim = n->kind == NK_BIKE ? 1.2f : 0.5f * n->rwidth + 0.6f;
+    lim = lim < 0.7f ? 0.7f : lim > 1.8f ? 1.8f : lim;
+    return want < -lim ? -lim : want > lim ? lim : want;
+}
+
+static void update_nav(Npc *n, float dt, float d) {
+    float ux, uz, tx, tz, dx, dz, dist, slow, vt, rate, sx, sz, sl, off;
+    int guard;
+    if (n->fade > 0) {   /* stuck for good: fading out, then a fresh start out of view */
+        n->fade -= dt;
+        if (n->fade <= 0) { int k = n->kind; free_npc(n); spawn_nav(n, k, 2); }
+        return;
+    }
+    if (n->wait > 0) {   /* pausing at a bench or a POI */
+        n->wait -= dt;
+        n->st_t = 0; n->st_x = n->x; n->st_z = n->z;
+        return;
+    }
+    for (guard = 0;; guard++) {   /* aim a look-ahead along the current segment, on the lane; pass finished segments */
+        float ax = n->rp[2 * n->ri - 2], az = n->rp[2 * n->ri - 1], pr, look = n->kind == NK_BIKE ? 3.0f : 1.2f;
+        sx = n->rp[2 * n->ri] - ax; sz = n->rp[2 * n->ri + 1] - az;
+        sl = sqrtf(sx * sx + sz * sz);
+        if (sl < 1e-3f) { sx = sinf(n->yaw); sz = -cosf(n->yaw); sl = 1; }
+        pr = ((n->x - ax) * sx + (n->z - az) * sz) / sl;   /* progress along the segment */
+        off = n->lat + n->avoid + lane_of(n);
+        {
+            float at = pr + look > sl ? sl : pr + look < 0 ? 0 : pr + look;
+            tx = ax + sx / sl * at - sz / sl * off; tz = az + sz / sl * at + sx / sl * off;
+        }
+        dx = tx - n->x; dz = tz - n->z; dist = sqrtf(dx * dx + dz * dz);
+        if (guard >= 3 || pr < sl - (n->kind == NK_BIKE ? 1.2f : 0.5f)) break;
+        if (++n->ri < n->rn) continue;
+        {   /* at the end node: maybe a pause, then the next chain */
+            int nf = A.nav.node[n->rnode].flags;
+            if (n->kind == NK_WALK && (nf & (NAV_NF_BENCH | NAV_NF_POI)) && rnd() < 0.35f) n->wait = rnd2(4, 9);
+            else if (n->kind == NK_DOG && (n->rflags & NAV_EF_LAWN) && rnd() < 0.15f) n->wait = rnd2(2, 5);
+            if (!route_next(n)) { n->ri = n->rn - 1; n->st_n = n->st_n < 1 ? 1 : n->st_n; n->st_t = AM_STUCK_S; break; }
+            if (n->wait > 0) return;
+        }
+    }
+    ux = dist > 1e-4f ? dx / dist : sx / sl; uz = dist > 1e-4f ? dz / dist : sz / sl;
+    n->slowed = 0;
+    {
+        float at = avoid_target(n, ux, uz, &slow, dt), dv = at - n->avoid, m = 1.5f * dt;
+        n->avoid += dv > m ? m : dv < -m ? -m : dv;
+    }
+    vt = n->speed * slow;
+    if (n->kind == NK_BIKE && (A.nav.node[n->rnode].flags & NAV_NF_JUNCTION)) {   /* slow into a junction */
+        float ex = n->rp[2 * (n->rn - 1)] - n->x, ez = n->rp[2 * (n->rn - 1) + 1] - n->z;
+        if (ex * ex + ez * ez < 81.0f) vt *= 0.5f;
+    }
+    {
+        float dv = vt - n->vcur, m = (n->kind == NK_BIKE ? 1.6f : 2.5f) * dt;
+        n->vcur += dv > m ? m : dv < -m ? -m : dv;
+    }
+    if (d < 1.1f) {   /* never stand inside the player */
+        float px = n->x - A.px, pz = n->z - A.pz;
+        try_move(n, A.px + px / (d + 1e-4f) * 1.1f, A.pz + pz / (d + 1e-4f) * 1.1f);
+    }
+    {
+        float step = n->vcur * dt;
+        if (step > dist + 0.5f) step = dist + 0.5f;
+        if (step > 0) try_move(n, n->x + ux * step, n->z + uz * step);
+    }
+    n->want_yaw = atan2f(ux, -uz);
+    {
+        float dy = wrapa(n->want_yaw - n->yaw);
+        rate = (n->kind == NK_BIKE ? 2.4f : 4.0f) * dt;
+        n->yaw = wrapa(n->yaw + (dy > rate ? rate : dy < -rate ? -rate : dy));
+    }
+    n->phase += n->vcur * dt * (n->kind == NK_BIKE ? TWO_PI / 4.2f : n->kind == NK_JOG ? TWO_PI / 1.9f : TWO_PI / 1.35f);
+    /* stuck recovery: progress over each AM_STUCK_S window (not while the player holds it up) */
+    n->st_t += dt;
+    if (n->slowed) { n->st_t = 0; n->st_x = n->x; n->st_z = n->z; }
+    if (n->st_t >= AM_STUCK_S) {
+        float mx = n->x - n->st_x, mz = n->z - n->st_z;
+        if (mx * mx + mz * mz < AM_STUCK_M * AM_STUCK_M) {
+            if (++n->st_n == 1) { if (!reroute(n)) n->st_n = 2; }
+            if (n->st_n >= 2) { n->fade = AM_FADE_S; A.st.fades++; }
+        } else n->st_n = 0;
+        n->st_t = 0; n->st_x = n->x; n->st_z = n->z;
+    }
 }
 
 static void populate(int fill) {
@@ -1026,10 +1305,28 @@ static void steer(Npc *n) {
     n->want_yaw = best;
 }
 
+static void dog_follow(Npc *n, float dt) {   /* the dog trots ahead on its leash, sniffing left and right */
+    float fx = sinf(n->yaw), fz = -cosf(n->yaw), v = n->vcur;
+    float tx = n->x + fx * 1.5f + cosf(n->yaw) * 0.45f * sinf(A.t * 0.7f + n->phase * 0.05f);
+    float tz = n->z + fz * 1.5f + sinf(n->yaw) * 0.45f * sinf(A.t * 0.7f + n->phase * 0.05f);
+    float ex = tx - n->dx, ez = tz - n->dz, el = sqrtf(ex * ex + ez * ez), mv = fminf(el, (v * 1.3f + el * 1.5f) * dt);
+    if (el > 1e-3f) {
+        n->dx += ex / el * mv; n->dz += ez / el * mv;
+        n->dyaw = wrapa(n->dyaw + wrapa(atan2f(ex, -ez) - n->dyaw) * fminf(1.0f, 6.0f * dt));
+    }
+    n->dphase += (mv / (dt + 1e-5f)) * dt * TWO_PI / 0.55f;
+}
+
 static void update_npc(Npc *n, float dt) {
     float dx = n->x - A.px, dz = n->z - A.pz, d2 = dx * dx + dz * dz, d = sqrtf(d2);
     if (d > NPC_DESPAWN_M || (A.cc && !loaded(n->x, n->z))) { free_npc(n); return; }
     if (n->kind == NK_SIT || n->kind == NK_LAWN) { n->phase += dt; return; }
+    if (n->route && !A.demo) {
+        update_nav(n, dt, d);
+        if (n->used && d < 62) n->y += (gnd(n->x, n->z) - n->y) * (1.0f - expf(-12.0f * dt));
+        if (n->used && n->kind == NK_DOG) dog_follow(n, dt);
+        return;
+    }
     n->think -= dt;
     if (n->think <= 0 && !A.demo) {
         if (g_steers_left > 0 && g_steer_probes_left >= 2) {
@@ -1064,16 +1361,8 @@ static void update_npc(Npc *n, float dt) {
         }
         n->phase += v * dt * (n->kind == NK_BIKE ? TWO_PI / 4.2f : n->kind == NK_JOG ? TWO_PI / 1.9f : TWO_PI / 1.35f);
         if (d < 62) n->y += (gnd(n->x, n->z) - n->y) * (1.0f - expf(-12.0f * dt));
-        if (n->kind == NK_DOG) {   /* the dog trots ahead on its leash, sniffing left and right */
-            float tx = n->x + fx * 1.5f + cosf(n->yaw) * 0.45f * sinf(A.t * 0.7f + n->phase * 0.05f);
-            float tz = n->z + fz * 1.5f + sinf(n->yaw) * 0.45f * sinf(A.t * 0.7f + n->phase * 0.05f);
-            float ex = tx - n->dx, ez = tz - n->dz, el = sqrtf(ex * ex + ez * ez), mv = fminf(el, (v * 1.3f + el * 1.5f) * dt);
-            if (el > 1e-3f) {
-                n->dx += ex / el * mv; n->dz += ez / el * mv;
-                n->dyaw = wrapa(n->dyaw + wrapa(atan2f(ex, -ez) - n->dyaw) * fminf(1.0f, 6.0f * dt));
-            }
-            n->dphase += (mv / (dt + 1e-5f)) * dt * TWO_PI / 0.55f;
-        }
+        (void)fx; (void)fz;
+        if (n->kind == NK_DOG) { n->vcur = v; dog_follow(n, dt); }
     }
 }
 
@@ -1212,6 +1501,7 @@ static void count_peak(void) {
 #define PK(f) do { if (c->f > p->f) p->f = c->f; t->f += c->f; } while (0)
     PK(probes); PK(lookups); PK(slot_visits); PK(ring_tests); PK(steers); PK(steers_deferred);
     PK(steps); PK(steps_blocked); PK(index_builds); PK(populates); PK(fill_populates); PK(spawn_attempts);
+    PK(reroutes); PK(fades); PK(nav_spawns);
 #undef PK
     A.stats.last = *c;
 }
@@ -1262,6 +1552,17 @@ void am_update(float px, float py, float pz, float speed, float dt) {
         if (A.spawn_t < 0) A.spawn_t = 0;   /* passes dropped on a slow update are not owed */
     }
     count_peak();
+    if (A.audit && A.frames % 60 == 0) {   /* PN_AMB_AUDIT=1: once a (60-update) second, for long checks */
+        int mv = 0, rt = 0, in = 0, held = 0;
+        for (i = 0; i < MAX_NPC; i++) {
+            const Npc *n = &A.npc[i];
+            if (!n->used || n->kind == NK_SIT || n->kind == NK_LAWN) continue;
+            mv++; rt += n->route; held += n->st_n > 0;
+            if (blocked(n->x, n->z, 0)) in++;
+        }
+        plat_log("ambient audit: t %.0f s, %d movers (%d on paths), %d inside a collider, %d held; total %d reroutes %d fades %d nav spawns",
+                 A.age, mv, rt, in, held, A.stats.total.reroutes, A.stats.total.fades, A.stats.total.nav_spawns);
+    }
     prof_end(PROF_AMB);
 }
 
@@ -1272,7 +1573,10 @@ int am_npc_get(int i, AmNpc *out) {
     const Npc *n;
     if (i < 0 || i >= MAX_NPC) return 0;
     n = &A.npc[i];
-    if (out) { out->used = n->used; out->kind = n->kind; out->seat = n->seat; out->x = n->x; out->z = n->z; out->yaw = n->yaw; }
+    if (out) {
+        out->used = n->used; out->kind = n->kind; out->seat = n->seat; out->x = n->x; out->z = n->z; out->yaw = n->yaw;
+        out->route = n->route; out->fade = n->fade; out->lane = n->route ? n->rkind : -1;
+    }
     return n->used;
 }
 int am_npc_place(int kind, float x, float z, float yaw, float speed) {
@@ -1288,9 +1592,15 @@ int am_npc_place(int kind, float x, float z, float yaw, float speed) {
         n->speed = speed;
         make_look(&n->look, kind);
         n->dx = x; n->dz = z; n->dyaw = yaw;
+        n->rc = -1; n->vcur = speed; n->st_x = x; n->st_z = z;
+        if (A.nav.ok && kind != NK_SIT && kind != NK_LAWN) {   /* on the graph: head for the nearest node */
+            int v = nav_nearest(&A.nav, x, z, nav_mode_of(kind), 40.0f);
+            if (v >= 0) route_to_node(n, v);
+        }
     }
     return i;
 }
+int am_nav_nodes(void) { return A.nav.ok ? A.nav.nn : 0; }
 int am_points(int set, int i, float *x, float *z, float *a, int *k) {
     const APt *p = set == 0 ? A.bench : set == 1 ? A.picnic : set == 2 ? A.fount : A.flag;
     int n = set == 0 ? A.nbench : set == 1 ? A.npicnic : set == 2 ? A.nfount : A.nflag;
@@ -1492,6 +1802,13 @@ void am_draw(const float eye[3], const float planes[6][4]) {
     for (i = 0; i < nc; i++) {
         const Npc *n = &A.npc[c[i].i];
         int full_cost = n->kind == NK_DOG ? 240 : n->kind == NK_BIKE ? 190 : 165;
+        if (n->fade > 0) {   /* stuck, fading out: a blended impostor */
+            g_alpha = (int)(255.0f * n->fade / AM_FADE_S);
+            if (g_alpha > 254) g_alpha = 254;
+            draw_impostor(n, eye);
+            g_alpha = 255;
+            continue;
+        }
         if (c[i].d < NPC_FULL_M && budget_left >= full_cost - 12) {
             int before = g_tris;
             draw_npc_full(n, c[i].d);

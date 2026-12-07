@@ -170,8 +170,8 @@
   "vehicles": [
     {
       "model": "tesla_model_x",
-      "x": 1.7,
-      "z": -61.98,
+      "x": 6.08,
+      "z": -57.88,
       "yaw_deg": 133.0,
       "variant": "default"
     }
@@ -187,5 +187,12 @@
   "home": [
     40.443011266942094,
     -79.94397587610423
-  ]
+  ],
+  "credits": {
+    "toast": "Data: OpenStreetMap, USGS 3DEP",
+    "lines": [
+      "Map data: OpenStreetMap contributors (ODbL)",
+      "Elevation: USGS 3DEP (public domain)"
+    ]
+  }
 }

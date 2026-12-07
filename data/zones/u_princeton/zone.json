@@ -163,9 +163,9 @@
   "default_spawn": [
     6.723476247726039,
     -2.4476225183257565,
-    160.0
+    190.0
   ],
-  "attribution": "© OpenStreetMap contributors (ODbL); elevation: USGS 3DEP (public domain)",
+  "attribution": "© OpenStreetMap contributors (ODbL); elevation: USGS 3DEP (public domain); USGS 3DEP surface heights (public domain)",
   "style": "campus",
   "vehicles": [
     {
@@ -187,5 +187,13 @@
   "home": [
     40.34782213560619,
     -74.65892075123689
-  ]
+  ],
+  "credits": {
+    "toast": "Data: OpenStreetMap, USGS 3DEP, Princeton Simulator by Lester Yu",
+    "lines": [
+      "Map data: OpenStreetMap contributors (ODbL)",
+      "Elevation: USGS 3DEP (public domain)",
+      "Princeton Simulator by Lester Yu (https://princetonsimulator.com): modelled building heights (2015 NJ LiDAR, photographs; OpenStreetMap ODbL)"
+    ]
+  }
 }

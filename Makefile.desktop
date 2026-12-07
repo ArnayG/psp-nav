@@ -74,7 +74,7 @@ $(BUILD)/test_audio_driver: tests/test_audio_driver.c src/audio/audio_out_sdl.c 
 		tests/test_audio_driver.c src/audio/audio_out_sdl.c src/audio/sfx.c $(shell sdl2-config --libs) -lm
 
 # ambient life (review 4 #2-6, #19): in-memory chunk fixtures, rendering stubbed
-AMBIENT_TEST_SRC := tests/test_ambient.c tests/plat_stub.c src/world3d/ambient.c src/world3d/chunks.c src/world3d/grade.c src/world3d/phys.c \
+AMBIENT_TEST_SRC := tests/test_ambient.c tests/plat_stub.c src/world3d/ambient.c src/world3d/ambnav.c src/world3d/chunks.c src/world3d/grade.c src/world3d/phys.c \
                     src/world3d/lod.c src/world3d/mesh.c src/core/json.c src/core/prof.c src/data/pak.c src/platform/desktop/file_atomic.c
 $(BUILD)/test_ambient: $(AMBIENT_TEST_SRC) $(wildcard src/*.h src/*/*.h)
 	@mkdir -p $(BUILD)

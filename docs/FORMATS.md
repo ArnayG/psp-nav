@@ -467,3 +467,62 @@ repeat facet_count:
 - At load time the runtime indexes the facets by their horizontal bounds in
   the chunk's existing cell grid. Ground queries use the highest reachable
   surface. Pitch above 40° produces downhill sliding contact.
+
+## `nav.bin` (optional, per zone), magic `PNNV` (added 2026-12-07)
+
+This is the ambient-life path network, written by `tools/zone_nav.py <zone>` from the cached OSM extract the
+zone was built from (its `.osm-source` record), the zone's `chunks.pak` colliders and its `height.bin`. The
+tool fetches nothing. The runtime reader is `src/world3d/ambnav.c`, and `src/world3d/ambient.c` makes
+walkers, joggers and dog walkers follow walk and crossing chains, and cyclists follow bike chains. Without
+the file, or with an invalid one, the movers wander the paved ground paint as before. Home zones write
+theirs to `data/private/zones/<id>/`. This is a new file: older readers ignore it, and no existing layout
+changed. Little-endian throughout:
+
+```
+struct NavHeader { char magic[4]="PNNV"; u16 version=1; u16 flags; u32 node_count, chain_count, vert_count, 0; }  // 24 B
+node_count  x { i16 x_q8, z_q8;      // zone metres x 8 (1/8 m; +-4096 m)
+                i16 y_dm;            // terrain (drawn mesh) + paint lift, decimetres from y_ref_m
+                u8 flags, 0; }       // 8 B. 1 bench/picnic table within 6 m, 2 POI (fountain, artwork,
+                                     //      drinking water, flagpole, clock) within 10 m, 4 bike junction (3+ bike chains)
+chain_count x { u16 a, b;            // end nodes
+                u8 nv;               // interior vertices (<= 48)
+                u8 kind_flags;       // kind << 6 | flags. kind 0 walk, 1 bike, 2 crossing.
+                                     //   flags 1 mapped path, 2 sidewalk, 4 derived sidewalk, 8 lawn edge,
+                                     //   16 oneway (bike: a -> b only), 32 steps
+                u8 width_q4;         // full width in 0.25 m (bike: the carriageway)
+                u8 0; }              // 8 B
+vert_count  x { i8 dx, dz; }         // each chain's interior vertices in order, as steps from the previous
+                                     //   point (starting at node a) in 0.25 m. The step to node b is implicit.
+                                     //   No step exceeds 31 m on either axis.
+                                     // zero padding to a multiple of 4 bytes
+```
+
+- **Header flag 1 is left-hand traffic.** It is set from the zone's country (`tools/universities.yaml`
+  `country`; GB, IN and the other left-traffic countries). Cyclists ride the bike chain's centre line
+  offset by `clamp(width / 4, 0.6, 2.5)` m: to the right of the travel direction, or to the left with
+  flag 1.
+- **Walk chains.**
+  - Mapped `highway=footway/path/pedestrian/steps` (not tunnels, indoor ways or areas), sidewalks, and
+    shared cycleways.
+  - Derived sidewalks for primary to residential roads where none is mapped. These are the boundary of
+    the roads buffered by half-width + 1.5 m, so they turn the corners. A 20 m piece is dropped where a
+    mapped walkway runs along it, or where the road has `sidewalk=no`.
+- **Crossing chains.** Mapped `footway=crossing`, `highway=crossing` nodes, the two narrowest arms of
+  every road junction, and the part of a walkway drawn across a road centre line. A crossing that does
+  not reach a walkway on both sides is dropped. These chains are the only links across roads.
+- **Bike chains.**
+  - Roads from primary to service, but not driveways or parking aisles.
+  - Cycleways, and paths with `bicycle=yes/designated`.
+- **Obstacles.** Every chain is cut where it comes within 0.35 m of a collider of 12 m² or more
+  (buildings with their passages cut, landmarks, sheds), or for bike chains, within the lane offset plus
+  0.35 m. Smaller props (trunks, posts, parked cars) are dodged at runtime.
+- **Cleanup.**
+  - Nodes closer than 0.75 m merge.
+  - Dangling crossings and stubs under 0.6 m go.
+  - For each mode (walk + crossing, bike), components under max(120 m, 2 % of the largest) are dropped.
+- **Clipping.** The graph is clipped to the built chunks, within 60 m of the zone polygon.
+- **Reader checks.** The magic, version and counts must be consistent and fit the file. Node and chain
+  counts must be ≤ 65535, chain ends must be in range, the kinds known, `nv + 2 ≤ 52`, and the vertex
+  total must match.
+- **Size.** 18–170 KB for the public zones (Stanford 170 KB). The suburban home zones are larger. At
+  load the runtime adds a CSR adjacency and a 32 m node grid, about 60 % of the file size again.

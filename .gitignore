@@ -26,6 +26,7 @@ emu/
 data/zones/*/chunks.pak
 data/zones/*/height.bin
 data/zones/*/lights.bin
+data/zones/*/nav.bin
 data/.university-build/
 data-test/
 emu-nav/

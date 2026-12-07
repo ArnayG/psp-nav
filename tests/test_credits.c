@@ -11,7 +11,7 @@ void test_credits_all(void) {
                " \"lines\": [\"Map data: OpenStreetMap contributors (ODbL)\", \"\", 7, \"Berkeley Simulator by rikh1l\"]}}";
     char b[] = "{\"id\": \"stanford\"}";
     char c[] = "{\"credits\": \"just a string\"}";
-    char d[4096], bad[] = "{\"credits\": {\"toast\": ";
+    char d[8192], bad[] = "{\"credits\": {\"toast\": ";
     int i, len;
     CHECK(credits_parse(a) == 2, "two non-empty string lines, got %d", credits_count());
     CHECK(!strcmp(credits_toast(), "Data: OpenStreetMap, USGS 3DEP, Berkeley Simulator by rikh1l"), "toast %s", credits_toast());
@@ -24,7 +24,8 @@ void test_credits_all(void) {
     len = snprintf(d, sizeof(d), "{\"credits\": {\"toast\": \"t\", \"lines\": [");
     for (i = 0; i < 14; i++)
         len += snprintf(d + len, sizeof(d) - (size_t)len, "%s\"line %d with a long tail of text that goes past the buffer size limit of the credits "
-                        "module, so it must be cut cleanly without overflowing anything at all, even when it is much longer than that\"", i ? "," : "", i);
+                        "module, so it must be cut cleanly without overflowing anything at all, even when it is much longer than that, "
+                        "and this tail keeps going for a good while longer so that it passes even a generous limit\"", i ? "," : "", i);
     snprintf(d + len, sizeof(d) - (size_t)len, "]}}");
     CHECK(credits_parse(d) == CREDITS_LINES, "capped at %d lines, got %d", CREDITS_LINES, credits_count());
     CHECK((int)strlen(credits_line(0)) == CREDITS_LEN - 1, "long line cut to %d, got %d", CREDITS_LEN - 1, (int)strlen(credits_line(0)));

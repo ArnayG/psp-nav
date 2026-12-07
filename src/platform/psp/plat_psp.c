@@ -911,6 +911,10 @@ static void auto_load(void) {
             g_auto_kind[g_auto_n] = 2; g_auto_a[g_auto_n] = a; g_auto_b[g_auto_n] = b; g_auto_c[g_auto_n++] = cc;
         } else if (sscanf(s, "quit %d", &a) == 1) { g_auto_kind[g_auto_n] = 3; g_auto_a[g_auto_n++] = a; }
         else if (sscanf(s, "perf %d", &a) == 1 && a > 0) g_perf_every = a;
+        else if (!strncmp(s, "env ", 4)) {   /* env NAME=VALUE: diagnostics switches read by getenv (PN_AMB_AUDIT) */
+            char kv[64], *eq;
+            if (sscanf(s + 4, "%63s", kv) == 1 && (eq = strchr(kv, '=')) && eq > kv) { *eq = 0; setenv(kv, eq + 1, 1); }
+        }
         s = strchr(s, '\n');
         if (s) s++;
     }

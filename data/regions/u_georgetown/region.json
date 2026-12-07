@@ -1,0 +1,20 @@
+{
+  "id": "u_georgetown",
+  "name": "Georgetown University",
+  "format": 1,
+  "bbox": [
+    -77.09578808865375,
+    38.88951256534086,
+    -77.04961191134625,
+    38.925687434659146
+  ],
+  "data_zooms": [
+    12,
+    14,
+    16
+  ],
+  "min_view_zoom": 11,
+  "max_view_zoom": 19,
+  "pak": "tiles.pak",
+  "attribution": "© OpenStreetMap contributors"
+}

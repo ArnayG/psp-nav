@@ -190,16 +190,28 @@ without a GPU:
 Cheap motion makes a place feel inhabited. Budget on the PSP path: < 1.5 ms/frame CPU and ≤ 600 extra
 visible triangles in total.
 
-* Ambient NPCs: ≤ 8 visible; walk the OSM footway graph, simple avoidance; campus: students walking,
+* Ambient NPCs: ≤ 8 visible; walk the OSM footway graph (`nav.bin`), simple avoidance; campus: students walking,
   biking, sitting on benches; suburbs: joggers and dog walkers. LOD: full figure < 25 m, 12-triangle
   impostor < 60 m, nothing beyond.
 * Birds: small flocks on lawns that scatter when the player gets within 4 m.
 * Squirrels on Stanford lawns, palm fronds swaying, morning sprinklers in suburbs, flags on poles, parked
   bikes in accent colours, fountains with animated water.
-* Implementation: `src/world3d/ambient.c` (switch: `[gfx] ambient = on|off`). People wander the paved
-  ground paint (the footway graph is not in the runtime data); benches, picnic tables, fountains and
-  flagpoles come from `data/zones/<id>/ambient.json` (`tools/zone_ambient.py`, OSM). Measured numbers are
-  in [PERF.md](PERF.md) ("Ambient life").
+* Implementation: `src/world3d/ambient.c` (switch: `[gfx] ambient = on|off`). With the zone's
+  `nav.bin` (`tools/zone_nav.py`, FORMATS.md), movers follow the path graph:
+  * **Walkers** keep to sidewalks and footpaths and cross roads only at crossings and junctions. They
+    sometimes stop for a few seconds at a bench or a POI.
+  * **Joggers** use the same walk edges.
+  * **Dog walkers** prefer footpaths and lawn edges.
+  * **Cyclists** ride the road and cycleway network in the traffic-side lane (left in the UK and India)
+    and slow into junctions.
+  * **Local avoidance** of the player, other people and small props is a lateral offset from the path
+    line.
+  * **Stuck movers.** A mover that makes less than 0.3 m of progress in 2 s is re-routed to the nearest
+    node. If it is still stuck after another 2 s, it fades out and respawns out of view.
+
+  Zones without `nav.bin` keep the old wandering on the paved ground paint. Benches, picnic tables,
+  fountains and flagpoles come from `data/zones/<id>/ambient.json` (`tools/zone_ambient.py`, OSM).
+  Measured numbers are in [PERF.md](PERF.md) ("Ambient life").
 
 ## 7. Textures
 

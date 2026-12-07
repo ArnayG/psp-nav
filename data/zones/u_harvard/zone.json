@@ -163,15 +163,15 @@
   "default_spawn": [
     -0.7025631354224844,
     -1.0368739722294826,
-    125.0
+    190.0
   ],
-  "attribution": "© OpenStreetMap contributors (ODbL); elevation: USGS 3DEP (public domain)",
+  "attribution": "© OpenStreetMap contributors (ODbL); elevation: USGS 3DEP (public domain); USGS 3DEP surface heights (public domain)",
   "style": "campus",
   "vehicles": [
     {
       "model": "tesla_model_x",
-      "x": 39.11,
-      "z": -135.41,
+      "x": 50.65,
+      "z": -132.15,
       "yaw_deg": 105.8,
       "variant": "default"
     }
@@ -187,5 +187,13 @@
   "home": [
     42.374409377195114,
     -71.11670854300807
-  ]
+  ],
+  "credits": {
+    "toast": "Data: OpenStreetMap, USGS 3DEP, City of Cambridge GIS",
+    "lines": [
+      "Map data: OpenStreetMap contributors (ODbL)",
+      "Elevation: USGS 3DEP (public domain)",
+      "City of Cambridge GIS (https://github.com/cambridgegis/cambridgegis_data): surveyed building heights and eaves, 2018 flyover (PDDL)"
+    ]
+  }
 }

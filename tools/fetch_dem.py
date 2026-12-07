@@ -199,7 +199,7 @@ def fetch(zone_id, res_m=2.0, force=False):
     except (DownloadError, requests.RequestException, ValueError) as exc:
         return _fetch_copernicus(zone_id, bbox, (tif, meta), export.parent, exc)
     h, w = arr.shape
-    _save_dem(tif, meta, arr, {"bbox": list(bbox), "width": w, "height": h, "res_m": res_m,
+    _save_dem(tif, meta, arr, {"bbox": list(export_bbox(bbox, arr.shape, export)), "width": w, "height": h, "res_m": res_m,
                                "source": "USGS 3DEP Bare Earth DEM (exportImage)", "url": URL})
     print(f"  -> {tif}  elev {np.nanmin(arr):.1f}..{np.nanmax(arr):.1f} m")
     return tif, meta
@@ -242,6 +242,35 @@ def fetch_export(bbox, res_m, timeout=(10, 45), *, output=None, force=False):
         return download(Path(directory) / "export.tif")
 
 
+def export_bbox(bbox, shape, path=None):
+    """The extent an exportImage raster really covers, as (west, south, east, north) pixel edges.
+
+    The 3DEP ImageServer keeps pixels square in *degrees*: it uses the larger of the two requested pixel sizes and
+    centres the requested box, so our metre-square requests (fewer degrees of latitude per pixel than of longitude)
+    come back covering ~1/cos(lat) more latitude than asked. Read against the requested box, terrain was squeezed
+    north-south by ~0.75 (features up to ~350 m out of place at a campus edge, slopes steepened, buildings sunk into
+    hills; 13.7 m std against 3DEP LiDAR at Cornell, 2.1 m once fixed). GeoTIFF tags win when the file has them; the
+    inference is idempotent, so a box that is already the true extent is returned unchanged."""
+    if path is not None:
+        try:
+            with tifffile.TiffFile(path) as tif:
+                page = tif.pages[0]
+                if "ModelPixelScaleTag" in page.tags and "ModelTiepointTag" in page.tags:
+                    sx, sy = page.tags["ModelPixelScaleTag"].value[:2]
+                    col, row, _, x, y = page.tags["ModelTiepointTag"].value[:5]
+                    west, north = x - col * sx, y + row * sy
+                    if (tif.geotiff_metadata or {}).get("GTRasterTypeGeoKey") == 2:   # PixelIsPoint
+                        west, north = west - sx / 2, north + sy / 2
+                    return (west, north - page.imagelength * sy, west + page.imagewidth * sx, north)
+        except (OSError, ValueError, KeyError, IndexError):
+            pass
+    lon0, lat0, lon1, lat1 = map(float, bbox)
+    h, w = shape[:2]
+    px = max((lon1 - lon0) / w, (lat1 - lat0) / h)
+    cx, cy = (lon0 + lon1) / 2, (lat0 + lat1) / 2
+    return (cx - px * w / 2, cy - px * h / 2, cx + px * w / 2, cy + px * h / 2)
+
+
 class DemGrid:
     """Bilinear sampler over the cached 4326 grid. Row 0 is the north edge; pixel centres."""
 
@@ -282,7 +311,11 @@ class Dem(DemGrid):
         with open(meta) as f:
             metadata = json.load(f)
         self.source = metadata.get("source", "USGS 3DEP (public domain)")
-        super().__init__(tifffile.imread(tif), metadata["bbox"])
+        array = tifffile.imread(tif)
+        bbox = metadata["bbox"]
+        if "exportImage" in self.source:   # older metadata stored the requested box, not the served extent
+            bbox = export_bbox(bbox, array.shape, tif)
+        super().__init__(array, bbox)
 
 
 def main():

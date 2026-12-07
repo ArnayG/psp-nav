@@ -187,5 +187,11 @@
   "home": [
     43.66250454929112,
     -79.39547930465588
-  ]
+  ],
+  "credits": {
+    "toast": "Data: OpenStreetMap",
+    "lines": [
+      "Map data: OpenStreetMap contributors (ODbL)"
+    ]
+  }
 }

@@ -170,8 +170,8 @@
   "vehicles": [
     {
       "model": "corvette_c6",
-      "x": 57.63,
-      "z": -0.08,
+      "x": 55.8,
+      "z": -0.89,
       "yaw_deg": 294.0,
       "variant": "default"
     }
@@ -187,5 +187,12 @@
   "home": [
     38.0344165,
     -78.5034151
-  ]
+  ],
+  "credits": {
+    "toast": "Data: OpenStreetMap, USGS 3DEP",
+    "lines": [
+      "Map data: OpenStreetMap contributors (ODbL)",
+      "Elevation: USGS 3DEP (public domain)"
+    ]
+  }
 }

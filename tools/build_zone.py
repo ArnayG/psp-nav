@@ -817,6 +817,38 @@ def top_value(top):
     return t
 
 
+
+class GroundFit:
+    """Build-time ground check: every ground-standing building's base must sit on the rendered terrain mesh under it
+    (within GROUND_TOL_M; the 0.4 m footing below the lowest point is the foundation skirt), and the report counts
+    buildings whose eaves end below the highest terrain under them (sunk into a slope)."""
+    TOL_M = 0.5
+
+    def __init__(self):
+        self.rows = []
+
+    def add(self, ident, base_off, relief, height):
+        self.rows.append((ident, float(base_off), float(relief), float(height)))
+
+    def check(self, log=print):
+        if not self.rows:
+            return {"buildings": 0}
+        off = np.array([r[1] for r in self.rows]); rel = np.array([r[2] for r in self.rows])
+        h = np.array([r[3] for r in self.rows])
+        bad = [r[0] for r in self.rows if abs(r[1]) > self.TOL_M]
+        sunk = rel > h
+        out = {"buildings": len(self.rows), "base_off_terrain_gt_0_5m": len(bad),
+               "base_off_max_m": round(float(np.abs(off).max()), 2),
+               "relief_under_footprint_p50_m": round(float(np.percentile(rel, 50)), 2),
+               "relief_under_footprint_p95_m": round(float(np.percentile(rel, 95)), 2),
+               "eaves_below_uphill_ground": int(sunk.sum()),
+               "half_buried": int((rel > 0.5 * h).sum())}
+        log(f"ground fit: {out}")
+        if bad:
+            raise AssertionError(f"{len(bad)} building bases are off the rendered terrain by more than "
+                                 f"{self.TOL_M} m (first: {bad[:5]})")
+        return out
+
 def build(zone_id, *, cfg=None, osm=None, dem=None, out_dir=None, pak_limit=None, height_surface=None):
     t0 = time.time()
     Z = Zone(zone_id, cfg, out_dir)
@@ -866,6 +898,17 @@ def build(zone_id, *, cfg=None, osm=None, dem=None, out_dir=None, pak_limit=None
     if dem is None:
         dem = Dem(zone_id)
     T = Terrain(dem, Z.proj, Z.chunk_range, Z.cs, Z.cfg.get("terrain_cell_m", 4), Z.cfg.get("terrain_mesh_m", 8))
+    fine = float(Z.cfg.get("terrain_mesh_hilly_m", 0))
+    if fine and fine < T.mc:
+        # Hilly campus: a coarse mesh cuts across slopes (CMU, Cornell), leaving lots and paths metres off the DEM
+        # and buildings dug into the hill. Use the finer mesh where the coarse one strays from the heightfield.
+        ys = np.arange(T.nz) * T.cell + T.z0
+        xs = np.arange(T.nx) * T.cell + T.x0
+        X, Zg = np.meshgrid(xs, ys)
+        stray = float(np.percentile(np.abs(T.y_at(X, Zg) - T.hf), 99))
+        if stray > float(Z.cfg.get("terrain_mesh_stray_m", 1.5)):
+            log(f"terrain: {T.mc:g} m mesh strays {stray:.1f} m (p99) from the heightfield; using {fine:g} m")
+            T = Terrain(dem, Z.proj, Z.chunk_range, Z.cs, Z.cfg.get("terrain_cell_m", 4), fine)
     log(f"terrain: y_ref {T.y_ref:.2f} m, hf {T.nx}x{T.nz}, rel {T.hf.min():.1f}..{T.hf.max():.1f} m, style {S.name}, cap {cap}")
 
     if osm is not None:
@@ -1328,6 +1371,7 @@ def build(zone_id, *, cfg=None, osm=None, dem=None, out_dir=None, pak_limit=None
     # ------------------------------------------------------------ buildings
     cut_u = unary_union(footprint_cut) if footprint_cut else None
     nb, hsrc, BTRIS = 0, collections.Counter(), collections.Counter()
+    GROUND_FIT = GroundFit()
     N_OPEN = collections.Counter()           # passages / arcade runs cut into OSM buildings
     bfps = []                                # footprints (for tree/prop exclusion)
     ctx = {}
@@ -1458,10 +1502,20 @@ def build(zone_id, *, cfg=None, osm=None, dem=None, out_dir=None, pak_limit=None
             roof = "flat"
         if not university:
             roof_col = zone_detail.jitter(roof_col, f["id"] + 7, 0.04)
-        ground_y = T.min_under(f.get("base_outline", outline) if university else g)
+        footing = f.get("base_outline", outline) if university else g
+        under = T.heights_under(footing)                 # the rendered terrain mesh, the surface the app draws
+        ground_y = float(under.min())
         minimum = campus_buildings.minimum_height(tg, total_h) if university else 0
         base_y = ground_y + minimum - (0 if minimum else 0.4)
         top_y = ground_y + total_h
+        relief = float(under.max()) - ground_y
+        if not minimum and spec is None and relief > 0.25 * total_h:
+            # Hillside: a height is the building's own, but standing on the lowest corner the uphill side sank into
+            # the slope. Real hillside buildings show their storeys uphill and gain a basement downhill, so keep at
+            # least 3/4 of the height above the highest ground under the footprint.
+            top_y = max(top_y, ground_y + relief + 0.75 * total_h)
+        if not minimum:     # ground fit (GroundFit): base on the lowest terrain, eaves vs the highest
+            GROUND_FIT.add(f["id"], base_y + 0.4 - ground_y, relief, top_y - ground_y)
         crown_top = top_y
         if spec:
             fraction = campus_landmarks.BODY_FRACTION.get(spec["type"], 1.0)
@@ -2205,6 +2259,7 @@ def build(zone_id, *, cfg=None, osm=None, dem=None, out_dir=None, pak_limit=None
         "far_ground_max": int(max(ground_far_counts.values())),
         "far_view_max": max(far_counts[ck] + ground_far_counts[ck] for ck in chunks),
     })
+    report["ground_fit"] = GROUND_FIT.check(log)
     if university:
         from walkability import analyze
         report["style_profile"] = Z.cfg.get("style_profile")

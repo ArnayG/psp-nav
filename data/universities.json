@@ -225,7 +225,9 @@
       "airport_ll": [
         38.8521,
         -77.0377
-      ]
+      ],
+      "region": "u_georgetown",
+      "zone": "u_georgetown"
     },
     {
       "id": "penn",

@@ -86,7 +86,7 @@ def install_files(data):
             for field, default in assets:
                 files.add(folder / filename(item.get(field, default)))
             if kind == "zones":
-                for optional in ("lights.bin", "ambient.json"):  # night lights, ambient audio
+                for optional in ("lights.bin", "ambient.json", "nav.bin"):  # night lights, ambient life points + paths
                     if (data / folder / optional).is_file():
                         files.add(folder / optional)
                 for vehicle in item.get("vehicles", []):

@@ -94,7 +94,7 @@ def university_configs(row, paloalto):
     caps = campus_config.budgets(row, PAK_BUDGET)
     zone = dict(name=row["name"], where=row["where"], category="university", region=f"u_{row['id']}",
                 origin=[lat, lon], bbox=bbox(radius), polygon=polygon, chunk_size=128, radius_m=radius,
-                terrain_cell_m=4, terrain_mesh_m=16, style="campus", atmosphere=atmosphere,
+                terrain_cell_m=4, terrain_mesh_m=16, terrain_mesh_hilly_m=8, style="campus", atmosphere=atmosphere,
                 tri_cap=caps["near_triangles"], far_cap=caps["far_triangles"])
     zone.update({key: row[key] for key in ("airport", "airport_ll", "style_profile", "landmarks", "extra_detail_areas",
                                          "sources", "credits", "building_overrides", "structures") if key in row})

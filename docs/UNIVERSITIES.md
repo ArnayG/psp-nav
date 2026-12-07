@@ -125,6 +125,20 @@ lidar_roofs: true                         # default; false skips the 3DEP roof f
   turns it up the slope behind the stage), `hill_letter` (draped on the terrain), `fountain`, `memorial`.
 - Downloads are cached in `tools/cache/sims/<sim>/` and `tools/cache/lidar/` (gitignored).
 
+## Terrain and ground fit
+
+The 3DEP `exportImage` service serves pixels that are square in degrees and centres the requested box, so a
+metre-square request comes back covering about 1/cos(lat) more latitude than asked. `fetch_dem.export_bbox`
+gives the served extent (GeoTIFF tags when present, otherwise the inference), and both the campus loader and
+the region `Dem` read rasters at that extent. Before the fix, terrain was squeezed north-south by about 0.75.
+Measured against 3DEP LiDAR bare earth, the std of the error dropped from 13.7 to 2.1 m at Cornell, 7.5 to
+0.9 m at Berkeley and 2.5 to 0.3 m at Stanford. The datum offset was already about 0 m, because every source is
+orthometric and heights are taken relative to `y_ref`. Building bases sit on the lowest point of the rendered
+terrain mesh under the footprint, with a 0.4 m footing below it. On a slope the eaves stay at least 3/4 of the
+height above the highest ground under the footprint. A hilly campus whose 16 m mesh strays more than 1.5 m (p99)
+from the heightfield uses an 8 m mesh. `report.json` `ground_fit` counts the buildings whose eaves sit below the
+uphill ground, and the build fails if any base is more than 0.5 m off the terrain.
+
 ## Heights, geometry and materials
 
 The US campus builder reads a 3DEP first-return surface raster when one has

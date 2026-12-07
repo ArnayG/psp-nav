@@ -6,7 +6,7 @@ import requests
 import tifffile
 
 from downloads import download_file
-from fetch_dem import DemGrid, UA, fetch_export, validate_geotiff
+from fetch_dem import DemGrid, UA, export_bbox, fetch_export, validate_geotiff
 
 GLO30 = "https://copernicus-dem-30m.s3.eu-central-1.amazonaws.com"
 COPERNICUS_SOURCE = "Copernicus DEM GLO-30 (modified)"
@@ -88,13 +88,16 @@ def load_dem(zone_id, bbox, country, cache, *, offline=False, existing=None, leg
         path = cache / f"3dep_{zone_id}_{_bbox_tag(bbox)}.tif"
         try:
             cached_path = cached(path.name)
+            # exportImage serves square-degree pixels over a taller box than requested (fetch_dem.export_bbox)
             if cached_path:
-                grid = DemGrid(tifffile.imread(cached_path), bbox)
+                a = tifffile.imread(cached_path)
+                grid = DemGrid(a, export_bbox(bbox, a.shape, cached_path))
             elif offline and legacy_bbox and (prior := cached(f"3dep_{zone_id}_{_bbox_tag(legacy_bbox)}.tif")):
-                grid = DemGrid(tifffile.imread(prior), legacy_bbox)
+                a = tifffile.imread(prior)
+                grid = DemGrid(a, export_bbox(legacy_bbox, a.shape, prior))
             elif not offline:
                 a = fetch_export(bbox, res_m=8, output=path)
-                grid = DemGrid(a, bbox)
+                grid = DemGrid(a, export_bbox(bbox, a.shape, path))
             else:
                 grid = None
             if grid is not None:

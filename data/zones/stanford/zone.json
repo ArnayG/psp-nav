@@ -6,7 +6,7 @@
     37.4274,
     -122.1702
   ],
-  "y_ref_m": 27.51,
+  "y_ref_m": 27.37,
   "terrain_mesh_m": 8.0,
   "paint_lift_m": 0.15,
   "polygon": [
@@ -57,10 +57,8 @@
     -9.5,
     196
   ],
-  "attribution": "© OpenStreetMap contributors (ODbL); elevation: USGS 3DEP (public domain)",
+  "attribution": "© OpenStreetMap contributors (ODbL); elevation: USGS 3DEP Bare Earth DEM (exportImage)",
   "style": "stanford",
-  "region": "paloalto",
-  "airport": "SFO",
   "vehicles": [
     {
       "model": "corvette_c6",
@@ -83,5 +81,7 @@
       "yaw_deg": 104.9,
       "variant": "default"
     }
-  ]
+  ],
+  "region": "paloalto",
+  "airport": "SFO"
 }

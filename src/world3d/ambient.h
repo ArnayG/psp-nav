@@ -6,7 +6,10 @@
  * 25-60 m, nothing beyond; <= 8 people drawn) and well under 1.5 ms CPU. Everything is generated in C each
  * frame into two static vertex buffers (opaque + blended), drawn with two calls, already in world space.
  *
- * Data: walkers follow the zone's paved ground paint (cc_is_paved) and stay out of colliders; benches,
+ * Data: with data/zones/<id>/nav.bin (tools/zone_nav.py, src/world3d/ambnav.h) walkers, joggers and dog
+ * walkers follow its walk edges (sidewalks, footpaths, crossings) and cyclists its bike edges in the
+ * traffic-side lane; without it they wander the zone's paved ground paint (cc_is_paved). Either way they
+ * stay out of colliders; benches,
  * picnic tables, fountains and flagpoles come from the optional data/zones/<id>/ambient.json
  * (tools/zone_ambient.py). Switches: AMBIENT_DEFAULT (1) at build time, config.ini [gfx] ambient = on|off, PN_AMBIENT=0|1 in
  * the environment (overrides the config; desktop captures). */
@@ -44,15 +47,17 @@ typedef struct {
     int ring_tests;      /* collider rings tested */
     int steers, steers_deferred, steps, steps_blocked, index_builds;
     int populates, fill_populates, spawn_attempts;
+    int reroutes, fades, nav_spawns;   /* path following: stuck re-routes, stuck fade-outs, spawns on the graph */
 } AmCounters;
 typedef struct { AmCounters last, peak, total; int rejected; /* invalid ambient.json rows */ } AmStats;
-typedef struct { int used, kind, seat; float x, z, yaw; } AmNpc;
+typedef struct { int used, kind, seat; float x, z, yaw; int route, lane; float fade; } AmNpc;   /* lane: chain kind or -1 */
 enum { AM_WALK, AM_BIKE, AM_SIT, AM_LAWN, AM_JOG, AM_DOG };   /* AmNpc.kind */
 const AmStats *am_stats(void);
 uint32_t am_zone_seed(double lat, double lon);   /* the ambient RNG seed of a zone origin (never 0) */
 void am_hold_spawns(int on);                     /* tests: no automatic spawning */
 int  am_npc_get(int i, AmNpc *out);              /* i < 12; returns used */
-int  am_npc_place(int kind, float x, float z, float yaw, float speed);   /* tests: slot or -1 */
+int  am_npc_place(int kind, float x, float z, float yaw, float speed);   /* tests: slot or -1 (with nav: routed) */
+int  am_nav_nodes(void);                         /* nodes of the loaded nav.bin, 0 = none (wandering movers) */
 /* Loaded ambient.json points: set 0 benches, 1 picnic, 2 fountains, 3 flags; returns the count and fills
  * point i if it exists (a = yaw radians for seats, radius for fountains). */
 int  am_points(int set, int i, float *x, float *z, float *a, int *k);

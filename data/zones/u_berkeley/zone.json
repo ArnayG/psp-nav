@@ -163,9 +163,9 @@
   "default_spawn": [
     -46.145711710551,
     12.946217228734945,
-    160.0
+    170.0
   ],
-  "attribution": "© OpenStreetMap contributors (ODbL); elevation: USGS 3DEP (public domain)",
+  "attribution": "© OpenStreetMap contributors (ODbL); elevation: USGS 3DEP (public domain); USGS 3DEP surface heights (public domain)",
   "style": "campus",
   "vehicles": [
     {
@@ -187,5 +187,13 @@
   "home": [
     37.872082918070895,
     -122.2600251349308
-  ]
+  ],
+  "credits": {
+    "toast": "Data: OpenStreetMap, USGS 3DEP, Berkeley Simulator by rikh1l",
+    "lines": [
+      "Map data: OpenStreetMap contributors (ODbL)",
+      "Elevation: USGS 3DEP (public domain)",
+      "Berkeley Simulator by rikh1l (https://berkeley-simulator.pages.dev): building heights, LiDAR roof shapes and colours (from OpenStreetMap, USGS 3DEP and USDA NAIP)"
+    ]
+  }
 }
