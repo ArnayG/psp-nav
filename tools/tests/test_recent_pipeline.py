@@ -23,25 +23,25 @@ def test_prop_collider_requires_surviving_owner_mesh():
     owner, neighbor = ChunkData(), ChunkData()
     chunks = {(0, 0): owner, (1, 0): neighbor}
     positions = (3.0, 7.9)  # the second hydrant straddles the chunk seam
-    plan = SimpleNamespace(props=[("hydrant", x, 4, 0, 0, 1, None) for x in positions], lanais=[])
-    terrain = SimpleNamespace(y_at=lambda x, z: 0.0)
 
-    def mesh(x):
-        points = np.array([[[x - 0.2, 0, 3.8], [x + 0.2, 0, 4], [x, 0.8, 4.2]]])
+    def mesh(x, wide=False):
+        points = np.array([[[x - 0.2, 0, 3.8], [8 if wide else x + 0.2, 0, 4], [x, 0.8, 4.2]]])
         return points, np.zeros((1, 3, 3))
 
-    assert PC.add_all(chunks, zone, terrain, plan, {}) == {"hydrant": 2}
-    owner.props = [(*mesh(x), 1) for x in positions]
-    original = PC.surviving(owner, chunks)
-    assert len(original) == 2
-    assert PC.surviving(neighbor, chunks) == [original[1]]
+    owner.props = [(*mesh(x, wide=index == 0), 1) for index, x in enumerate(positions)]
+    report = {}
+    for x, (vertices, _, _) in zip(positions, owner.props):
+        ring, top = PC.prop_box("hydrant", x, 4, 0)
+        PC.add(chunks, zone, vertices, (0, 0), ring, top, "hydrant", report)
+    assert report["prop_colliders"] == {"hydrant": 2}
+    original = list(owner.prop_cols)
+    assert len(original) == 2 and neighbor.prop_cols == [original[1]]
 
     assert "props_half" in enforce_budget(owner, cap=1, repaint=None)
-    # An overlapping mesh in the neighbor or a mesh of the wrong class cannot rescue the collider.
-    neighbor.props = [(*mesh(positions[1]), 1)]
-    owner.trees = [mesh(positions[1])]
-    assert PC.surviving(owner, chunks) == [original[0]]
-    assert PC.surviving(neighbor, chunks) == []
+    # Same-class bounds of the surviving mesh still contain the removed hydrant.
+    PC.prune(chunks)
+    assert owner.prop_cols == [original[0]]
+    assert neighbor.prop_cols == []
 
 
 @pytest.mark.parametrize("textured", [
@@ -55,7 +55,7 @@ def test_passage_connects_courtyard(tmp_path, monkeypatch, textured):
         "tags": {"highway": "footway", "tunnel": "building_passage"},
         "coords": [(16, 4), (16, 16)],
     }], lambda lat, lon: (lon, lat))
-    monkeypatch.setattr(W, "load_paths", lambda _zone_id: path)
+    monkeypatch.setattr(W, "load_paths", lambda *_args: path)
     opening = plan_openings(walls[0], path)
     assert len(opening["passages"]) == 1
     cut = solid_minus_passages(walls[0], opening["passages"]) + walls[1:]
@@ -108,3 +108,18 @@ def test_complete_house_sample_repeats(profile_id, seed):
             np.testing.assert_array_equal(repeated[field], value, err_msg=field)
         else:
             assert repeated[field] == value, field
+
+def test_baked_colliders_reject_authored_parked_overlap():
+    from zone_vehicles import public_vehicles, validate_placements
+
+    model = "mercedes_190d"
+    zone = Zone("synthetic", {"origin": [0, 0], "bbox": [-0.01, -0.01, 0.01, 0.01], "chunk_size": 16,
+                              "vehicles": [{"model": model, "at": [8, 8, 0]}, {"model": model, "at": [12, 8, 0]}]})
+    chunk = ChunkData()
+    chunk.colliders = [([(7, 6), (9, 6), (9, 10), (7, 10)], 4)]
+    chunks = {(0, 0): chunk}
+    terrain = SimpleNamespace(y_at=lambda *_: 0)
+    out = public_vehicles(zone, terrain, chunks, [], [1, 1, 0], False, [], lambda _: None)
+    assert [car["x"] for car in out] == [12]
+    hero = {"model": model, "x": 8, "z": 8, "yaw_deg": 0, "variant": "default"}
+    assert validate_placements(zone, chunks, [hero], lambda _: None) == []

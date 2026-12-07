@@ -6,7 +6,7 @@
  *   - inside a cell the vertices are ordered [lod 1][lod 0][lod 2], so the near view (lod 0+1) and the
  *     far view (lod 0+2) each have one contiguous plain range. Emissive ranges repeat that layout,
  *     and textured near vertices follow in
- *     separate runs sorted by cell and material;
+ *     material-major vertex spans indexed by a cell-major run table;
  *   - PSP vertices use the static mesh codec (8 B plain, 12 B textured, 16 B with wide UVs);
  *   - chunks beyond near_load keep no lod 1 at all (dropped at load, or stripped later when the player
  *     moves away); coming back near re-reads the blob ("upgrade").
@@ -35,12 +35,19 @@ typedef struct {
     float bmin[3], bmax[3];
     uint32_t start;                      /* first vertex of the cell in the chunk's vertex buffer */
     uint32_t n_near, n_always, n_far;    /* vertex counts, laid out [lod 1][lod 0][lod 2] */
-    uint32_t light_near, light_always, light_far; /* same layout after the ordinary ranges */
+    uint32_t light_win;                  /* lit window panes (near only), right after the ordinary ranges */
+    uint32_t light_near, light_always, light_far; /* emissive [lod 1][lod 0][lod 2] after the windows */
     uint16_t tex_first, tex_count;      /* material runs in the near view */
     float max_ext;                       /* largest triangle bbox extent in the cell, metres (clip test) */
 } WCell;
 
-typedef struct { uint32_t first, count; uint8_t material; } WTexRun;
+typedef struct {
+    uint32_t first, count;
+    uint8_t material;
+#ifdef __PSP__
+    uint16_t call_first;        /* one list for each contiguous span starting at this run */
+#endif
+} WTexRun;
 
 typedef struct {
     int used, cx, cz, last_used;
@@ -52,6 +59,9 @@ typedef struct {
     int tex_fmt;                /* MESH_TF32 / MESH_T16 / MESH_TWIDE */
     uint32_t tex_offset;        /* byte offset of the textured vertices in vbuf */
     WTexRun *runs;              /* material runs at the tail of vbuf */
+#ifdef __PSP__
+    void *tex_calls;             /* immutable draw lists owned by vbuf */
+#endif
     float mo[3], ms[3];         /* S16 decode: p = mo + ms * q / 32768 */
     WCell cell[WC_CELLS];
     int has_near;               /* vbuf holds the lod 1 detail */
@@ -106,4 +116,9 @@ int  cc_update(ChunkCache *c, float x, float z, float radius, int frame);
 /* Draw-range helpers: first vertex and count of a cell for the near (lod 0+1) or far (lod 0+2) view. */
 static inline uint32_t wc_first(const WCell *k, int near_view) { return k->start + (near_view ? 0 : k->n_near); }
 static inline uint32_t wc_count(const WCell *k, int near_view) { return k->n_always + (near_view ? k->n_near : k->n_far); }
+/* Lit-window vertices to draw for a 0..1 share: whole panes (6 vertices) only. */
+static inline uint32_t wc_window_verts(const WCell *k, float share) {
+    share = share < 0 ? 0 : share > 1 ? 1 : share;
+    return (uint32_t)((float)(k->light_win / 6) * share + .5f) * 6;
+}
 #endif

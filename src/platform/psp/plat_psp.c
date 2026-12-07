@@ -34,7 +34,6 @@ PSP_HEAP_SIZE_KB(-1024);
 #define TGT_SIZE (R_TARGET_SIZE * R_TARGET_SIZE * 4)
 #define LIST_BYTES (1536 * 1024)
 #define LIST_RESERVE (96 * 1024)   /* headroom for GE commands that sceGuGetMemory doesn't see */
-#define MAX_DRAW 65535             /* GE vertex count per draw call is 16-bit */
 
 static unsigned int __attribute__((aligned(64))) g_list[LIST_BYTES / 4];
 static uint32_t __attribute__((aligned(16))) g_font[128 * 64];
@@ -95,6 +94,7 @@ int plat_init(const PlatOpts *o) {
     sceCtrlSetSamplingMode(PSP_CTRL_MODE_ANALOG);
 
     sceGuInit();
+    sceGuCallMode(GU_CALL_NORMAL);
     sceGuStart(GU_DIRECT, g_list);
     sceGuDrawBuffer(GU_PSM_8888, (void *)0, BUF_W);
     sceGuDispBuffer(SCR_W, SCR_H, (void *)FB_SIZE, BUF_W);
@@ -457,6 +457,17 @@ void r_fog(int on, float start, float end, uint32_t c) {
     else sceGuDisable(GU_FOG);
 }
 void r_blend(int on) { if (on) sceGuEnable(GU_BLEND); else sceGuDisable(GU_BLEND); }
+void r_blend_add(int on) {
+    if (on) {
+        sceGuEnable(GU_BLEND);
+        sceGuBlendFunc(GU_ADD, GU_SRC_ALPHA, GU_FIX, 0, 0xffffffff);
+        sceGuDepthMask(GU_TRUE);       /* TRUE = writes off */
+    } else {
+        sceGuBlendFunc(GU_ADD, GU_SRC_ALPHA, GU_ONE_MINUS_SRC_ALPHA, 0, 0);
+        sceGuDepthMask(GU_FALSE);
+        sceGuDisable(GU_BLEND);
+    }
+}
 void r_cull(int on) { if (on) sceGuEnable(GU_CULL_FACE); else sceGuDisable(GU_CULL_FACE); }
 
 /* Copy transient vertices into display-list memory (valid until the GE has consumed the list). */
@@ -476,7 +487,7 @@ static void *list_copy(const void *src, int bytes) {
 
 static void draw(int prim, int fmt, const void *v, int stride, int n, int flags, int step) {
     const char *p = v;
-    int max = MAX_DRAW - (MAX_DRAW % step);
+    int max = R_DRAW_MAX_VERTICES - (R_DRAW_MAX_VERTICES % step);
     while (n >= step) {
         int k = n > max ? max : n;
         const void *src = p;
@@ -584,15 +595,38 @@ static void material_uv_scale(int compact) {
     }
 }
 
-void r_draw_material_mesh(const void *v, int n, int fmt, const float o[3], const float s[3]) {
+static int material_vtype(int fmt) {
     int flags = fmt == MESH_T16 ? GU_TEXTURE_16BIT : GU_TEXTURE_32BITF;
-    if (fmt == MESH_TF32) flags |= GU_COLOR_8888 | GU_VERTEX_32BITF;
-    else {
-        mesh_model(o, s);
-        flags |= GU_COLOR_5650 | GU_VERTEX_16BIT;
-    }
+    return flags | (fmt == MESH_TF32 ? GU_COLOR_8888 | GU_VERTEX_32BITF : GU_COLOR_5650 | GU_VERTEX_16BIT);
+}
+
+static void material_mesh_state(int fmt, const float o[3], const float s[3]) {
+    if (fmt != MESH_TF32) mesh_model(o, s);
     material_uv_scale(fmt == MESH_T16);
-    draw(GU_TRIANGLES, flags, v, mesh_tvsize(fmt), n, R_PERSIST, 3);
+}
+
+void r_draw_material_mesh(const void *v, int n, int fmt, const float o[3], const float s[3]) {
+    material_mesh_state(fmt, o, s);
+    draw(GU_TRIANGLES, material_vtype(fmt), v, mesh_tvsize(fmt), n, R_PERSIST, 3);
+}
+
+void r_build_material_call(void *list, const void *v, int n, int fmt) {
+    static uint32_t __attribute__((aligned(64))) scratch[R_MATERIAL_CALL_BYTES / 4];
+    const void *uncached = (const void *)((uintptr_t)scratch | 0x40000000u);
+    int bytes;
+    /* GU writes through the uncached alias. Copy into the chunk's cached
+     * allocation and flush it with the rest of the chunk. */
+    sceGuStart(GU_CALL, scratch);
+    sceGuDrawArray(GU_TRIANGLES, material_vtype(fmt) | GU_TRANSFORM_3D, n, NULL, v);
+    bytes = sceGuFinish();
+    memcpy(list, uncached, bytes);
+}
+
+void r_draw_material_call(const void *list, int fmt, const float o[3], const float s[3]) {
+    if (!list_room(256)) return;
+    material_mesh_state(fmt, o, s);
+    sceGumUpdateMatrix();
+    sceGuCallList(list);
 }
 
 void r_draw_material_tris(const TVertex *v, int n) {

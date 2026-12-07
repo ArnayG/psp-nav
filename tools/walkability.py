@@ -22,6 +22,7 @@ import math
 import os
 import struct
 import sys
+from pathlib import Path
 
 import numpy as np
 import shapely
@@ -181,32 +182,68 @@ def analyze(zone_id, d=None, res=1.0, min_area=MIN_POCKET, paths=True, png=None)
                                    "bbox": [round(float(x0 + ii.min() * res), 1), round(float(z0 + jj.min() * res), 1),
                                             round(float(x0 + (ii.max() + 1) * res), 1), round(float(z0 + (jj.max() + 1) * res), 1)],
                                    "_lab": b})
-    if paths:
-        pi = load_paths(zone_id) if paths is True else paths
-        if pi is not None:
-            _path_checks(rep, pi, solid, labels, x0, z0, res, W, H, spawn_lab)
+    pi = load_paths(zone_id, d, zj) if paths is True else paths
+    rep["paths_checked"] = bool(pi is not None and pi is not False)
+    if rep["paths_checked"]:
+        _path_checks(rep, pi, solid, labels, x0, z0, res, W, H, spawn_lab)
     for p in rep["pockets"]:
         p.pop("_lab", None)
     rep["pockets"].sort(key=lambda p: -p["area_m2"])
     rep["path_pockets"] = [p for p in rep["pockets"] if p.get("paths")]
-    rep["enclosed_courtyards"] = [p for p in rep["pockets"] if not p.get("paths")]
+    rep["enclosed_courtyards"] = [p for p in rep["pockets"] if not p.get("paths")] if rep["paths_checked"] else []
     if png:
         _png(png, blocked, labels, spawn_lab, rep, x0, z0, res)
     return rep
 
 
-def load_paths(zone_id):
-    """PathIndex of the zone's OSM walkways from the cached Overpass/pbf data (None if not cached)."""
+def load_paths(zone_id, d=None, meta=None):
+    """Read recorded build sources or a matching legacy cache without fetching anything."""
     from zone_common import load_zone_cfg, Proj
+    import osm_common as oc
     import zone_osm
     from zone_buildings import PathIndex
-    cfg = load_zone_cfg(zone_id)
-    cache = os.path.join(HERE, "cache", f"osm_zone_{zone_id}.json")
-    if not os.path.exists(cache):
+
+    d = Path(d or zone_dir(zone_id))
+    meta = meta if meta is not None else json.loads((d / "zone.json").read_text())
+    record = d / zone_osm.SOURCE_RECORD
+    try:
+        cfg = load_zone_cfg(zone_id)
+    except KeyError:
+        cfg = {}
+    bbox = cfg.get("bbox")
+    if bbox is None and meta.get("polygon"):
+        lats, lons = zip(*meta["polygon"])
+        bbox = [min(lons), min(lats), max(lons), max(lats)]
+    if record.is_file():
+        source = json.loads(record.read_text(encoding="utf-8"))
+        candidates = [Path(source["path"])]
+        bbox = source["bbox"]
+    elif meta.get("category") == "university":
+        from build_universities_zones import overpass_cache_key
+        region = d.parent.parent / "regions" / meta.get("region", zone_id) / "region.json"
+        if not region.is_file():
+            return None
+        region_bbox = json.loads(region.read_text())["bbox"]
+        roots = (Path(ROOT) / "build" / "university-cache" / "overpass", oc.CACHE / "overpass")
+        candidates = [root / overpass_cache_key(zone_id, oc.overpass_query(region_bbox, campus=campus))
+                      for campus in (True, False) for root in roots]
+    elif cfg.get("osm_source") == "region":
+        candidates = [Path(zone_osm.pbf_cache(zone_id))]
+    elif cfg:
+        profiles = oc.PRIVATE_DIR if cfg.get("_private") else oc.TOOLS
+        candidates = [profiles / "places" / zone_id / "neighborhood.osm.pbf",
+                      Path(zone_osm.json_cache(zone_id))]
+    else:
         return None
-    ways, _, _ = zone_osm.load(zone_id, cfg["bbox"])
-    proj = Proj(*cfg["origin"])
-    return PathIndex(ways, proj.fwd)
+    source = next((path for path in candidates if path.is_file()), None)
+    origin = meta.get("origin", cfg.get("origin"))
+    if source is None or origin is None:
+        return None
+    if source.suffix == ".json":
+        ways, _, _ = zone_osm.parse_raw(json.loads(source.read_text()))
+    else:
+        ways, _, _, _ = zone_osm.from_osm(oc.load_osm(source, bbox=bbox), bbox)
+    return PathIndex(ways, Proj(*origin).fwd)
 
 
 def _path_checks(rep, pi, solid, labels, x0, z0, res, W, H, spawn_lab):
@@ -276,9 +313,13 @@ def summary(rep):
     lines = [f"walkability {rep['zone']}: spawn {'free' if rep['spawn_free'] else 'BLOCKED'}, "
              f"{'reaches the zone edge' if rep['spawn_reaches_edge'] else 'ENCLOSED'}, reachable {rep['reachable_m2']} m2, "
              f"{rep['blocking']} blocking colliders",
-             f"  pockets >= {MIN_POCKET:.0f} m2 unreachable: {len(rep['pockets'])} "
-             f"({len(rep['path_pockets'])} with OSM paths into them, {len(rep['enclosed_courtyards'])} enclosed courtyards)",
-             f"  OSM paths crossing a collider without a passage: {len(rep['blocked_paths'])}"]
+             f"  pockets >= {MIN_POCKET:.0f} m2 unreachable: {len(rep['pockets'])}"
+             + (f" ({len(rep['path_pockets'])} with OSM paths into them, "
+                f"{len(rep['enclosed_courtyards'])} enclosed courtyards)" if rep["paths_checked"] else "")]
+    if rep["paths_checked"]:
+        lines.append(f"  OSM paths crossing a collider without a passage: {len(rep['blocked_paths'])}")
+    else:
+        lines.append("  OSM paths unchecked (source unavailable or checks disabled)")
     for p in rep["path_pockets"][:40]:
         lines.append(f"    PATH POCKET ({p['x']}, {p['z']}) {p['area_m2']} m2 ways {p['paths'][:4]}")
     for b in rep["blocked_paths"][:60]:

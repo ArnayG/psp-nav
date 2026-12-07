@@ -5,7 +5,7 @@
 #include "destinations.h"
 
 /* ---- picker (drawn over the map or the campus; implemented in src/ui/picker.c) ---- */
-void travel_pick_open(void);
+void travel_pick_open(const TravelOrigin *origin);
 int  travel_pick_active(void);
 /* The picked destination index (>= 0, travel/destinations.h) with CROSS; -2 when closed (CIRCLE/START),
  * -1 otherwise. A destination without a 3D zone still gets a flight and lands on the 2D map. */

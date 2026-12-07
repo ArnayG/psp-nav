@@ -308,7 +308,8 @@ def travel_fixtures(out):
             "regions/testregion/region.json": {"bbox": [-10, -10, 10, 10]},
             "regions/u_region/region.json": {"bbox": [50, 50, 52, 52]},
             "zones/campus/zone.json": {"origin": [0, 0], "airport": "SFO", "region": "testregion"},
-            "zones/u_zone/zone.json": {"origin": [1, 2], "category": "university", "region": "testregion"},
+            "zones/u_zone/zone.json": {"origin": [1, 2], "category": "university", "region": "testregion",
+                                         "home": [1.01, 2.01], "default_spawn": [8.5, -3, 47]},
             "landmarks.json": {"landmarks": [{"name": "Public POI", "lat": 0, "lon": 0}]},
             "universities.json": {"format": 1, "universities": [
                 {"id": "marker", "name": "Marker University", "lat": 40, "lon": 178,
@@ -319,7 +320,8 @@ def travel_fixtures(out):
         }
         if with_overlay:
             fixtures.update({
-                "private/manifest.json": {"regions": ["private-test"], "zones": ["test-home", "campus"]},
+                "private/manifest.json": {"regions": ["private-test", "testregion"], "zones": ["test-home", "campus"]},
+                "private/regions/testregion/region.json": {"name": "Conflicting private region", "bbox": [30, 30, 35, 35]},
                 "private/regions/private-test/region.json": {"bbox": [19, 9, 22, 12]},
                 "private/zones/test-home/zone.json": {
                     "origin": [10, 20], "home": [10.5, 20.5], "category": "home",
@@ -334,6 +336,24 @@ def travel_fixtures(out):
             dest = root / path
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_text(json.dumps(content) + "\n", encoding="utf-8")
+
+
+def id_boundary_fixture(out):
+    root = Path(out) / "id-boundary"
+    good, long = "a" * 31, "a" * 32
+    fixtures = {
+        "manifest.json": {"regions": [long, good], "zones": [long, good]},
+        "universities.json": {"universities": [
+            {"id": "b" * 24, "lat": 1, "lon": 2}, {"id": "b" * 23, "lat": 1, "lon": 2}]},
+    }
+    for ident in (good, long):
+        fixtures[f"regions/{ident}/region.json"] = {"id": ident}
+        fixtures[f"zones/{ident}/zone.json"] = {"id": ident}
+    for rel, value in fixtures.items():
+        path = root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(value), encoding="utf-8")
+
 
 
 def many_zones_fixture(out, n=60):
@@ -435,6 +455,7 @@ def main():
             shutil.copyfile(src, dst)
     travel_fixtures(out)
     many_zones_fixture(out)
+    id_boundary_fixture(out)
     merge_campus_fixture(out)
     os.makedirs(os.path.join(out, "textures"), exist_ok=True)
     shutil.copyfile(os.path.join(ROOT, "data", "textures", "default.ptx"),

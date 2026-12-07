@@ -22,4 +22,11 @@ const Destination *travel_destination(int index);
 int travel_destination_by_id(const char *id);   /* zone id or university id, -1 unknown */
 int travel_destination_for_zone(int zone);
 
+typedef struct {
+    int index;  /* departure destination, or -1 to depart from the coordinates */
+    double lat, lon;
+} TravelOrigin;
+TravelOrigin travel_origin(int zone, double map_lat, double map_lon,
+                           int arrival, double arrival_lat, double arrival_lon);
+
 #endif

@@ -13,12 +13,13 @@
  *   PROF_STREAM  chunk streaming: read completion, parse, vertex conversion (inside UPDATE)
  *   PROF_TILES   2D map tile mesh builds: fill/labels on load, road quads per zoom bucket
  *   PROF_MMAP    3D-mode minimap: whole minimap_draw (pins, disc, texture refreshes incl. its tile builds)
+ *   PROF_AMB     ambient life (ambient.c): people/birds update (inside UPDATE) plus mesh building (inside DRAW)
  * Section timers nest freely; each id accumulates over the frame. All timing uses plat_time(). */
 #ifndef PN_PROF_H
 #define PN_PROF_H
 
 enum { PROF_UPDATE, PROF_DRAW, PROF_GPU, PROF_VBLANK, PROF_FRAME, PROF_CULL, PROF_CLIP, PROF_STREAM, PROF_TILES,
-       PROF_MMAP, PROF_NT };
+       PROF_MMAP, PROF_AMB, PROF_NT };
 enum {
     PC_CHUNKS_VIS,   /* chunks with at least one visible cell */
     PC_CELLS,        /* cells drawn (sub-chunk frustum culling unit) */
@@ -35,6 +36,9 @@ enum {
     PC_FAR_DIST,     /* current far distance, m (adaptive) */
     PC_TEX_TRIS,     /* chunk triangles submitted with material sampling enabled */
     PC_TEX_BINDS,    /* world material binds */
+    PC_TEX_DRAWS,    /* textured geometry submissions, with or without sampling */
+    PC_TEX_CALLS,    /* textured submissions using a cached PSP list */
+    PC_AMB_TRIS,     /* ambient life triangles (people, birds, flags, water; not in PC_TRIS) */
     PC_COUNT
 };
 

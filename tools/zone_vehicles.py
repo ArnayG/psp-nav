@@ -23,6 +23,8 @@ import numpy as np
 from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import nearest_points
 
+import spawn_view
+
 MODELS = ("mercedes_190d", "tesla_model_3", "tesla_model_x", "corvette_c6")
 DRIVABLE = {"residential", "living_street", "unclassified", "service", "tertiary", "secondary", "primary",
             "tertiary_link", "secondary_link", "pedestrian"}   # campus malls/plazas: wide and car-sized
@@ -144,7 +146,9 @@ def _road_lines(Z, ways):
 
 
 def find_spot(model, target, Z, T, chunks, rings, roads, taken, min_from=None, radius=80.0, paths=True):
-    """Nearest clear spot to `target` along a road (parked at its right edge) or car park."""
+    """Nearest clear spot to `target` along a road (parked at its right edge) or car park.
+    min_from: a keep-out geometry (spawn_view.arrival_keepout) the car's footprint must not touch,
+    or an (x, z) point the car centre stays 6 m from."""
     hw, hl = car_size(model)
     tp = Point(target)
     cand = []
@@ -166,11 +170,15 @@ def find_spot(model, target, Z, T, chunks, rings, roads, taken, min_from=None, r
                 cand.append((score, q.x + nx * off, q.y + nz * off, ry))
     cand.sort(key=lambda c: c[0])
     for dist, x, z, yaw in cand[:4000]:
-        if min_from is not None and math.hypot(x - min_from[0], z - min_from[1]) < 6.0:
-            continue
         if Z.chunk_of(x, z) not in chunks:
             continue
         fp = footprint(model, x, z, yaw, pad=0.6)
+        if min_from is not None:
+            if hasattr(min_from, "intersects"):
+                if fp.intersects(min_from):
+                    continue
+            elif math.hypot(x - min_from[0], z - min_from[1]) < 6.0:
+                continue
         if any(fp.intersects(t) for t in taken):
             continue
         if any(fp.intersects(r) for r in rings if r.distance(Point(x, z)) < 8):
@@ -182,8 +190,42 @@ def find_spot(model, target, Z, T, chunks, rings, roads, taken, min_from=None, r
     return None
 
 
-def public_vehicles(Z, T, chunks, ways, spawn, lite, existing, log, zone_id="", extra_rings=()):
-    """The zone's `vehicles:` list (and the university default) -> placements."""
+def clear_placement(z, chunks, rec, taken):
+    model, x, zz, yaw = (rec[key] for key in ("model", "x", "z", "yaw_deg"))
+    if model not in MODELS or z.chunk_of(x, zz) not in chunks:
+        return None
+    fp = footprint(model, x, zz, yaw, pad=0.10)  # include mirrors and runtime bounds rounding
+    if any(fp.intersects(other) for other in taken):
+        return None
+    west, south, east, north = fp.bounds
+    cx0, cz0 = z.chunk_of(west, south)
+    cx1, cz1 = z.chunk_of(east, north)
+    for cx in range(cx0, cx1 + 1):
+        for cz in range(cz0, cz1 + 1):
+            cd = chunks.get((cx, cz))
+            if cd is None:
+                return None
+            if any(len(ring) >= 3 and fp.intersects(Polygon(ring))
+                   for ring, *_ in (*cd.colliders, *getattr(cd, "prop_cols", ()))):
+                return None
+    return fp
+
+
+def validate_placements(z, chunks, placements, log):
+    result, taken = [], []
+    for rec in placements:
+        fp = clear_placement(z, chunks, rec, taken)
+        if fp is None:
+            log(f"WARNING: vehicle {rec['model']!r}: placement overlaps baked geometry; skipped")
+            continue
+        taken.append(fp)
+        result.append(rec)
+    return result
+
+
+def public_vehicles(Z, T, chunks, ways, spawn, lite, existing, log, zone_id="", extra_rings=(), home_xz=None):
+    """The zone's `vehicles:` list (and the university default) -> placements. Cars keep clear of
+    where the app starts you (spawn, the home arrival point and the camera line: spawn_view)."""
     specs = Z.cfg.get("vehicles")
     if specs is None and lite:
         mid = MODELS[zlib.crc32(str(zone_id).encode()) % len(MODELS)]
@@ -191,15 +233,18 @@ def public_vehicles(Z, T, chunks, ways, spawn, lite, existing, log, zone_id="", 
     if not specs:
         return []
     rings = []
+    rings.extend(Polygon(r) for r, _ in extra_rings if len(r) >= 3)
     for cd in chunks.values():
-        for r, _ in list(cd.colliders) + list(extra_rings):
+        for r, _ in cd.colliders:
             if len(r) >= 3:
                 rings.append(Polygon(r))
     for cd in chunks.values():
-        for r, *_ in getattr(cd, "prop_cols", []):          # (ring, top, owner, cls)
+        for r, *_ in getattr(cd, "prop_cols", []):          # (ring, top, owner, mesh)
             if len(r) >= 3:
                 rings.append(Polygon(r))
     roads = _road_lines(Z, ways)
+    # university arrivals: the full keep-out; elsewhere (deliberate placements) the plain 6 m rule
+    keep = spawn_view.arrival_keepout(spawn, home_xz) if lite else (spawn[0], spawn[1])
     taken = [footprint(v["model"], v["x"], v["z"], v["yaw_deg"], 0.3) for v in existing]
     out = []
     for spec in specs:
@@ -221,15 +266,15 @@ def public_vehicles(Z, T, chunks, ways, spawn, lite, existing, log, zone_id="", 
                 log(f"WARNING: vehicle {model!r}: needs at: or near:; skipped")
                 continue
             rec = find_spot(model, target, Z, T, chunks, rings, roads, taken,
-                            min_from=(spawn[0], spawn[1]), paths=not spec.get("near_spawn"))
+                            min_from=keep, paths=not spec.get("near_spawn"))
             if rec is None and spec.get("near_spawn"):   # car-free campus core: further out, then a path
-                rec = (find_spot(model, target, Z, T, chunks, rings, roads, taken, (spawn[0], spawn[1]), 220.0, False)
-                       or find_spot(model, target, Z, T, chunks, rings, roads, taken, (spawn[0], spawn[1]), 80.0, True))
+                rec = (find_spot(model, target, Z, T, chunks, rings, roads, taken, keep, 220.0, False)
+                       or find_spot(model, target, Z, T, chunks, rings, roads, taken, keep, 80.0, True))
             if rec is not None and spec.get("yaw") is not None:
                 # face the requested way along the road
                 if abs((rec["yaw_deg"] - float(spec["yaw"]) + 180) % 360 - 180) > 90:
                     rec["yaw_deg"] = round((rec["yaw_deg"] + 180) % 360, 1)
-        if rec is None:
+        if rec is None or clear_placement(Z, chunks, rec, taken) is None:
             log(f"WARNING: vehicle {model!r}: no clear spot found; skipped")
             continue
         taken.append(footprint(model, rec["x"], rec["z"], rec["yaw_deg"], 0.3))

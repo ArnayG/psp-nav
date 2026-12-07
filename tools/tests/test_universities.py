@@ -32,9 +32,13 @@ def test_airport_and_optional_assets(tmp_path):
     for file in (region, zone):
         file.parent.mkdir(parents=True)
         file.write_text("{}", encoding="utf-8")
+    assert run() == base
+    (region.parent / "tiles.pak").write_bytes(b"tiles")
+    (zone.parent / "chunks.pak").write_bytes(b"chunks")
+    (zone.parent / "height.bin").write_bytes(b"heights")
     assert run() == dict(base, region="u_demo", zone="u_demo")
     region.unlink()
-    assert run() == dict(base, zone="u_demo")
+    assert run() == base
 
 
 def test_empty_airport_table(tmp_path):
@@ -54,3 +58,11 @@ def test_shipped_universities():
     assert [{k: v for k, v in entry.items() if k not in {"region", "zone"}} for entry in actual["universities"]] == [
         {k: v for k, v in entry.items() if k not in {"region", "zone"}} for entry in expected["universities"]
     ]
+
+
+def test_university_id_boundaries(tmp_path):
+    universities.validate_ids([{"id": "a" * 23, "zone": "z" * 31}])
+    with pytest.raises(ValueError, match="university ID"):
+        universities.validate_ids([{"id": "a" * 24}])
+    with pytest.raises(ValueError, match="asset link"):
+        universities.validate_ids([{"id": "a", "region": "r" * 32}])

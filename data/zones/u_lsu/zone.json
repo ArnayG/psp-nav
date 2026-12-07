@@ -163,7 +163,7 @@
   "default_spawn": [
     8.347127647557217,
     -0.30562347749399255,
-    0
+    200.0
   ],
   "attribution": "© OpenStreetMap contributors (ODbL); elevation: Copernicus DEM GLO-30 (modified)",
   "style": "stanford",

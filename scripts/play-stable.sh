@@ -10,7 +10,7 @@ EXTRA=()
 [ "${1:-}" = "--public" ] && export PN_PUBLIC=1 && shift
 EXTRA=("$@")
 
-if pgrep -f "PPSSPPSDL.*$REPO/emu/" >/dev/null; then
+if pgrep -f "[P]PSSPPSDL.*$REPO/emu/" >/dev/null; then
   echo "A PPSSPP window is already using emu/ (maybe GTA or an older PSP Nav). Quit it first, then rerun." >&2
   exit 1
 fi

@@ -413,6 +413,8 @@ static struct {
     char code0[8], code1[8], city0[64], city1[64];
     double lat0, lon0, lat1, lon1;
     double miles;
+    FlightPolarCut polar;
+    int past_pole;
     float t, fade, skip;        /* skip > 0: skipping, counts the fade-out */
     float pos[3], yaw, pitch, roll, last_yaw;
     float eye[3], at[3], off[3], aoff[3];   /* camera = plane + smoothed offsets (no lag at 25 units/s) */
@@ -435,21 +437,24 @@ static void tmp_flush(void) { if (g_ntmp) r_draw_tris(g_tmp, g_ntmp, 0); g_ntmp 
 
 static float smooth01(float a, float b, float x) { float t = (x - a) / (b - a); t = t < 0 ? 0 : t > 1 ? 1 : t; return t * t * (3 - 2 * t); }
 
+static void project_route(float s, float *x, float *z) {
+    double lat, lon;
+    gc_interp(F.lat0, F.lon0, F.lat1, F.lon1, s, &lat, &lon);
+    proj(lat, lon_near(lon, F.lon0 + s * (F.lon1 - F.lon0)), x, z);
+}
+
 /* Plane position at time t (route + altitude + cruise weave), world units. */
 static void path_at(float t, float *p) {
-    float s, alt, pitch, w, off;
-    double la, lo, la2, lo2;
+    float s, alt, pitch, w, off, blackout;
     float x2, z2, dx, dz, l;
     flight_profile(t, &s, &alt, &pitch);
-    gc_interp(F.lat0, F.lon0, F.lat1, F.lon1, s, &la, &lo);
-    lo = lon_near(lo, F.lon0 + s * (F.lon1 - F.lon0));
-    proj(la, lo, &p[0], &p[2]);
+    s = flight_polar_sample(F.polar, s, &blackout);
+    project_route(s, &p[0], &p[2]);
     p[1] = 0.07f + alt * CRUISE_Y;
     /* gentle S-weave in cruise (gives the bank something to do) */
     w = smooth01(4.5f, 6.0f, t) * (1.0f - smooth01(10.0f, 11.5f, t));
-    if (w > 0) {
-        gc_interp(F.lat0, F.lon0, F.lat1, F.lon1, s < 0.99f ? s + 0.01f : 1.0f, &la2, &lo2);
-        proj(la2, lon_near(lo2, lo), &x2, &z2);
+    if (w > 0 && F.polar.before == F.polar.after) {
+        project_route(fminf(s + 0.01f, 1.0f), &x2, &z2);
         dx = x2 - p[0]; dz = z2 - p[2];
         l = sqrtf(dx * dx + dz * dz);
         if (l > 1e-5f) {
@@ -511,11 +516,19 @@ int travel_begin(int from, double from_lat, double from_lon, int dest) {
         F.lat0 = from_lat;
         F.lon0 = from_lon;
     }
+    /* At the pole longitude is arbitrary. Use the adjacent meridian for the runway and endpoint. */
+    if (fabs(F.lat0) == 90 || fabs(F.lat1) == 90) {
+        double lat, lon;
+        gc_interp(F.lat0, F.lon0, F.lat1, F.lon1, fabs(F.lat0) == 90 ? 0.001 : 0.999, &lat, &lon);
+        if (fabs(F.lat0) == 90) F.lon0 = lon;
+        if (fabs(F.lat1) == 90) F.lon1 = lon;
+    }
     F.lon1 = lon_near(F.lon1, F.lon0);
     F.miles = geo_distance_m(F.lat0, F.lon0, F.lat1, F.lon1) / 1609.344;
     if (from == dest || F.miles < 30 ||           /* nothing to fly */
         (origin && origin->airport[0] && !strcmp(origin->airport, target->airport))) return 1;
     if (wm_load() != 0) return 1;
+    F.polar = flight_polar_cut(F.lat0, F.lon0, F.lat1, F.lon1);
     build_plane();
     F.active = 1;
     /* runways along the first / last leg */
@@ -568,6 +581,21 @@ int travel_update(const Input *in, double dt) {
     if (F.phase != old_phase) snd_loop_param(F.engine, FLIGHT_THROTTLE[F.phase]);
     path_at(F.t, p);
     path_at(F.t + 0.05f, p2);
+    if (F.polar.before < F.polar.after) {
+        float cut = (F.polar.before + F.polar.after) * 0.5f;
+        float ahead, ahead_alt, ahead_pitch;
+        flight_profile(F.t + 0.05f, &ahead, &ahead_alt, &ahead_pitch);
+        if (s < cut && ahead >= cut) memcpy(p2, p, sizeof(p2));
+        if (s >= cut && !F.past_pole) {
+            float a0[3], a1[3], end = fminf(F.polar.after + 0.005f, 1);
+            project_route(F.polar.after, &a0[0], &a0[2]);
+            project_route(end, &a1[0], &a1[2]);
+            F.past_pole = 1;
+            F.cam_init = 0;
+            F.roll = 0;
+            F.last_yaw = F.yaw = heading_between(a0, a1, F.yaw + 180.0f);
+        }
+    }
     yaw = heading_between(p, p2, F.yaw);
     memcpy(F.pos, p, sizeof(p));
     dyaw = fmodf(yaw - F.last_yaw + 540.0f, 360.0f) - 180.0f;
@@ -896,8 +924,11 @@ void travel_draw(void) {
     draw_hud(s);
     {   /* fade: in over the first 0.5 s, out at the end or when skipping */
         float a = F.t < 0.5f ? 1.0f - F.t / 0.5f : 0.0f;
-        if (F.skip > 0) a = F.skip / (FADE_S * 0.75f);
-        if (F.fade > 0) a = F.fade / FADE_S;
+        float blackout;
+        flight_polar_sample(F.polar, s, &blackout);
+        a = fmaxf(a, blackout);
+        if (F.skip > 0) a = fmaxf(a, F.skip / (FADE_S * 0.75f));
+        if (F.fade > 0) a = fmaxf(a, F.fade / FADE_S);
         if (a > 1) a = 1;
         if (a > 0) d2_rect(0, 0, SCR_W, SCR_H, RGBA(0, 0, 0, (unsigned)(a * 255)));
     }

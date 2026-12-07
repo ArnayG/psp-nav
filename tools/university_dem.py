@@ -5,7 +5,8 @@ import numpy as np
 import requests
 import tifffile
 
-from fetch_dem import DemGrid, UA, fetch_export
+from downloads import download_file
+from fetch_dem import DemGrid, UA, fetch_export, validate_geotiff
 
 GLO30 = "https://copernicus-dem-30m.s3.eu-central-1.amazonaws.com"
 COPERNICUS_SOURCE = "Copernicus DEM GLO-30 (modified)"
@@ -14,6 +15,9 @@ DEM_ERRORS = (requests.RequestException, OSError, ValueError, RuntimeError, KeyE
 
 class FlatDem:
     source = "flat terrain"
+
+    def __init__(self, *, download_failed=False):
+        self.download_failed = download_failed
 
     def sample(self, lat, lon):
         return np.zeros_like(lat, dtype=float)
@@ -27,21 +31,8 @@ def tile_name(lat, lon):
 
 def fetch_tile(cache, name):
     path = cache / f"{name}.tif"
-    if path.is_file():
-        return path
-    tmp = path.with_suffix(".part")
-    try:
-        with requests.get(f"{GLO30}/{name}/{name}.tif", headers=UA, stream=True, timeout=(10, 45)) as response:
-            response.raise_for_status()
-            with tmp.open("wb") as f:
-                for chunk in response.iter_content(1 << 20):
-                    f.write(chunk)
-        with tifffile.TiffFile(tmp) as tif:
-            if not tif.geotiff_metadata:
-                raise ValueError(f"{name} did not contain GeoTIFF coordinates")
-        tmp.replace(path)
-    finally:
-        tmp.unlink(missing_ok=True)
+    if not path.is_file():
+        download_file(f"{GLO30}/{name}/{name}.tif", path, headers=UA, timeout=(10, 45), validate=validate_geotiff)
     return path
 
 
@@ -52,7 +43,7 @@ def read_tile(path, bbox):
         dx, dy, _ = page.tags["ModelPixelScaleTag"].value
         col, row, _, x, y, _ = page.tags["ModelTiepointTag"].value[:6]
         west, north = x - col * dx, y + row * dy
-        if tif.geotiff_metadata.get("GTRasterTypeGeoKey") == 2:  # PixelIsPoint
+        if (tif.geotiff_metadata or {}).get("GTRasterTypeGeoKey") == 2:  # PixelIsPoint
             west, north = west - dx / 2, north + dy / 2
         nodata = page.tags.get("GDAL_NODATA")
         w, s, e, n = bbox
@@ -67,12 +58,13 @@ def read_tile(path, bbox):
 
 
 class CopernicusDem:
-    def __init__(self, tiles, missing):
+    def __init__(self, tiles, missing, *, download_failed=False):
         self.tiles = tiles
+        self.download_failed = download_failed
         self.source = COPERNICUS_SOURCE + ("; flat where unavailable" if missing else "")
 
     def sample(self, lat, lon):
-        lat, lon = np.asarray(lat), np.asarray(lon)
+        lat, lon = np.broadcast_arrays(lat, lon)
         iy, ix = np.floor(lat), np.floor(lon)
         out = np.zeros_like(lat, dtype=float)
         for (y, x), grid in self.tiles.items():
@@ -101,14 +93,8 @@ def load_dem(zone_id, bbox, country, cache, *, offline=False, existing=None, leg
             elif offline and legacy_bbox and (prior := cached(f"3dep_{zone_id}_{_bbox_tag(legacy_bbox)}.tif")):
                 grid = DemGrid(tifffile.imread(prior), legacy_bbox)
             elif not offline:
-                a = fetch_export(bbox, res_m=8, timeout=(10, 45))
+                a = fetch_export(bbox, res_m=8, output=path)
                 grid = DemGrid(a, bbox)
-                tmp = path.with_suffix(".part")
-                try:
-                    tifffile.imwrite(tmp, a)
-                    tmp.replace(path)
-                finally:
-                    tmp.unlink(missing_ok=True)
             else:
                 grid = None
             if grid is not None:
@@ -119,12 +105,17 @@ def load_dem(zone_id, bbox, country, cache, *, offline=False, existing=None, leg
         except DEM_ERRORS as exc:
             print(f"{zone_id}: 3DEP unavailable ({exc})")
 
+    return load_copernicus(zone_id, bbox, cache, roots, offline=offline)
+
+
+def load_copernicus(zone_id, bbox, cache, roots, *, offline=False):
     w, s, e, n = bbox
     tiles, missing = {}, False
     for lat in range(math.floor(s), math.floor(n) + 1):
         for lon in range(math.floor(w), math.floor(e) + 1):
             name = tile_name(lat, lon)
-            path = cached(f"{name}.tif")
+            matches = (root / f"{name}.tif" for root in roots)
+            path = next((candidate for candidate in matches if candidate.is_file()), None)
             if offline and path is None:
                 missing = True
                 continue
@@ -133,4 +124,6 @@ def load_dem(zone_id, bbox, country, cache, *, offline=False, existing=None, leg
             except DEM_ERRORS as exc:
                 print(f"{zone_id}: {name} unavailable ({exc})")
                 missing = True
-    return CopernicusDem(tiles, missing) if tiles else FlatDem()
+    if not tiles:
+        return FlatDem(download_failed=not offline)
+    return CopernicusDem(tiles, missing, download_failed=missing and not offline)

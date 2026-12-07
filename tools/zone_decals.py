@@ -1,0 +1,161 @@
+"""Ground decals for 3D zones (docs/ART.md section 7): oil stains in parking lots and on driveways,
+chalk on Stanford's busiest walks, crosswalk wear and leaf litter under broadleaf trees.
+
+The renderer has no alpha in chunk meshes (vertex colour is 5650 on the PSP path), so decals are opaque,
+vertex-coloured ground polygons draped a few centimetres over the paint, near LOD only, in the same
+SUB_GROUND submesh as the other line decals: no extra draw calls and no texture memory. They are part
+of the droppable decal tier (zone_style.DECAL_KEYS), so enforce_budget() sheds them first. Each kind is
+capped per chunk so a chunk never gets more than MAX_PER_CHUNK decal patches (art bible: 40).
+Everything is seeded from positions, so builds are reproducible."""
+import collections
+import math
+
+import numpy as np
+from shapely.geometry import Point, Polygon
+from shapely.ops import unary_union
+
+from zone_detail import vnoise
+
+MAX_PER_CHUNK = 40
+CAP = {"oil_stain": 10, "chalk": 12, "leaf_litter": 18}          # per chunk, sums to MAX_PER_CHUNK
+LIFT = {"oil_stain": 0.03, "chalk_pink": 0.04, "chalk_blue": 0.04, "chalk_yellow": 0.04,
+        "leaf_litter": 0.03}                                     # above PAINT_LIFT; line decals sit at 0.06
+CHALK_KEYS = ("chalk_pink", "chalk_blue", "chalk_yellow")
+LITTER_KINDS = {"broadleaf", "oak", "sycamore", "maple", "elm", "live_oak", "valley_oak", "plane", "ash",
+                "liquidambar", "magnolia"}
+
+
+def _rng(x, z, seed):
+    return np.random.default_rng((int(round(x * 10)) * 73856093 ^ int(round(z * 10)) * 19349663 ^ seed) & 0xFFFFFFFF)
+
+
+def _blob(x, z, rx, rz, ang, rng, n=8, rough=0.18):
+    """Irregular n-gon ellipse around (x, z)."""
+    a = np.linspace(0, 2 * math.pi, n, endpoint=False) + rng.uniform(0, 0.4)
+    r = 1.0 + rng.uniform(-rough, rough, n)
+    px, pz = np.cos(a) * rx * r, np.sin(a) * rz * r
+    c, s = math.cos(ang), math.sin(ang)
+    return Polygon(np.column_stack([x + px * c - pz * s, z + px * s + pz * c]))
+
+
+class _Cap:
+    """Per-chunk counter (chunk size cs metres)."""
+
+    def __init__(self, cs, limit):
+        self.cs, self.limit, self.n = cs, limit, collections.Counter()
+
+    def take(self, x, z, k=1):
+        ck = (math.floor(x / self.cs), math.floor(z / self.cs))
+        if self.n[ck] + k > self.limit:
+            return False
+        self.n[ck] += k
+        return True
+
+
+def oil_stains(parking, driveways, cs, per_m2=1 / 70.0, seed=11):
+    """Dark drip stains: scattered over parking lots (~1 per 70 m2), one or two near the middle of each
+    driveway. -> [Polygon]."""
+    cap = _Cap(cs, CAP["oil_stain"])
+    out = []
+    for poly in parking:
+        if poly.is_empty or not poly.is_valid:
+            continue
+        n = min(24, int(poly.area * per_m2))
+        if n <= 0:
+            continue
+        c = poly.centroid
+        rng = _rng(c.x, c.y, seed)
+        minx, minz, maxx, maxz = poly.bounds
+        tries = 0
+        while n > 0 and tries < n * 6 + 10:
+            tries += 1
+            x, z = rng.uniform(minx, maxx), rng.uniform(minz, maxz)
+            if not poly.contains(Point(x, z).buffer(0.9)):
+                continue
+            if not cap.take(x, z):
+                break
+            out.append(_blob(x, z, rng.uniform(0.45, 0.75), rng.uniform(0.3, 0.5), rng.uniform(0, math.pi), rng))
+            n -= 1
+    for poly in driveways:
+        if poly.is_empty or not poly.is_valid or poly.area < 12:
+            continue
+        c = poly.representative_point()
+        rng = _rng(c.x, c.y, seed + 1)
+        for _ in range(1 + int(rng.random() < 0.4)):
+            x, z = c.x + rng.uniform(-0.8, 0.8), c.y + rng.uniform(-0.8, 0.8)
+            if poly.contains(Point(x, z).buffer(0.6)) and cap.take(x, z):
+                out.append(_blob(x, z, rng.uniform(0.3, 0.5), rng.uniform(0.2, 0.35), rng.uniform(0, math.pi), rng))
+    return out
+
+
+def chalk(walk_u, hotspots, cs, seed=23):
+    """Sidewalk-chalk notices on the busiest plazas and walks (White Plaza, Main Quad...): each one a
+    short row of 'letter' blocks (0.45 x 0.6 m) in one pastel colour, sometimes underlined.
+    walk_u: union of the walkable paint (plaza, footway). -> {chalk key: [Polygon]}."""
+    out = {k: [] for k in CHALK_KEYS}
+    if walk_u is None or walk_u.is_empty:
+        return out
+    cap = _Cap(cs, CAP["chalk"])
+    for name, hx, hz, r in hotspots:
+        rng = _rng(hx, hz, seed)
+        want = 8 if "Plaza" in name or "Quad" in name else 2
+        tries = 0
+        while want > 0 and tries < 60:
+            tries += 1
+            a, d = rng.uniform(0, 2 * math.pi), r * 0.5 * math.sqrt(rng.random())
+            x, z = hx + d * math.cos(a), hz + d * math.sin(a)
+            n = int(rng.integers(3, 7))
+            ang = rng.uniform(0, math.pi)
+            ux, uz = math.cos(ang), math.sin(ang)
+            span = n * 0.62 + 0.6
+            if not walk_u.contains(Point(x, z).buffer(span / 2 + 0.3)):
+                continue
+            underline = rng.random() < 0.5
+            if not cap.take(x, z, n + underline):
+                continue
+            key = CHALK_KEYS[int(rng.integers(len(CHALK_KEYS)))]
+            for i in range(n):
+                t = (i - (n - 1) / 2) * 0.62
+                cx, cz = x + ux * t, z + uz * t
+                w, h = 0.22 * rng.uniform(0.8, 1.1), 0.30 * rng.uniform(0.8, 1.15)
+                pts = [(-w, -h), (w, -h), (w, h), (-w, h)]
+                out[key].append(Polygon([(cx + px * ux - pz * uz, cz + px * uz + pz * ux) for px, pz in pts]))
+            if underline:
+                L, cz0 = span / 2 - 0.2, 0.48
+                pts = [(-L, cz0), (L, cz0), (L, cz0 + 0.1), (-L, cz0 + 0.1)]
+                out[key].append(Polygon([(x + px * ux - pz * uz, z + px * uz + pz * ux) for px, pz in pts]))
+            want -= 1
+    return out
+
+
+def leaf_litter(trees, cs, keep_out=None, seed=31):
+    """3-5 small, ragged patches of dry leaves scattered under the crown of a broadleaf tree, clipped
+    off roads and buildings. trees: [(kind, x, z, height)]. -> [Polygon]."""
+    cap = _Cap(cs, CAP["leaf_litter"])
+    out = []
+    for kind, x, z, h in trees:
+        if kind not in LITTER_KINDS:
+            continue
+        rng = _rng(x, z, seed)
+        if rng.random() < 0.35:                      # not every tree: some lawns are raked
+            continue
+        n = int(rng.integers(3, 6))
+        if not cap.take(x, z, n):
+            continue
+        R = min(4.0, 0.9 + 0.18 * h)
+        for _ in range(n):
+            a, d = rng.uniform(0, 2 * math.pi), R * rng.uniform(0.2, 0.95)
+            out.append(_blob(x + d * math.cos(a), z + d * math.sin(a), R * rng.uniform(0.16, 0.3),
+                             R * rng.uniform(0.1, 0.2), rng.uniform(0, math.pi), rng, n=6, rough=0.35))
+    if keep_out is not None and out:
+        u = unary_union(out).difference(keep_out)
+        return [g for g in getattr(u, "geoms", [u]) if g.geom_type == "Polygon" and g.area > 0.15]
+    return out
+
+
+def crosswalk_wear(P, base, road_rgb, seed=41):
+    """Worn zebra stripes: per-vertex mix toward the road colour (up to 50%) in tyre-track patches.
+    P (n,3,3) draped triangles, base (n,3,3) colours -> new colours."""
+    x, z = P[..., 0], P[..., 2]
+    w = np.clip(0.2 + 0.6 * vnoise(x, z, 2.5, seed) + 0.4 * vnoise(x, z, 0.8, seed + 3), 0.0, 1.0) * 0.5
+    return base * (1.0 - w[..., None]) + np.asarray(road_rgb)[None, None, :] * w[..., None]

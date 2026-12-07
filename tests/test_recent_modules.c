@@ -255,7 +255,9 @@ static void test_great_circle_edges(void) {
 
 /* Record the renderer submissions and active material without a graphics context. */
 static unsigned bound_material, bind_count[PN_MATERIALS + 1];
-static int draw_count[3];
+static int draw_count[3], order[3], submitted, sampled_draws, sampled_count;
+static int sampling = 1;
+static float sampled_x[3];
 static const uint32_t colors[] = {0xff38220c, 0xff432d17, 0xff4e3822};
 
 static void record_triangle(uint32_t color, int n, unsigned material) {
@@ -263,8 +265,9 @@ static void record_triangle(uint32_t color, int n, unsigned material) {
     for (i = 0; i < 3 && color != colors[i]; i++) {}
     CHECK(i < 3 && n == 3, "one triangle with its original vertex color (%08x, %d vertices)", color, n);
     if (i >= 3) return;
-    CHECK(material == (i == 1 ? 2u : 0u), "triangle %d draws with material %u", i, material);
+    CHECK(material == (sampling && i == 1 ? 2u : 0u), "triangle %d draws with material %u", i, material);
     draw_count[i]++;
+    if (submitted < 3) order[submitted++] = i;
 }
 
 void r_set_model(const float *m) { (void)m; }
@@ -280,7 +283,13 @@ void r_draw_tris(const Vertex *v, int n, int flags) {
 }
 
 void r_draw_material_tris(const TVertex *v, int n) {
-    record_triangle(v[0].abgr, n, bound_material);
+    int i;
+    sampled_draws += bound_material != 0;
+    CHECK(n > 0 && n % 3 == 0, "draw contains complete triangles");
+    for (i = 0; i + 2 < n; i += 3) {
+        if (bound_material && sampled_count < 3) sampled_x[sampled_count++] = v[i].x;
+        record_triangle(v[i].abgr, 3, bound_material);
+    }
 }
 
 void r_draw_mesh(const void *v, int n, int fmt, const float o[3], const float s[3]) {
@@ -331,7 +340,7 @@ static uint64_t test_texture_reader(const char *dir) {
 
 static void test_mixed_pack(const char *dir, uint64_t material_mask) {
     static ChunkCache cache;
-    const int range[] = {0, 0, 1, 0};
+    const int range[] = {-1, 0, 1, 0};
     const float eye[] = {100, 0, 8};
     const float planes[6][4] = {{1, 0, 0, 10}, {-1, 0, 0, 200}, {0, 1, 0, 10},
                                 {0, -1, 0, 10}, {0, 0, 1, 10}, {0, 0, -1, 20}};
@@ -342,17 +351,28 @@ static void test_mixed_pack(const char *dir, uint64_t material_mask) {
         return;
     }
     cache.near_load = 180;
-    CHECK(cc_stream(&cache, eye[0], eye[2], 180, 2, 1) == 2 &&
-          cc_get(&cache, 0, 0) && cc_get(&cache, 1, 0), "v1 and v2 chunks stream from the same pack");
-    g_app.cfg.near_dist = 100;
+    CHECK(cc_stream(&cache, eye[0], eye[2], 180, 3, 1) == 3 &&
+          cc_get(&cache, -1, 0) && cc_get(&cache, 0, 0) && cc_get(&cache, 1, 0), "v1 and v2 chunks stream from the same pack");
+    g_app.cfg.near_dist = 125;
     g_app.cfg.textures = 1;
     wr_set_materials(material_mask);
-    wr_draw(&cache, eye, planes, 1);
-    CHECK(draw_count[0] == 1 && draw_count[1] == 1 && draw_count[2] == 1,
-          "legacy, available-material and missing-material triangles each draw once (%d/%d/%d)",
+    wr_draw(&cache, eye, planes, WR_NEAR_PAD, 1);
+    CHECK(draw_count[0] == 1 && draw_count[1] == 3 && draw_count[2] == 1,
+          "legacy, sampled and missing-material triangle totals (%d/%d/%d)",
           draw_count[0], draw_count[1], draw_count[2]);
-    CHECK(bind_count[2] == 1 && bind_count[64] == 0 && bound_material == 0,
-          "only material 2 is bound and texturing is reset after the draw");
+    CHECK(sampled_draws == 2 && bind_count[2] == 1 && bind_count[64] == 0 && bound_material == 0,
+          "three sampled triangles in two chunks use two draws and one bind");
+    CHECK(sampled_count == 3 && sampled_x[0] == 132 && sampled_x[1] == 164 && sampled_x[2] == -4,
+          "batching preserves front-to-back cell and chunk order");
+    {
+        int sampled[3];
+        memcpy(sampled, order, sizeof(order));
+        submitted = 0;
+        sampling = g_app.cfg.textures = 0;
+        wr_draw(&cache, eye, planes, WR_NEAR_PAD, 2);
+        CHECK(submitted == 3 && memcmp(sampled, order, sizeof(order)) == 0,
+              "coplanar material draw precedence is independent of sampling");
+    }
     cc_close(&cache);
 }
 

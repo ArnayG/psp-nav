@@ -30,8 +30,8 @@ materials:
   tint: true
   mean_rgb:
   - 0.8
-  - 0.799
-  - 0.799
+  - 0.8
+  - 0.8
   note: wall brick, running bond; tint with the house brick colour
 - id: 2
   name: brick_buff
@@ -104,8 +104,8 @@ materials:
   per_quad: false
   tint: true
   mean_rgb:
-  - 0.797
-  - 0.797
+  - 0.799
+  - 0.799
   - 0.798
   note: stacked ledgestone accent (wainscot, columns)
 - id: 7
@@ -119,9 +119,9 @@ materials:
   per_quad: true
   tint: false
   mean_rgb:
-  - 0.575
-  - 0.605
-  - 0.627
+  - 0.669
+  - 0.733
+  - 0.786
   note: double-hung 6-over-6 window; uv 0..1 over the window quad
 - id: 8
   name: shutter
@@ -164,9 +164,9 @@ materials:
   per_quad: true
   tint: true
   mean_rgb:
-  - 0.774
-  - 0.78
-  - 0.779
+  - 0.789
+  - 0.802
+  - 0.808
   note: 'carriage-style door leaf: u = metres across / tile_m, v 0..1 over the door height'
 - id: 11
   name: concrete
@@ -299,9 +299,9 @@ materials:
   per_quad: true
   tint: false
   mean_rgb:
-  - 0.569
-  - 0.578
-  - 0.572
+  - 0.657
+  - 0.698
+  - 0.723
   note: campus window, 2x3 lites, cream frame; uv 0..1 over the window quad
 - id: 20
   name: glass_curtain

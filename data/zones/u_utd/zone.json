@@ -163,7 +163,7 @@
   "default_spawn": [
     -0.20441993367046507,
     12.460927088119725,
-    0
+    90.0
   ],
   "attribution": "© OpenStreetMap contributors (ODbL); elevation: Copernicus DEM GLO-30 (modified)",
   "style": "stanford",
@@ -182,8 +182,8 @@
   "vehicles": [
     {
       "model": "tesla_model_x",
-      "x": -4.21,
-      "z": 16.97,
+      "x": -10.21,
+      "z": 16.95,
       "yaw_deg": 270.1,
       "variant": "default"
     }

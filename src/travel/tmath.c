@@ -34,6 +34,58 @@ void gc_interp(double lat1, double lon1, double lat2, double lon2, double f, dou
     *lon = atan2(v[1], v[0]) / D2R;
 }
 
+FlightPolarCut flight_polar_cut(double lat0, double lon0, double lat1, double lon1) {
+    const double pole = lat0 + lat1 >= 0 ? 1.0 : -1.0;
+    double high_endpoint = fmax(pole * lat0, pole * lat1);
+    double cap = fmax(86, high_endpoint + 0.1 * (90 - high_endpoint));
+    double lo = 0, hi = 1, lat, lon, peak;
+    FlightPolarCut cut = {0, 0};
+    int i;
+    /* Latitude in the pole's direction has at most one interior maximum on the short arc. */
+    for (i = 0; i < 24; i++) {
+        double a = (2 * lo + hi) / 3, b = (lo + 2 * hi) / 3, other;
+        gc_interp(lat0, lon0, lat1, lon1, a, &lat, &lon);
+        gc_interp(lat0, lon0, lat1, lon1, b, &other, &lon);
+        if (pole * lat < pole * other) lo = a;
+        else hi = b;
+    }
+    peak = (lo + hi) * 0.5;
+    gc_interp(lat0, lon0, lat1, lon1, peak, &lat, &lon);
+    if (lat * pole < cap || lat * pole <= high_endpoint + 1e-7) return cut;
+    lo = 0; hi = peak;
+    for (i = 0; i < 24; i++) {
+        double mid = (lo + hi) * 0.5;
+        gc_interp(lat0, lon0, lat1, lon1, mid, &lat, &lon);
+        if (pole * lat < cap) lo = mid;
+        else hi = mid;
+    }
+    cut.before = (float)lo;
+    lo = peak; hi = 1;
+    for (i = 0; i < 24; i++) {
+        double mid = (lo + hi) * 0.5;
+        gc_interp(lat0, lon0, lat1, lon1, mid, &lat, &lon);
+        if (pole * lat >= cap) lo = mid;
+        else hi = mid;
+    }
+    cut.after = (float)hi;
+    return cut;
+}
+
+float flight_polar_sample(FlightPolarCut cut, float s, float *blackout) {
+    *blackout = 0;
+    if (cut.before >= cut.after) return s;
+    if (s <= cut.before) {
+        *blackout = fmaxf(0, 1 - (cut.before - s) / 0.05f);
+        return s;
+    }
+    if (s >= cut.after) {
+        *blackout = fmaxf(0, 1 - (s - cut.after) / 0.05f);
+        return s;
+    }
+    *blackout = 1;
+    return s < (cut.before + cut.after) * 0.5f ? cut.before : cut.after;
+}
+
 int region_pick(const double (*bbox)[4], int n, double lat, double lon) {
     int i, best = -1;
     double ba = 1e30;

@@ -43,10 +43,10 @@ static void wheel_contacts(const Vehicle *v, const PEnv *env, Vec2 at, Heading h
     for (i = 0; i < MODEL_WHEELS; i++) {
         const ModelWheel *w = &v->model->h.wheels[i];
         Vec2 p = add(at, offset(h, w->pos[0], w->pos[2]));
-        float y = old ? old[i].centre[1] - w->radius : v->pose.pos[1];
-        contacts[i].centre[0] = p.x;
-        contacts[i].centre[1] = phys_floor(env, p.x, p.z, y, NULL) + w->radius;
-        contacts[i].centre[2] = p.z;
+        float y = old ? old[i].sample[1] - w->radius : v->pose.pos[1];
+        contacts[i].sample[0] = p.x;
+        contacts[i].sample[1] = phys_floor(env, p.x, p.z, y, NULL) + w->radius;
+        contacts[i].sample[2] = p.z;
     }
 }
 
@@ -61,13 +61,37 @@ static void suspension(const Vehicle *v, const VehicleWheel *contacts, float *ba
     float heights[MODEL_WHEELS], sum = 0;
     int i;
     for (i = 0; i < MODEL_WHEELS; i++)
-        heights[i] = contacts[i].centre[1] - m->wheels[i].pos[1];
+        heights[i] = contacts[i].sample[1] - m->wheels[i].pos[1];
     *pitch = (heights[0] + heights[1] - heights[2] - heights[3]) /
              (2.0f * (axle_z(m, MODEL_FL) - axle_z(m, MODEL_RL)));
     *roll = (heights[0] + heights[2] - heights[1] - heights[3]) / (2.0f * track);
     for (i = 0; i < MODEL_WHEELS; i++)
         sum += heights[i] - *pitch * m->wheels[i].pos[2] - *roll * m->wheels[i].pos[0];
     *base = sum * 0.25f;
+}
+
+static void fit_wheels(Vehicle *v, const PEnv *env) {
+    float body[16];
+    int i;
+    vehicle_body_matrix(v, body);
+    for (i = 0; i < MODEL_WHEELS; i++) {
+        VehicleWheel *wheel = &v->wheels[i];
+        const ModelWheel *w = &v->model->h.wheels[i];
+        float x = body[12] + body[0] * w->pos[0] + body[4] * w->pos[1] + body[8] * w->pos[2];
+        float z = body[14] + body[2] * w->pos[0] + body[6] * w->pos[1] + body[10] * w->pos[2];
+        float y = wheel->sample[1] - w->radius;
+        const float d = 0.16f;
+        float dx = (phys_floor(env, x + d, z, y, NULL) - phys_floor(env, x - d, z, y, NULL)) / (2 * d);
+        float dz = (phys_floor(env, x, z + d, y, NULL) - phys_floor(env, x, z - d, y, NULL)) / (2 * d);
+        float inv = 1.0f / sqrtf(1.0f + dx * dx + dz * dz);
+        wheel->normal[0] = -dx * inv;
+        wheel->normal[1] = inv;
+        wheel->normal[2] = -dz * inv;
+        wheel->centre[0] = x;
+        wheel->centre[1] = phys_floor(env, x - w->radius * wheel->normal[0],
+                                       z - w->radius * wheel->normal[2], y, NULL) + w->radius * inv;
+        wheel->centre[2] = z;
+    }
 }
 
 static int move_contacts(Vehicle *v, const PEnv *env, Vec2 at, Heading h) {
@@ -83,7 +107,7 @@ static int move_contacts(Vehicle *v, const PEnv *env, Vec2 at, Heading h) {
             return 0;
     }
     for (i = 0; i < MODEL_WHEELS; i++) {
-        const float *old = v->wheels[i].centre, *next = contacts[i].centre;
+        const float *old = v->wheels[i].sample, *next = contacts[i].sample;
         float distance = length((Vec2){next[0] - old[0], next[2] - old[2]});
         /* Reject steps/cliffs even when averaging across the four wheels hides them. */
         if (fabsf(next[1] - old[1]) > 0.06f + SLOPE_LIMIT * distance) return 0;
@@ -91,7 +115,7 @@ static int move_contacts(Vehicle *v, const PEnv *env, Vec2 at, Heading h) {
     v->pose.pos[0] = at.x;
     v->pose.pos[2] = at.z;
     for (i = 0; i < MODEL_WHEELS; i++)
-        memcpy(v->wheels[i].centre, contacts[i].centre, sizeof(contacts[i].centre));
+        memcpy(v->wheels[i].sample, contacts[i].sample, sizeof(contacts[i].sample));
     return 1;
 }
 
@@ -120,6 +144,13 @@ static int sweep_axis(Vec2 a, Vec2 b, Vec2 axis, float radius, Vec2 delta,
     return *enter <= *leave;
 }
 
+static Vec2 closest_on_edge(Vec2 a, Vec2 b) {
+    Vec2 edge = sub(b, a);
+    float len2 = dot(edge, edge);
+    if (len2 < 1e-12f) return a;
+    return add(a, scale(edge, clamp(-dot(a, edge) / len2, 0, 1)));
+}
+
 static Sweep sweep(const Vehicle *v, const PEnv *env, Footprint box, Vec2 delta) {
     Vec2 l = box.axes.left, f = box.axes.forward;
     float ex = fabsf(l.x) * box.half_x + fabsf(f.x) * box.half_z;
@@ -128,7 +159,7 @@ static Sweep sweep(const Vehicle *v, const PEnv *env, Footprint box, Vec2 delta)
     Sweep hit = {1.0f, {0, 0}, 0};
     int i, j;
     for (i = 0; i < MODEL_WHEELS; i++)
-        low = fminf(low, v->wheels[i].centre[1] - v->model->h.wheels[i].radius);
+        low = fminf(low, v->wheels[i].sample[1] - v->model->h.wheels[i].radius);
     for (i = 0; i < env->nrings; i++) {
         const PRing *r = env->rings[i];
         if (r->has_top && r->top <= low + v->model->h.bmin[1] + WALL_GAP) continue;
@@ -136,7 +167,32 @@ static Sweep sweep(const Vehicle *v, const PEnv *env, Footprint box, Vec2 delta)
             box.centre.x - ex + fminf(0, delta.x) > r->x1 ||
             box.centre.z + ez + fmaxf(0, delta.z) < r->z0 ||
             box.centre.z - ez + fminf(0, delta.z) > r->z1) continue;
-        if (phys_in_ring(r, box.centre.x, box.centre.z)) return (Sweep){0, {0, 0}, 1};
+        if (phys_in_ring(r, box.centre.x, box.centre.z)) {
+            float best = INFINITY;
+            Vec2 away = {0, 0};
+            /* A streamed ring may enclose the car. Find the nearest boundary point. */
+            for (j = 0; j < r->n; j++) {
+                int k = (j + 1) % r->n;
+                Vec2 a = sub((Vec2){r->xz[2*j], r->xz[2*j+1]}, box.centre);
+                Vec2 b = sub((Vec2){r->xz[2*k], r->xz[2*k+1]}, box.centre);
+                Vec2 closest = closest_on_edge(a, b);
+                float d2 = dot(closest, closest);
+                if (d2 < best) {
+                    if (d2 < 1e-12f) {
+                        Vec2 edge = sub(b, a);
+                        float len = length(edge);
+                        if (len < 1e-6f) continue;
+                        closest = (Vec2){edge.z / len, -edge.x / len};
+                        if (phys_in_ring(r, box.centre.x + closest.x * 0.001f, box.centre.z + closest.z * 0.001f))
+                            closest = scale(closest, -1);
+                    }
+                    best = d2;
+                    away = closest;
+                }
+            }
+            if (dot(delta, away) > 0) continue;
+            return (Sweep){0, {0, 0}, 1};
+        }
         for (j = 0; j < r->n; j++) {
             int k = j + 1 == r->n ? 0 : j + 1;
             Vec2 a = sub((Vec2){r->xz[2*j], r->xz[2*j+1]}, box.centre);
@@ -150,6 +206,11 @@ static Sweep sweep(const Vehicle *v, const PEnv *env, Footprint box, Vec2 delta)
                 axis = (Vec2){edge.z / edge_len, -edge.x / edge_len};
                 radius = fabsf(dot(l, axis)) * box.half_x + fabsf(dot(f, axis)) * box.half_z;
                 if (!sweep_axis(a, b, axis, radius, delta, &enter, &leave, &normal)) continue;
+            }
+            if (enter < 0 && leave > 0 && dot(delta, closest_on_edge(a, b)) < 0) {
+                /* This edge already overlaps the footprint. Allow an outward translation,
+                 * but keep testing future contacts with other edges. */
+                continue;
             }
             if (leave > 0 && enter <= hit.time) {
                 hit = (Sweep){fmaxf(0, enter), normal, 1};
@@ -198,6 +259,7 @@ void vehicle_init(Vehicle *v, const RuntimeModel *model, const VehiclePose *pose
     v->pose.pos[1] = base;
     v->pose.pitch_deg = atanf(pitch) / RAD;
     v->pose.roll_deg = atanf(roll) / RAD;
+    fit_wheels(v, env);
 }
 
 static float decelerate(float speed, float amount) {
@@ -295,7 +357,7 @@ static void profile_tick(Vehicle *v, const VehicleInput *in, const PEnv *env) {
     Vec2 start = position(v), velocity = {v->vx, v->vz}, delta;
     float along = dot(velocity, h.forward), lateral = dot(velocity, h.left), speed = fabsf(along);
     float drive_f = 0, traction, load_rear, rear_g = 1, lock, steer, r_kin, r_target, cap, rate;
-    float hb_grip, hb_strength;
+    float hb_grip, hb_strength, slide_speed = length(velocity); /* lateral motion sustains a slide */
     float beta, old_along, yaw_change, base, pitch, roll, rpm_wheel, mg = p->mass * G;
     int i, reversing = along < -0.3f || (v->gear < 0 && along < 0.5f);
     if (wheelbase < 0.5f) wheelbase = 0.5f;
@@ -350,7 +412,7 @@ static void profile_tick(Vehicle *v, const VehicleInput *in, const PEnv *env) {
     /* handbrake: the rear wheels lock at once and free up over ~0.3 s after release */
     if (in->handbrake) v->hb = 1.0f;
     else v->hb = fmaxf(0.0f, v->hb - VEHICLE_DT / HB_RELEASE_S);
-    if (v->hb > 0) along = decelerate(along, p->brake_decel * (speed > HB_SLIDE_SPEED ? 0.38f : 0.9f) * v->hb);
+    if (v->hb > 0) along = decelerate(along, p->brake_decel * (slide_speed > HB_SLIDE_SPEED ? 0.38f : 0.9f) * v->hb);
     along = decelerate(along, (0.5f * 1.2f * p->cd_area * along * along) / p->mass + p->crr * G);
     along = clamp(along, -REVERSE_MAX, p->top_speed);
 
@@ -359,7 +421,7 @@ static void profile_tick(Vehicle *v, const VehicleInput *in, const PEnv *env) {
     /* locked rear wheels keep ~15-27 % of their side grip (profile handbrake_grip 0.3 -> 0.18) */
     hb_grip = 0.12f + 0.2f * p->handbrake_grip;
     hb_strength = 1.15f - 0.6f * p->handbrake_grip;          /* Corvette ~1.0, Teslas ~0.7 */
-    if (v->hb > 0 && speed > HB_SLIDE_SPEED) rear_g = fminf(rear_g, 1.0f + (hb_grip - 1.0f) * v->hb);
+    if (v->hb > 0 && slide_speed > HB_SLIDE_SPEED) rear_g = fminf(rear_g, 1.0f + (hb_grip - 1.0f) * v->hb);
     if (!p->awd && p->front_share < 1.0f) {
         float push = v->spin * 1.4f + throttle * fabsf(steer_in) * clamp(speed / 9.0f, 0, 1) * 0.75f;
         rear_g = fminf(rear_g, 1.0f - p->power_oversteer * clamp(push, 0, 1));
@@ -381,14 +443,14 @@ static void profile_tick(Vehicle *v, const VehicleInput *in, const PEnv *env) {
     if (v->drift > 0.05f)                                           /* countersteer assist: realign */
         r_target -= p->countersteer * 2.2f * beta * v->drift * (1.0f - 0.5f * fabsf(steer_in)) * (1.0f - v->hb);
     rate = (5.0f + 14.0f * p->yaw_damping) * (0.3f + 0.7f * rear_g);
-    if (v->hb > 0 && speed > HB_SLIDE_SPEED) {
+    if (v->hb > 0 && slide_speed > HB_SLIDE_SPEED) {
         /* the rear swings round: rotation is no longer limited by the front tyres' grip */
-        float sf = clamp((speed - HB_SLIDE_SPEED) / 8.0f, 0, 1);
-        float r_hb = steer_in * HB_YAW_MAX * hb_strength * sf * (along >= 0 ? 1.0f : -1.0f);
+        float sf = clamp((slide_speed - HB_SLIDE_SPEED) / 8.0f, 0, 1);
+        float r_hb = steer_in * HB_YAW_MAX * hb_strength * sf * (v->gear >= 0 ? 1.0f : -1.0f);
         r_target += (r_hb - r_target) * v->hb;
         rate = fmaxf(rate * 0.5f, 7.0f);
         if (in->handbrake && v->hb_kick > 0 && fabsf(steer_in) > 0.3f) {   /* the pull: an instant kick */
-            v->yaw_rate += steer_in * HB_KICK * hb_strength * clamp(speed / 18.0f, 0, 1.3f) * (along >= 0 ? 1.0f : -1.0f);
+            v->yaw_rate += steer_in * HB_KICK * hb_strength * clamp(slide_speed / 18.0f, 0, 1.3f) * (v->gear >= 0 ? 1.0f : -1.0f);
             v->hb_kick = 0;
         }
     }
@@ -396,7 +458,7 @@ static void profile_tick(Vehicle *v, const VehicleInput *in, const PEnv *env) {
     else if (v->hb_kick > 0) v->hb_kick -= VEHICLE_DT;
     if (!in->handbrake) v->hb_kick = 0;
     v->hb_held = in->handbrake;
-    if (speed < 2.5f) { r_target = r_kin; rate = 30; }
+    if (slide_speed < 2.5f) { r_target = r_kin; rate = 30; }
     v->yaw_rate += (r_target - v->yaw_rate) * (1.0f - expf(-rate * VEHICLE_DT));
     yaw_change = v->yaw_rate * VEHICLE_DT;
     next = heading(v->pose.yaw_deg + yaw_change / RAD);
@@ -416,11 +478,12 @@ static void profile_tick(Vehicle *v, const VehicleInput *in, const PEnv *env) {
 
     /* ---- the velocity keeps its world direction; rear tyres bleed off the sideways part ---- */
     velocity = offset(h, lateral, along);
+    along = dot(velocity, next.forward);
     lateral = dot(velocity, next.left);
     {
         float grip_rate = 16.0f * rear_g, cap_v = p->grip_r * G * (0.25f + 0.75f * rear_g) * VEHICLE_DT;
         float lose = fminf(fabsf(lateral) * (1.0f - expf(-grip_rate * VEHICLE_DT)), cap_v);
-        if (speed < 2.5f) lose = fabsf(lateral);
+        if (slide_speed < 2.5f) lose = fabsf(lateral);
         lateral = copysignf(fmaxf(0, fabsf(lateral) - lose), lateral);
     }
     velocity = offset(next, lateral, along);
@@ -480,6 +543,7 @@ void vehicle_step(Vehicle *v, float dt, const VehicleInput *input, const PEnv *e
         else tick(v, input, env);
         v->accumulator -= VEHICLE_DT;
     }
+    if (steps) fit_wheels(v, env);
 }
 
 const VehiclePose *vehicle_pose(const Vehicle *v) { return &v->pose; }

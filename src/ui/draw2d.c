@@ -1,6 +1,7 @@
 #include "draw2d.h"
 #include "../platform/plat.h"
 #include "../third_party/font8x8/font8x8_basic.h"
+#include "../core/utf8.h"
 #include <math.h>
 #include <string.h>
 
@@ -128,46 +129,31 @@ void d2_arrow(float cx, float cy, float s, float ang, uint32_t c) {
     d2_tri(q[0][0], q[0][1], q[2][0], q[2][1], q[3][0], q[3][1], c);
 }
 
-/* Decode next display glyph from UTF-8. */
-static int next_glyph(const char **ps) {
-    const unsigned char *s = (const unsigned char *)*ps;
-    int ch = *s;
-    if (ch < 0x80) { *ps += 1; return ch; }
-    if (ch == 0xC2 && s[1] == 0xA9) { *ps += 2; return 1; }      /* (c) */
-    if (ch == 0xC2 && s[1] == 0xB0) { *ps += 2; return 6; }      /* degree */
-    if ((ch & 0xE0) == 0xC0 && s[1]) { *ps += 2; return '?'; }
-    if ((ch & 0xF0) == 0xE0 && s[1] && s[2]) {
-        if (s[1] == 0x80 && (s[2] == 0x93 || s[2] == 0x94)) { *ps += 3; return '-'; } /* en/em dash */
-        *ps += 3; return '?';
-    }
-    if ((ch & 0xF8) == 0xF0 && s[1] && s[2] && s[3]) { *ps += 4; return '?'; }
-    *ps += 1;
-    return '?';
-}
-
 int d2_text_width(const char *s, float scale) {
-    int n = 0;
-    while (*s) { next_glyph(&s); n++; }
-    return (int)(n * 8 * scale);
+    return (int)(utf8_display_len(s) * 8 * scale);
 }
 
 void d2_text(float x, float y, const char *s, uint32_t c, float scale) {
     float sz = 8 * scale;
     flush_tris();
     while (*s) {
-        int ch = next_glyph(&s);
-        if (ch != ' ') {
-            float u0 = (ch % 16) * 8 / 128.0f, v0 = (ch / 16) * 8 / 64.0f, u1 = u0 + 8 / 128.0f, v1 = v0 + 8 / 64.0f;
-            TVertex *t;
-            if (g_nt + 6 > MAXV) flush_text();
-            t = &g_t[g_nt];
-            g_nt += 6;
+        char g[4];
+        int k, n = utf8_glyphs(utf8_next(&s), g);   /* accented letters draw as their base letter */
+        for (k = 0; k < n; k++) {
+            int ch = (unsigned char)g[k];
+            if (ch != ' ') {
+                float u0 = (ch % 16) * 8 / 128.0f, v0 = (ch / 16) * 8 / 64.0f, u1 = u0 + 8 / 128.0f, v1 = v0 + 8 / 64.0f;
+                TVertex *t;
+                if (g_nt + 6 > MAXV) flush_text();
+                t = &g_t[g_nt];
+                g_nt += 6;
 #define TV(i, U, V, X, Y) t[i].u = U; t[i].v = V; t[i].abgr = c; t[i].x = X; t[i].y = Y; t[i].z = 0
-            TV(0, u0, v0, x, y); TV(1, u1, v0, x + sz, y); TV(2, u1, v1, x + sz, y + sz);
-            TV(3, u0, v0, x, y); TV(4, u1, v1, x + sz, y + sz); TV(5, u0, v1, x, y + sz);
+                TV(0, u0, v0, x, y); TV(1, u1, v0, x + sz, y); TV(2, u1, v1, x + sz, y + sz);
+                TV(3, u0, v0, x, y); TV(4, u1, v1, x + sz, y + sz); TV(5, u0, v1, x, y + sz);
 #undef TV
+            }
+            x += sz;
         }
-        x += sz;
     }
 }
 

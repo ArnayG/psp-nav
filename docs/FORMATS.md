@@ -13,6 +13,7 @@ ms0:/PSP/GAME/PSPNAV/
     manifest.json
     config.ini
     landmarks.json
+    landmarks/<zone_id>.json (tiered landmark sets, e.g. stanford.json)
     universities.json
     user/favorites.json      (written by the app; gitignored)
     world/world.bin
@@ -112,9 +113,17 @@ repeat collider_count:           // building footprints for free-roam collision
   daylight multiplier and still receives depth testing and fog. Keep the original daytime surfaces
   and offset the emissive faces slightly outward to avoid depth fighting. Existing chunks need no
   conversion. A reader that predates kind 8 may draw it as ordinary geometry.
+- Kind 9 is lit window panes: plain triangles, LOD 1 only, drawn like kind 8 but from about sunset
+  (sun below +4°) and slightly dimmer at dusk. The writer sorts them by how late each pane stays lit
+  (`tools/zone_lights.py` ranks: dorms and homes late, academic buildings and offices early), so
+  any prefix of a cell is a believable subset. The runtime draws `DaylightState.window_share` of each
+  cell's windows (all of them in the evening, about a third in the small hours). Each pane is two
+  consecutive triangles that the writer keeps together (count a multiple of 6), and the runtime bins and
+  trims whole panes; packs from before this rule still load. In the vertex buffer
+  each cell lays out its plain ranges, then the windows, then kind 8 `[lod 1][lod 0][lod 2]`.
 - Positions are absolute zone coordinates in metres.
 - `top_dm` is the building's roof height in decimetres, relative to `y_ref_m`, the same reference as `y`. The value 0 means unknown, and data written before this field existed has 0. The game uses it to land on roofs and to anchor the grapple.
-- **Prop colliders.** Props get plain box rings in the same list, written by `tools/prop_colliders.py`, with `top_dm` set to the prop's top. Covered: parked cars (and hero cars such as the Mercedes), lanai cages, mailboxes, hydrants, bins, sign/light posts, hoops, AC units, hero fences and tree trunks (0.5 m squares). A collider is written only if its mesh survived the chunk triangle budget, so there are no invisible walls. The game treats them like buildings: you can't walk through them, you can stand on a car roof and jump a mailbox. It also ignores colliders smaller than 1.2 m for camera pull-in, and smaller than 2.5 m as grapple anchors and grapple line-of-sight blockers.
+- **Prop colliders.** Props get plain box rings in the same list, written by `tools/prop_colliders.py`, with `top_dm` set to the prop's top. Covered: parked cars (and hero cars such as the Mercedes), lanai cages, mailboxes, hydrants, bins, sign/light posts, hoops, AC units, hero fences and tree trunks (0.5 m squares). A collider is written only if its mesh survived the chunk triangle budget, so there are no invisible walls. The game treats them like buildings: you can't walk through them, you can stand on a car roof and jump a mailbox. The chase camera sweeps against these rings, including small props. Grapple anchors and grapple line-of-sight blockers ignore colliders smaller than 2.5 m.
 
 ## Heightfield `height.bin`, magic `PNHF`
 ```
@@ -167,6 +176,33 @@ The optional `vehicles` array places parked cars in the zone.
   drives with a built-in default. At runtime (`src/world3d/drive.c`) each car is also a collider
   ring (its oriented box, roof height on top) while parked.
 
+## `ambient.json` (optional, per zone)
+Ambient-life points written by `tools/zone_ambient.py <zone>` from the cached Overpass files (no fetch).
+```json
+{ "format": 1,
+  "benches":   [[x, z, yaw_deg], ...],    // amenity=bench, yaw as tools/zone_props.py bakes the bench (faces the nearest footway)
+  "picnic":    [[x, z, yaw_deg], ...],    // leisure=picnic_table
+  "fountains": [[x, z, r, kind], ...],    // kind 0 = generic basin (zone_props, r 2.2), 1 = mapped fountain area (r = equal-area radius)
+  "flags":     [[x, z, kind], ...] }      // man_made=flagpole; kind 1 = United States flag, 0 = plain (zone accent)
+```
+Zone metres. The game seats people on the benches and picnic tables, runs water on the fountains and waves
+flags on the poles. Without the file a zone still gets walkers on its paved ground paint, birds and squirrels.
+
+## `lights.bin` (optional, per zone), magic `PNLT`
+These are night light points for the fake light pools and lamp glows (`src/world3d/nightlights.c`), written by
+`build_zone.py` through `zone_lights.write_lights()`. Little-endian:
+```
+"PNLT" u16 version = 1, u16 0, u32 count, f32 glow_azimuth, f32 glow_strength          // 20 bytes
+count x { f32 x, y, z  (lamp head, zone metres), f32 ground (floor or water height),
+          u8 kind, u8 radius_dm (0 = the kind's default), u16 0 }                     // 20 bytes each
+```
+Records are sorted by x, because the runtime binary-searches the x range around the eye. Kinds: 0 street lamp, 1 arcade
+lantern, 2 coach light, 3 porch light, 4 floodlight (at the foot of a floodlit wash), 5 lit pool. The glow
+azimuth (degrees clockwise from north; negative = all round) and strength (0..1) set the city glow on the
+night horizon. They come from the zone config `night_glow: {azimuth, strength}` (Stanford: Palo Alto to the north-east).
+If the file is missing, the zone has no pools or halos, but its baked lamp lenses, windows and floodlights still glow.
+Home zones write theirs to `data/private/` like the rest of their data.
+
 ## `manifest.json`
 ```json
 { "format": 1, "regions": ["paloalto"], "zones": ["stanford"] }
@@ -179,8 +215,43 @@ The optional `vehicles` array places parked cars in the zone.
     "icon": "star", "color": "#ffcc00", "note": "Observation deck", "show3d": true } ] }
 ```
 - `category`, `icon`, `color`, `note` and `show3d` are optional. The default for `show3d` is true.
-- `icon` is one of `star`, `pin`, `food`, `book`, `flag`, `home`, `heart`. Unknown values fall back to `pin`.
+- `icon` is one of `star`, `pin`, `food`, `book`, `flag`, `home`, `heart`, `dorm`, `tree`, `art`. Unknown values fall back to `pin`.
 - Pins added on the PSP are appended to this file.
+- Any entry may also carry the tier fields below (`short`, `tier`, `radius`, `blurb`); the app keeps them in memory
+  but does not write them back when it saves your pins.
+
+## `landmarks/<zone_id>.json` (tiered landmark sets, generated)
+
+One file per zone, loaded for every zone in the manifest (`data/private/landmarks/<zone_id>.json` for a private
+zone). Written by `tools/build_landmarks.py ZONE` from the curated list `tools/landmarks/<zone_id>.json`, which
+names each place by an OSM ref; the builder puts it at the feature centroid from the cached OSM extract.
+```json
+{ "format": 1, "zone": "stanford", "attribution": "Positions: OpenStreetMap contributors (ODbL)",
+  "landmarks": [
+  {"name": "Florence Moore Hall", "short": "FloMo", "lat": 37.422039, "lon": -122.171775, "category": "dorm",
+   "icon": "dorm", "color": "#8c5a9e", "tier": 2, "radius": 78,
+   "blurb": "Freshman-heavy dorm cluster with its own dining hall (Lakeside is next door)", "osm": "r3126352"} ] }
+```
+- `category`: `landmark` | `dorm` | `dining` | `athletics` | `academic` | `outdoors` | `art` (plus `home` in a
+  private file). The landmark list groups the Landmarks tab by it; older free-form values map in (`park` ->
+  outdoors, `study` -> academic, `sports` -> athletics, `food` -> dining), anything else is "Other".
+- `tier`: 1 = major (always on the 2D map, big popup, 3D label to 700 m, beam), 2 = popup (map pin from zoom 15.6,
+  3D label to 160 m), 3 = minor (map pin from zoom 17, a one-line toast, no 3D label unless `show3d` is true).
+- `radius`: popup trigger radius in metres (15 m for a statue, about 100 m for the Oval, 150 m for the Quad). The
+  builder raises the curated value to cover most of a building's or area's footprint (0.8 x its farthest vertex
+  + 10 m, capped at 150 / 110 / 70 m by tier) unless the entry says `"radius_fixed": true`.
+- `short`: the name students use (MemChu, FloMo, CoHo, Lake Lag), shown in bold on the popup and as the map / 3D label.
+- `blurb`: one line of context for the popup (under 96 characters).
+- `icon` / `color` default to the category's (star/gold, dorm/purple, food/orange, flag/cardinal, book/blue,
+  tree/green, art/magenta). `osm` is the source ref, for reference only.
+- An entry whose `name` matches one of your own pins (`landmarks.json` or `private/landmarks.json`) within 250 m
+  (`LM_MERGE_M`) is merged into it: your entry keeps its position, icon and colour and gains the tier, radius,
+  short name and blurb. Entries from different zone sets never merge: each keeps its own row, tagged with its
+  zone, and pops / gets a 3D label only on that campus (two campuses can both have a "Main Quad").
+- `lat` / `lon` must be numbers in range (|lat| <= 90, |lon| <= 180), in every landmarks file; a row with a
+  null, string, boolean, missing or out-of-range coordinate is skipped (logged) and the rest of the file loads.
+- Load order: `landmarks.json`, `private/landmarks.json`, the zone sets, then the universities (`MAX_LANDMARKS` 384
+  in total).
 
 ## `config.ini`
 ```
@@ -193,16 +264,18 @@ smoothing = 0.35
 units = imperial     ; imperial | metric
 start_zoom = 15
 minimap = on         ; on (heading-up) | northup | off (compass) - campus-mode minimap
+landmark_popups = all ; all | major (tier 1 and homes) | off - campus-mode landmark popups
 [game]
 walk_speed = 1.6
 sprint_speed = 5.5
 camera = third       ; third | first
 [gfx]
 time_of_day = auto   ; auto (real daylight at the zone) | day | evening | night
+ambient = on         ; on | off - people, birds, squirrels, flags, fountain water (src/world3d/ambient.c)
 [audio]
 volume = 100         ; 0..100 percent
 ```
-The START menu rewrites `[gfx] time_of_day`, `[ui] units`, `[gps] backend`, `[game] camera` and
+The START menu rewrites `[gfx] time_of_day`, `[ui] units`, `[ui] landmark_popups`, `[gps] backend`, `[game] camera` and
 `[audio] volume` in place (docs/APP.md "START menu").
 
 ## Favourites `data/user/favorites.json` (per user, gitignored)

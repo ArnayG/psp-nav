@@ -45,7 +45,8 @@
     "u_lsu",
     "u_uga",
     "u_ubc",
-    "u_pku"
+    "u_pku",
+    "u_imperial"
   ],
   "zones": [
     "stanford",
@@ -92,6 +93,7 @@
     "u_lsu",
     "u_uga",
     "u_ubc",
-    "u_pku"
+    "u_pku",
+    "u_imperial"
   ]
 }

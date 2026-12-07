@@ -85,9 +85,13 @@ int   phys_in_ring(const PRing *r, float x, float z);
 float phys_floor(const PEnv *e, float x, float z, float y, int *on_roof);
 /* 1 if the point is inside a building volume (inside a ring and below its roof). */
 int   phys_solid(const PEnv *e, float x, float y, float z);
-/* Like phys_solid but ignores rings whose bounding box is smaller than min_size m (mailboxes, posts):
- * the camera does not pull in for those. */
+/* Like phys_solid but ignores rings whose bounding box is smaller than min_size m. */
 int   phys_solid_big(const PEnv *e, float x, float y, float z, float min_size);
+/* Sweep along a unit direction against the solid ring extrusions. Returns contact distance, or
+ * length if clear. Initial overlap returns zero. The caller supplies the broadphase candidates. */
+float phys_sphere_cast(const PEnv *e, const float origin[3], const float dir[3], float length, float radius);
+/* Distance to the closest solid ring extrusion, capped at limit. */
+float phys_clearance(const PEnv *e, const float point[3], float limit);
 /* Push a circle at (x,z) (feet height y) out of walls. Returns 1 if moved; (nx,nz) = push direction. */
 int   phys_collide(const PEnv *e, float *x, float *z, float y, float radius, float *nx, float *nz);
 /* Distance from (x,z) to the ring's outline (0 on an edge). */

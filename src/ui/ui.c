@@ -1,4 +1,5 @@
 #include "ui.h"
+#include "../core/utf8.h"
 #include "../app.h"
 #include "../audio/audio_out.h"
 #include "../map2d/map.h"
@@ -336,6 +337,23 @@ void ui_icon(float x, float y, int icon, uint32_t col, uint32_t ring2, float s) 
         d2_rect(x + s * 0.2f, y - s * 0.6f, 1.5f, s * 1.2f, W);
         d2_circle(x + s * 0.27f, y - s * 0.3f, s * 0.25f, W);
         break;
+    case ICON_DORM:   /* bed: headboard, mattress and legs */
+        d2_rect(x - s * 0.6f, y - s * 0.45f, s * 0.22f, s * 0.9f, W);
+        d2_rect(x - s * 0.6f, y + s * 0.02f, s * 1.2f, s * 0.26f, W);
+        d2_rect(x - s * 0.3f, y - s * 0.2f, s * 0.36f, s * 0.2f, W);
+        d2_rect(x + s * 0.42f, y + s * 0.28f, s * 0.18f, s * 0.22f, W);
+        break;
+    case ICON_TREE:   /* round crown on a trunk */
+        d2_circle(x, y - s * 0.2f, s * 0.45f, W);
+        d2_rect(x - s * 0.1f, y + s * 0.1f, s * 0.2f, s * 0.5f, W);
+        break;
+    case ICON_ART:    /* palette: a disc with four paint dots */
+        d2_circle(x, y, s * 0.6f, W);
+        d2_circle(x + s * 0.22f, y + s * 0.2f, s * 0.14f, col);
+        d2_circle(x - s * 0.25f, y - s * 0.18f, s * 0.11f, col);
+        d2_circle(x + s * 0.1f, y - s * 0.3f, s * 0.11f, col);
+        d2_circle(x - s * 0.3f, y + s * 0.15f, s * 0.11f, col);
+        break;
     case ICON_UNI:   /* mortarboard: a flat diamond over a small cap band, with a tassel */
         d2_tri(x - s * 0.75f, y - s * 0.2f, x, y - s * 0.55f, x + s * 0.75f, y - s * 0.2f, W);
         d2_tri(x - s * 0.75f, y - s * 0.2f, x + s * 0.75f, y - s * 0.2f, x, y + s * 0.12f, W);
@@ -348,16 +366,7 @@ void ui_icon(float x, float y, int icon, uint32_t col, uint32_t ring2, float s) 
 }
 
 void ui_fit(char *dst, int n, const char *src, int max_px) {
-    int maxch = max_px / 8, len = 0;
-    if (n <= 0) return;
-    if (maxch < 1) { dst[0] = 0; return; }
-    while (src[len] && len < n - 1) len++;
-    if (len <= maxch) { memcpy(dst, src, (size_t)len); dst[len] = 0; return; }
-    len = maxch - 2 < 1 ? 1 : maxch - 2;
-    if (len > n - 3) len = n - 3;
-    memcpy(dst, src, (size_t)len);
-    while (len > 1 && dst[len - 1] == ' ') len--;
-    dst[len] = '.'; dst[len + 1] = '.'; dst[len + 2] = 0;
+    utf8_fit(dst, n, src, max_px / 8);   /* glyph cells, not bytes: accented names are not cut early */
 }
 
 /* label "Long|Short": the long form, or the short one (no '|': the same text) */

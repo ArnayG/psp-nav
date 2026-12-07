@@ -23,6 +23,7 @@ import yaml
 
 import osm_common as oc
 import style_profile as styles
+from downloads import DownloadError
 from zone_common import Proj
 
 STAGES = ("geocode", "osm", "streetview", "style", "build", "preview")
@@ -358,7 +359,7 @@ class Pipeline:
         self.vision = self.keys.get("style", "vision_cmd", fallback="").strip()
 
     def cached(self, stage, inputs, products, action, valid=True):
-        signature = fingerprint([1, inputs])
+        signature = fingerprint([1, inputs() if callable(inputs) else inputs])
         if valid and self.state.get(stage) == signature and all(path.is_file() for path in products):
             print(f"{stage} cached")
             return
@@ -366,13 +367,28 @@ class Pipeline:
         action()
         if not all(path.is_file() for path in products):
             raise ValueError(f"{stage} did not produce all of its artifacts")
-        self.state[stage] = signature
+        self.state[stage] = fingerprint([1, inputs()]) if callable(inputs) else signature
         write_yaml(self.state_path, self.state)
 
     def state_pbf(self, state):
         if self.args.pbf:
             return self.args.pbf
         return self.cache / f"{STATES[state]}-latest.osm.pbf"
+
+    def tiger_sources(self, zip_code):
+        if self.args.tiger:
+            return [self.args.tiger]
+        return sorted(self.cache.glob("**/*addrfeat.zip")) if zip_code else []
+
+    def geocode_inputs(self):
+        args = self.args
+        _, _, _, state, zip_code = split_address(args.address, args.state, args.city)
+        sources = {self.state_pbf(state) if state else args.pbf}
+        if args.online_geocode and self.place_path.is_file():
+            sources.add(self.state_pbf(read_yaml(self.place_path)["state"]))
+        files = sorted(p for p in sources if p is not None) + self.tiger_sources(zip_code)
+        return [args.address, args.state, args.city, args.online_geocode, args.tiger,
+                [(p, file_stamp(p)) for p in files]]
 
     def geocode(self):
         from find_address import locate, snap_to_building, tiger_locate
@@ -388,8 +404,7 @@ class Pipeline:
         if local is None or not local["method"].startswith(("exact", "interpolated")):
             if args.tiger and not args.tiger.is_file():
                 raise ValueError("the supplied TIGER archive does not exist")
-            tiger_files = [args.tiger] if args.tiger else sorted(self.cache.glob("**/*addrfeat.zip")) if zip_code else []
-            for tiger in tiger_files:
+            for tiger in self.tiger_sources(zip_code):
                 hit = tiger_locate(tiger, number, street, zip_code=zip_code if not args.tiger else None)
                 if hit is not None:
                     local = hit
@@ -453,17 +468,31 @@ class Pipeline:
             self.todo.unlink(missing_ok=True)
         write_yaml(self.views_path, points)
 
-    def fit_style(self, place, photos, paths):
+    def style_candidates(self):
+        profiles = {p.stem: p for p in styles.PROFILES.glob("*.yaml") if not p.stem.startswith("campus_")}
+        if self.args.private:
+            profiles.update({p.stem: p for p in (self.private / "style_profiles").glob("*.yaml")})
+        requested = self.state["profile_choice"]
+        if requested != "auto" and requested not in profiles:
+            raise ValueError("unknown style profile ID")
+        paths = [profiles[requested]] if requested != "auto" else sorted(profiles.values())
+        return [styles.load_profile(p, public=not self.args.private) for p in paths]
+
+    def fit_style(self, place, photos, profiles):
         requested = self.state["profile_choice"]
         if requested == "auto":
-            base = nearest_profile([styles.load_profile(p) for p in paths], place["state"],
+            base = nearest_profile(profiles, place["state"],
                                    oc.load_osm(self.osm_path), place)
         else:
-            base = styles.load_profile(paths[0])
+            base = profiles[0]
         fitted = styles.fit_profile(photos, base) if photos else base
         if photos and self.vision:
             fitted = vision_profile(fitted, self.vision, photos[0].parent)
-        write_yaml(self.profile_path, dict(fitted, id=self.ident, source_profile=base["id"]))
+        if not self.args.private:
+            fitted = styles.portable_neighborhood(fitted)
+        else:
+            fitted = dict(fitted, source_profile=base["id"])
+        write_yaml(self.profile_path, dict(fitted, id=self.ident))
 
     def build_paths(self, data):
         return [data / "regions" / self.ident / f for f in ("tiles.pak", "region.json")] + [
@@ -483,6 +512,7 @@ class Pipeline:
         from fetch_dem import Dem, fetch_from_tiles, PAD_DEG
         import make_sim_route
         import pack
+        from zone_osm import SOURCE_RECORD
 
         profile = styles.load_profile(self.profile_path)
         self.check_id()
@@ -517,6 +547,7 @@ class Pipeline:
                     write_yaml(dem_tag, dem_bbox)
                 # one local parse of the clipped extract feeds both builders (nothing goes to Overpass)
                 osm = oc.load_osm(src, bbox=tuple(region["bbox"]))
+                osm.source = self.osm_path.absolute()
                 tiles, _ = build_tiles.build_region(self.ident, cfg=region, osm=osm,
                                                     out_dir=work / "regions" / self.ident)
                 zone_report = work / "zone_report.json"
@@ -545,6 +576,7 @@ class Pipeline:
             for source, target in zip(self.build_paths(work), self.build_paths(self.data)):
                 target.parent.mkdir(parents=True, exist_ok=True)
                 source.replace(target)
+            (work / "zones" / self.ident / SOURCE_RECORD).replace(self.data / "zones" / self.ident / SOURCE_RECORD)
             zone_report.replace(self.place_dir / "zone_report.json")
             atomic_write(self.config, config)
             manifest = pack.build_manifest(self.data, yaml.safe_load(config))
@@ -601,14 +633,14 @@ class Pipeline:
         if args.address is None and self.place_path.exists() and "geocode" in state:
             print("geocode cached")
         else:
-            self.cached("geocode", [args.address, args.state, args.city, args.online_geocode, args.tiger, args.pbf,
-                                    file_stamp(args.tiger) if args.tiger else None],
+            self.cached("geocode", self.geocode_inputs,
                         [self.place_path], self.geocode)
         if end == 0:
             return
         place = read_yaml(self.place_path)
         bbox = bounds(place, radius_m)
-        self.cached("osm", [bbox, place["state"], args.pbf, file_stamp(args.pbf) if args.pbf else None],
+        source = self.state_pbf(place["state"])
+        self.cached("osm", lambda: [bbox, place["state"], source, file_stamp(source)],
                     [self.osm_path], lambda: self.clip_osm(place, bbox))
         if end == 1:
             return
@@ -639,16 +671,10 @@ class Pipeline:
         photos = {} if mode == "off" else {
             name: path for name, path in photo_map(image_dir).items()
             if name in active or not re.fullmatch(r"view_\d+_[a-f0-9]{8}", name)}
-        profiles = {p.stem: p for p in styles.PROFILES.glob("*.yaml") if not p.stem.startswith("campus_")}
-        profiles.update({p.stem: p for p in (self.private / "style_profiles").glob("*.yaml")})
-        requested = state["profile_choice"]
-        if requested != "auto" and requested not in profiles:
-            raise ValueError("unknown style profile ID")
-        paths = [profiles[requested]] if requested != "auto" else sorted(profiles.values())
-        self.cached("style", [place["state"], file_stamp(self.osm_path), requested, self.vision if photos else "",
-                              [(p, fingerprint(p.read_text())) for p in paths],
-                              [(p.name, file_stamp(p)) for p in photos.values()]],
-                    [self.profile_path], lambda: self.fit_style(place, list(photos.values()), paths))
+        profiles = self.style_candidates()
+        self.cached("style", [place, file_stamp(self.osm_path), state["profile_choice"], self.vision if photos else "",
+                              profiles, [(p.name, file_stamp(p)) for p in photos.values()]],
+                    [self.profile_path], lambda: self.fit_style(place, list(photos.values()), profiles))
         if end == 3:
             return
 
@@ -790,18 +816,19 @@ def parse_args(argv=None):
     parser.add_argument("--stage", choices=("all", *STAGES), default="all",
                         help="run through this stage, reusing cached prerequisites")
     args = parser.parse_args(argv)
-    if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", args.id):
-        parser.error("--id must use lowercase letters, digits, hyphens or underscores")
+    if not oc.valid_asset_id(args.id):
+        parser.error("--id must be at most 31 lowercase letters, digits, hyphens or underscores and start with a letter or digit")
     if args.radius_mi is not None and (not math.isfinite(args.radius_mi) or args.radius_mi <= 0):
         parser.error("--radius-mi must be a positive finite number")
     return args
 
 
 def main(argv=None):
+    args = parse_args(argv)
     try:
-        Pipeline(parse_args(argv)).run()
-    except (ValueError, OSError, requests.RequestException, yaml.YAMLError) as exc:
-        if isinstance(exc, requests.RequestException):
+        Pipeline(args).run()
+    except (ValueError, OSError, DownloadError, requests.RequestException, yaml.YAMLError) as exc:
+        if isinstance(exc, (DownloadError, requests.RequestException)):
             message = "a data download failed"
         elif isinstance(exc, yaml.YAMLError):
             message = "invalid YAML in pipeline configuration"
@@ -809,6 +836,7 @@ def main(argv=None):
             message = str(exc)
         print(f"add_neighborhood: {message}", file=sys.stderr)
         return 1
+    print(f"Neighbourhood pipeline complete (stage: {args.stage}).")
     return 0
 
 

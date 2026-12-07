@@ -23,7 +23,7 @@ GPS=fixed
 EMU="${EMU_DIR:-$REPO/emu-test}"   # own sandbox so it never collides with the user's PPSSPP windows
 G="$EMU/memstick/PSP/GAME/PSPNAV"
 
-if pgrep -f "PPSSPPSDL.*$EMU/" >/dev/null; then
+if pgrep -f "[P]PSSPPSDL.*$EMU/" >/dev/null; then
   echo "A PPSSPP is already using $EMU. Close it first." >&2; exit 1
 fi
 EMU_DIR="$EMU" "$REPO/scripts/run-emulator.sh" --no-build --gps "$GPS" --timeout 2 >/dev/null 2>&1 || true

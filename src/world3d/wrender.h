@@ -20,11 +20,14 @@
 void wr_daylight_sync(const ZoneInfo *z, int frame);
 void wr_draw_sky(const ZoneInfo *z, const float clip[16], float yaw, float pitch);
 uint32_t wr_fog_color(const ZoneInfo *z);
+/* Night horizon glow toward the nearest town (degrees clockwise from north, < 0 = all round; 0..1). */
+void wr_sky_city_glow(float azimuth, float strength);
 float wr_far_m(const ZoneInfo *z);          /* current view/far-plane distance */
 float wr_near_m(void);                      /* current near-detail distance */
 float wr_fog_start(const ZoneInfo *z);
 float wr_fog_end(const ZoneInfo *z);
 void  wr_update(ChunkCache *cc, const ZoneInfo *z, float px, float pz, int frame);
 void  wr_set_materials(uint64_t available);
-void  wr_draw(ChunkCache *cc, const float eye[3], const float planes[6][4], int frame);
+#define WR_NEAR_PAD 1.0f
+void  wr_draw(ChunkCache *cc, const float eye[3], const float planes[6][4], float near_pad, int frame);
 #endif

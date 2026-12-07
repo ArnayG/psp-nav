@@ -25,6 +25,7 @@ toolchain/
 emu/
 data/zones/*/chunks.pak
 data/zones/*/height.bin
+data/zones/*/lights.bin
 data/.university-build/
 data-test/
 emu-nav/
@@ -38,3 +39,6 @@ data/user/
 # private overlay (homes): never committed, see docs/FORMATS.md
 private/
 data/private/
+
+# Local OSM source paths for walkability checks
+.osm-source

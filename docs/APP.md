@@ -16,6 +16,7 @@ src/
     geo.{h,c}         Web Mercator tiles, zone-local projection, distance/bearing, point-in-polygon
     mat.{h,c}         column-major 4x4 matrices, frustum planes, AABB test, projection to screen
     json.{h,c}        small in-place DOM JSON parser (own code)
+    utf8.{h,c}        UTF-8 decoding + transliteration to the ASCII bitmap font (accented letters -> base)
     config.{h,c}      config.ini reader + single-key rewriter (keeps comments)
     smooth.{h,c}      GPS filter: per-axis constant-velocity Kalman (position + velocity) in local metres,
                       HDOP-based noise, heading hold < 2 km/h; smooth_tick() extrapolates every frame
@@ -36,6 +37,8 @@ src/
     minimap.{h,c}     3D-mode minimap: region vector tiles drawn into an offscreen texture, rotated disc,
                       pins (landmarks, homes, universities, parked cars, go-to target with edge arrow)
     minimap_math.c    minimap transform, edge clamping, zoom by speed, redraw rule (unit-tested)
+    lm_trigger.c      landmark popups: trigger / priority / cooldown rules (unit-tested) + campus glue
+    landmark_popup.{h,c} the proximity banner at the top of the 3D view (see "Landmark popups")
   map2d/
     tilecache.{h,c}   tile blobs -> meshes in tile units; area triangles clipped to the tile square;
                       road/waterway quads rebuilt per half-zoom bucket; labels; LRU, 7-8 MB budget
@@ -60,7 +63,7 @@ src/
 
 **Regions and zones.** Any number of regions and zones (manifest.json). The map draws the tiles of every region in view, starts over the region holding the GPS fix, and the status bar names the zone (if the view centre or the followed fix is in one) and the region at the view centre (the nearest region when outside all of them); the OSM attribution follows that region. TP works in whichever zone polygon holds the fix. Zones link to regions by zone.json `region`, else by the region bbox holding the zone origin.
 
-**Rendering.** Everything is triangles in the 16-byte `Vertex {u32 abgr; float x,y,z}` format: `GU_COLOR_8888|GU_VERTEX_32BITF` on the PSP, `GL_C4UB_V3F` on desktop. Text uses a 128x64 font texture and `TVertex` (`GU_TEXTURE_32BITF|...` / `GL_T2F_C4UB_V3F`).
+**Rendering.** Everything is triangles in the 16-byte `Vertex {u32 abgr; float x,y,z}` format: `GU_COLOR_8888|GU_VERTEX_32BITF` on the PSP, `GL_C4UB_V3F` on desktop. Text uses a 128x64 font texture and `TVertex` (`GU_TEXTURE_32BITF|...` / `GL_T2F_C4UB_V3F`). Strings are UTF-8 (tile labels, landmark and zone names); the font is ASCII, so `src/core/utf8.c` draws accented Latin-1 and Latin Extended-A letters as their base letter (Café -> Cafe, Zürich -> Zurich, São -> Sao, Łódź -> Lodz), expands ligatures (ß -> ss, æ -> ae, œ -> oe), drops combining accents and broken bytes, and shows `?` only for scripts with no Latin base form; `ui_fit` truncates by glyph cells at whole characters.
 - Cached meshes (tiles, chunks) are drawn in place with `R_PERSIST`. They are D-cache flushed after they are built.
 - Per-frame 2D geometry is copied into display-list memory on the PSP.
 - Caches never evict anything that was drawn in the current frame.
@@ -151,6 +154,7 @@ Some zones have drivable cars parked at cool spots (zone.json `vehicles`, see FO
 | Stick ←/→ (or d-pad ←/→) | steer; the steering wheel turns progressively and the lock shrinks with speed |
 | ✕ (or R; or stick ↑) | throttle |
 | □ (or L; or stick ↓) | brake; held at a standstill it engages reverse |
+| L + stick | orbit the chase camera |
 | ○ | handbrake: arcade style. Pulled while moving and steering, the rear grip collapses and the car snaps round (a tap at 30–50 mph turns it 45–90°, held at full lock it spins right round). Hold it with counter-steer to drift; on release the rear grips again over about 0.3 s. Below a walking pace it just stops the car. Tyres screech and leave skid marks |
 | △ | get out |
 | START | menu |
@@ -324,6 +328,44 @@ Edit `data/landmarks.json` (it is copied to `ms0:/PSP/GAME/PSPNAV/data/landmarks
 - `icon` is one of `star`, `pin`, `food`, `book`, `flag`, `home`, `heart`.
 - Pins dropped with □ are appended as "Pin 1", "Pin 2" and so on. Rename them later in the file. The app rewrites the file when you drop a pin, keeping every field it knows.
 - Landmarks with `show3d` appear in campus mode as coloured beams with a name and distance.
+- Curated, tiered sets per zone (Stanford: ~94 places) live in `data/landmarks/<zone>.json`, built by
+  `tools/build_landmarks.py ZONE` from `tools/landmarks/<zone>.json` (FORMATS.md). To add a place, add an entry
+  there with its OSM ref (`"osm": "w232805688"`, from the cached extract), short name, category, tier, radius
+  and blurb, and rerun the builder. `tools/tests/test_build_landmarks.py` checks the set.
+
+### Landmark popups
+
+In campus mode, walking, biking or driving into a landmark's radius slides a banner in at the top of the 3D view
+(150 ms, from under the status bar; left of the minimap): the category icon, the short name in bold (MemChu,
+FloMo; tier 1 in its category colour), the full name when it differs, and the blurb over up to two lines. It
+stays 4 s (2.5 s while driving faster than 12 m/s) and fades out. Tier 3 places get a one-line toast instead.
+A home landmark (category `home`) pops a **Home** banner with the home's name.
+
+- One banner at a time. With several in range the lowest tier wins, then the smallest distance / radius (so
+  MemChu beats the Quad when you stand at the church door). At most one more waits; it is dropped if you have
+  walked out of it by the time the current banner ends. There is a 0.8 s gap between banners.
+- Cooldown: a place that popped re-arms only after you leave its radius (by 25 % + 5 m, so jitter on the edge
+  doesn't count) and either 5 minutes pass or you go 300 m beyond its radius.
+- Nothing triggers in grapple flight, in the hoops minigame or with a menu or overlay open; the banner
+  is hidden while the START menu is open.
+- START > Display > **Landmark popups**: All (tiers 1-3), Major only (tier 1 and homes), Off.
+- General: every zone's landmarks with `tier` + `radius` take part (`data/landmarks/<zone>.json`, or the tier
+  fields on any `landmarks.json` entry), so other campuses and homes only need data.
+- The 2D map thins pins by zoom: tier 1 always, tier 2 from zoom 15.6, tier 3 from 17 (labels a little later,
+  major labels placed first; the go-to target always shows). The minimap shows tiers 1-2. In 3D, floating labels
+  show tier 1 within 700 m and tier 2 within 160 m, and beams only for tier 1 and your own pins; landmark
+  positions in zone metres are computed once per zone.
+- 3D labels are decluttered in screen space every frame (`lbl_declutter()` in `src/ui/lm_trigger.c`): major
+  (tier 1, homes) before minor, then nearer first. A label whose box would overlap one already placed moves
+  just above it (with a thin leader to its pin), else just below, else fades out (~0.17 s). None are placed
+  over the minimap or compass (top right), the popup banner or the status bar. Hysteresis: a label shown last
+  frame keeps its placement, counts as 0.6 x its distance and tests a box 2 px smaller, so labels at similar
+  distances do not trade places while you walk.
+- The landmark list's Landmarks tab is grouped by category (Landmark, Dorm, Dining, Athletics, Academic,
+  Outdoors, Art, then the rest), nearest first within each, with "Dorm: <blurb>" under the name.
+- Code: rules `lp_update()` in `src/ui/lm_trigger.c` (tests: `tests/test_lm_popup.c`), banner
+  `src/ui/landmark_popup.c` (its own styling constants, ART.md section 8), hooks in `world.c`
+  (`landmark_popup_zone/update/draw`), map tiers in `map.c` (`lm_pin_shown`, `lm_label_shown`).
 
 ## config.ini
 
@@ -368,6 +410,7 @@ One panel in sections, the same in both modes. The map adds Resume and Travel...
 | DISPLAY: Time of day | Auto / Day / Evening / Night. Auto shows the real phase at the place in view and the local clock, e.g. "Auto (evening, 7:42 pm local)" | `[gfx] time_of_day = auto`, `day`, `evening` or `night` |
 | DISPLAY: Units | Imperial / Metric | `[ui] units` |
 | DISPLAY: Campus minimap | Heading-up / North-up / Off | `[ui] minimap` |
+| DISPLAY: Landmark popups | All / Major only / Off (see "Landmark popups") | `[ui] landmark_popups = all`, `major` or `off` |
 | GPS: Source | USB / Sim / Manual (restarts the GPS) | `[gps] backend` |
 | CONTROLS: Camera | Third person / First person (in campus it switches the live camera, like △) | `[game] camera` |
 | AUDIO: Volume | Off, 10 % ... 100 % in steps of 10 | `[audio] volume = 0..100` |

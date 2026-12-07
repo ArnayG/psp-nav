@@ -4,7 +4,7 @@ Public API
 ----------
     load_config(path=None) -> dict
         Parsed tools/regions.yaml, with the private overlay private/regions.yaml (gitignored, same
-        schema) merged on top when it exists. Private entries carry `_private: True`.
+        schema) added when it exists. Public IDs take precedence. Private entries carry `_private: True`.
 
     is_private(kind, id, cfg=None) -> bool        kind = "regions" | "zones"
     data_root(private) -> Path                    data/ or data/private/
@@ -12,7 +12,7 @@ Public API
 
     fetch_bbox(bbox, source="overpass", name=None, pbf_url=None, force=False) -> Path
         Make sure OSM data for bbox = (minLon, minLat, maxLon, maxLat) is in tools/cache/ and return
-        the file path. source="overpass" runs one Overpass query (cached as .osm XML);
+        the file path. source="overpass" downloads Overpass data (cached as .osm XML);
         source="pbf" downloads the Geofabrik extract once and clips it with pyosmium (.osm.pbf).
         `name` names the cache file (default: derived from the bbox).
 
@@ -48,12 +48,16 @@ from __future__ import annotations
 import hashlib
 import math
 import os
+import re
 import sys
-import time
 from dataclasses import dataclass, field
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import yaml
+
+import overpass
+from downloads import atomic_path, cache_lock, download_file
 
 TOOLS = Path(__file__).resolve().parent
 REPO = TOOLS.parent
@@ -65,16 +69,16 @@ DATA = REPO / "data"
 PRIVATE_DATA = DATA / "private"
 
 USER_AGENT = "psp-nav-pipeline/0.1 (offline map builder; python-requests)"
-OVERPASS_ENDPOINTS = [
-    "https://overpass-api.de/api/interpreter",
-    "https://overpass.private.coffee/api/interpreter",
-    "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
-    "https://overpass.kumi.systems/api/interpreter",
-]
 
 
 def log(*a):
     print(*a, file=sys.stderr, flush=True)
+
+
+def valid_asset_id(ident, maximum=31):
+    """IDs must fit the C zone/region fields (university IDs have 23 bytes)."""
+    return (isinstance(ident, str) and len(ident) <= maximum
+            and re.fullmatch(r"[a-z0-9][a-z0-9_-]*", ident) is not None)
 
 
 def load_config(path=None, private=None) -> dict:
@@ -82,6 +86,9 @@ def load_config(path=None, private=None) -> dict:
     overlay path (False = public only). An explicit `path` loads just that file."""
     with open(path or CONFIG) as f:
         cfg = yaml.safe_load(f) or {}
+    for kind in ("regions", "zones"):
+        if any(not valid_asset_id(ident) for ident in cfg.get(kind) or {}):
+            raise ValueError(f"invalid {kind} ID")
     if path is not None and private is None:
         return cfg
     pp = PRIVATE_CONFIG if private in (None, True) else (None if private is False else Path(private))
@@ -90,6 +97,11 @@ def load_config(path=None, private=None) -> dict:
             priv = yaml.safe_load(f) or {}
         for kind in ("regions", "zones"):
             for k, v in (priv.get(kind) or {}).items():
+                if not valid_asset_id(k):
+                    raise ValueError(f"invalid private {kind} ID")
+                if k in (cfg.get(kind) or {}):
+                    log(f"duplicate {kind} ID {k!r}: keeping public definition")
+                    continue
                 v = dict(v or {})
                 v["_private"] = True
                 cfg.setdefault(kind, {})
@@ -114,9 +126,10 @@ def out_root(kind, ident, cfg=None) -> Path:
 
 
 def find_built(kind, ident) -> Path:
-    """The built dir of a region/zone, private first (falls back to the public path even if absent)."""
-    p = PRIVATE_DATA / kind / ident
-    return p if p.exists() else DATA / kind / ident
+    """The built dir of a region/zone, with public assets taking precedence."""
+    public = DATA / kind / ident
+    private = PRIVATE_DATA / kind / ident
+    return private if not public.exists() and private.exists() else public
 
 
 # ---------------------------------------------------------------- tile math
@@ -179,64 +192,13 @@ def overpass_query(bbox, *, campus=False) -> str:
     return "[out:xml][timeout:300][maxsize:1073741824];\n(\n  " + "\n  ".join(stmts) + "\n);\n(._;>;);\nout body;\n"
 
 
-def _download_overpass(query: str, out: Path, *, before_request=None, attempts=7):
-    import requests
-    tmp = out.with_suffix(out.suffix + ".part")
-    last = None
-    wait = 15
-    for attempt in range(attempts):  # exponential backoff for busy public instances
-        if attempt:
-            log(f"overpass: all endpoints busy, retrying in {wait} s")
-            time.sleep(wait)
-            wait = min(wait * 2, 600)
-        for url in OVERPASS_ENDPOINTS:
-            if before_request is not None:
-                before_request()
-            try:
-                log(f"overpass: POST {url}")
-                with requests.post(url, data={"data": query}, headers={"User-Agent": USER_AGENT},
-                                   timeout=(20, 600), stream=True) as r:
-                    if r.status_code == 429:
-                        last = f"{url}: 429 rate limited"
-                        log("  " + last + "; backing off 30 s")
-                        time.sleep(30)
-                        continue
-                    if r.status_code != 200:
-                        last = f"{url}: HTTP {r.status_code}"
-                        log("  " + last)
-                        continue
-                    with open(tmp, "wb") as f:
-                        for chunk in r.iter_content(1 << 20):
-                            f.write(chunk)
-                with tmp.open("rb") as f:
-                    head = f.read(4096)
-                    f.seek(max(0, tmp.stat().st_size - 2048))
-                    tail = f.read()
-                if b"<osm" not in head or b"</osm>" not in tail or b"runtime error" in tail:
-                    last = f"{url}: incomplete/errored response"
-                    log("  " + last)
-                    continue
-                tmp.replace(out)
-                log(f"  saved {out} ({out.stat().st_size / 1e6:.1f} MB)")
-                return
-            except Exception as ex:  # network errors -> try the next instance
-                last = f"{url}: {ex!r}"
-                log("  " + last)
-            time.sleep(5)  # be polite between instances
-    tmp.unlink(missing_ok=True)
-    raise RuntimeError(f"all Overpass endpoints failed; last error: {last}")
+def _download_overpass(query: str, out: Path, **kwargs):
+    overpass.CLIENT.download(query, out, headers={"User-Agent": USER_AGENT}, log=log, **kwargs)
 
 
-def _download_file(url: str, out: Path):
-    import requests
-    tmp = out.with_suffix(out.suffix + ".part")
+def _download_file(url: str, out: Path, *, force=False):
     log(f"download {url}")
-    with requests.get(url, headers={"User-Agent": USER_AGENT}, stream=True, timeout=(20, 600)) as r:
-        r.raise_for_status()
-        with open(tmp, "wb") as f:
-            for chunk in r.iter_content(1 << 22):
-                f.write(chunk)
-    tmp.replace(out)
+    download_file(url, out, headers={"User-Agent": USER_AGENT}, timeout=(20, 120), force=force)
 
 
 def _clip_pbf(src: Path, bbox, out: Path):
@@ -271,15 +233,14 @@ def _clip_pbf(src: Path, bbox, out: Path):
         if o.id in keep_ways:
             need_nodes.update(r.ref for r in o.nodes)
     # pass 4: write
-    tmp = out.with_suffix(".part.osm.pbf")
-    if tmp.exists():
-        tmp.unlink()
-    with osmium.SimpleWriter(str(tmp)) as wr:
-        for o in osmium.FileProcessor(str(src)):
-            if (o.is_node() and o.id in need_nodes) or (o.is_way() and o.id in keep_ways) or \
-               (o.is_relation() and o.id in keep_rels):
-                wr.add(o)
-    tmp.replace(out)
+    with TemporaryDirectory(prefix=".osm-clip-", dir=out.parent) as directory:
+        tmp = Path(directory) / "clip.osm.pbf"
+        with osmium.SimpleWriter(str(tmp)) as wr:
+            for o in osmium.FileProcessor(str(src)):
+                if (o.is_node() and o.id in need_nodes) or (o.is_way() and o.id in keep_ways) or \
+                   (o.is_relation() and o.id in keep_rels):
+                    wr.add(o)
+        tmp.replace(out)
 
 
 def _bbox_tag(bbox):
@@ -293,18 +254,24 @@ def fetch_bbox(bbox, source="overpass", name=None, pbf_url=None, force=False) ->
         out = CACHE / f"{name}.osm"
         meta = CACHE / f"{name}.osm.query"
         q = overpass_query(bbox)
-        if out.exists() and not force and meta.exists() and meta.read_text() == q:
-            log(f"cached: {out}")
-            return out
-        _download_overpass(q, out)
-        meta.write_text(q)
+        with cache_lock(out):
+            if out.exists() and not force and meta.exists() and meta.read_text() == q:
+                log(f"cached: {out}")
+                return out
+            with atomic_path(out) as pending:
+                _download_overpass(q, pending, bbox=bbox, query_for_bbox=overpass_query)
+                # A previous query marker must never describe newly published data.
+                if meta.exists() and meta.read_text() != q:
+                    meta.unlink()
+            with atomic_path(meta) as pending:
+                pending.write_text(q)
         return out
     if source == "pbf":
         if not pbf_url:
             raise ValueError("source=pbf needs pbf_url")
         src = CACHE / Path(pbf_url).name
         if not src.exists() or force:
-            _download_file(pbf_url, src)
+            _download_file(pbf_url, src, force=force)
         out = CACHE / f"{name}.osm.pbf"
         if out.exists() and not force and out.stat().st_mtime >= src.stat().st_mtime:
             log(f"cached: {out}")
@@ -335,6 +302,7 @@ class OsmData:
     lines: list
     areas: list
     building_relations: list = field(default_factory=list)
+    source: Path | None = None
 
     def coastline_water(self, bbox):
         from shapely.geometry import box
@@ -408,4 +376,4 @@ def load_osm(src, bbox=None) -> OsmData:
         nodes = [f for f in nodes if frame.intersects(f.geom)]
         lines = [f for f in lines if frame.intersects(f.geom)]
         areas = [f for f in areas if frame.intersects(f.geom)]
-    return OsmData(nodes, lines, areas, building_relations)
+    return OsmData(nodes, lines, areas, building_relations, Path(src).absolute())

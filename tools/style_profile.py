@@ -31,7 +31,6 @@ Optional fields beyond the documented schema (all have defaults):
 In Florida profiles `brick` / `front_brick_share` describe the stone (ledgestone) accent.
 """
 import copy
-import functools
 import os
 import re
 import zlib
@@ -58,15 +57,16 @@ def _hex(h):
     return np.array([int(h[i:i + 2], 16) for i in (0, 2, 4)], dtype=np.float64) / 255.0
 
 
-def _path(pid):
+def _path(pid, public=False):
     if os.path.sep in str(pid) or str(pid).endswith((".yaml", ".yml")):
         p = str(pid)                        # relative paths (e.g. in regions.yaml) are repo-relative
         return p if os.path.isabs(p) or os.path.exists(p) else os.path.join(ROOT, p)
-    for d in SEARCH:
+    roots = (PROFILES,) if public else SEARCH
+    for d in roots:
         p = os.path.join(d, f"{pid}.yaml")
         if os.path.exists(p):
             return p
-    raise FileNotFoundError(f"style profile {pid!r} not found in {SEARCH}")
+    raise FileNotFoundError(f"style profile {pid!r} not found in {roots}")
 
 
 def _merge(base, over):
@@ -79,26 +79,56 @@ def _merge(base, over):
     return out
 
 
-@functools.lru_cache(maxsize=64)
-def _load(path):
+def _load(path, public, parents=()):
+    path = Path(path).resolve()
+    if public and path.parent != PROFILES.resolve():
+        raise ValueError("public builds require public style profiles")
+    if path in parents:
+        raise ValueError("cyclic style profile inheritance")
     with open(path) as f:
         raw = yaml.safe_load(f) or {}
     if raw.get("parent"):
-        raw = _merge(_load(_path(raw["parent"])), {k: v for k, v in raw.items() if k != "parent"})
+        raw = _merge(_load(_path(raw["parent"], public), public, (*parents, path)), {k: v for k, v in raw.items() if k != "parent"})
     return raw
 
 
-def load_profile(pid=DEFAULT):
+def load_profile(pid=DEFAULT, *, public=False):
     """Profile dict (validated, with parent fields merged) from an id, a .yaml path or a profile dict.
     Raises ValueError on bad weights or unknown enum values."""
     if isinstance(pid, dict):
         p = copy.deepcopy(pid)
         if p.get("parent"):
-            p = _merge(_load(_path(p["parent"])), {k: v for k, v in p.items() if k != "parent"})
+            p = _merge(_load(_path(p["parent"], public), public), {k: v for k, v in p.items() if k != "parent"})
     else:
-        p = copy.deepcopy(_load(_path(pid)))
-        p.setdefault("id", os.path.splitext(os.path.basename(_path(pid)))[0])
+        path = _path(pid, public)
+        p = _load(path, public)
+        p.setdefault("id", Path(path).stem)
     return validate_profile(p)
+
+
+def portable_neighborhood(profile):
+    """Serialize the neighborhood style schema without profile-selection or place metadata."""
+    def fields(mapping, keys):
+        return {key: mapping[key] for key in keys.split() if key in mapping}
+
+    result = fields(profile, "base_style roof_pitch_deg front_gable_pitch_deg front_gables")
+    result["house_types"] = [fields(row, "type weight floors roof garage porch brick build")
+                             for row in profile["house_types"]]
+    sections = {
+        "materials": "brick door front_brick_share full_brick_share garage_door roof roof_tile shutters "
+                     "siding stucco tile_share trim",
+        "features": "chimney_share coach_lights dormer_share window_grids",
+        "lot": "curb driveway_width_m fences_share mailbox mature_tree_mix mature_tree_share "
+               "mature_trees_per_lot sidewalk street_tree_kind street_tree_share street_tree_spacing_m",
+    }
+    for section, keys in sections.items():
+        if profile.get(section):
+            result[section] = fields(profile[section], keys)
+    if (profile.get("lot") or {}).get("layout"):
+        result["lot"]["layout"] = fields(profile["lot"]["layout"],
+            "back_trees bin car d front_tree hip hoop lamp_spacing lamp_variant lanai pack pool pool_in_woods "
+            "setback side_yard spacing street_tree two_storey w")
+    return result
 
 
 def validate_profile(p):

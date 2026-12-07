@@ -2,6 +2,7 @@
  * travel picker's destination list (ui/picker.c dest_list), on the synthetic test data from
  * tools/make_testdata.py: <td> has the overlay, <td>_public is the same tree without private/. */
 #include "../src/app.h"
+#include "../src/map2d/tilecache.h"
 #include "../src/ui/picker.h"   /* Dest, dest_list (src/ui/dest.c) */
 #include "../src/ui/favorites.h"
 #include "../src/travel/destinations.h"
@@ -262,8 +263,65 @@ static void test_merge_and_favorites(const char *td) {
     fav_reset();
 }
 
+static void test_asset_id_boundaries(const char *td) {
+    static const char good[] = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    static const char too_long[] = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    char dir[256];
+    snprintf(dir, sizeof(dir), "%s/id-boundary", td);
+    load(dir);
+    CHECK(g_app.nregions == 1 && g_app.nzones == 1 &&
+          app_zone_by_id(good) == 0 && app_region_by_id(good) == 0 &&
+          app_zone_by_id(too_long) < 0 && app_region_by_id(too_long) < 0,
+          "maximum-length IDs resolve without truncation aliases");
+    CHECK(g_app.nuni == 1 && strlen(g_app.uni[0].id) == 23,
+          "overlength university entry is rejected");
+}
+
+static void test_tile_pak_bound(const char *td) {
+    static TileCache cache;
+    TilePaks paks = {0};
+    Pak probe;
+    PakEntry key;
+    TileMesh *first = NULL;
+    int i, k, absent, count = 0;
+    load(td);
+    if (pak_open(&probe, app_path("regions/testregion/tiles.pak"), PAK_KIND_TILES) != 0 || !probe.hdr.count) {
+        CHECK(0, "tile pack fixture is present");
+        return;
+    }
+    key = probe.entries[0];
+    pak_close(&probe);
+    for (i = 1; i < 8; i++) g_app.regions[i] = g_app.regions[0];
+    g_app.nregions = 8;
+    tc_init(&cache, 1024 * 1024, 0);
+    CHECK(!tc_get_region(&paks, &cache, 0, key.k0, key.k1, key.k2, &absent) && !paks.clock,
+          "an exhausted tile budget does not open a pack");
+    cache.load_budget = 8;
+    for (i = 0; i < 7; i++) {
+        TileMesh *m = tc_get_region(&paks, &cache, i, key.k0, key.k1, key.k2, &absent);
+        CHECK(m != NULL, "overlapping region %d can read its tile", i);
+        if (!i) first = m;
+    }
+    for (k = 0; k < TILE_PAK_MAX; k++) count += paks.slots[k].used != 0;
+    CHECK(count == 6 && paks.clock == 7 && first &&
+          tc_get_region(&paks, &cache, 0, key.k0, key.k1, key.k2, &absent) == first && paks.clock == 7,
+          "six indexes stay open and a mesh survives eviction without a reopen");
+    strcpy(g_app.regions[7].dir, "regions/nonexistent/");
+    CHECK(!tc_get_region(&paks, &cache, 7, key.k0, key.k1, key.k2, &absent) && !absent,
+          "an open failure is treated as temporary");
+    g_app.regions[7] = g_app.regions[1];
+    g_app.now += 2;
+    tc_begin_frame(&cache);
+    CHECK(tc_get_region(&paks, &cache, 7, key.k0, key.k1, key.k2, &absent) != NULL,
+          "tile pack recovers after an open failure");
+    tc_close_paks(&paks);
+    tc_clear(&cache);
+}
+
 void test_overlay_all(const char *td) {
     test_many_zones(td);
+    test_asset_id_boundaries(td);
+    test_tile_pak_bound(td);
     test_merge_and_favorites(td);
     test_with_overlay(td);
     test_save_public_only(td);

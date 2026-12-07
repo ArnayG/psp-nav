@@ -118,7 +118,10 @@ static void skid_marks(const Vehicle *v, float slide) {
     int w;
     for (w = 0; w < 2; w++) {
         const VehicleWheel *wh = &v->wheels[MODEL_RL + w];
-        float p[3] = {wh->centre[0], wh->centre[1] - v->model->h.wheels[MODEL_RL + w].radius + 0.03f, wh->centre[2]};
+        float radius = v->model->h.wheels[MODEL_RL + w].radius;
+        float p[3] = {wh->centre[0] - radius * wh->normal[0],
+                      wh->centre[1] - radius * wh->normal[1] + 0.03f,
+                      wh->centre[2] - radius * wh->normal[2]};
         float dx, dz, l, nx, nz, *q;
         if (slide < 0.3f) { D.skid_on[w] = 0; continue; }
         if (!D.skid_on[w]) { memcpy(D.skid_last[w], p, sizeof(p)); D.skid_on[w] = 1; continue; }
@@ -148,6 +151,7 @@ void drive_end(void) {
     D.nskid = D.skid_next = 0;
     D.skid_on[0] = D.skid_on[1] = 0;
     D.driving = -1;
+    D.impact_shake = D.shake_t = 0;
     D.steer = 0;
 }
 
@@ -201,6 +205,7 @@ int drive_get_out(const PEnv *env, float feet[3]) {
     c->v.gear = 0;
     update_ring(c);
     D.driving = -1;
+    D.impact_shake = D.shake_t = 0;
     drive_stop_sound();
     return 0;
 }

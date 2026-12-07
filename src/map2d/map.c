@@ -23,18 +23,13 @@
 #define MAX_VIEW_ZOOM 19.0f
 #endif
 #define TP_HOLD_S 0.7f
-#define MAP_OPEN_PAKS 6        /* region tile paks kept open at once (PSP file handles are limited) */
 #define MAP_CY (SCR_H / 2 + 7)
 
 /* landmark list tabs: ★ Favorites, then the CAT_* groups (Homes / Universities / Landmarks) */
 enum { LT_FAV, LT_COUNT = CAT_COUNT + 1 };
 
 typedef struct {
-    Pak paks[MAX_REGIONS];
-    int pak_ok[MAX_REGIONS];              /* 1 open, -1 failed, 0 not opened yet (opened on first view) */
-    unsigned pak_used[MAX_REGIONS];       /* frame stamp, for closing the least recently used pak */
-    unsigned frame;
-    int npak_open;
+    TilePaks paks;
     TileCache cache;
     double cx, cy;            /* view centre, Web Mercator at z0 (0..1) */
     float zoom;
@@ -76,11 +71,9 @@ static float zmax(void) {
 }
 
 int map_init(void) {
-    int i;
     double lat = 37.4419, lon = -122.1430;
     memset(&M, 0, sizeof(M));
     tc_init(&M.cache, TILE_BUDGET, LOADS_PER_FRAME);
-    (void)i;   /* region paks open lazily (region_pak): 50+ university regions would exhaust PSP file handles */
     if (g_app.nregions) {   /* start over the region holding the GPS fix, else the first one */
         int ri = g_app.fix.valid ? app_region_near(g_app.fix.lat, g_app.fix.lon) : 0;
         const RegionInfo *r = &g_app.regions[ri < 0 ? 0 : ri];
@@ -96,33 +89,13 @@ int map_init(void) {
 }
 
 void map_shutdown(void) {
-    int i;
     tc_clear(&M.cache);
-    for (i = 0; i < MAX_REGIONS; i++) if (M.pak_ok[i] == 1) pak_close(&M.paks[i]);
-    M.npak_open = 0;
+    tc_close_paks(&M.paks);
 }
 
-/* The tile pak of region ri, opened on first use; at most MAP_OPEN_PAKS stay open (LRU). NULL if bad. */
-static Pak *region_pak(int ri) {
-    if (M.pak_ok[ri] == 0) {
-        const RegionInfo *r = &g_app.regions[ri];
-        char rel[256];
-        if (M.npak_open >= MAP_OPEN_PAKS) {
-            int i, lru = -1;
-            for (i = 0; i < g_app.nregions; i++)
-                if (M.pak_ok[i] == 1 && M.pak_used[i] != M.frame && (lru < 0 || M.pak_used[i] < M.pak_used[lru])) lru = i;
-            if (lru >= 0) { pak_close(&M.paks[lru]); M.pak_ok[lru] = 0; M.npak_open--; }
-        }
-        snprintf(rel, sizeof(rel), "%s%s", r->dir, r->pak);
-        if (pak_open(&M.paks[ri], app_path(rel), PAK_KIND_TILES) == 0) { M.pak_ok[ri] = 1; M.npak_open++; }
-        else { M.pak_ok[ri] = -1; plat_log("map: %s", M.paks[ri].error); }
-    }
-    if (M.pak_ok[ri] != 1) return NULL;
-    M.pak_used[ri] = M.frame;
-    return &M.paks[ri];
+TileMesh *map_get_tile(TileCache *cache, int ri, int z, int x, int y, int *absent) {
+    return tc_get_region(&M.paks, cache, ri, z, x, y, absent);
 }
-
-Pak *map_region_pak(int ri) { return ri >= 0 && ri < g_app.nregions ? region_pak(ri) : NULL; }
 
 void map_set_view(double lat, double lon, float zoom) {
     M.arrival_view = 0;
@@ -170,12 +143,16 @@ static void sort_list(void) {
         M.order[t][M.count[t]++] = i;
         if (fav_lm(i)) M.order[LT_FAV][M.count[LT_FAV]++] = i;
     }
-    for (t = 0; t < LT_COUNT; t++)
+    for (t = 0; t < LT_COUNT; t++) {
+        static double key[MAX_LANDMARKS];
+        for (i = 0; i < g_app.nlm; i++)   /* Landmarks tab: grouped by category (Landmarks, Dorms, Dining ...) */
+            key[i] = dist[i] + (t == CAT_OTHER + 1 ? app_lm_cat(&g_app.lm[i]) * 1e9 : 0);
         for (i = 1; i < M.count[t]; i++) {   /* insertion sort by distance */
             int k = M.order[t][i];
-            for (j = i - 1; j >= 0 && dist[M.order[t][j]] > dist[k]; j--) M.order[t][j + 1] = M.order[t][j];
+            for (j = i - 1; j >= 0 && key[M.order[t][j]] > key[k]; j--) M.order[t][j + 1] = M.order[t][j];
             M.order[t][j + 1] = k;
         }
+    }
 }
 
 static void open_list(void) {
@@ -318,6 +295,7 @@ int map_update(const Input *in, double dt) {
 
     /* TP / list on triangle */
     zone = g_app.fix.valid && g_app.fix_fresh ? app_zone_at(g_app.fix.lat, g_app.fix.lon) : -1;   /* no TP on a stale fix */
+    if (M.arrival_view) zone = -1;   /* map-only arrival: the GPS zone isn't where you are looking */
     M.tp_zone = zone;
     if (M.list_open) {
         int c[LT_COUNT], off = g_app.target >= 0;   /* row 0 = clear target while one is set */
@@ -357,7 +335,11 @@ int map_update(const Input *in, double dt) {
         if (in->held & BTN_TRIANGLE) {
             M.tri_time += (float)dt;
             if (zone >= 0 && M.tri_time >= TP_HOLD_S) { M.tri_down = 0; return MAP_TP; }
-            if (zone < 0 && M.tri_time >= TP_HOLD_S) { M.tri_down = 0; tp_hint(); }   /* outside every zone */
+            if (zone < 0 && M.tri_time >= TP_HOLD_S) {   /* outside every zone */
+                M.tri_down = 0;
+                if (M.arrival_view) app_toast("No 3D campus here yet - START > Travel flies you to one");
+                else tp_hint();
+            }
         } else {
             M.tri_down = 0;
             if (M.tri_time < TP_HOLD_S) open_list();
@@ -418,41 +400,37 @@ static void tile_model(float sx, float sy, float px) {
 
 static void collect_tiles(void) {
     int ri;
+    double wx0 = M.cx - (SCR_W / 2) / M.scale, wx1 = M.cx + (SCR_W / 2) / M.scale;
+    double wy0 = M.cy - MAP_CY / M.scale, wy1 = M.cy + (SCR_H - MAP_CY) / M.scale;
     g_nvis = 0;
-    M.frame++;
     for (ri = 0; ri < g_app.nregions; ri++) {
         const RegionInfo *r = &g_app.regions[ri];
         int dz, x0, x1, y0, y1, x, y, n;
-        double tpx, wx0, wy0, wx1, wy1;
-        Pak *pak;
-        if (M.pak_ok[ri] < 0) continue;
+        double tpx;
+        const double *b = r->tile_bounds;
+        if (b[0] > wx1 || b[2] < wx0 || b[1] > wy1 || b[3] < wy0) continue;
         dz = data_zoom_for(r, M.zoom);
         n = 1 << dz;
         tpx = M.scale / n;
-        wx0 = M.cx - (SCR_W / 2) / M.scale; wx1 = M.cx + (SCR_W / 2) / M.scale;
-        wy0 = M.cy - MAP_CY / M.scale; wy1 = M.cy + (SCR_H - MAP_CY) / M.scale;
         x0 = (int)floor(wx0 * n); x1 = (int)floor(wx1 * n);
         y0 = (int)floor(wy0 * n); y1 = (int)floor(wy1 * n);
         {   /* only tiles inside the region's bbox exist: clip the search to it (and to the world) */
-            double bx0, by0, bx1, by1;
-            geo_to_tile(r->bbox[3], r->bbox[0], dz, &bx0, &by0);
-            geo_to_tile(r->bbox[1], r->bbox[2], dz, &bx1, &by1);
-            if (x0 < (int)floor(bx0)) x0 = (int)floor(bx0);
-            if (x1 > (int)floor(bx1)) x1 = (int)floor(bx1);
-            if (y0 < (int)floor(by0)) y0 = (int)floor(by0);
-            if (y1 > (int)floor(by1)) y1 = (int)floor(by1);
+            if (x0 < (int)floor(b[0] * n)) x0 = (int)floor(b[0] * n);
+            if (x1 > (int)floor(b[2] * n)) x1 = (int)floor(b[2] * n);
+            if (y0 < (int)floor(b[1] * n)) y0 = (int)floor(b[1] * n);
+            if (y1 > (int)floor(b[3] * n)) y1 = (int)floor(b[3] * n);
             if (x0 < 0) x0 = 0;
             if (y0 < 0) y0 = 0;
             if (x1 > n - 1) x1 = n - 1;
             if (y1 > n - 1) y1 = n - 1;
             if (x1 - x0 > 24 || y1 - y0 > 24) continue;   /* far zoomed out vs the data zoom: skip, never scan */
         }
-        if (x0 > x1 || y0 > y1 || !(pak = region_pak(ri))) continue;   /* not in view: don't open its pak */
+        if (x0 > x1 || y0 > y1) continue;
         for (y = y0; y <= y1; y++)
             for (x = x0; x <= x1; x++) {
                 int absent;
                 float sx, sy;
-                TileMesh *m = tc_get(&M.cache, pak, ri, dz, x, y, &absent);
+                TileMesh *m = map_get_tile(&M.cache, ri, dz, x, y, &absent);
                 to_screen((double)x / n, (double)y / n, &sx, &sy);
                 if (!m && !absent) {
                     /* not loaded yet: fall back to a cached ancestor at a lower data zoom */
@@ -620,24 +598,40 @@ static void draw_target_line(void) {
     }
 }
 
+/* Tiered landmarks thin out with zoom so the map doesn't clutter: tier 1 always, tier 2 from mid zoom,
+ * tier 3 only zoomed in (labels a little later than pins). Untiered ones (your pins, universities, homes)
+ * behave as tier 1. */
+#define LM_Z_TIER2 15.6f
+#define LM_Z_TIER3 17.0f
+static int lm_pin_shown(const Landmark *l) {
+    return l->tier <= 1 || (l->tier == 2 ? M.zoom >= LM_Z_TIER2 : M.zoom >= LM_Z_TIER3);
+}
+static int lm_label_shown(const Landmark *l) {
+    return l->tier <= 1 ? M.zoom >= 14 : l->tier == 2 ? M.zoom >= LM_Z_TIER2 + 0.6f : M.zoom >= LM_Z_TIER3 + 0.5f;
+}
 static void draw_landmarks(void) {
-    int i;
+    int i, pass;
+    for (pass = 3; pass >= 0; pass--)   /* tier 3 pins first, so tier 1 sits on top */
     for (i = 0; i < g_app.nlm; i++) {
         const Landmark *l = &g_app.lm[i];
         float sx, sy, s = M.zoom >= 15 ? 7 : 5;
+        if ((l->tier < 0 ? 0 : l->tier > 3 ? 3 : l->tier) != pass || (!lm_pin_shown(l) && i != g_app.target)) continue;
+        if (l->tier >= 2) s = l->tier == 2 ? (M.zoom >= 17 ? 6 : 5) : 4.5f;
         ll_screen(l->lat, l->lon, &sx, &sy);
         if (sx < -20 || sy < -20 || sx > SCR_W + 20 || sy > SCR_H + 20) continue;
         if (i == g_app.target) d2_ring(sx, sy, s + 3, s + 5, 1, COL_CARDINAL);
         ui_icon(sx, sy, l->icon, l->color, l->color2, s);
         place_rect(sx - s - 2, sy - s - 2, sx + s + 2, sy + s + 2);
     }
-    if (M.zoom >= 14)
+    for (pass = 0; pass <= 3; pass++)   /* labels: major ones claim their space first */
         for (i = 0; i < g_app.nlm; i++) {
             const Landmark *l = &g_app.lm[i];
             char buf[28];
             float sx, sy, w;
+            if ((l->tier < 0 ? 0 : l->tier > 3 ? 3 : l->tier) != pass || !lm_label_shown(l)) continue;
             ll_screen(l->lat, l->lon, &sx, &sy);
-            ascii_name(buf, sizeof(buf), l->name, 24);
+            if (sx < -60 || sy < -20 || sx > SCR_W + 60 || sy > SCR_H + 20) continue;
+            ascii_name(buf, sizeof(buf), l->shortname[0] ? l->shortname : l->name, 24);
             w = (float)d2_text_width(buf, 1);
             if (place_rect(sx + 10, sy - 5, sx + 12 + w, sy + 5)) d2_text_halo(sx + 11, sy - 4, buf, COL_CARDINAL, COL_LABEL_HALO, 1);
             else if (place_rect(sx - 12 - w, sy - 5, sx - 10, sy + 5)) d2_text_halo(sx - 11 - w, sy - 4, buf, COL_CARDINAL, COL_LABEL_HALO, 1);
@@ -706,6 +700,11 @@ static void draw_list(void) {
             const Landmark *l = &g_app.lm[li];
             char nm[48], dist[16];
             const char *sub = l->where[0] ? l->where : l->note[0] ? l->note : l->category;
+            char cat_sub[128];
+            if (l->tier > 0) {   /* tiered sets: "Dorm: Freshman-heavy dorm cluster ..." */
+                snprintf(cat_sub, sizeof(cat_sub), "%s: %s", app_lm_cat_label(app_lm_cat(l)), l->blurb[0] ? l->blurb : l->note);
+                sub = cat_sub;
+            }
             int fav = fav_lm(li), nx;
             ui_icon(x + 17, iy + 11, l->icon, l->color, l->color2, 7);
             app_format_dist(geo_distance_m(la, lo, l->lat, l->lon), dist, sizeof(dist));

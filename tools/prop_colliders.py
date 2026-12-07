@@ -7,16 +7,14 @@ cage wall, and a mailbox is a 0.35 m wall you jump over. The game ignores collid
 camera pull-in and smaller than 2.5 m as grapple anchors, so small props never steal the camera or the
 grapple.
 
-    add_all(chunks, Z, T, sub, report)   fills ChunkData.prop_cols (before the per-chunk budget pass)
-    surviving(cd, chunks)                [(ring, top)] to encode with the chunk: only colliders whose prop
-                                         or tree mesh survived the triangle budget (no invisible walls)
+Colliders carry the identity of their mesh from placement through budget fitting.
 
 They are kept apart from ChunkData.colliders because the spawn check (and anything else that looks for
 "inside a building") must keep ignoring props.
 """
 import math
 
-import numpy as np
+from weakref import ref
 from shapely.geometry import Polygon
 
 # kind -> (width along local x, depth along local z, height) in metres; None = no collider
@@ -68,93 +66,28 @@ def _top(y):
     return 0.1 if t == 0.0 else t
 
 
-def _add(chunks, Z, ring, top, cls="prop"):
+def add(chunks, Z, mesh, owner, ring, top, kind, report):
     xs = [p[0] for p in ring]
     zs = [p[1] for p in ring]
     poly = Polygon(ring)
     if not poly.is_valid or poly.area < 1e-3:
-        return 0
-    n = 0
-    owner = Z.chunk_of(float(np.mean(xs)), float(np.mean(zs)))
+        return
+    record = ([(float(a), float(b)) for a, b in ring], _top(top), owner, ref(mesh))
     for kx in range(Z.chunk_of(min(xs), 0)[0], Z.chunk_of(max(xs), 0)[0] + 1):
         for kz in range(Z.chunk_of(0, min(zs))[1], Z.chunk_of(0, max(zs))[1] + 1):
             if (kx, kz) in chunks and poly.intersects(Z.chunk_box(kx, kz)):
-                chunks[(kx, kz)].prop_cols.append(([(float(a), float(b)) for a, b in ring], _top(top), owner, cls))
-                n += 1
-    return n
+                cd = chunks[(kx, kz)]
+                if not hasattr(cd, "prop_cols"):
+                    cd.prop_cols = []
+                cd.prop_cols.append(record)
+    counts = report.setdefault("prop_colliders", {})
+    counts[kind] = counts.get(kind, 0) + 1
 
 
-def add_all(chunks, Z, T, sub, report):
-    """Colliders for the suburb plan props, lanai cages, hero props (from report["hero_props"]) and the
-    trunks of every planted tree (ChunkData.tree_pts). Returns {kind: count}."""
-    cnt = {}
-
-    def bump(k):
-        cnt[k] = cnt.get(k, 0) + 1
-
+def prune(chunks):
+    """Drop the colliders whose owning mesh was trimmed, including copies across chunk edges."""
+    survivors = {key: {id(item[0]) for item in cd.props + cd.trees + cd.trees_proc}
+                 for key, cd in chunks.items()}
     for cd in chunks.values():
-        if not hasattr(cd, "prop_cols"):
-            cd.prop_cols = []
-    if sub is not None:
-        for kind, x, z, yaw, var, prio, scale in sub.props:
-            if Z.chunk_of(x, z) not in chunks:
-                continue
-            b = prop_box(kind, x, z, yaw, var, scale)
-            if b is None:
-                continue
-            ring, h = b
-            if _add(chunks, Z, ring, float(T.y_at(x, z)) + h):
-                bump(kind)
-        for cx, cz, w, d, yaw in sub.lanais:
-            if Z.chunk_of(cx, cz) in chunks and _add(chunks, Z, rect(cx, cz, w, d, yaw), float(T.y_at(cx, cz)) + LANAI_H):
-                bump("lanai")
-    for hp in (report or {}).get("hero_props", []):
-        dims = HERO_CAR.get(hp.get("model"))
-        if dims:
-            w, d, h = dims
-            x, z = hp["x"], hp["z"]
-            if _add(chunks, Z, rect(x, z, w, d, hp["yaw"]), float(T.y_at(x, z)) + h):
-                bump(hp["model"])
-    for cd in list(chunks.values()):
-        for x, y, z, h, width, kind in cd.tree_pts:
-            if _add(chunks, Z, rect(x, z, TRUNK, TRUNK, 0), y + h, "tree"):
-                bump("tree")
-    return cnt
-
-
-def _mesh_boxes(items):
-    """xz bounding boxes (m, 4) of a list of (P, C) meshes (P (n,3,3) or (3n,3))."""
-    out = []
-    for it in items:
-        P = np.asarray(it[0]).reshape(-1, 3)
-        if len(P):
-            out.append((P[:, 0].min(), P[:, 2].min(), P[:, 0].max(), P[:, 2].max()))
-    return np.array(out, float).reshape(-1, 4)
-
-
-def surviving(cd, chunks):
-    """Colliders of this chunk whose prop / tree mesh is still in its owner chunk after enforce_budget."""
-    cols = getattr(cd, "prop_cols", [])
-    if not cols:
-        return []
-    cache = {}
-
-    def boxes(owner, cls):
-        k = (owner, cls)
-        if k not in cache:
-            o = chunks.get(owner)
-            if o is None:
-                cache[k] = np.zeros((0, 4))
-            elif cls == "tree":
-                cache[k] = _mesh_boxes(list(o.trees) + list(o.trees_proc))
-            else:
-                cache[k] = _mesh_boxes(list(o.props) + list(getattr(o, "far_extra", [])))
-        return cache[k]
-    out = []
-    for ring, top, owner, cls in cols:
-        b = boxes(owner, cls)
-        cx = sum(p[0] for p in ring) / len(ring)
-        cz = sum(p[1] for p in ring) / len(ring)
-        if len(b) and np.any((b[:, 0] - 0.3 <= cx) & (cx <= b[:, 2] + 0.3) & (b[:, 1] - 0.3 <= cz) & (cz <= b[:, 3] + 0.3)):
-            out.append((ring, top))
-    return out
+        cd.prop_cols = [(ring, top, owner, mesh) for ring, top, owner, mesh in cd.prop_cols
+                        if id(mesh()) in survivors[owner]]

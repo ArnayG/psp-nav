@@ -1,0 +1,20 @@
+{
+  "id": "u_imperial",
+  "name": "Imperial College London",
+  "format": 1,
+  "bbox": [
+    -0.2043597747768028,
+    51.480412565340856,
+    -0.14664022522319717,
+    51.516587434659144
+  ],
+  "data_zooms": [
+    12,
+    14,
+    16
+  ],
+  "min_view_zoom": 11,
+  "max_view_zoom": 19,
+  "pak": "tiles.pak",
+  "attribution": "© OpenStreetMap contributors"
+}

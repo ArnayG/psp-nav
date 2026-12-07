@@ -19,6 +19,12 @@ typedef struct {
     float day_weight;                 /* weight of the zone's authored daytime palette */
     float moon_elevation, moon_azimuth, moon_brightness;
     float star_rotation, star_brightness; /* local sidereal angle (degrees), opacity */
+    /* Night look (docs/TIME_OF_DAY.md "Night look"). local_hour is local solar time in auto mode and
+     * a representative hour for the presets (day 15, evening 19, night 23). */
+    float local_hour;
+    float night;                     /* 0 at sun elevation +2 deg .. 1 at -12 deg (light pools, sky glow) */
+    float window_share;              /* 0..1 share of the baked lit windows to draw (fewer late at night) */
+    float window_glow;               /* 0..1 brightness of lit windows (dimmer against a dusk sky) */
 } DaylightState;
 
 void daylight_mode_set(DaylightMode mode);

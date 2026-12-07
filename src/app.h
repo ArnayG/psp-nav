@@ -8,7 +8,8 @@
 #include "gps/gps.h"
 #include "data/model.h"
 
-#define MAX_LANDMARKS 192
+/* public landmarks.json + the zone sets in data/landmarks/ (Stanford ~94) + universities + private homes */
+#define MAX_LANDMARKS 384
 /* Zone/region METADATA slots (zone.json / region.json fields only): zone assets load lazily (only the
  * active zone's chunks + heightfield are resident) and region tile paks open on demand (map.c), so
  * these only size the info arrays. 51 university campuses + Stanford + the private homes fit. */
@@ -18,10 +19,11 @@
 #define MAX_UNIS 64
 #define MAX_ZONE_VEHICLES 32
 
-enum { ICON_PIN, ICON_STAR, ICON_FOOD, ICON_BOOK, ICON_FLAG, ICON_HOME, ICON_HEART, ICON_UNI };
+enum { ICON_PIN, ICON_STAR, ICON_FOOD, ICON_BOOK, ICON_FLAG, ICON_HOME, ICON_HEART, ICON_UNI,
+       ICON_DORM, ICON_TREE, ICON_ART };
 
 /* Where an entry came from. Only LM_USER entries are written back to data/landmarks.json. */
-enum { LM_USER, LM_PRIVATE, LM_UNI };
+enum { LM_USER, LM_PRIVATE, LM_UNI, LM_ZONE };   /* LM_ZONE: data/landmarks/<zone>.json (generated) */
 /* List/picker groups (docs/FORMATS.md "Categories"): Homes, Universities, then everything else. */
 enum { CAT_HOME, CAT_UNI, CAT_OTHER, CAT_COUNT };
 
@@ -33,7 +35,16 @@ typedef struct {
     uint32_t color;          /* ABGR */
     uint32_t color2;         /* second school colour (universities), else 0 */
     char abbr[12];           /* short map label (universities) */
+    /* tiered landmark sets (docs/FORMATS.md "data/landmarks/<zone>.json"); 0 / "" when absent */
+    char shortname[20];      /* what students call it ("MemChu", "FloMo"); "" = name */
+    char blurb[96];          /* one-line context for the proximity popup */
+    int tier;                /* 1 major (always popped, always on the map), 2 popup, 3 pin only; 0 = untiered */
+    float radius;            /* popup trigger radius in metres (0 = untiered: no popup, except homes) */
+    int zid;                 /* zone index + 1 of the zone set (LM_ZONE) it came from; 0 = not campus-bound */
 } Landmark;
+#define LM_MERGE_M 250.0     /* a zone-set entry merges into your same-named pin only within this distance */
+/* 1 if (lat, lon) is a usable position (both finite, |lat| <= 90, |lon| <= 180) */
+int app_latlon_ok(double lat, double lon);
 
 /* data/universities.json (docs/FORMATS.md); each one also appears in g_app.lm as a LM_UNI landmark. */
 typedef struct {
@@ -73,6 +84,7 @@ typedef struct {
 
 typedef struct {
     char id[32], name[48], dir[160], pak[64], attribution[96];
+    double tile_bounds[4];  /* west, north, east, south in zoom-zero tile coordinates */
     int priv;
     double bbox[4];
     int data_zooms[8], ndz;
@@ -115,6 +127,10 @@ int  app_load_data(void);              /* manifest, regions, zones, landmarks; s
 int  app_load_landmarks(void);
 int  app_save_landmarks(void);         /* writes only the LM_USER entries to data/landmarks.json */
 int  app_lm_group(const Landmark *l);  /* CAT_* of a landmark */
+/* Landmark category group for the list and popups (LMC_*); legacy categories map in (park -> outdoors ...). */
+enum { LMC_LANDMARK, LMC_DORM, LMC_DINING, LMC_ATHLETICS, LMC_ACADEMIC, LMC_OUTDOORS, LMC_ART, LMC_OTHER, LMC_COUNT };
+int  app_lm_cat(const Landmark *l);
+const char *app_lm_cat_label(int lmc);   /* "Landmark", "Dorm", "Dining" ... */
 int  app_zone_group(int zi);           /* CAT_* of a zone (zone.json "category") */
 /* Airport of a zone: zone.json airport_ll, else the built-in table by code. 0 if unknown. */
 int  app_zone_airport(int zi, double *lat, double *lon);
@@ -125,6 +141,7 @@ int  app_region_at(double lat, double lon);   /* smallest region bbox containing
 int  app_region_near(double lat, double lon); /* containing region, else the nearest one, -1 if no regions */
 int  app_zone_in_region(int region);       /* first zone in that region, -1 none */
 /* Point a zone's travel arrival / map centre lands on: home, else default_spawn, else origin. */
+int   app_zone_arrival(int zi, float spawn[3], double *lat, double *lon); /* returns whether to face the house */
 void app_zone_home(int zi, double *lat, double *lon);
 /* "zone, region" for the HUD; the name once when they match (zone "Springfield, IL" in region "Springfield, IL"),
  * either alone when the other index is < 0. Returns out. */

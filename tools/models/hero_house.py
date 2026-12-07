@@ -317,7 +317,7 @@ def build(spec, near_max=None, lod_off=()):
     def make():
         m = Mesh()
         info.clear()
-        info.update(door=None, garage=None, details=[])
+        info.update(door=None, garage=None, details=[], lights=[])
         top_ridge = 0.0
         for b in blocks:
             lcol = mat(b["lower"]) if b["lower"] else None
@@ -490,6 +490,16 @@ def build(spec, near_max=None, lod_off=()):
         if p:
             b = blocks[int(p.get("block", 0))]
             _porch(dm, b, p, C, trim, lod, ov)
+            # porch ceiling light (night lights: a warm pool on the porch floor), over the door if it opens here
+            Wp = _walls(b["x0"], b["x1"], b["z0"], b["z1"])["front"]
+            s0, s1 = sorted((Wp.s_of(float(p["x0"])), Wp.s_of(float(p["x1"]))))
+            sl = (s0 + s1) / 2
+            dW = info["door"][0] if info["door"] is not None else None
+            if dW is not None and np.allclose(dW.A, Wp.A) and np.allclose(dW.u, Wp.u) and s0 <= info["door"][1] <= s1:
+                sl = info["door"][1]
+            ytop = float(p.get("roof_y", min(b["eave"], EAVE_1 + 0.25)))
+            x_, y_, z_ = Wp.P(sl, float(p.get("depth", 2.2)) * 0.45, ytop - 0.35)
+            info["lights"].append(("porch", float(x_), float(y_), float(z_), float(p.get("floor", 0.42))))
         elif info["door"] is not None and spec.get("stoop", True) is not False:
             W, s = info["door"]
             st = spec.get("stoop") or {}
@@ -527,10 +537,13 @@ def build(spec, near_max=None, lod_off=()):
                 for W, s, y in pts:
                     q = W.P(s, 0.0, y)
                     _lantern(dm, q, W.n)
+                    lq = W.P(s, 0.18, y)
+                    info["lights"].append(("coach", float(lq[0]), float(lq[1]), float(lq[2]), 0.0))
             else:
                 for x, y, z, yaw in lights:
                     th = math.radians(yaw)
                     _lantern(dm, (x, y, z), np.array([math.sin(th), -math.cos(th)]))
+                    info["lights"].append(("coach", x + 0.18 * math.sin(th), y, z - 0.18 * math.cos(th), 0.0))
         # downspouts at the front corners of each block
         if lod["downspouts"]:
             for b in blocks:
@@ -585,7 +598,8 @@ def build(spec, near_max=None, lod_off=()):
         stoop = (q2[0], q2[2])
     return dict(near=near, far=far, eave=float(max(b["eave"] for b in blocks)), ridge=float(info["ridge"]),
                 walk_top=float(walk_all), blocks=[(pb, float(w_)) for pb, w_ in zip(polys, walk)], footprint=fp,
-                garage_pt=gpt, door_pt=dpt, stoop_pt=stoop, tris=len(near), lod={k: v for k, v in lod.items()})
+                garage_pt=gpt, door_pt=dpt, stoop_pt=stoop, tris=len(near), lod={k: v for k, v in lod.items()},
+                lights=list(info.get("lights", [])))
 
 
 def _roof_max(m, x0, x1, z0, z1, default):

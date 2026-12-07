@@ -6,6 +6,8 @@ regions.yaml, and the default car near the arrival point of a university campus.
 the same for an existing zone using its chunks.pak colliders, height.bin and the cached OSM data, and
 writes the public "vehicles" into zone.json (cars are not meshed into chunks, so nothing else changes).
 University zones that already list vehicles are left alone; --zone replaces the public entries.
+For a university zone it also re-picks the arrival yaw (spawn_view.sight_yaw: the longest free
+sightline) and keeps the car clear of the arrival (spawn_view.arrival_keepout).
 
     python3 tools/place_vehicles.py --all            # every built u_* campus without vehicles
     python3 tools/place_vehicles.py --only mit,yale
@@ -18,6 +20,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
+from shapely.geometry import Polygon
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -25,6 +28,7 @@ sys.path.insert(0, str(HERE))
 import osm_common as oc                     # noqa: E402
 import pnfmt as F                           # noqa: E402
 import zone_osm                             # noqa: E402
+import spawn_view                           # noqa: E402
 import zone_vehicles                        # noqa: E402
 from build_universities_zones import UNIVERSITIES, OverpassCache, university_configs   # noqa: E402
 from build_zone import Zone                 # noqa: E402
@@ -73,10 +77,29 @@ def place(row, paloalto, data_dir, cache, force=False):
         (cx, cz), _, cols = F.decode_chunk(blob)
         chunks[(cx, cz)] = _Chunk(cols)
     T = _Height(zdir / "height.bin")
-    spawn = zj.get("default_spawn", [0, 0, 0])
-    v = zone_vehicles.public_vehicles(Z, T, chunks, ways, spawn, True, [], lambda m: print(f"  {m}"), rid)
+    spawn = list(zj.get("default_spawn", [0, 0, 0])) + [0.0] * (3 - len(zj.get("default_spawn", [0, 0, 0])))
+    obst = []
+    for cd in chunks.values():
+        for r, _ in cd.colliders:
+            if len(r) >= 3:
+                g = Polygon(r)
+                obst.append(g if g.is_valid else g.buffer(0))
+    yaw, free = spawn_view.sight_yaw(spawn[0], spawn[1], obst)
+    if abs((yaw - spawn[2] + 180) % 360 - 180) > 0.5:
+        print(f"{rid}: spawn yaw {spawn[2]:.0f} -> {yaw:.0f} (free sightline {free:.0f} m)")
+    spawn[2] = yaw
+    zj["default_spawn"] = spawn
+    home_xz = None
+    if zj.get("home"):
+        lat0, lon0 = zj["origin"]
+        kx = 111320.0 * np.cos(np.radians(lat0))
+        home_xz = ((zj["home"][1] - lon0) * kx, -(zj["home"][0] - lat0) * 110574.0)
+    v = zone_vehicles.public_vehicles(Z, T, chunks, ways, spawn, True, [], lambda m: print(f"  {m}"), rid,
+                                      home_xz=home_xz)
     if not v:
         print(f"{rid}: no spot found")
+        zj.pop("vehicles", None)
+        zjp.write_text(json.dumps(zj, indent=2, ensure_ascii=False) + "\n")
         return None
     zj["vehicles"] = v
     zjp.write_text(json.dumps(zj, indent=2, ensure_ascii=False) + "\n")

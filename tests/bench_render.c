@@ -3,7 +3,7 @@
  * chunk memory, and a streaming simulation (holes / missing near detail at bike and grapple speed with
  * a modelled Memory Stick).
  *
- *   build/bench_render <zone dir> [near_dist] [far_dist]      (make -f Makefile.desktop bench)
+ *   build/bench_render <zone dir> [near_dist] [far_dist] [ptx]      (make -f Makefile.desktop bench)
  *
  * GE estimate: non-indexed triangle lists, 3 vertices per triangle, at GE_VPS vertices per second.
  * "old" = the previous renderer: every chunk within fog_end + 20 m (2D, bbox) that passes the frustum
@@ -36,10 +36,38 @@ static long g_verts, g_full_light_verts;
 static uint32_t g_tint = UINT32_MAX;
 static unsigned g_bound, g_binds[PN_MATERIALS + 1], g_clipped_tex_verts;
 static int g_bad_clip_uv;
+typedef struct {
+    int x, z, draws, tex_draws;
+    uint64_t materials;
+} ChunkStats;
+typedef struct {
+    const char *name;
+    float yaw;
+    int draws, tex_draws, binds, sampled;
+    long verts;
+    ChunkStats chunks[WC_SLOTS];
+} SpotStats;
+static const WChunk *g_draw_chunk, *g_profile_slots;
+static SpotStats *g_spot_stats;
+
+void wr_bench_chunk(const WChunk *w) { g_draw_chunk = w; }
+
+static void count_submission(int textured) {
+    ChunkStats *stats;
+    if (!g_spot_stats) return;
+    stats = &g_spot_stats->chunks[g_draw_chunk - g_profile_slots];
+    stats->x = g_draw_chunk->cx;
+    stats->z = g_draw_chunk->cz;
+    stats->draws++;
+    stats->tex_draws += textured;
+    if (textured && g_bound) stats->materials |= UINT64_C(1) << (g_bound - 1);
+}
 int64_t plat_utc_time(void) { return 0; }
 void r_world_light(uint32_t abgr) { g_tint = abgr; }
 void r_begin_2d(void) {}
 void r_blend(int on) { (void)on; }
+void r_blend_add(int on) { (void)on; }
+void r_depth(int on) { (void)on; }
 void r_font_texture(const uint32_t *rgba) { (void)rgba; }
 void r_draw_text_tris(const TVertex *v, int n) { (void)v; (void)n; }
 void plat_log(const char *fmt, ...) { va_list ap; va_start(ap, fmt); vfprintf(stderr, fmt, ap); va_end(ap); fputc('\n', stderr); }
@@ -49,12 +77,13 @@ void plat_cache_flush(const void *p, size_t size) { (void)p; (void)size; }
 double plat_time(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec + t.tv_nsec * 1e-9; }
 int plat_frame_index(void) { return 0; }
 int r_mesh_format(void) { return MESH_S16; }
-void r_draw_mesh(const void *v, int n, int fmt, const float o[3], const float s[3]) { (void)v; (void)fmt; (void)o; (void)s; g_verts += n; if (g_tint == UINT32_MAX) g_full_light_verts += n; }
-void r_draw_tris(const Vertex *v, int n, int flags) { (void)v; (void)flags; g_verts += n; if (g_tint == UINT32_MAX) g_full_light_verts += n; }
+void r_draw_mesh(const void *v, int n, int fmt, const float o[3], const float s[3]) { (void)v; (void)fmt; (void)o; (void)s; count_submission(0); g_verts += n; if (g_tint == UINT32_MAX) g_full_light_verts += n; }
+void r_draw_tris(const Vertex *v, int n, int flags) { (void)v; (void)flags; count_submission(0); g_verts += n; if (g_tint == UINT32_MAX) g_full_light_verts += n; }
 void r_material_bind(unsigned id) { g_bound = id; g_binds[id]++; }
-void r_draw_material_mesh(const void *v, int n, int fmt, const float o[3], const float s[3]) { g_verts += n; }
+void r_draw_material_mesh(const void *v, int n, int fmt, const float o[3], const float s[3]) { count_submission(1); g_verts += n; }
 void r_draw_material_tris(const TVertex *v, int n) {
     int i;
+    count_submission(1);
     g_verts += n;
     if (!g_bound) return;
     g_clipped_tex_verts += n;
@@ -134,7 +163,7 @@ static long new_verts(ChunkCache *c, const View *v, int *cells, int *clip_tris) 
     g_verts = 0;
     for (r = 0; r < 3; r++) {          /* settle the LOD hysteresis state */
         g_verts = 0;
-        wr_draw(c, v->eye, (const float (*)[4])v->planes, g_frame++);
+        wr_draw(c, v->eye, (const float (*)[4])v->planes, WR_NEAR_PAD, g_frame++);
         prof_frame();
     }
     *cells = prof_count(PC_CELLS);
@@ -160,7 +189,9 @@ static uint32_t old_bytes(ChunkCache *c, float x, float z, float r) {
 
 typedef struct { const char *name; float x, z, yfix, pitch, fov; int sweep; float yaw; } Spot;
 
-static void bench_spot(const char *pak, const Spot *s) {
+static double texture_estimate(long verts, int sampled, int binds);
+
+static void bench_spot(const char *pak, const Spot *s, SpotStats *stats) {
     char err[128];
     ChunkCache all, real;
     int range[4] = {-14, -13, 13, 15}, i, best_i = 0;
@@ -182,6 +213,24 @@ static void bench_spot(const char *pak, const Spot *s) {
         if (n > worst_new) { worst_new = n; best_i = i; wn_cells = cells; wn_clip = clip; }
         if (o > worst_old) { worst_old = o; wo_ch = ch; }
     }
+    if (stats) {
+        View v;
+        stats->name = s->name;
+        stats->yaw = s->sweep ? best_i * 22.5f : s->yaw;
+        make_view(&v, s->x, eye_y, s->z, stats->yaw, s->pitch, s->fov, far_new);
+        g_profile_slots = all.slot;
+        g_spot_stats = stats;
+        g_verts = 0;
+        wr_draw(&all, v.eye, v.planes, WR_NEAR_PAD, g_frame++);
+        prof_frame();
+        g_spot_stats = NULL;
+        g_profile_slots = NULL;
+        stats->verts = g_verts;
+        stats->draws = prof_count(PC_DRAWS);
+        stats->tex_draws = prof_count(PC_TEX_DRAWS);
+        stats->binds = prof_count(PC_TEX_BINDS);
+        stats->sampled = prof_count(PC_TEX_TRIS);
+    }
     cc_close(&all);
     /* resident memory with the real policy (lod 1 only within near + 50 m, S16 vertices) */
     if (cc_open(&real, pak, 128, range, 1u << 30, err, sizeof(err)) != 0) { printf("%s\n", err); exit(1); }
@@ -191,6 +240,20 @@ static void bench_spot(const char *pak, const Spot *s) {
            worst_old / 3, worst_old / GE_VPS * 1000, wo_ch, worst_new / 3, worst_new / GE_VPS * 1000, wn_cells, wn_clip / 3 * 3 / 3,
            old_bytes(&real, s->x, s->z, far_old) / 1048576.0, real.bytes / 1048576.0, s->sweep ? best_i * 22.5f : s->yaw);
     cc_close(&real);
+}
+
+static void print_spot_stats(const SpotStats *stats) {
+    int i;
+    printf("\n%s yaw %.1f: %d draws (%d textured), %d binds, %d sampled tris, %.2f ms estimated GE.\n",
+           stats->name, stats->yaw, stats->draws, stats->tex_draws, stats->binds, stats->sampled,
+           texture_estimate(stats->verts, stats->sampled, stats->binds));
+    printf("  Chunk (x,z)     Draws  Textured draws  Sampled materials\n");
+    for (i = 0; i < WC_SLOTS; i++) {
+        const ChunkStats *c = &stats->chunks[i];
+        if (!c->draws) continue;
+        printf("  (%4d,%4d)     %5d  %14d  %17d\n", c->x, c->z, c->draws, c->tex_draws,
+               __builtin_popcountll(c->materials));
+    }
 }
 
 /* Ride a straight line at `speed` for `secs` at 30 fps; count frames with a visible chunk missing (hole)
@@ -229,7 +292,7 @@ static void bench_stream(const char *pak, const char *name, float x0, float z0, 
         holes += hole;
         late += lt;
         g_verts = 0;
-        wr_draw(&c, v.eye, (const float (*)[4])v.planes, 100 + f);
+        wr_draw(&c, v.eye, (const float (*)[4])v.planes, WR_NEAR_PAD, 100 + f);
         for (i = 0; i < 1; i++) prof_frame();
     }
     printf("| %-26s | %4.1f m/s | %5d | %5d | %5d | %5d | %5.2f | %4.1f MB |\n", name, speed, frames, holes, late, loads,
@@ -280,6 +343,7 @@ static int texture_precision(const char *pak, const int range[4], const WChunk *
 
 static int bench_textures(const char *root) {
     static const int counts[] = {18804, 19356};
+    const int timing_frames = 20000;
     static ChunkCache cache;
     PntxSet set;
     char path[512], err[128];
@@ -294,7 +358,7 @@ static int bench_textures(const char *root) {
         uint64_t mask = 0;
         void *blob;
         View v;
-        int on, id, ok = 1;
+        int on, id, ok = 1, daytime_draws = 0;
         WChunk *w;
         snprintf(path, sizeof(path), "%s/%d/textures/default.ptx", root, counts[job]);
         blob = ptx_load(&set, path);
@@ -313,21 +377,28 @@ static int bench_textures(const char *root) {
         ok &= texture_precision(path, range, w, &uv_error, &xyz_error);
         g_app.cfg.textures = 1;
         wr_set_materials(mask);
-        make_view(&v, 32, 8, 15, 0, 0, 65, 240);
+        make_view(&v, 20, 8, 27, 0, 0, 90, 240);
         for (on = 0; on <= 1; on++) {
-            int binds, sampled;
+            int binds, sampled, repeat;
+            double start;
             g_app.cfg.textures = on;
             memset(g_binds, 0, sizeof(g_binds));
-            g_verts = 0;
-            wr_draw(&cache, v.eye, (const float (*)[4])v.planes, g_frame++);
-            prof_frame();
+            start = plat_time();
+            for (repeat = 0; repeat < timing_frames; repeat++) {
+                g_verts = 0;
+                wr_draw(&cache, v.eye, (const float (*)[4])v.planes, WR_NEAR_PAD, g_frame++);
+                prof_frame();
+            }
+            printf("Renderer and profiler CPU: %.6f ms/frame (desktop).\n", (plat_time() - start) * 1000 / timing_frames);
             binds = prof_count(PC_TEX_BINDS);
             sampled = prof_count(PC_TEX_TRIS);
+            daytime_draws = prof_count(PC_DRAWS);
+            ok &= daytime_draws == 4 && daytime_draws == prof_count(PC_TEX_DRAWS);   /* fallback draws merge in material order too */
             printf("| %ld | %s | %d | %d | %d | %u | %.2f | %.2f |\n", g_verts / 3,
                    on ? "on" : "off", prof_count(PC_DRAWS), sampled, binds, cache.bytes,
                    1000.0 * g_verts / GE_VPS, texture_estimate(g_verts, sampled, binds));
             ok &= g_verts == counts[job] * 3 && sampled == on * counts[job] && binds == on * 4 && !g_bound;
-            for (id = 1; id <= PN_MATERIALS; id++) ok &= g_binds[id] == (unsigned)(id <= 4 ? on : 0);
+            for (id = 1; id <= PN_MATERIALS; id++) ok &= g_binds[id] == (unsigned)(id <= 4 ? on * timing_frames : 0);
         }
         {
             long submitted;
@@ -335,10 +406,10 @@ static int bench_textures(const char *root) {
             daylight_mode_set(DAYLIGHT_NIGHT);
             r_world_light(daylight_state()->world_light);
             g_verts = g_full_light_verts = 0;
-            wr_draw(&cache, v.eye, (const float (*)[4])v.planes, g_frame++);
+            wr_draw(&cache, v.eye, (const float (*)[4])v.planes, WR_NEAR_PAD, g_frame++);
             prof_frame();
             submitted = g_verts - counts[job] * 3;
-            light_draws = prof_count(PC_DRAWS) - 8;
+            light_draws = prof_count(PC_DRAWS) - daytime_draws;
             ok &= submitted == 32 * 6 && g_full_light_verts == submitted && light_draws == 2 &&
                   g_tint == daylight_state()->world_light;
             printf("Night overlay: %ld verts, %d draws, %.3f ms modeled GE vertex cost.\n",
@@ -349,7 +420,7 @@ static int bench_textures(const char *root) {
         /* Missing material still draws baked vertex colour. */
         wr_set_materials(mask & ~UINT64_C(1));
         g_verts = 0;
-        wr_draw(&cache, v.eye, (const float (*)[4])v.planes, g_frame++);
+        wr_draw(&cache, v.eye, (const float (*)[4])v.planes, WR_NEAR_PAD, g_frame++);
         prof_frame();
         ok &= g_verts == counts[job] * 3 && prof_count(PC_TEX_BINDS) == 3 &&
               prof_count(PC_TEX_TRIS) == counts[job] - (counts[job] / 8 + (counts[job] % 8 != 0)) * 2;
@@ -358,12 +429,12 @@ static int bench_textures(const char *root) {
         make_view(&v, 32, 8, -18.4f, 70, 0, 115, 240);
         g_clipped_tex_verts = 0;
         g_bad_clip_uv = 0;
-        wr_draw(&cache, v.eye, (const float (*)[4])v.planes, g_frame++);
+        wr_draw(&cache, v.eye, (const float (*)[4])v.planes, WR_NEAR_PAD, g_frame++);
         prof_frame();
         ok &= g_clipped_tex_verts > 0 && !g_bad_clip_uv;
         make_view(&v, 32, 8, 110, 0, 0, 65, 240);
         g_verts = 0;
-        wr_draw(&cache, v.eye, (const float (*)[4])v.planes, g_frame++);
+        wr_draw(&cache, v.eye, (const float (*)[4])v.planes, WR_NEAR_PAD, g_frame++);
         prof_frame();
         ok &= g_verts == 8 * 3 && !prof_count(PC_TEX_BINDS) && !prof_count(PC_TEX_TRIS);
         cc_close(&cache);
@@ -399,6 +470,11 @@ static int bench_textures(const char *root) {
 int main(int argc, char **argv) {
     char p[512], err[128];
     const char *dir = argc > 1 ? argv[1] : "data/zones/stanford";
+    const char *ptx = argc > 4 ? argv[4] : "data/textures/world.ptx";
+    PntxSet set;
+    void *blob;
+    uint64_t materials = 0;
+    unsigned id;
     daylight_mode_set(DAYLIGHT_DAY);
     if (!strcmp(dir, "--textures")) return bench_textures(argc > 2 ? argv[2] : "build/texture-bench");
     g_app.cfg.near_dist = argc > 2 ? (float)atof(argv[2]) : 90;
@@ -409,6 +485,13 @@ int main(int argc, char **argv) {
     snprintf(p, sizeof(p), "%s/height.bin", dir);
     if (hf_load(&g_hf, p, err, sizeof(err)) != 0) { printf("%s\n", err); return 1; }
     snprintf(p, sizeof(p), "%s/chunks.pak", dir);
+    blob = ptx_load(&set, ptx);
+    if (!blob) { fprintf(stderr, "Could not read %s\n", ptx); return 1; }
+    for (id = 1; id <= PN_MATERIALS; id++)
+        if (set.material[id].levels) materials |= UINT64_C(1) << (id - 1);
+    plat_free_aligned(blob);
+    g_app.cfg.textures = 1;
+    wr_set_materials(materials);
     printf("zone %s  near %.0f m  far %.0f m (old far %.0f m)  GE %.1fM verts/s\n\n", dir, wr_near_m(),
            wr_far_m(&g_zone), g_zone.fog_end + 20, GE_VPS / 1e6);
     printf("| view (worst yaw)       | old tri | GE ms | chk | new tri | GE ms | cells | clipT | oldMB | newMB | yaw   |\n");
@@ -423,8 +506,10 @@ int main(int argc, char **argv) {
             {"Eng Quad", -380, -110, 0, 12, 60, 1, 0},
             {"Green Library", 245, 120, 0, 12, 60, 1, 0},
         };
+        SpotStats stats[2] = {{0}};
         unsigned i;
-        for (i = 0; i < sizeof(S) / sizeof(S[0]); i++) bench_spot(p, &S[i]);
+        for (i = 0; i < sizeof(S) / sizeof(S[0]); i++) bench_spot(p, &S[i], i < 2 ? &stats[i] : NULL);
+        for (i = 0; i < 2; i++) print_spot_stats(&stats[i]);
     }
     printf("\nstreaming (30 fps, %.1f MB/s + %.0f ms per read; hole = a chunk in the unfogged view not loaded)\n\n",
            MS_BPS / 1048576.0, MS_SEEK * 1000);

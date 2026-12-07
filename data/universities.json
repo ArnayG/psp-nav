@@ -599,7 +599,9 @@
       "airport_ll": [
         51.47,
         -0.4543
-      ]
+      ],
+      "region": "u_imperial",
+      "zone": "u_imperial"
     },
     {
       "id": "alabama",

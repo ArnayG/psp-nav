@@ -163,7 +163,7 @@
   "default_spawn": [
     12.397359271036647,
     13.599411598908102,
-    0
+    20.0
   ],
   "attribution": "© OpenStreetMap contributors (ODbL); elevation: USGS 3DEP (public domain)",
   "style": "stanford",
@@ -182,9 +182,9 @@
   "vehicles": [
     {
       "model": "tesla_model_x",
-      "x": 12.65,
-      "z": 20.23,
-      "yaw_deg": 230.8,
+      "x": 21.82,
+      "z": 12.62,
+      "yaw_deg": 228.0,
       "variant": "default"
     }
   ]

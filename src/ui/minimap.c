@@ -7,6 +7,7 @@
 #include "../map2d/map.h"
 #include "../map2d/tilecache.h"
 #include "../world3d/drive.h"
+#include "../world3d/daylight.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -106,7 +107,6 @@ static int refresh(const ZoneInfo *z, float px, float pz, float radius) {
     double lat, lon, cwx, cwy, mpu, scale, half;
     float ze, tpm;
     const RegionInfo *r;
-    Pak *pak;
     Vertex bg[6];
 
     S.tex.valid = 1;
@@ -127,7 +127,7 @@ static int refresh(const ZoneInfo *z, float px, float pz, float radius) {
     bg[3].x = 0; bg[3].y = 0; bg[4].x = MM_TEX; bg[4].y = MM_TEX; bg[5].x = 0; bg[5].y = MM_TEX;
     r_draw_tris(bg, 6, 0);
 
-    if (S.region < 0 || S.region >= g_app.nregions || !(pak = map_region_pak(S.region))) {
+    if (S.region < 0 || S.region >= g_app.nregions) {
         r_target_end();
         return 1;   /* no 2D data here: a plain disc with pins */
     }
@@ -140,7 +140,7 @@ static int refresh(const ZoneInfo *z, float px, float pz, float radius) {
     for (y = y0; y <= y1; y++)
         for (x = x0; x <= x1; x++) {
             int absent = 0;
-            TileMesh *m = nvis < MM_MAXT ? tc_get(&S.cache, pak, S.region, dz, x, y, &absent) : NULL;
+            TileMesh *m = nvis < MM_MAXT ? map_get_tile(&S.cache, S.region, dz, x, y, &absent) : NULL;
             if (!m) { if (!absent) complete = 0; continue; }
             recolor(m);
             vis[nvis] = m;
@@ -288,6 +288,7 @@ static void draw_pins(const Frame *f, const ZoneInfo *z) {
             const Landmark *l = &g_app.lm[i];
             float x = L.x[i], zz = L.z[i], dx = x - f->px, dz = zz - f->pz, d2 = dx * dx + dz * dz, s;
             if (L.kind[i] != pass || i == g_app.target) continue;
+            if (l->tier >= 3) continue;   /* tier 3 landmarks are 2D-map pins only */
             if (pass == 2) {   /* homes elsewhere in the world (other zones) are not this zone's business */
                 if (d2 > MM_HOME_RANGE * MM_HOME_RANGE) continue;
                 home_lm = 1;
@@ -370,6 +371,8 @@ void minimap_draw(const MinimapPose *p, int mode) {
         TVertex v[MM_SEG * 3];
         float u0, v0, ru[MM_SEG + 1], rv[MM_SEG + 1], rx[MM_SEG + 1], ry[MM_SEG + 1];
         float k = 1.0f / (f.ppm * 2.0f * S.tex.half_m);   /* screen px -> uv */
+        float nk = daylight_state()->night;   /* a touch darker and cooler at night, still legible */
+        uint32_t tint = RGBA((int)(255 - 46 * nk), (int)(255 - 40 * nk), (int)(255 - 18 * nk), 244);
         mm_uv(&S.tex, p->x, p->z, &u0, &v0);
         for (i = 0; i <= MM_SEG; i++) {   /* = mm_from_screen + mm_uv with the rotation precomputed */
             float ox = g_us[i] * R, oy = -g_uc[i] * R;
@@ -382,7 +385,7 @@ void minimap_draw(const MinimapPose *p, int mode) {
             t[0].u = u0; t[0].v = v0; t[0].x = cx; t[0].y = cy;
             t[1].u = ru[i]; t[1].v = rv[i]; t[1].x = rx[i]; t[1].y = ry[i];
             t[2].u = ru[i + 1]; t[2].v = rv[i + 1]; t[2].x = rx[i + 1]; t[2].y = ry[i + 1];
-            t[0].abgr = t[1].abgr = t[2].abgr = RGBA(255, 255, 255, 244);
+            t[0].abgr = t[1].abgr = t[2].abgr = tint;
             t[0].z = t[1].z = t[2].z = 0;
         }
         r_draw_target_tris(v, MM_SEG * 3);

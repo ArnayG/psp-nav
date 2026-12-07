@@ -25,7 +25,7 @@ materials:
   tile_m: 2.4
   per_quad: false
   tint: true
-  mean_rgb: [0.875, 0.781, 0.63]
+  mean_rgb: [0.88, 0.775, 0.614]
   note: dressed sandstone blocks (campus)
 - id: 17
   name: clay_tile_roof
@@ -35,7 +35,7 @@ materials:
   tile_m: 1.6
   per_quad: false
   tint: true
-  mean_rgb: [0.763, 0.656, 0.565]
+  mean_rgb: [0.75, 0.628, 0.536]
   note: barrel (mission) clay tile roof; u along the eave, v up the slope
 - id: 5
   name: stucco
@@ -45,7 +45,7 @@ materials:
   tile_m: 1.5
   per_quad: false
   tint: true
-  mean_rgb: [0.92, 0.91, 0.883]
+  mean_rgb: [0.899, 0.891, 0.864]
   note: sand-finish stucco
 - id: 19
   name: window_casement
@@ -55,7 +55,7 @@ materials:
   tile_m: 1.0
   per_quad: true
   tint: false
-  mean_rgb: [0.569, 0.578, 0.572]
+  mean_rgb: [0.657, 0.698, 0.723]
   note: campus window, 2x3 lites, cream frame; uv 0..1 over the window quad
 - id: 11
   name: concrete
@@ -65,7 +65,7 @@ materials:
   tile_m: 1.5
   per_quad: false
   tint: false
-  mean_rgb: [0.817, 0.81, 0.785]
+  mean_rgb: [0.806, 0.798, 0.773]
   note: driveways, walks, curbs; control joint on the tile edge
 - id: 12
   name: asphalt
@@ -75,7 +75,7 @@ materials:
   tile_m: 2.0
   per_quad: false
   tint: false
-  mean_rgb: [0.385, 0.393, 0.408]
+  mean_rgb: [0.381, 0.38, 0.387]
   note: road surface with aggregate
 - id: 13
   name: grass
@@ -85,7 +85,7 @@ materials:
   tile_m: 2.0
   per_quad: false
   tint: false
-  mean_rgb: [0.408, 0.587, 0.247]
+  mean_rgb: [0.523, 0.661, 0.292]
   note: lawn
 - id: 15
   name: pavers
@@ -95,7 +95,7 @@ materials:
   tile_m: 1.0
   per_quad: false
   tint: false
-  mean_rgb: [0.688, 0.594, 0.497]
+  mean_rgb: [0.708, 0.614, 0.512]
   note: basketweave paver walks / patios
 - id: 16
   name: bark
@@ -105,7 +105,7 @@ materials:
   tile_m: 1.0
   per_quad: false
   tint: false
-  mean_rgb: [0.424, 0.36, 0.297]
+  mean_rgb: [0.442, 0.369, 0.298]
   note: tree trunks; u around the trunk
 - id: 14
   name: mulch
@@ -115,7 +115,7 @@ materials:
   tile_m: 1.0
   per_quad: false
   tint: false
-  mean_rgb: [0.336, 0.222, 0.151]
+  mean_rgb: [0.334, 0.221, 0.15]
   note: landscape beds
 - id: 20
   name: glass_curtain
@@ -135,7 +135,7 @@ materials:
   tile_m: 2.0
   per_quad: false
   tint: true
-  mean_rgb: [0.611, 0.63, 0.659]
+  mean_rgb: [0.618, 0.637, 0.666]
   note: staggered rectangular slate courses
 - id: 22
   name: metal_roof

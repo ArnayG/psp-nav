@@ -34,19 +34,15 @@ static uint32_t btn_from_name(const char *s) {
 static int g_zone = -1;   /* zone shown in campus mode */
 static int g_map_destination = -1;
 static double g_arrival_lat, g_arrival_lon;
+static TravelOrigin g_picker_origin;
 
 /* Arrive in zone zi without live GPS: free roam at its home (facing the house) or default_spawn. */
 static void arrive_zone(int zi) {
     double la, lo;
-    const ZoneInfo *z = &g_app.zones[zi];
     float sp[3];
+    int face_house = app_zone_arrival(zi, sp, &la, &lo);
     app_sim_select_zone(zi, 1);           /* the sim walks the route of the zone you're in */
-    app_zone_home(zi, &la, &lo);
-    if (z->has_home) {
-        geo_zone_fwd(&z->geo, la, lo, &sp[0], &sp[1]);
-        sp[2] = z->spawn[2];
-        world_enter_ex(zi, sp, WORLD_FREE | WORLD_FACE);
-    } else world_enter_ex(zi, z->spawn, WORLD_FREE);
+    world_enter_ex(zi, sp, WORLD_FREE | (face_house ? WORLD_FACE : 0));
     g_zone = zi;
     g_map_destination = -1;
     g_app.mode = MODE_CAMPUS;
@@ -87,33 +83,24 @@ static void arrive(int index) {
     g_app.fade_until = g_app.now + 0.8;
 }
 
-static int map_origin(double lat, double lon) {
-    int i, count, nearest = -1;
-    double best = 1000;
-    const Destination *places = travel_destinations(&count);
-    /* A map-only arrival still supplies the airport for the next departure. */
-    if (g_map_destination >= 0 && geo_distance_m(lat, lon, g_arrival_lat, g_arrival_lon) < best)
-        return g_map_destination;
-    i = app_zone_at(lat, lon);
-    if (i < 0) i = app_zone_in_region(app_region_at(lat, lon));
-    if (i >= 0) return travel_destination_for_zone(i);
-    for (i = 0; i < count; i++) {
-        double d;
-        if (!places[i].marker_color) continue;
-        d = geo_distance_m(lat, lon, places[i].lat, places[i].lon);
-        if (d < best) { best = d; nearest = i; }
-    }
-    return nearest;
+static TravelOrigin departure(void) {
+    double lat, lon;
+    map_view_center(&lat, &lon);
+    return travel_origin(g_app.mode == MODE_CAMPUS ? g_zone : -1, lat, lon,
+                         g_map_destination, g_arrival_lat, g_arrival_lon);
 }
 
-static void start_travel(int index) {
-    double lat, lon;
-    int from;
+static void open_travel(void) {
+    g_picker_origin = departure();
+    travel_pick_open(&g_picker_origin);
+}
+
+static void start_travel(int index, const TravelOrigin *source) {
+    TravelOrigin origin;
     if (!travel_destination(index)) return;
-    map_view_center(&lat, &lon);
-    from = g_app.mode == MODE_CAMPUS ? travel_destination_for_zone(g_zone) : map_origin(lat, lon);
+    origin = source ? *source : departure();
     if (g_app.mode == MODE_CAMPUS) world_leave();
-    if (travel_begin(from, lat, lon, index) == 0) g_app.mode = MODE_TRAVEL;
+    if (travel_begin(origin.index, origin.lat, origin.lon, index) == 0) g_app.mode = MODE_TRAVEL;
     else { travel_end(); arrive(index); }
 }
 
@@ -261,7 +248,7 @@ int main(int argc, char **argv) {
     travel_index = travel_destination_by_id(travel_arg);
     if (travel_arg && travel_index < 0) app_toast("--travel: unknown destination id");
     if (travel_index >= 0) {
-        start_travel(travel_index);
+        start_travel(travel_index, NULL);
     } else if (zone_arg && app_zone_by_id(zone_arg) >= 0) {
         int zi = app_zone_by_id(zone_arg);
         if (have_spawn || (g_app.fix.valid && app_zone_at(g_app.fix.lat, g_app.fix.lon) == zi)) {
@@ -307,12 +294,12 @@ int main(int argc, char **argv) {
         if (travel_pick_active()) {           /* the picker takes the input; the mode below keeps animating */
             int pick = travel_pick_update(&in);
             memset(&in, 0, sizeof(in));
-            if (pick >= 0) start_travel(pick);
+            if (pick >= 0) start_travel(pick, &g_picker_origin);
         }
         if (g_app.mode == MODE_MAP) {
             r = map_update(&in, g_app.dt);
             if (r == MAP_QUIT) g_app.quit = 1;
-            else if (r == MAP_TRAVEL) travel_pick_open();
+            else if (r == MAP_TRAVEL) open_travel();
             else if (r == MAP_TP && map_tp_zone() >= 0) {
                 g_app.mode = MODE_CAMPUS;
                 g_zone = map_tp_zone();
@@ -327,7 +314,7 @@ int main(int argc, char **argv) {
         } else if (g_app.mode == MODE_CAMPUS) {
             r = world_update(&in, g_app.dt, travel_pick_active());
             if (r == WORLD_QUIT) g_app.quit = 1;
-            else if (r == WORLD_TRAVEL) travel_pick_open();
+            else if (r == WORLD_TRAVEL) open_travel();
             else if (r == WORLD_TO_MAP) {
                 world_leave();
                 g_app.mode = MODE_MAP;

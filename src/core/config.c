@@ -24,6 +24,7 @@ void config_defaults(Config *c) {
     c->far_dist = 0;
     c->adaptive = 1;
     c->textures = 1;
+    c->ambient = 1;
     strcpy(c->texture_set, "default");
     c->time_of_day = CONFIG_TOD_AUTO;
     c->volume = 100;
@@ -92,11 +93,14 @@ int config_load(Config *c, const char *path) {
                 else if (!strcmp(v, "northup")) c->minimap = 2;
                 else if (!strcmp(v, "off")) c->minimap = 0;
             }
+            else if (!strcmp(k, "landmark_popups"))
+                c->lm_popups = !strcmp(v, "off") ? 2 : !strcmp(v, "major") ? 1 : 0;
         } else if (!strcmp(sect, "gfx")) {
             if (!strcmp(k, "time_of_day")) c->time_of_day = config_tod_parse(v);
             else if (!strcmp(k, "near_dist")) { if (in_range(v, 0, 10000)) c->near_dist = (float)atof(v); }
             else if (!strcmp(k, "far_dist")) { if (in_range(v, 0, 100000)) c->far_dist = (float)atof(v); }
             else if (!strcmp(k, "adaptive")) c->adaptive = atof(v) != 0;
+            else if (!strcmp(k, "ambient")) c->ambient = strcmp(v, "off") != 0 && strcmp(v, "0") != 0;
             else if (!strcmp(k, "textures")) {
                 if (!strcmp(v, "on")) c->textures = 1;
                 else if (!strcmp(v, "off")) c->textures = 0;

@@ -93,6 +93,36 @@ static void test_destinations(const char *root, int with_overlay) {
     CHECK(dest && dest->zone == app_zone_by_id("u_zone") && dest->zone >= 0 &&
           dest->region == app_region_by_id("testregion") && travel_destination_by_id("u_zone") == index,
           "linked zone and its region, with zone-id alias");
+    {
+        float spawn[3];
+        double lat, lon, x, y;
+        int region = app_region_by_id("testregion");
+        int lite = app_zone_by_id("u_zone");
+        int marker = travel_destination_by_id("marker");
+        TravelOrigin origin;
+        const double *bounds = g_app.regions[region].tile_bounds;
+        geo_to_tile(10, -10, 16, &x, &y);
+        CHECK(NEAR(bounds[0] * 65536, x, 1e-8) && NEAR(bounds[1] * 65536, y, 1e-8),
+              "metadata stores normalized northwest Mercator corner");
+        geo_to_tile(-10, 10, 16, &x, &y);
+        CHECK(NEAR(bounds[2] * 65536, x, 1e-8) && NEAR(bounds[3] * 65536, y, 1e-8),
+              "metadata stores normalized southeast Mercator corner");
+        CHECK(g_app.nregions == 2 + with_overlay && !g_app.regions[region].priv &&
+              g_app.zones[lite].region == g_app.uni[2].region,
+              "public region wins independently of lookup caller");
+        CHECK(!app_zone_arrival(lite, spawn, &lat, &lon) &&
+              spawn[0] == 8.5f && spawn[1] == -3 && spawn[2] == 47,
+              "lite campus arrives at the generated walkable spawn with authored yaw");
+        g_app.fix.valid = 1;
+        g_app.fix.lat = 0;
+        g_app.fix.lon = 0;
+        origin = travel_origin(-1, 40, 178.001, marker, 40, 178);
+        CHECK(origin.index == marker && origin.lat == 40 && origin.lon == 178,
+              "depart from the map-only arrival despite a fixed GPS elsewhere");
+        origin = travel_origin(lite, 0, 0, -1, 0, 0);
+        CHECK(origin.index == index && origin.lat > 1 && origin.lon > 2,
+              "depart from the active remote campus despite a fixed GPS elsewhere");
+    }
     dest = travel_destination(travel_destination_by_id("campus"));
     CHECK(dest && !strcmp(dest->name, "campus"), "a public id keeps its public zone (the overlay can't shadow it)");
     {
@@ -129,6 +159,32 @@ static void test_regions(void) {
     CHECK(region_nearest(b, 4, 30.3, -81.6) == 3, "nearest to Jacksonville is Orlando");
     CHECK(region_nearest(b, 4, 39.75, -104.99) == 2, "inside = nearest");
     CHECK(region_pick(b, 0, 0, 0) == -1 && region_nearest(b, 0, 0, 0) == -1, "no regions");
+}
+
+static void test_polar_transition(void) {
+    FlightPolarCut cut = flight_polar_cut(60, 0, 60, 180);
+    float s, fade, last = 0, last_fade = 0;
+    double lat, lon, last_lon = 0;
+    int i, jumps = 0;
+    CHECK(cut.before > 0.4f && cut.before < 0.5f && cut.after > 0.5f && cut.after < 0.6f,
+          "northern crossing is bracketed before and after the pole");
+    for (i = 0; i <= 600; i++) {
+        s = flight_polar_sample(cut, i / 600.0f, &fade);
+        gc_interp(60, 0, 60, 180, s, &lat, &lon);
+        if (i && fabs(lon_near(lon, last_lon) - last_lon) > 90) {
+            CHECK(fade == 1 && last_fade == 1, "longitude discontinuity is fully hidden");
+            jumps++;
+        }
+        CHECK(s >= last && lat <= 86.0001, "visible route samples stay below the polar cap");
+        last = s;
+        last_fade = fade;
+        last_lon = lon;
+    }
+    CHECK(jumps == 1 && s == 1 && fade == 0, "one transition and original endpoints preserved");
+    cut = flight_polar_cut(-64, 10, -62, -169.5);
+    CHECK(cut.before < cut.after, "near-pole southern crossing also fades");
+    cut = flight_polar_cut(45, 179, 46, -179);
+    CHECK(flight_polar_sample(cut, 0.5f, &fade) == 0.5f && fade == 0, "ordinary date-line crossing is continuous");
 }
 
 static void test_flight(void) {
@@ -267,6 +323,7 @@ void test_travel_all(const char *test_data, const char *real_data) {
     test_destinations(test_data, 1);
     test_regions();
     test_flight();
+    test_polar_transition();
     if (real_data) {
         snprintf(p, sizeof(p), "%s/sim/stanford.gpx", real_data);
         test_sim_route(p);

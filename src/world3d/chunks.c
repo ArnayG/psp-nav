@@ -362,6 +362,24 @@ static int triangle_cell(const Vertex *v, float ox, float oz, float cell) {
     return gz * WC_GRID + gx;
 }
 
+/* Lit window panes (kind 9) are pairs of triangles: both halves go to the cell of the pane's centre, so
+ * a pane never straddles two cells and window_share always trims whole panes. */
+static int sub_cell(const PSub *sub, uint32_t i, const Vertex *v, float ox, float oz, float cell) {
+    if (sub->kind == SUB_WINDOW && !sub->material) {
+        uint32_t p = i - i % 6, k;
+        if (p + 6 <= sub->n) {
+            const Vertex *q = (const Vertex *)sub->v + p;
+            Vertex c = {0, 0, 0, 0};
+            for (k = 0; k < 6; k++) { c.x += q[k].x * (1.0f / 6); c.z += q[k].z * (1.0f / 6); }
+            {
+                Vertex t[3] = {c, c, c};
+                return triangle_cell(t, ox, oz, cell);
+            }
+        }
+    }
+    return triangle_cell(v, ox, oz, cell);
+}
+
 static void grow_bounds(WCell *ce, const Vertex *v, float bmin[3], float bmax[3]) {
     const float a[3] = {v[0].x, v[0].y, v[0].z};
     const float b[3] = {v[1].x, v[1].y, v[1].z};
@@ -379,16 +397,25 @@ static void grow_bounds(WCell *ce, const Vertex *v, float bmin[3], float bmax[3]
     }
 }
 
+/* Plain classes 0-2 [near, always, far], 3 lit windows, 4-6 emissive [near, always, far], 7+ materials. */
+#define CLS_PLAIN 7
 static int bucket(const PSub *sub) {
-    return sub->material ? 5 + sub->material
-                         : lod_class(sub->lod) + (sub->kind == SUB_EMISSIVE ? 3 : 0);
+    return sub->material ? CLS_PLAIN - 1 + sub->material
+         : sub->kind == SUB_WINDOW ? 3
+         : lod_class(sub->lod) + (sub->kind == SUB_EMISSIVE ? 4 : 0);
 }
 
-/* Cells have [near, always, far] ranges for ordinary and emissive triangles.
+/* Cells have [near, always, far] ranges for ordinary triangles, then lit windows (near only), then
+ * [near, always, far] for emissive triangles.
  * Textured vertices and their sparse run table follow the plain vertex buffer. */
 static int build_vbuf(ChunkCache *c, WChunk *w, const PSubs *ps, int keep_near, int frame) {
-    static uint32_t cursor[WC_CELLS][6 + PN_MATERIALS];  /* streamer runs on the main thread */
+    static uint32_t cursor[WC_CELLS][CLS_PLAIN + PN_MATERIALS];  /* streamer runs on the main thread */
     WCell cells[WC_CELLS];
+    uint16_t next_run[WC_CELLS];
+#ifdef __PSP__
+    int material_cells[PN_MATERIALS] = {0};
+    uint32_t call_offset = 0, ncalls = 0, call_index = 0;
+#endif
     uint32_t plain = 0, textured = 0, near_file = 0, nruns = 0, bytes;
     float bmin[3] = {1e30f, 1e30f, 1e30f}, bmax[3] = {-1e30f, -1e30f, -1e30f};
     float cs = (float)c->chunk_size, cell = cs / WC_GRID, ox = w->cx * cs, oz = w->cz * cs;
@@ -417,24 +444,42 @@ static int build_vbuf(ChunkCache *c, WChunk *w, const PSubs *ps, int keep_near, 
             TVertex tv[3];
             Vertex xyz[3];
             const Vertex *v = sub_triangle(sub, i, tv, xyz);
-            int ci = triangle_cell(v, ox, oz, cell);
+            int ci = sub_cell(sub, i, v, ox, oz, cell);
             cursor[ci][cls] += 3;
             grow_bounds(&cells[ci], v, bmin, bmax);
             if (mat && tex_fmt == MESH_T16 && !mesh_uv_fits(tv)) tex_fmt = MESH_TWIDE;
         }
     }
     for (k = 0; k < WC_CELLS; k++) {
-        for (m = 0; m < 6; m++) plain += cursor[k][m];
-        for (m = 6; m < 6 + max_material; m++) {
+        for (m = 0; m < CLS_PLAIN; m++) plain += cursor[k][m];
+        for (m = CLS_PLAIN; m < CLS_PLAIN + max_material; m++) {
             textured += cursor[k][m];
-            nruns += cursor[k][m] != 0;
+            if (cursor[k][m]) {
+                nruns++;
+#ifdef __PSP__
+                material_cells[m - CLS_PLAIN]++;
+#endif
+            }
         }
     }
     tvs = mesh_tvsize(tex_fmt);
     bytes = plain * vs + textured * tvs + nruns * sizeof(WTexRun);
     if (bytes) {
         if (make_room(c, bytes, frame, w) != 0) return -1;
-        buf = plat_alloc_aligned(bytes);
+#ifdef __PSP__
+        for (m = 0; m < max_material; m++)
+            ncalls += material_cells[m] * (material_cells[m] + 1) / 2;
+        if (ncalls) {
+            uint32_t aligned = (bytes + 15) & ~15u;
+            uint32_t with_calls = aligned + ncalls * R_MATERIAL_CALL_BYTES;
+            /* Keep the geometry resident even when there is no space for optional lists. */
+            if (with_calls <= c->budget - c->bytes) {
+                buf = plat_alloc_aligned(with_calls);
+                if (buf) { call_offset = aligned; bytes = with_calls; }
+            }
+        }
+#endif
+        if (!buf) buf = plat_alloc_aligned(bytes);
         if (!buf) return -1;
     }
     if (w->vbuf) {
@@ -447,6 +492,9 @@ static int build_vbuf(ChunkCache *c, WChunk *w, const PSubs *ps, int keep_near, 
     w->tex_fmt = tex_fmt;
     w->tex_offset = plain * vs;
     w->runs = nruns ? (WTexRun *)(buf + w->tex_offset + textured * tvs) : NULL;
+#ifdef __PSP__
+    w->tex_calls = call_offset ? buf + call_offset : NULL;
+#endif
     w->vbytes = bytes;
     w->has_near = keep_near;
     w->file_near_verts = near_file;
@@ -462,25 +510,51 @@ static int build_vbuf(ChunkCache *c, WChunk *w, const PSubs *ps, int keep_near, 
         ce->n_near = cursor[k][0];
         ce->n_always = cursor[k][1];
         ce->n_far = cursor[k][2];
-        ce->light_near = cursor[k][3];
-        ce->light_always = cursor[k][4];
-        ce->light_far = cursor[k][5];
-        for (m = 0; m < 6; m++) {
+        ce->light_win = cursor[k][3];
+        ce->light_near = cursor[k][4];
+        ce->light_always = cursor[k][5];
+        ce->light_far = cursor[k][6];
+        for (m = 0; m < CLS_PLAIN; m++) {
             uint32_t count = cursor[k][m];
             cursor[k][m] = plain;
             plain += count;
         }
-        ce->tex_first = nruns;
-        for (m = 6; m < 6 + max_material; m++) {
+        ce->tex_first = next_run[k] = nruns;
+        for (m = CLS_PLAIN; m < CLS_PLAIN + max_material; m++) ce->tex_count += cursor[k][m] != 0;
+        nruns += ce->tex_count;
+    }
+    /* Keep cell lookup and triangle order within each run. Adjacent visible
+     * runs for the same material can now share a draw from the vertex buffer. */
+    for (m = CLS_PLAIN; m < CLS_PLAIN + max_material; m++) {
+#ifdef __PSP__
+        WTexRun *group[WC_CELLS];
+        int ngroup = 0;
+#endif
+        for (k = 0; k < WC_CELLS; k++) {
             uint32_t n = cursor[k][m];
-            if (n) {
-                WTexRun run = {textured, n, m - 5};
-                w->runs[nruns++] = run;
-                cursor[k][m] = textured;
-                textured += n;
+            WTexRun *run;
+            if (!n) continue;
+            run = &w->runs[next_run[k]++];
+            *run = (WTexRun){.first = textured, .count = n, .material = m - CLS_PLAIN + 1};
+            cursor[k][m] = textured;
+            textured += n;
+#ifdef __PSP__
+            group[ngroup++] = run;
+#endif
+        }
+#ifdef __PSP__
+        if (w->tex_calls) for (k = 0; k < ngroup; k++) {
+            const WTexRun *run = group[k];
+            const char *src = buf + w->tex_offset + (size_t)run->first * tvs;
+            int end;
+            group[k]->call_first = call_index;
+            for (end = k; end < ngroup; end++, call_index++) {
+                uint32_t n = group[end]->first + group[end]->count - run->first;
+                if (n <= R_DRAW_MAX_VERTICES)
+                    r_build_material_call(buf + call_offset + call_index * R_MATERIAL_CALL_BYTES, src, n, tex_fmt);
             }
         }
-        ce->tex_count = nruns - ce->tex_first;
+#endif
     }
     memcpy(w->cell, cells, sizeof(cells));
 
@@ -493,7 +567,7 @@ static int build_vbuf(ChunkCache *c, WChunk *w, const PSubs *ps, int keep_near, 
             TVertex tv[3];
             Vertex xyz[3];
             const Vertex *v = sub_triangle(sub, i, tv, xyz);
-            int ci = triangle_cell(v, ox, oz, cell);
+            int ci = sub_cell(sub, i, v, ox, oz, cell);
             uint32_t at = cursor[ci][cls];
             Vertex g[3];   /* graded copy (docs/ART.md 2.2): once per load, never per frame */
             int j;
@@ -507,6 +581,9 @@ static int build_vbuf(ChunkCache *c, WChunk *w, const PSubs *ps, int keep_near, 
             cursor[ci][cls] = at + 3;
         }
     }
+#ifdef __PSP__
+    if (w->tex_calls) plat_cache_flush(w->tex_calls, ncalls * R_MATERIAL_CALL_BYTES);
+#endif
     plat_cache_flush(buf, w->tex_offset + (size_t)textured * tvs);
     return 0;
 }
@@ -528,11 +605,11 @@ static void strip_near(ChunkCache *c, WChunk *w) {
         uint32_t n = ce->n_always + ce->n_far;
         if (n) memcpy(buf + (size_t)o * vs, (char *)w->vbuf + (size_t)(ce->start + ce->n_near) * vs, (size_t)n * vs);
         if (ce->light_always + ce->light_far) {
-            const char *src = (char *)w->vbuf + (size_t)(ce->start + ce->n_near + n + ce->light_near) * vs;
+            const char *src = (char *)w->vbuf + (size_t)(ce->start + ce->n_near + n + ce->light_win + ce->light_near) * vs;
             memcpy(buf + (size_t)(o + n) * vs, src, (size_t)(ce->light_always + ce->light_far) * vs);
         }
         ce->start = o;
-        ce->n_near = ce->light_near = 0;
+        ce->n_near = ce->light_win = ce->light_near = 0;
         ce->tex_first = ce->tex_count = 0;
         o += n + ce->light_always + ce->light_far;
     }
@@ -544,6 +621,9 @@ static void strip_near(ChunkCache *c, WChunk *w) {
     w->vbytes = total * vs;
     w->tex_offset = w->vbytes;
     w->runs = NULL;
+#ifdef __PSP__
+    w->tex_calls = NULL;
+#endif
     c->bytes += w->vbytes;
     w->size += w->vbytes;
     w->has_near = 0;

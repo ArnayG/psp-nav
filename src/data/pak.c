@@ -216,7 +216,8 @@ int chunk_validate(const void *blob, uint32_t size, const char **err) {
         }
         uv = s.prim == PNCK_TEX_TRI ? 4 : 0;          /* int16 u, v (always finite) before the Vertex */
         if (uv && (s.lod == 0 || s.lod > PN_MATERIALS)) { *err = "bad material ID"; return -1; }
-        if (s.kind == SUB_EMISSIVE && (s.prim != PNCK_TRI || s.lod > LOD_FAR)) {
+        if ((s.kind == SUB_EMISSIVE && (s.prim != PNCK_TRI || s.lod > LOD_FAR)) ||
+            (s.kind == SUB_WINDOW && (s.prim != PNCK_TRI || s.lod != LOD_NEAR))) {
             *err = "bad emissive submesh"; return -1;
         }
         stride = chunk_vertex_size(s.prim);

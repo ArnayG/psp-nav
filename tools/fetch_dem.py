@@ -20,11 +20,14 @@ import json
 import math
 import os
 import sys
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import numpy as np
 import requests
 import tifffile
-import yaml
+
+from downloads import DownloadError, atomic_path, cache_lock, download_file
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CACHE = os.path.join(HERE, "cache")
@@ -71,14 +74,15 @@ def fetch_tile(name, force=False, *, tile_dir=None):
         return path
     url = TILE_URL.format(t=name)
     print(f"downloading 3DEP tile {name} (~300-470 MB) ...")
-    tmp = path + ".part"
-    with requests.get(url, headers=UA, stream=True, timeout=(20, 900)) as r:
-        r.raise_for_status()
-        with open(tmp, "wb") as f:
-            for chunk in r.iter_content(1 << 22):
-                f.write(chunk)
-    os.replace(tmp, path)
+    download_file(url, path, headers=UA, timeout=(20, 120), validate=validate_geotiff, force=force)
     return path
+
+
+def validate_geotiff(path):
+    with tifffile.TiffFile(path) as tif:
+        page = tif.pages[0]
+        if "ModelPixelScaleTag" not in page.tags or "ModelTiepointTag" not in page.tags:
+            raise ValueError("response did not contain GeoTIFF coordinates")
 
 
 def _read_tile(path):
@@ -96,6 +100,46 @@ def _read_tile(path):
 
 
 def fetch_from_tiles(zone_id, bbox, force=False, *, paths=None, tile_dir=None):
+    """Use staged 3DEP tiles first, with Copernicus as the download fallback."""
+    try:
+        return _crop_tiles(zone_id, bbox, paths=paths, tile_dir=tile_dir)
+    except (DownloadError, requests.RequestException, ValueError, KeyError) as exc:
+        output = dem_paths(zone_id) if paths is None else paths
+        cache = Path(tile_dir or TILE_DIR).parent / "dem"
+        return _fetch_copernicus(zone_id, bbox, output, cache, exc)
+
+
+def _fetch_copernicus(zone_id, bbox, paths, cache, failure):
+    from university_dem import load_copernicus
+
+    print(f"3DEP unavailable ({type(failure).__name__}), trying Copernicus")
+    dem = load_copernicus(zone_id, bbox, cache, [cache])
+    if dem.download_failed:
+        raise DownloadError("3DEP and Copernicus could not provide elevation for the requested area") from failure
+    w, s, e, n = bbox
+    width = max(2, math.ceil((e - w) * 3600))
+    height = max(2, math.ceil((n - s) * 3600))
+    lon = w + (np.arange(width) + 0.5) * (e - w) / width
+    lat = n - (np.arange(height) + 0.5) * (n - s) / height
+    array = dem.sample(lat[:, None], lon[None, :]).astype(np.float32)
+    tif, meta = paths
+    _save_dem(tif, meta, array, {"bbox": list(bbox), "width": width, "height": height,
+                                 "res_m": 30, "source": dem.source})
+    print(f"  -> {Path(tif).name} using {dem.source}")
+    return tif, meta
+
+
+def _save_dem(tif, meta, array, metadata):
+    with cache_lock(meta):
+        with atomic_path(tif) as pending:
+            tifffile.imwrite(pending, array)
+            # If interrupted between renames, the missing marker triggers a fresh build.
+            Path(meta).unlink(missing_ok=True)
+        with atomic_path(meta) as pending:
+            pending.write_text(json.dumps(metadata, indent=1))
+
+
+def _crop_tiles(zone_id, bbox, *, paths, tile_dir):
     """Crop (and mosaic, if the bbox straddles a degree line) whole 3DEP 1/3" tiles to bbox."""
     tif, meta = dem_paths(zone_id) if paths is None else paths
     lon0, lat0, lon1, lat1 = bbox
@@ -124,15 +168,13 @@ def fetch_from_tiles(zone_id, bbox, force=False, *, paths=None, tile_dir=None):
         fill = np.isnan(win)
         win[fill] = sub[fill]
     if np.isnan(out).all():
-        raise RuntimeError("3DEP tiles have no data over the zone bbox")
-    os.makedirs(os.path.dirname(tif) or ".", exist_ok=True)
-    tifffile.imwrite(tif, out)
+        raise DownloadError("3DEP tiles have no data over the zone bbox")
     w_, s_ = ref_left + c0 * sx, ref_top - r1 * sy
     e_, n_ = ref_left + c1 * sx, ref_top - r0 * sy
-    with open(meta, "w") as f:
-        json.dump({"bbox": [w_, s_, e_, n_], "width": int(out.shape[1]), "height": int(out.shape[0]),
-                   "res_m": round(sy * 110574, 2), "tiles": names,
-                   "source": "USGS 3DEP 1/3 arc-second DEM (staged 1x1 degree tiles, cropped locally)"}, f, indent=1)
+    _save_dem(tif, meta, out, {"bbox": [w_, s_, e_, n_], "width": int(out.shape[1]),
+                               "height": int(out.shape[0]), "res_m": round(sy * 110574, 2),
+                               "tiles": names,
+                               "source": "USGS 3DEP 1/3 arc-second DEM (staged 1x1 degree tiles, cropped locally)"})
     print(f"  -> {tif} {out.shape[1]}x{out.shape[0]} px from {names}, elev {np.nanmin(out):.1f}..{np.nanmax(out):.1f} m")
     return tif, meta
 
@@ -148,18 +190,22 @@ def fetch(zone_id, res_m=2.0, force=False):
         return fetch_from_tiles(zone_id, (lon0 - pad, lat0 - pad, lon1 + pad, lat1 + pad), force)
     lon0, lat0, lon1, lat1 = z["bbox"]
     lon0 -= PAD_DEG; lat0 -= PAD_DEG; lon1 += PAD_DEG; lat1 += PAD_DEG
-    os.makedirs(CACHE, exist_ok=True)
-    arr = fetch_export((lon0, lat0, lon1, lat1), res_m)
+    bbox = (lon0, lat0, lon1, lat1)
+    from osm_common import _bbox_tag
+
+    export = Path(CACHE) / "dem" / f"export_{zone_id}_{_bbox_tag((*bbox, res_m))}.tif"
+    try:
+        arr = fetch_export(bbox, res_m, output=export, force=force)
+    except (DownloadError, requests.RequestException, ValueError) as exc:
+        return _fetch_copernicus(zone_id, bbox, (tif, meta), export.parent, exc)
     h, w = arr.shape
-    tifffile.imwrite(tif, arr)
-    with open(meta, "w") as f:
-        json.dump({"bbox": [lon0, lat0, lon1, lat1], "width": w, "height": h, "res_m": res_m,
-                   "source": "USGS 3DEP Bare Earth DEM (exportImage)", "url": URL}, f, indent=1)
+    _save_dem(tif, meta, arr, {"bbox": list(bbox), "width": w, "height": h, "res_m": res_m,
+                               "source": "USGS 3DEP Bare Earth DEM (exportImage)", "url": URL})
     print(f"  -> {tif}  elev {np.nanmin(arr):.1f}..{np.nanmax(arr):.1f} m")
     return tif, meta
 
 
-def fetch_export(bbox, res_m, timeout=300):
+def fetch_export(bbox, res_m, timeout=(10, 45), *, output=None, force=False):
     """Fetch a WGS84 3DEP raster, with pixel centres inside the requested bounds."""
     lon0, lat0, lon1, lat1 = bbox
     latc = 0.5 * (lat0 + lat1)
@@ -172,15 +218,28 @@ def fetch_export(bbox, res_m, timeout=300):
         "f": "image",
     }
     print(f"fetching 3DEP DEM {w}x{h} px (~{res_m} m) ...")
-    r = requests.get(URL, params=params, headers=UA, timeout=timeout)
-    r.raise_for_status()
-    if not r.content.startswith((b"II", b"MM")):
-        raise RuntimeError("3DEP did not return a TIFF: " + r.content[:300].decode("utf-8", "replace"))
-    from io import BytesIO
-    arr = tifffile.imread(BytesIO(r.content)).astype(np.float32)
-    if arr.shape != (h, w):
-        raise RuntimeError(f"unexpected DEM shape {arr.shape}, wanted {(h, w)}")
-    return arr
+
+    def read(path):
+        array = tifffile.imread(path).astype(np.float32)
+        if array.shape != (h, w):
+            raise ValueError(f"unexpected DEM shape {array.shape}, wanted {(h, w)}")
+        DemGrid(array, bbox)
+        return array
+
+    def download(path):
+        array = None
+
+        def validate(pending):
+            nonlocal array
+            array = read(pending)
+
+        download_file(URL, path, params=params, headers=UA, timeout=timeout, validate=validate, force=force)
+        return array if array is not None else read(path)
+
+    if output is not None:
+        return download(output)
+    with TemporaryDirectory() as directory:
+        return download(Path(directory) / "export.tif")
 
 
 class DemGrid:
@@ -218,11 +277,12 @@ class Dem(DemGrid):
     def __init__(self, zone_id, *, paths=None):
         """The zone's cached DEM (fetched on demand), or explicit (tif, meta) paths."""
         tif, meta = dem_paths(zone_id) if paths is None else paths
-        if paths is None and not os.path.exists(tif):
+        if paths is None and not all(os.path.exists(path) for path in (tif, meta)):
             fetch(zone_id)
         with open(meta) as f:
-            bbox = json.load(f)["bbox"]
-        super().__init__(tifffile.imread(tif), bbox)
+            metadata = json.load(f)
+        self.source = metadata.get("source", "USGS 3DEP (public domain)")
+        super().__init__(tifffile.imread(tif), metadata["bbox"])
 
 
 def main():

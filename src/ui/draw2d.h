@@ -1,5 +1,6 @@
 /* Immediate-mode 2D drawing in screen pixels (480x272, y down), batched into r_draw_* calls.
- * Font: 8x8 bitmap (font8x8, public domain) plus a few custom glyphs, see GLYPH_*. */
+ * Font: 8x8 bitmap (font8x8, public domain) plus a few custom glyphs, see GLYPH_*. Text is UTF-8: accented
+ * Latin letters draw as their base letter and ligatures expand (core/utf8.c), so widths count glyph cells. */
 #ifndef PN_DRAW2D_H
 #define PN_DRAW2D_H
 #include <stdint.h>

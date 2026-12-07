@@ -21,6 +21,8 @@ void test_overlay_all(const char *testdata);
 void test_vehicle_all(void);
 void test_hoops_all(void);
 void test_minimap_all(void);
+void test_lm_popup_all(const char *real_data);
+void test_utf8_all(void);
 #define CHECK(c, ...) do { if (c) g_pass++; else { g_fail++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
 #define NEAR(a, b, eps) (fabs((double)(a) - (double)(b)) <= (eps))
 
@@ -225,6 +227,8 @@ int main(int argc, char **argv) {
     test_vehicle_all();
     test_hoops_all();
     test_minimap_all();
+    test_lm_popup_all(argc > 2 ? argv[2] : NULL);
+    test_utf8_all();
     g_pass += g_tpass; g_fail += g_tfail;
     printf("%d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;

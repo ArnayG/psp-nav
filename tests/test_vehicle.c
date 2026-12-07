@@ -1,6 +1,7 @@
 #include "../src/world3d/daylight.h"
 #include "../src/world3d/vehicle.h"
 #include "../src/world3d/drive.h"
+#include "../src/world3d/ring_query.h"
 #include "../src/audio/audio_out.h"
 #include "../src/platform/plat.h"
 #include <math.h>
@@ -142,6 +143,86 @@ static void test_collisions(const RuntimeModel *m) {
     }
 }
 
+static void test_overlap_recovery(const RuntimeModel *m) {
+    static const float xz[] = {-20, -10, 20, -10, 20, 0.1f, -20, 0.1f};
+    const PRing wall = {xz, 4, 1, 10, -20, -10, 20, 0.1f};
+    const PRing *rings[] = {&wall};
+    PEnv env = {NULL, NULL, rings, 1};
+    const VehicleInput reverse = {0, 1, 0, 0};
+    Vehicle v;
+    vehicle_init(&v, m, &start, &env);
+    drive(&v, &env, &gas, 30);
+    CHECK(v.pose.pos[2] == 0 && vehicle_speed(&v) == 0, "cannot drive deeper into initial overlap");
+    drive(&v, &env, &reverse, 160);
+    CHECK(v.pose.pos[2] > m->h.bmax[2] + 0.1f, "can reverse all the way out of an initial overlap");
+
+    vehicle_init(&v, m, &start, &flat);
+    v.pose.yaw_deg = 180;
+    v.vz = 4;
+    vehicle_step(&v, VEHICLE_DT, &gas, &env);
+    CHECK(v.pose.pos[2] > 0 && vehicle_speed(&v) > 3, "newly streamed ring allows outward movement");
+}
+
+static void test_coasting_projection(const RuntimeModel *m) {
+    VehicleProfile profile = *vprofile_default();
+    int i;
+    profile.grip_r = 0;   /* isolate projection from the rear tyre's lateral loss */
+    for (i = 0; i < 2; i++) {
+        Vehicle v;
+        VehicleInput in = {0, i ? 0.3f : 0, 1, 0};
+        float along = 20 - profile.brake_decel * in.brake * VEHICLE_DT;
+        along -= ((0.5f * 1.2f * profile.cd_area * along * along) / profile.mass + profile.crr * 9.81f) * VEHICLE_DT;
+        vehicle_init(&v, m, &start, &flat);
+        vehicle_set_profile(&v, &profile);
+        v.vx = -10;
+        v.vz = -20;
+        v.yaw_rate = 0.65f;
+        vehicle_step(&v, VEHICLE_DT, &in, &flat);
+        CHECK(v.pose.yaw_deg > 0.1f && fabsf(vehicle_speed(&v) - hypotf(along, 10)) < 0.001f,
+              "coasting turn preserves speed after drag and braking (%.5f, expected %.5f)",
+              vehicle_speed(&v), hypotf(along, 10));
+    }
+}
+
+static void test_ring_query_capacity(void) {
+    static RingQuery q;
+    static PRing rings[440], with_roof, same_corner;
+    static const float ahead_xz[] = {-0.1f, 44, 0.1f, 44, 0.1f, 44.1f, -0.1f, 44.1f};
+    const PRing ahead = {ahead_xz, 4, 1, 4, -0.1f, 44, 0.1f, 44.1f};
+    static float points[440][8], other_shape[8];
+    const PRing *chosen[RING_QUERY_MAX];
+    int i, n, nearby = 0, roof = 0, shared_corner = 0, focused = 0;
+    ring_query_begin(&q, 0, 0, 48);
+    ring_query_focus(&q, 0, 45, 0.3f, 1.2f);
+    for (i = 0; i < 440; i++) {
+        float x = (440 - i) * 0.1f;
+        const float box[] = {x, -0.02f, x + 0.03f, -0.02f, x + 0.03f, 0.02f, x, 0.02f};
+        memcpy(points[i], box, sizeof(box));
+        rings[i] = (PRing){points[i], 4, 0, 0, x, -0.02f, x + 0.03f, 0.02f};
+        ring_query_add(&q, &rings[i]);
+    }
+    with_roof = rings[439];
+    with_roof.has_top = 1;
+    with_roof.top = 3;
+    ring_query_add(&q, &with_roof);
+    same_corner = with_roof;
+    memcpy(other_shape, points[439], sizeof(other_shape));
+    other_shape[3] -= 0.03f;  /* another obstacle can share the first point and vertex count */
+    same_corner.xz = other_shape;
+    same_corner.z0 -= 0.03f;
+    ring_query_add(&q, &same_corner);
+    ring_query_add(&q, &ahead);
+    n = ring_query_result(&q, chosen);
+    for (i = 0; i < n; i++) {
+        nearby += chosen[i]->x0 <= 38.4f;
+        roof += chosen[i] == &with_roof;
+        shared_corner += chosen[i] == &same_corner;
+        focused += chosen[i] == &ahead;
+    }
+    CHECK(n == RING_QUERY_MAX && nearby == n && roof == 1 && shared_corner == 1 && focused == 1,
+          "dense gather keeps nearer rings, merges roof copies and preserves distinct shapes");
+}
+
 static float slope(void *u, float x, float z) {
     (void)u;
     return 0.15f * x - 0.16f * z + 0.06f * sinf(0.5f * z);
@@ -160,6 +241,23 @@ static void test_ground(const RuntimeModel *m) {
     int i, j;
     vehicle_init(&v, m, &start, &env);
     CHECK(v.pose.pitch_deg > 5 && v.pose.roll_deg < -5, "suspension aligns to slope");
+    {
+        float body[16], mesh[16];
+        const ModelWheel *w = &m->h.wheels[MODEL_FL];
+        const VehicleWheel *wheel = &v.wheels[MODEL_FL];
+        const float *p = wheel->centre, *n = wheel->normal;
+        float anchor_x, anchor_z, contact_y;
+        vehicle_body_matrix(&v, body);
+        vehicle_wheel_matrix(&v, MODEL_FL, mesh);
+        anchor_x = body[12] + body[0] * w->pos[0] + body[4] * w->pos[1] + body[8] * w->pos[2];
+        anchor_z = body[14] + body[2] * w->pos[0] + body[6] * w->pos[1] + body[10] * w->pos[2];
+        contact_y = slope(NULL, p[0] - w->radius * n[0], p[2] - w->radius * n[2]);
+        CHECK(fabsf(p[0] - anchor_x) < 1e-4f && fabsf(p[2] - anchor_z) < 1e-4f,
+              "hub stays aligned with the chassis anchor on a grade");
+        CHECK(fabsf(p[1] - w->radius * n[1] - contact_y) < 1e-4f &&
+              fabsf(mesh[4] - n[0]) < 1e-4f && fabsf(mesh[6] - n[2]) < 1e-4f && mesh[6] > 0.1f,
+              "tyre matrix follows the contact plane and the radius meets the ground");
+    }
     for (i = 0; i < 400; i++) {
         vehicle_step(&v, VEHICLE_DT, &turn, &env);
         for (j = 0; j < MODEL_WHEELS; j++) {
@@ -524,6 +622,36 @@ static void test_drive(void) {
     CHECK(drive_count() == 0 && drive_car(0) == NULL && drive_driving() == -1, "leaving the zone forgets the cars");
 }
 
+static void test_crash_shake_reset(void) {
+    static const float xz[] = {-30, -10.1f, 30, -10.1f, 30, -10, -30, -10};
+    const PRing wall = {xz, 4, 1, 10, -30, -10.1f, 30, -10};
+    const PRing *rings[] = {&wall};
+    const PEnv env = {NULL, NULL, rings, 1};
+    VehiclePlacement p[2] = {{0}};
+    Input in = {0};
+    DriveCam camera;
+    float feet[3];
+    int i;
+    strcpy(p[0].model, "mercedes_190d");
+    strcpy(p[0].variant, "default");
+    p[1] = p[0];
+    p[1].x = 10;
+    if (drive_begin(p, 2, data_path, &env) != 2 || drive_get_in(0)) {
+        CHECK(0, "set up both crash camera cars");
+        return;
+    }
+    in.held = BTN_CROSS;
+    for (i = 0; i < 400; i++) {
+        drive_update(&in, VEHICLE_DT, &env, 0);
+        if (drive_car(0)->impact > 2) break;
+    }
+    CHECK(drive_camera(0, &camera) && fabsf(camera.shake[1]) > 0.01f, "crash produces a camera jolt");
+    CHECK(drive_get_out(&env, feet) == 0 && drive_get_in(1) == 0 &&
+          drive_camera(0, &camera) && fabsf(camera.shake[1]) < 1e-6f,
+          "next car does not inherit the crash jolt");
+    drive_end();
+}
+
 void test_vehicle_all(void) {
     const char *err = NULL;
     RuntimeModel m;
@@ -537,6 +665,9 @@ void test_vehicle_all(void) {
     test_turn(&m);
     test_handbrake(&m);
     test_collisions(&m);
+    test_overlap_recovery(&m);
+    test_coasting_projection(&m);
+    test_ring_query_capacity();
     test_ground(&m);
     test_exit(&m);
     test_draw(&m);
@@ -544,4 +675,5 @@ void test_vehicle_all(void) {
     model_close(&m);
     test_profiles();
     test_drive();
+    test_crash_shake_reset();
 }

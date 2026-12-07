@@ -30,6 +30,7 @@ zones:
     default_spawn: [-5.5, -9.5, 196]   # x, z, yaw_deg: Inner Quad centre, facing Memorial Church
     style: stanford
     region: paloalto
+    night_glow: {azimuth: 35, strength: 0.8}   # downtown Palo Alto / the Bay to the north-east (lights.bin)
     airport: SFO
     # drivable cars at cool spots (tools/zone_vehicles.py: nearest clear road / car-park spot, generic plates)
     vehicles:

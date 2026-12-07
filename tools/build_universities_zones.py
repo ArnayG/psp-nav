@@ -5,13 +5,13 @@ import fcntl
 import hashlib
 import json
 import math
-import re
 import tempfile
 import time
 from pathlib import Path
 
 import osm_common as oc
 import campus_config
+from downloads import cache_lock
 from pack import university_ready, write_json
 
 DEFAULT_RADIUS_M = 1000
@@ -20,6 +20,10 @@ PAK_BUDGET = 30_000_000  # combined tiles.pak + chunks.pak per campus
 OVERPASS_INTERVAL = 15.0
 UNIVERSITIES = oc.TOOLS / "universities.yaml"
 CAMPUSES = oc.TOOLS / "campuses"
+
+
+def overpass_cache_key(region_id, query):
+    return f"{region_id}_{hashlib.sha256(query.encode()).hexdigest()[:16]}.osm"
 
 
 class OverpassCache:
@@ -37,21 +41,21 @@ class OverpassCache:
     def load(self, region_id, bbox):
         query = oc.overpass_query(bbox, campus=True)
 
-        def cache_key(text):
-            return f"{region_id}_{hashlib.sha256(text.encode()).hexdigest()[:16]}.osm"
-
-        path = self.path / cache_key(query)
+        path = self.path / overpass_cache_key(region_id, query)
         roots = [p for p in (self.path, self.existing / "overpass" if self.existing else None) if p is not None]
-        for key in [path.name, *([cache_key(oc.overpass_query(bbox))] if self.offline else [])]:
+        for key in [path.name, *([overpass_cache_key(region_id, oc.overpass_query(bbox))] if self.offline else [])]:
             for root in roots:
                 cached = root / key
                 if cached.is_file():
                     return oc.load_osm(cached, bbox=bbox)
         if self.offline:
             raise FileNotFoundError(f"No cached Overpass response for {region_id} matching {bbox}")
-        self.path.mkdir(parents=True, exist_ok=True)
-        oc._download_overpass(query, path, before_request=self.before_request, attempts=2)
-        return oc.load_osm(path, bbox=bbox)
+        with cache_lock(path):
+            if not path.is_file():
+                oc._download_overpass(query, path, bbox=bbox,
+                                      query_for_bbox=lambda bounds: oc.overpass_query(bounds, campus=True),
+                                      before_request=self.before_request)
+            return oc.load_osm(path, bbox=bbox)
 
 
 def university_configs(row, paloalto):
@@ -94,11 +98,12 @@ def university_configs(row, paloalto):
     return region, zone, dem_bbox
 
 
-def merge_manifest(manifest, built):
+def merge_manifest(manifest, built, generated=()):
+    stale = set(generated) - set(built)
     result = dict(manifest)
     result.setdefault("format", 1)
     for kind in ("regions", "zones"):
-        entries = list(result.get(kind, []))
+        entries = [ident for ident in result.get(kind, []) if ident not in stale]
         entries.extend(rid for rid in dict.fromkeys(built) if rid not in entries)
         result[kind] = entries
     return result
@@ -109,22 +114,22 @@ def publish_indexes(data_dir, universities):
     campuses whose packs are complete, then add those to the public manifest."""
     import build_universities
 
-    rows = build_universities.build(universities, build_universities.load_airports(), data_dir)["universities"]
-    by_id = {row["id"]: row for row in universities}
-    built = []
-    for public in rows:
-        rid = f"u_{public['id']}"
-        if by_id[public["id"]].get("zone"):       # Stanford links to its full zone
-            continue
-        public.pop("region", None)
-        public.pop("zone", None)
-        if university_ready(data_dir, rid):
-            built.append(rid)
-            public.update(region=rid, zone=rid)
+    catalogue_path = data_dir / "universities.json"
+    previous = json.loads(catalogue_path.read_text())["universities"] if catalogue_path.is_file() else []
+    explicit = {row[key] for row in universities for key in ("zone", "region") if row.get(key)}
+    generated = {f"u_{row['id']}" for row in universities if not row.get("zone")}
+    for row in previous:
+        asset_id = f"u_{row['id']}"
+        if row.get("zone") == row.get("region") == asset_id:
+            generated.add(asset_id)
+    generated -= explicit
+
+    catalogue = build_universities.build(universities, build_universities.load_airports(), data_dir)
+    built = [row["zone"] for row in catalogue["universities"] if row.get("zone") in generated]
     manifest_path = data_dir / "manifest.json"
     manifest = json.loads(manifest_path.read_text()) if manifest_path.is_file() else {"format": 1}
-    write_json(manifest_path, merge_manifest(manifest, built))
-    write_json(data_dir / "universities.json", {"format": 1, "universities": rows})
+    write_json(manifest_path, merge_manifest(manifest, built, generated))
+    write_json(catalogue_path, catalogue)
 
 
 def build_one(row, paloalto, data_dir, cache, staging, *, force=False, offline=False, catalogue_row=None):
@@ -132,13 +137,13 @@ def build_one(row, paloalto, data_dir, cache, staging, *, force=False, offline=F
     import build_zone
     from university_dem import load_dem
     from campus_lidar import HeightSurface
+    from zone_osm import SOURCE_RECORD
 
     rid = f"u_{row['id']}"
     if row.get("zone"):
         print(f"{rid}: uses the full zone {row['zone']!r}")
         return
-    if (not force and university_ready(data_dir, rid)
-            and (data_dir / "zones" / rid / "report.json").is_file()):
+    if not force and already_built(data_dir, rid):
         print(f"{rid}: already built")
         return
     region, zone, dem_bbox = university_configs(row, paloalto)
@@ -173,19 +178,37 @@ def build_one(row, paloalto, data_dir, cache, staging, *, force=False, offline=F
                       combined_pak_bytes=tiles.stat().st_size + report["pak_bytes"],
                       elevation_source=dem.source)
         write_json(stage / "zone" / "report.json", report)
-        # Publish zone.json last so a run interrupted during publication is rebuilt on resume.
-        (data_dir / "zones" / rid / "zone.json").unlink(missing_ok=True)
-        for subdir, staged, files in (
-            ("regions", "region", ("tiles.pak", "region.json")),
-            ("zones", "zone", ("chunks.pak", "height.bin", "report.json", "zone.json")),
-        ):
-            dest = data_dir / subdir / rid
-            dest.mkdir(parents=True, exist_ok=True)
-            for filename in files:
-                (stage / staged / filename).replace(dest / filename)
+        publish_staged(stage, data_dir, rid, SOURCE_RECORD)
         combined = report["pak_bytes"] + (data_dir / "regions" / rid / "tiles.pak").stat().st_size
         print(f"{rid}: {combined:,} pak bytes, near max {report['tris_max']}, far max {report['far_view_max']}; {dem.source}")
+        return dem
 
+
+
+# zone assets published from the staging directory; zone.json goes last (it marks the zone complete)
+STAGED_ZONE_FILES = ("chunks.pak", "height.bin", "lights.bin", "report.json")
+
+
+def already_built(data_dir, rid):
+    """Complete and current: the pack files, the build report and the night lights (packs built before
+    lights.bin existed are rebuilt; the runtime itself still opens them, without pools)."""
+    zone = data_dir / "zones" / rid
+    return university_ready(data_dir, rid) and (zone / "report.json").is_file() and (zone / "lights.bin").is_file()
+
+
+def publish_staged(stage, data_dir, rid, source_record):
+    """Move a staged build into data/. zone.json is removed first and published last, so a run interrupted
+    during publication is rebuilt on resume. build_zone always writes lights.bin (possibly with zero points),
+    so a rebuild also replaces a stale copy."""
+    (data_dir / "zones" / rid / "zone.json").unlink(missing_ok=True)
+    for subdir, staged, files in (
+        ("regions", "region", ("tiles.pak", "region.json")),
+        ("zones", "zone", STAGED_ZONE_FILES + (source_record, "zone.json")),
+    ):
+        dest = data_dir / subdir / rid
+        dest.mkdir(parents=True, exist_ok=True)
+        for filename in files:
+            (stage / staged / filename).replace(dest / filename)
 
 
 def campus_pack_totals(data_dir, universities):
@@ -216,6 +239,7 @@ def main(argv=None):
     selection = parser.add_mutually_exclusive_group(required=True)
     selection.add_argument("--only", help="comma-separated university IDs, e.g. mit,yale")
     selection.add_argument("--all", action="store_true", help="build every university in the catalogue")
+    selection.add_argument("--retry-failed", action="store_true", help="build only campuses listed in the cache failures file")
     parser.add_argument("--force", action="store_true", help="rebuild outputs using existing downloads")
     parser.add_argument("--offline", action="store_true", help="use cached downloads only")
     parser.add_argument("--stage", choices=("build", "reference", "compare"), default="build")
@@ -226,12 +250,19 @@ def main(argv=None):
     parser.add_argument("--reference-dir", type=Path, default=oc.REPO / "build" / "university-reference",
                         help="reference instructions, screenshots and comparison output")
     args = parser.parse_args(argv)
+    if args.retry_failed and args.stage != "build":
+        parser.error("--retry-failed requires --stage build")
     universities = oc.load_config(UNIVERSITIES)["universities"]
+    from build_universities import validate_ids
+    try:
+        validate_ids(universities)
+    except ValueError as exc:
+        parser.error(str(exc))
     by_id = {row["id"]: row for row in universities}
-    if len(by_id) != len(universities) or any(not re.fullmatch(r"[a-z][a-z0-9_-]*", uid) for uid in by_id):
-        parser.error("university IDs must be unique lowercase identifiers")
     catalogue = by_id.copy()
-    selected = by_id if args.all else dict.fromkeys(uid.strip() for uid in args.only.split(","))
+    selected = list(by_id) if args.all else []
+    if args.only:
+        selected = list(dict.fromkeys(uid.strip() for uid in args.only.split(",")))
     unknown = set(selected) - by_id.keys()
     if unknown:
         parser.error("unknown university IDs: " + ", ".join(repr(uid) for uid in sorted(unknown)))
@@ -245,25 +276,50 @@ def main(argv=None):
         return run(args.stage, [by_id[uid] for uid in selected], paloalto, data_dir, cache, args.reference_dir)
     staging = data_dir / ".university-build"
     staging.mkdir(parents=True, exist_ok=True)
-    failed = []
-    with (staging / "lock").open("a") as lock:
+    failures_path = args.cache_dir / "failures.json"
+    args.cache_dir.mkdir(parents=True, exist_ok=True)
+    failed, skipped = [], 0
+    elevation = {}
+    with (staging / "lock").open("a") as lock, cache_lock(failures_path):
         fcntl.flock(lock, fcntl.LOCK_EX)
+        pending = set(json.loads(failures_path.read_text())["failed"]) if failures_path.is_file() else set()
+        pending.intersection_update(by_id)
+        if args.retry_failed:
+            selected = [uid for uid in by_id if uid in pending]
+        if not selected:
+            print("Campus build summary: no failed campuses to retry.")
+            return 0
         publish_indexes(data_dir, universities)
         for uid in selected:
             try:
-                build_one(by_id[uid], paloalto, data_dir, cache, staging, force=args.force, offline=args.offline,
-                          catalogue_row=catalogue[uid])
+                dem = build_one(by_id[uid], paloalto, data_dir, cache, staging,
+                                force=args.force or uid in pending, offline=args.offline,
+                                catalogue_row=catalogue[uid])
+                if dem is None:
+                    skipped += 1
+                else:
+                    elevation[dem.source] = elevation.get(dem.source, 0) + 1
+                    if getattr(dem, "download_failed", False):
+                        raise RuntimeError("elevation coverage incomplete after 3DEP/Copernicus fallback")
             except Exception as exc:
                 oc.log(f"u_{uid}: {exc}")
                 failed.append(uid)
+                pending.add(uid)
             else:
+                pending.discard(uid)
+            finally:
                 publish_indexes(data_dir, universities)
-    size_report = campus_pack_totals(data_dir, universities)
-    write_json(data_dir / "university_pack_totals.json", size_report)
-    print(f"Campus catalogue packs: {size_report['available']}/{len(universities)}, "
+            write_json(failures_path, {"failed": sorted(pending)})
+        size_report = campus_pack_totals(data_dir, universities)
+        write_json(data_dir / "university_pack_totals.json", size_report)
+    print(f"Campus build summary: {len(selected) - skipped - len(failed)} succeeded, "
+          f"{skipped} skipped, {len(failed)} failed.", flush=True)
+    for source, count in sorted(elevation.items()):
+        print(f"  Elevation used by {count} campus(es): {source}")
+    print(f"  Catalogue packs: {size_report['available']}/{len(universities)}, "
           f"{size_report['total_pak_bytes']:,} bytes")
     if failed:
-        oc.log(f"Failed: {', '.join(failed)}. Re-run to resume.")
+        print(f"  Failed: {', '.join(failed)}. Re-run with --retry-failed.")
     return int(bool(failed))
 
 

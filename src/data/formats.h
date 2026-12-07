@@ -24,7 +24,8 @@ typedef struct { char magic[4]; uint16_t version, layer_count; uint32_t z, x, y;
 typedef struct { uint8_t kind, geom; uint16_t feature_count; uint32_t byte_size; } VtLayer;       /* 8 */
 
 /* ---- zone chunks ---- */
-enum { SUB_TERRAIN = 1, SUB_BUILDING, SUB_GROUND, SUB_TREE, SUB_WATER, SUB_LANDMARK, SUB_PROP, SUB_EMISSIVE };
+enum { SUB_TERRAIN = 1, SUB_BUILDING, SUB_GROUND, SUB_TREE, SUB_WATER, SUB_LANDMARK, SUB_PROP, SUB_EMISSIVE,
+       SUB_WINDOW };   /* 9: lit window panes, near only, ordered so any prefix is a believable subset */
 typedef struct { uint32_t abgr; float x, y, z; } Vertex;                                          /* 16 */
 typedef struct { float u, v; uint32_t abgr; float x, y, z; } TVertex;                              /* 24, in RAM */
 /* On disk (PNCK v2 textured triangles): UVs as int16 in 1/256 tile repeats, shifted per triangle so they

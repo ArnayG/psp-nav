@@ -1,11 +1,11 @@
 /* The settings sections shared by the map and campus START menus (OptMenu, ui.h): DISPLAY (Time of day,
- * Units, Minimap), GPS (Source), GAME (Camera, Appearance..., Volume). Each change applies at once and is
+ * Units, Minimap, Landmark popups), GPS (Source), GAME (Camera, Appearance..., Volume). Each change applies at once and is
  * saved to config.ini. The menus add their own actions around these rows. */
 #ifndef PN_SETTINGS_H
 #define PN_SETTINGS_H
 #include "ui.h"
 
-enum { SET_TOD = 100, SET_UNITS, SET_MINIMAP, SET_GPS, SET_CAMERA, SET_VOLUME, SET_APPEARANCE };   /* SET_APPEARANCE opens the outfit picker (appearance.h) */
+enum { SET_TOD = 100, SET_UNITS, SET_MINIMAP, SET_GPS, SET_CAMERA, SET_VOLUME, SET_APPEARANCE, SET_LM_POPUPS };   /* SET_APPEARANCE opens the outfit picker (appearance.h) */
 
 /* Append the sections. lat/lon = where "Auto" time of day is evaluated (the place in view);
  * camera_first = the camera value to show (campus: the live camera, map: [game] camera). */

@@ -172,6 +172,16 @@ without a GPU:
 * Palms: a curved trunk with a slight lean, 6-8 fronds that droop, and a vertex wobble on the frond tips.
 * Wind: near-LOD crowns sway with a vertex offset proportional to height above the trunk top
   (amplitude 3-6 cm, period 2.5-4 s, phase from position).
+  *Status: not done; it needs a pipeline change.* Trees are baked into the static chunk buffers (kind 4,
+  PSP: 8-byte S16 vertices, drawn persistent from the cache), so a CPU offset would mean rewriting
+  thousands of vertices per frame and re-flushing them, well over the 1.5 ms budget. Plan: (1) the zone
+  builder writes near-LOD crowns and palm fronds as their own submesh run per cell, with a per-vertex sway
+  weight (0 at the trunk top, 1 at the crown rim) packed into the spare low bits of the 5650 colour, or as
+  a second morph-target vertex set; (2) on the PSP the GE's built-in morphing (`GU_VERTICES(2)` plus
+  `sceGuMorphWeight`) blends rest and "displaced" positions per cell for free, with the weight driven
+  per cell from time + cell position (3-6 cm, 2.5-4 s); on the desktop a vertex-shader-free fallback
+  lerps the two sets in a small per-cell scratch buffer. Cost: one extra vertex set for crowns only
+  (~15-20% of near-chunk vertices), no per-frame CPU work beyond one weight per visible cell.
 * Street furniture (benches, lamps, bins, hydrants) uses the zone accent colours sparingly: one accent per
   object, the rest neutral.
 
@@ -186,6 +196,10 @@ visible triangles in total.
 * Birds: small flocks on lawns that scatter when the player gets within 4 m.
 * Squirrels on Stanford lawns, palm fronds swaying, morning sprinklers in suburbs, flags on poles, parked
   bikes in accent colours, fountains with animated water.
+* Implementation: `src/world3d/ambient.c` (switch: `[gfx] ambient = on|off`). People wander the paved
+  ground paint (the footway graph is not in the runtime data); benches, picnic tables, fountains and
+  flagpoles come from `data/zones/<id>/ambient.json` (`tools/zone_ambient.py`, OSM). Measured numbers are
+  in [PERF.md](PERF.md) ("Ambient life").
 
 ## 7. Textures
 
@@ -199,6 +213,31 @@ Tiles are 32-64 px, 4-bit or 8-bit palettised on the PSP. Each tile:
 
 Decals (alpha-tested quads, drawn after the ground): oil stains on driveways, chalk on Stanford paths,
 crosswalk wear, leaf litter under trees. One decal pass per chunk, max 40 decal quads per chunk.
+
+**As built (phase 4).** `tools/textures/make_tiles.py` follows the list above with two exceptions:
+
+* *No bottom-15% weathering in the tiles.* Repeating materials use world-aligned planar UVs
+  (`zone_common.planar_uv`: v = height / tile_m), so the bottom of a tile is at every whole multiple of
+  tile_m above sea level, not at the wall base; a grime band in the tile would stripe walls every 2 m.
+  The wall-base darkening is the baked vertex AO instead (2.3, `WALL_FOOT_DARK`).
+* *Warm mortar is relative on the device.* The runtime `world` set neutralises every repeating tile to a
+  grey mean (`make_world_set.py`) and puts the colour in the vertex colour, so a joint can only be up to
+  1.25x the wall colour per channel. On buff brick and sandstone the `#CFC2A8` joints come through; on
+  dark red brick they read as a light warm pink-tan.
+
+Blotches are weighted to the smaller of the three scales on small-module tiles (brick, concrete slabs):
+a 1 m blotch in a 2 m tile repeats as a visible grid on long walls.
+
+Decals are built by `tools/zone_decals.py` as **opaque vertex-coloured ground polygons**, not alpha
+quads: chunk meshes carry no alpha (5650 vertex colour on the PSP path) and the world renderer draws
+textured chunks without alpha test, so this needs no engine change, no texture memory and no extra draw call (they join the
+near-LOD ground submesh, 3-4 cm over the paint, under the 6 cm line decals). They are in the droppable
+decal tier (`DECAL_KEYS`, shed first by `enforce_budget`) and capped per chunk (oil 10, chalk 12, leaf
+litter 18 patches = 40): oil drips in parking lots and on driveways, rows of pastel chalk "letters" on
+the Main Quad / White Plaza walks, leaf-litter patches under mapped broadleaf trees (off roads and
+buildings), and crosswalk wear as a per-vertex mix of the zebra stripes toward the road colour. Stanford
+cost: +1% near triangles (2726 -> 2752 average per chunk), +0.8% pak. University (lite) zones get none.
+If the renderer ever gains alpha-tested ground decals, the same polygons can carry a decal material.
 
 ## 8. HUD and UI
 

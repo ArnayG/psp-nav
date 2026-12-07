@@ -48,10 +48,11 @@ def textures(root):
         return [(0, 0, color, x, 0, 8), (1, 0, color, x + 2, 0, 8), (0, 1, color, x, 1, 8)]
 
     F.write_pak(root / "mixed.pak", F.PAK_KIND_CHUNKS, {
+        F.chunk_key(-1, 0): F.encode_chunk(-1, 0, [(F.SUB_BUILDING, triangle(-4, rgb[1]), 1, 2)]),
         F.chunk_key(0, 0): F.encode_chunk(0, 0, [(F.SUB_BUILDING, legacy)]),
         F.chunk_key(1, 0): F.encode_chunk(1, 0, [
-            (F.SUB_BUILDING, triangle(132, rgb[1]), 1, 2),
-            (F.SUB_BUILDING, triangle(136, rgb[2]), 1, 64),
+            (F.SUB_BUILDING, triangle(132, rgb[1]) + triangle(164, rgb[1]), 1, 2),
+            (F.SUB_BUILDING, triangle(132, rgb[2]), 1, 64),
         ]),
     })
 

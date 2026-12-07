@@ -163,7 +163,7 @@
   "default_spawn": [
     -0.8718430619899138,
     1.5788363620963537,
-    0
+    120.0
   ],
   "attribution": "© OpenStreetMap contributors (ODbL); elevation: Copernicus DEM GLO-30 (modified)",
   "style": "stanford",
@@ -182,8 +182,8 @@
   "vehicles": [
     {
       "model": "corvette_c6",
-      "x": 4.51,
-      "z": 4.24,
+      "x": 8.02,
+      "z": 6.17,
       "yaw_deg": 298.9,
       "variant": "default"
     }

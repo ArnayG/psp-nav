@@ -85,6 +85,7 @@ int  plat_frame_index(void);
 
 /* ---- render ---- */
 #define R_PERSIST 1
+#define R_DRAW_MAX_VERTICES 65535 /* PSP GE vertex count field */
 void r_set_projection(const float m[16]);
 void r_set_view(const float m[16]);
 void r_set_model(const float *m);            /* NULL = identity */
@@ -93,6 +94,9 @@ void r_depth(int on);                        /* depth test + write */
 void r_world_light(uint32_t abgr);         /* vertex RGB multiplier; white disables it */
 void r_fog(int on, float start, float end, uint32_t abgr);
 void r_blend(int on);
+/* Additive glow pass: blend on with dst += src * alpha, depth test kept, depth writes off. r_blend_add(0)
+ * restores the normal alpha blend function and depth writes (blending is left off). */
+void r_blend_add(int on);
 void r_cull(int on);                         /* backface culling of CCW-front tris (off by default) */
 void r_draw_tris(const Vertex *v, int n, int flags);
 void r_draw_lines(const Vertex *v, int n, int flags);
@@ -110,6 +114,12 @@ uint64_t r_materials_upload(const struct PntxSet *set);
 void r_material_bind(unsigned id);
 void r_draw_material_mesh(const void *v, int n, int fmt, const float o[3], const float s[3]);
 void r_draw_material_tris(const TVertex *v, int n);
+#ifdef __PSP__
+/* Aligned storage for one non-indexed draw and return, built during chunk load. */
+#define R_MATERIAL_CALL_BYTES 32
+void r_build_material_call(void *list, const void *v, int n, int fmt);
+void r_draw_material_call(const void *list, int fmt, const float o[3], const float s[3]);
+#endif
 /* Font texture: 128x64 RGBA8888 (alpha mask), uploaded once. Then textured triangles use it. */
 void r_font_texture(const uint32_t *rgba128x64);
 void r_draw_text_tris(const TVertex *v, int n);

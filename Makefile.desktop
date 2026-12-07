@@ -32,13 +32,15 @@ $(BUILD)/obj/%.o: src/%.c
 
 # ---- unit tests: geo / pak / tile / chunk / heightfield / json parsing / free-roam physics ----
 TEST_SRC := tests/test_main.c tests/test_phys.c tests/test_travel.c src/app.c src/travel/destinations.c src/travel/tmath.c src/gps/gps.c src/gps/gps_usb_stub.c src/gps/gps_sim.c src/core/config.c src/core/geo.c src/core/json.c src/core/smooth.c src/data/pak.c \
-            src/world3d/phys.c src/world3d/chunks.c src/world3d/grade.c tests/plat_stub.c
+            src/world3d/phys.c src/world3d/chase_camera.c src/world3d/chunks.c src/world3d/grade.c tests/plat_stub.c
 TEST_SRC += tests/test_daylight.c src/world3d/daylight.c
 TEST_SRC += tests/test_lod.c src/core/prof.c src/world3d/lod.c src/world3d/mesh.c   # render path (LOD, codec, cache)
-TEST_SRC += tests/test_overlay.c src/ui/dest.c src/ui/favorites.c   # private overlay, categories, favourites
+TEST_SRC += tests/test_overlay.c src/ui/dest.c src/ui/favorites.c src/map2d/tilecache.c   # private overlay, categories, favourites
 TEST_SRC += tests/test_vehicle.c src/data/model.c src/core/mat.c src/world3d/vehicle.c src/world3d/vehicle_draw.c src/world3d/vprofile.c src/world3d/drive.c
 TEST_SRC += tests/test_hoops.c src/world3d/hoops.c   # hoops minigame ball physics
 TEST_SRC += tests/test_minimap.c src/ui/minimap_math.c   # minimap transform, edge arrows, zoom
+TEST_SRC += tests/test_lm_popup.c src/ui/lm_trigger.c src/world3d/ring_query.c   # landmark popups: trigger, priority, cooldown, Stanford set
+TEST_SRC += tests/test_utf8.c src/core/utf8.c   # UTF-8 decoding + transliteration for the bitmap font
 $(BUILD)/test_pspnav: $(TEST_SRC) $(wildcard src/*.h src/*/*.h tests/*.h)
 	@mkdir -p $(BUILD)
 	$(CC) -std=c99 -O1 -g -Wall -Wextra -Wno-unused-parameter -D_POSIX_C_SOURCE=200809L -o $@ $(TEST_SRC) -lm
@@ -48,12 +50,17 @@ $(BUILD)/test_recent_modules: $(COVERAGE_SRC) $(wildcard src/*.h src/*/*.h)
 	@mkdir -p $(BUILD)
 	$(CC) -std=c99 -O1 -g -Wall -Wextra -Wno-unused-parameter -D_POSIX_C_SOURCE=200809L -o $@ $(COVERAGE_SRC) -lm
 
-test: $(BUILD)/test_pspnav $(BUILD)/test_recent_modules
+$(BUILD)/test_audio_queue: tests/test_audio_queue.c src/audio/sfx.c $(wildcard src/audio/*.h)
+	@mkdir -p $(BUILD)
+	$(CC) -std=c99 -O1 -g -Wall -Wextra -o $@ tests/test_audio_queue.c src/audio/sfx.c -lm
+
+test: $(BUILD)/test_pspnav $(BUILD)/test_recent_modules $(BUILD)/test_audio_queue
 	PN_MUTE=1 tools/.venv/bin/python tools/make_testdata.py --out $(BUILD)/testdata >/dev/null
 	rm -rf $(BUILD)/testdata_public && cp -R $(BUILD)/testdata $(BUILD)/testdata_public && rm -rf $(BUILD)/testdata_public/private
 	PN_MUTE=1 $(BUILD)/test_pspnav $(BUILD)/testdata data
 	tools/.venv/bin/python tests/make_coverage_fixtures.py $(BUILD)/coverage-fixtures
 	PN_MUTE=1 $(BUILD)/test_recent_modules $(BUILD)/coverage-fixtures
+	$(BUILD)/test_audio_queue
 
 autotest: $(TARGET)
 	PN_MUTE=1 tools/.venv/bin/python tools/make_testdata.py --out $(BUILD)/autotest-data >/dev/null
@@ -85,7 +92,7 @@ BENCH_SRC := tests/bench_render.c src/world3d/daylight.c src/world3d/sky.c src/u
              src/core/mat.c src/core/prof.c src/data/pak.c src/data/textures.c
 $(BUILD)/bench_render: $(BENCH_SRC) $(wildcard src/*/*.h)
 	@mkdir -p $(BUILD)
-	$(CC) -std=c99 -O2 -g -Wall -Wextra -Wno-unused-parameter -D_POSIX_C_SOURCE=200809L -o $@ $(BENCH_SRC) -lm
+	$(CC) -std=c99 -O2 -g -Wall -Wextra -Wno-unused-parameter -D_POSIX_C_SOURCE=200809L -DPN_RENDER_BENCH -o $@ $(BENCH_SRC) -lm
 bench: $(BUILD)/bench_render
 	$(BUILD)/bench_render data/zones/stanford
 

@@ -1,6 +1,7 @@
 /* Shared START-menu settings (see settings.h). */
 #include "settings.h"
 #include "minimap.h"
+#include "landmark_popup.h"
 #include "appearance.h"
 #include "../world3d/daylight.h"
 #include "../app.h"
@@ -30,6 +31,7 @@ void settings_add(OptMenu *m, double lat, double lon, int camera_first) {
     opt_value(m, SET_TOD, "Time of day", tod[t], t == CONFIG_TOD_AUTO ? note : NULL);
     opt_value(m, SET_UNITS, "Units", g_app.cfg.metric ? "Metric" : "Imperial", NULL);
     opt_value(m, SET_MINIMAP, "Campus minimap", minimap_mode_label(g_app.cfg.minimap), NULL);
+    opt_value(m, SET_LM_POPUPS, "Landmark popups", lp_mode_label(g_app.cfg.lm_popups), NULL);
     opt_header(m, "GPS");
     opt_value(m, SET_GPS, "Source", gps_backend_label(gps_backend()), NULL);
     opt_header(m, "GAME");   /* camera, look and sound in one section: the campus menu must fit 16 rows / 272 px */
@@ -58,6 +60,10 @@ int settings_apply(int id, int dir, int *camera_first) {
     case SET_MINIMAP:   /* Heading-up > North-up > Off */
         g_app.cfg.minimap = (g_app.cfg.minimap + dir + MINIMAP_MODES) % MINIMAP_MODES;
         save("ui", "minimap", minimap_mode_value(g_app.cfg.minimap));
+        return 1;
+    case SET_LM_POPUPS:   /* All > Major only > Off */
+        g_app.cfg.lm_popups = (g_app.cfg.lm_popups + dir + LP_MODES) % LP_MODES;
+        save("ui", "landmark_popups", lp_mode_value(g_app.cfg.lm_popups));
         return 1;
     case SET_GPS:
         app_switch_gps((gps_backend() + dir + GPS_BACKEND_COUNT) % GPS_BACKEND_COUNT);

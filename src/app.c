@@ -42,16 +42,41 @@ uint32_t app_parse_color(const char *hex, uint32_t def) {
     return 0xff000000u | ((v & 0xff) << 16) | (v & 0xff00) | ((v >> 16) & 0xff);
 }
 
-#define NICONS 8
+#define NICONS 11
+static const char *const ICON_NAMES[NICONS] = {"pin", "star", "food", "book", "flag", "home", "heart", "university",
+                                               "dorm", "tree", "art"};
 static int icon_from_name(const char *s) {
-    static const char *names[NICONS] = {"pin", "star", "food", "book", "flag", "home", "heart", "university"};
     int i;
-    for (i = 0; s && i < NICONS; i++) if (!strcmp(s, names[i])) return i;
+    for (i = 0; s && i < NICONS; i++) if (!strcmp(s, ICON_NAMES[i])) return i;
     return ICON_PIN;
 }
-static const char *icon_name(int i) {
-    static const char *names[NICONS] = {"pin", "star", "food", "book", "flag", "home", "heart", "university"};
-    return i >= 0 && i < NICONS ? names[i] : "pin";
+static const char *icon_name(int i) { return i >= 0 && i < NICONS ? ICON_NAMES[i] : "pin"; }
+
+/* Landmark category groups (app.h LMC_*): the tiered sets' categories plus the older free-form ones. */
+static const struct { const char *cat; int lmc; } LM_CATS[] = {
+    {"landmark", LMC_LANDMARK}, {"dorm", LMC_DORM}, {"dining", LMC_DINING}, {"food", LMC_DINING},
+    {"athletics", LMC_ATHLETICS}, {"sports", LMC_ATHLETICS}, {"academic", LMC_ACADEMIC}, {"study", LMC_ACADEMIC},
+    {"outdoors", LMC_OUTDOORS}, {"park", LMC_OUTDOORS}, {"art", LMC_ART},
+};
+int app_lm_cat(const Landmark *l) {
+    size_t i;
+    for (i = 0; i < sizeof(LM_CATS) / sizeof(LM_CATS[0]); i++) if (!strcmp(l->category, LM_CATS[i].cat)) return LM_CATS[i].lmc;
+    return LMC_OTHER;
+}
+const char *app_lm_cat_label(int lmc) {
+    static const char *const L[LMC_COUNT] = {"Landmark", "Dorm", "Dining", "Athletics", "Academic", "Outdoors",
+                                             "Art", "Other"};
+    return lmc >= 0 && lmc < LMC_COUNT ? L[lmc] : "Other";
+}
+/* Default icon / colour of a category when a file leaves them out (tools/build_landmarks.py CAT_STYLE). */
+static int cat_icon(int lmc) {
+    static const int I[LMC_COUNT] = {ICON_STAR, ICON_DORM, ICON_FOOD, ICON_FLAG, ICON_BOOK, ICON_TREE, ICON_ART, ICON_PIN};
+    return I[lmc];
+}
+static uint32_t cat_color(int lmc) {
+    static const char *const C[LMC_COUNT] = {"#c8961e", "#8c5a9e", "#c0622a", "#a3262a", "#2f5f9e", "#3f8a3f",
+                                             "#b0407a", "#aa1515"};
+    return app_parse_color(C[lmc], 0xff1515aau);
 }
 
 static int file_exists(const char *path) {
@@ -61,8 +86,37 @@ static int file_exists(const char *path) {
     return 1;
 }
 
-/* Parse one landmarks file and append its entries with the given source. Missing file: -1, no error. */
-static int load_landmarks_file(const char *rel, int src) {
+static void read_tier_fields(Landmark *l, JNode *it) {
+    double t = json_num(json_get(it, "tier"), 0), r = json_num(json_get(it, "radius"), 0);
+    copy(l->shortname, sizeof(l->shortname), json_str(json_get(it, "short"), ""));
+    copy(l->blurb, sizeof(l->blurb), json_str(json_get(it, "blurb"), ""));
+    l->tier = t >= 1 && t <= 3 ? (int)t : 0;
+    l->radius = r > 0 && r < 5000 ? (float)r : 0.0f;
+}
+
+int app_latlon_ok(double lat, double lon) {
+    return isfinite(lat) && isfinite(lon) && fabs(lat) <= 90.0 && fabs(lon) <= 180.0;
+}
+
+/* Your own (or private) pin a zone-set entry should be merged into: same name and within LM_MERGE_M.
+ * Entries from other zone sets and universities never merge: two campuses' "Main Quad" stay two rows. */
+static int lm_merge_target(const char *name, double lat, double lon) {
+    int i;
+    for (i = 0; i < g_app.nlm; i++) {
+        const Landmark *p = &g_app.lm[i];
+        if ((p->src != LM_USER && p->src != LM_PRIVATE) || strcmp(p->name, name)) continue;
+        if (geo_distance_m(p->lat, p->lon, lat, lon) <= LM_MERGE_M) return i;
+    }
+    return -1;
+}
+
+/* Parse one landmarks file and append its entries with the given source. Missing file: -1, no error.
+ * A zone set (LM_ZONE, zone index zi) entry whose name matches one of your own pins within LM_MERGE_M is
+ * merged into that pin instead: yours keeps its position, icon and colour and gains the tier, radius, short
+ * name, blurb (and the category when it had none). Rows without a numeric, in-range lat/lon are skipped
+ * (logged); the rest of the file still loads. */
+static int load_landmarks_file(const char *rel, int src, int zi) {
+    int bad = 0;
     char *text = plat_load_file(app_path(rel), NULL);
     JDoc d;
     JNode *arr, *it;
@@ -76,23 +130,41 @@ static int load_landmarks_file(const char *rel, int src) {
         return -1;
     }
     arr = json_get(d.root, "landmarks");
+    if (arr && arr->type != J_ARR) { plat_log("%s: \"landmarks\" is not an array (ignored)", rel); arr = NULL; }
     for (it = arr ? arr->child : NULL; it && g_app.nlm < MAX_LANDMARKS; it = it->next) {
         Landmark *l = &g_app.lm[g_app.nlm];
-        JNode *la = json_get(it, "lat"), *lo = json_get(it, "lon");
-        if (!la || !lo) continue;
+        JNode *la = it->type == J_OBJ ? json_get(it, "lat") : NULL, *lo = it->type == J_OBJ ? json_get(it, "lon") : NULL;
+        if (!la || !lo || la->type != J_NUM || lo->type != J_NUM || !app_latlon_ok(la->num, lo->num)) { bad++; continue; }
+        if (src == LM_ZONE) {
+            int prev = lm_merge_target(json_str(json_get(it, "name"), ""), la->num, lo->num);
+            if (prev >= 0) {
+                Landmark *p = &g_app.lm[prev];
+                read_tier_fields(p, it);
+                if (!p->category[0]) copy(p->category, sizeof(p->category), json_str(json_get(it, "category"), ""));
+                continue;
+            }
+        }
         memset(l, 0, sizeof(*l));
         copy(l->name, sizeof(l->name), json_str(json_get(it, "name"), "Unnamed"));
         copy(l->category, sizeof(l->category), json_str(json_get(it, "category"), ""));
         copy(l->note, sizeof(l->note), json_str(json_get(it, "note"), ""));
         copy(l->where, sizeof(l->where), json_str(json_get(it, "where"), ""));
+        read_tier_fields(l, it);
         l->lat = json_num(la, 0);
         l->lon = json_num(lo, 0);
-        l->icon = icon_from_name(json_str(json_get(it, "icon"), "pin"));
-        l->color = app_parse_color(json_str(json_get(it, "color"), NULL), 0xff1515aau);
-        l->show3d = json_bool(json_get(it, "show3d"), 1);
+        {   /* a tiered entry without an icon/colour takes its category's */
+            const char *ic = json_str(json_get(it, "icon"), NULL), *co = json_str(json_get(it, "color"), NULL);
+            int lmc = app_lm_cat(l);
+            l->icon = ic ? icon_from_name(ic) : l->tier ? cat_icon(lmc) : ICON_PIN;
+            l->color = app_parse_color(co, l->tier ? cat_color(lmc) : 0xff1515aau);
+        }
+        /* tier 3 entries are map pins only: no floating 3D label unless the file says so */
+        l->show3d = json_bool(json_get(it, "show3d"), l->tier != 3);
         l->src = src;
+        l->zid = src == LM_ZONE ? zi + 1 : 0;
         g_app.nlm++;
     }
+    if (bad) plat_log("%s: skipped %d landmark row(s) without a usable lat/lon", rel, bad);
     json_free(&d);
     plat_free_aligned(text);
     return 0;
@@ -109,6 +181,21 @@ static void initials(char *out, size_t n, const char *name) {
         start = 0;
     }
     out[k] = 0;
+}
+
+/* Asset IDs are path components and must fit their runtime fields including the NUL. */
+static int valid_id(const char *id, size_t capacity) {
+    size_t i;
+    for (i = 0; i < capacity && id[i]; i++) {
+        char c = id[i];
+        if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) continue;
+        if (i == 0 || (c != '_' && c != '-')) return 0;
+    }
+    return i > 0 && i < capacity;
+}
+
+static void copy_id(char *dest, size_t capacity, const char *id) {
+    if (valid_id(id, capacity)) copy(dest, capacity, id);
 }
 
 /* data/universities.json (optional): g_app.uni[] plus one LM_UNI landmark each. */
@@ -128,16 +215,21 @@ static void load_universities(void) {
     for (it = arr ? arr->child : NULL; it && g_app.nuni < MAX_UNIS; it = it->next) {
         University *u = &g_app.uni[g_app.nuni];
         JNode *la = json_get(it, "lat"), *lo = json_get(it, "lon");
+        const char *id = json_str(json_get(it, "id"), "");
         if (!la || !lo || it->type != J_OBJ) continue;
+        if (!valid_id(id, sizeof(u->id)) || id[0] < 'a' || id[0] > 'z') {
+            plat_log("universities.json: invalid university ID");
+            continue;
+        }
         memset(u, 0, sizeof(*u));
-        copy(u->id, sizeof(u->id), json_str(json_get(it, "id"), ""));
+        copy(u->id, sizeof(u->id), id);
         copy(u->name, sizeof(u->name), json_str(json_get(it, "name"), u->id));
         copy(u->where, sizeof(u->where), json_str(json_get(it, "where"), ""));
         copy(u->abbr, sizeof(u->abbr), json_str(json_get(it, "abbr"), ""));
         if (!u->abbr[0]) initials(u->abbr, sizeof(u->abbr), u->name);
         copy(u->airport, sizeof(u->airport), json_str(json_get(it, "airport"), ""));
-        copy(u->zone_id, sizeof(u->zone_id), json_str(json_get(it, "zone"), ""));
-        copy(u->region_id, sizeof(u->region_id), json_str(json_get(it, "region"), ""));
+        copy_id(u->zone_id, sizeof(u->zone_id), json_str(json_get(it, "zone"), ""));
+        copy_id(u->region_id, sizeof(u->region_id), json_str(json_get(it, "region"), ""));
         u->lat = json_num(la, 0);
         u->lon = json_num(lo, 0);
         if (!(u->lat >= -90 && u->lat <= 90 && u->lon >= -180 && u->lon <= 180)) continue;
@@ -154,7 +246,7 @@ static void load_universities(void) {
         if (u->zone < 0) u->zone = app_zone_at(u->lat, u->lon);   /* e.g. a full campus zone that holds it */
         u->region = -1;
         {
-            int ri, zi, full = -1;
+            int zi, full = -1;
             /* A full campus zone (zone.json category "campus", e.g. stanford in paloalto) around the school
              * wins over a lite university zone: the school links it, so the picker shows one Stanford row
              * in Universities and no separate "Campus" entry (travel_destinations_load). */
@@ -162,8 +254,7 @@ static void load_universities(void) {
                 if (app_zone_group(zi) == CAT_OTHER && g_app.zones[zi].npoly >= 3 &&
                     geo_point_in_poly(u->lat, u->lon, g_app.zones[zi].poly, g_app.zones[zi].npoly)) full = zi;
             if (full >= 0 && full != u->zone) { u->zone = full; u->region = g_app.zones[full].region; }
-            for (ri = 0; u->region < 0 && u->region_id[0] && ri < g_app.nregions; ri++)
-                if (!strcmp(g_app.regions[ri].id, u->region_id)) u->region = ri;
+            if (u->region < 0) u->region = app_region_by_id(u->region_id);
             if (u->region < 0 && u->zone >= 0) u->region = g_app.zones[u->zone].region;
         }
         u->lm = -1;
@@ -192,8 +283,16 @@ static void load_universities(void) {
 int app_load_landmarks(void) {
     int r;
     g_app.nlm = 0;
-    r = load_landmarks_file("landmarks.json", LM_USER);
-    load_landmarks_file("private/landmarks.json", LM_PRIVATE);   /* the private overlay, if present */
+    r = load_landmarks_file("landmarks.json", LM_USER, -1);
+    load_landmarks_file("private/landmarks.json", LM_PRIVATE, -1);   /* the private overlay, if present */
+    {   /* each zone's tiered set, if it has one: data/landmarks/<zone>.json (private zones: under private/) */
+        int zi;
+        char rel[96];
+        for (zi = 0; zi < g_app.nzones; zi++) {
+            snprintf(rel, sizeof(rel), "%slandmarks/%s.json", g_app.zones[zi].priv ? "private/" : "", g_app.zones[zi].id);
+            load_landmarks_file(rel, LM_ZONE, zi);
+        }
+    }
     load_universities();
     return r;
 }
@@ -275,7 +374,13 @@ static int load_zone(const char *id, int priv) {
     }
     r = d.root;
     if ((int)json_num(json_get(r, "format"), 1) != 1) set_error("%s: unsupported format%s", rel, "");
-    copy(z->id, sizeof(z->id), json_str(json_get(r, "id"), id));
+    if (strcmp(id, json_str(json_get(r, "id"), id))) {
+        set_error("%s: ID differs from manifest%s", rel, "");
+        json_free(&d);
+        plat_free_aligned(text);
+        return -1;
+    }
+    copy(z->id, sizeof(z->id), id);
     copy(z->name, sizeof(z->name), json_str(json_get(r, "name"), id));
     snprintf(z->dir, sizeof(z->dir), "%szones/%s/", priv ? "private/" : "", id);
     z->priv = priv;
@@ -312,7 +417,7 @@ static int load_zone(const char *id, int priv) {
     }
     geo_zone_init(&z->geo, z->origin_lat, z->origin_lon);
     copy(z->style, sizeof(z->style), json_str(json_get(r, "style"), ""));
-    copy(z->region_id, sizeof(z->region_id), json_str(json_get(r, "region"), ""));
+    copy_id(z->region_id, sizeof(z->region_id), json_str(json_get(r, "region"), ""));
     copy(z->airport, sizeof(z->airport), json_str(json_get(r, "airport"), ""));
     copy(z->category, sizeof(z->category), json_str(json_get(r, "category"), "campus"));
     copy(z->where, sizeof(z->where), json_str(json_get(r, "where"), ""));
@@ -352,7 +457,13 @@ static int load_region(const char *id, int priv) {
         return -1;
     }
     r = d.root;
-    copy(g->id, sizeof(g->id), json_str(json_get(r, "id"), id));
+    if (strcmp(id, json_str(json_get(r, "id"), id))) {
+        set_error("%s: ID differs from manifest%s", rel, "");
+        json_free(&d);
+        plat_free_aligned(text);
+        return -1;
+    }
+    copy(g->id, sizeof(g->id), id);
     copy(g->name, sizeof(g->name), json_str(json_get(r, "name"), id));
     snprintf(g->dir, sizeof(g->dir), "%sregions/%s/", priv ? "private/" : "", id);
     g->priv = priv;
@@ -360,6 +471,8 @@ static int load_region(const char *id, int priv) {
     copy(g->attribution, sizeof(g->attribution), json_str(json_get(r, "attribution"), "\xc2\xa9 OpenStreetMap contributors"));
     n = json_get(r, "bbox");
     for (i = 0; i < 4; i++) g->bbox[i] = json_num(json_at(n, i), 0);
+    geo_to_tile(g->bbox[3], g->bbox[0], 0, &g->tile_bounds[0], &g->tile_bounds[1]);
+    geo_to_tile(g->bbox[1], g->bbox[2], 0, &g->tile_bounds[2], &g->tile_bounds[3]);
     n = json_get(r, "data_zooms");
     for (it = n ? n->child : NULL; it && g->ndz < 8; it = it->next) {
         double z = json_num(it, -1);
@@ -392,11 +505,23 @@ static void load_manifest(const char *rel, int priv) {
     } else {
         if ((int)json_num(json_get(d.root, "format"), 1) != 1) set_error("%s: unsupported format%s", rel, "");
         n = json_get(d.root, "regions");
-        for (it = n ? n->child : NULL; it && g_app.nregions < MAX_REGIONS; it = it->next)
-            if (it->type == J_STR) load_region(it->str, priv);
+        for (it = n ? n->child : NULL; it && g_app.nregions < MAX_REGIONS; it = it->next) {
+            if (it->type != J_STR) continue;
+            if (!valid_id(it->str, sizeof(g_app.regions[0].id)))
+                set_error("%s: invalid region ID%s", rel, "");
+            else if (app_region_by_id(it->str) >= 0)
+                plat_log("%s: duplicate region ID %s (keeping first definition)", rel, it->str);
+            else load_region(it->str, priv);
+        }
         n = json_get(d.root, "zones");
-        for (it = n ? n->child : NULL; it && g_app.nzones < MAX_ZONES; it = it->next)
-            if (it->type == J_STR && app_zone_by_id(it->str) < 0) load_zone(it->str, priv);
+        for (it = n ? n->child : NULL; it && g_app.nzones < MAX_ZONES; it = it->next) {
+            if (it->type != J_STR) continue;
+            if (!valid_id(it->str, sizeof(g_app.zones[0].id)))
+                set_error("%s: invalid zone ID%s", rel, "");
+            else if (app_zone_by_id(it->str) >= 0)
+                plat_log("%s: duplicate zone ID %s (keeping first definition)", rel, it->str);
+            else load_zone(it->str, priv);
+        }
     }
     json_free(&d);
     plat_free_aligned(text);
@@ -407,11 +532,10 @@ int app_load_data(void) {
     load_manifest("manifest.json", 0);
     if (file_exists(app_path("private/manifest.json"))) load_manifest("private/manifest.json", 1);
     {   /* link zones to regions: the "region" key, else the region whose bbox holds the zone origin */
-        int zi, ri;
+        int zi;
         for (zi = 0; zi < g_app.nzones; zi++) {
             ZoneInfo *z = &g_app.zones[zi];
-            for (ri = 0; ri < g_app.nregions && z->region < 0; ri++)
-                if (z->region_id[0] && !strcmp(z->region_id, g_app.regions[ri].id)) z->region = ri;
+            z->region = app_region_by_id(z->region_id);
             if (z->region < 0) z->region = app_region_at(z->origin_lat, z->origin_lon);
         }
     }
@@ -478,6 +602,18 @@ void app_zone_home(int zi, double *lat, double *lon) {
     const ZoneInfo *z = &g_app.zones[zi];
     if (z->has_home) { *lat = z->home_lat; *lon = z->home_lon; }
     else geo_zone_inv(&z->geo, z->spawn[0], z->spawn[1], lat, lon);
+}
+
+int app_zone_arrival(int zi, float spawn[3], double *lat, double *lon) {
+    const ZoneInfo *z = &g_app.zones[zi];
+    int face_house = z->has_home && app_zone_group(zi) == CAT_HOME;
+    memcpy(spawn, z->spawn, sizeof(z->spawn));
+    if (face_house) {
+        *lat = z->home_lat;
+        *lon = z->home_lon;
+        geo_zone_fwd(&z->geo, *lat, *lon, &spawn[0], &spawn[1]);
+    } else geo_zone_inv(&z->geo, spawn[0], spawn[1], lat, lon);
+    return face_house;
 }
 
 int app_sim_select_zone(int zi, int restart) {

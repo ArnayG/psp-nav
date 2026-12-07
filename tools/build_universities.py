@@ -6,6 +6,9 @@ from pathlib import Path
 
 import yaml
 
+from osm_common import valid_asset_id
+from pack import university_ready
+
 HERE = Path(__file__).resolve().parent
 
 
@@ -33,19 +36,31 @@ def load_airports(path=HERE / "airports.yaml"):
     return read_yaml(path, "airports")
 
 
+def validate_ids(universities):
+    seen = set()
+    for school in universities:
+        ident = school["id"]
+        if (not valid_asset_id(ident, 23) or not ident[0].isalpha() or ident in seen
+                or any(school.get(kind) and not valid_asset_id(school[kind]) for kind in ("region", "zone"))):
+            raise ValueError("invalid or duplicate university ID or asset link")
+        seen.add(ident)
+
+
 def build(universities, airports, data_dir):
     if not airports:
         raise ValueError("the airport table is empty")
+    validate_ids(universities)
     entries = []
     for school in universities:
         entry = {key: school[key] for key in ("id", "name", "where", "abbr", "lat", "lon", "colors")}
         code, ll = nearest_airport(entry["lat"], entry["lon"], airports)
         entry.update(airport=code, airport_ll=ll)
         asset_id = f"u_{entry['id']}"
+        ready = not school.get("zone") and university_ready(data_dir, asset_id)
         for kind in ("region", "zone"):
             if school.get(kind):                  # an existing full zone/region (e.g. Stanford)
                 entry[kind] = school[kind]
-            elif (data_dir / f"{kind}s" / asset_id / f"{kind}.json").is_file():
+            elif ready:
                 entry[kind] = asset_id
         entries.append(entry)
     return {"format": 1, "universities": entries}

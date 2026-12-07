@@ -94,3 +94,32 @@ void travel_destinations_load(void) {
         destinations[j] = t;
     }
 }
+
+TravelOrigin travel_origin(int zone, double map_lat, double map_lon,
+                           int arrival, double arrival_lat, double arrival_lon) {
+    TravelOrigin origin = {-1, map_lat, map_lon};
+    double best = 1000;
+    int i;
+    if (zone >= 0) {
+        float spawn[3];
+        origin.index = travel_destination_for_zone(zone);
+        app_zone_arrival(zone, spawn, &origin.lat, &origin.lon);
+        return origin;
+    }
+    if (travel_destination(arrival) && geo_distance_m(map_lat, map_lon, arrival_lat, arrival_lon) < best)
+        return (TravelOrigin){arrival, arrival_lat, arrival_lon};
+
+    zone = app_zone_at(map_lat, map_lon);
+    if (zone < 0) zone = app_zone_in_region(app_region_at(map_lat, map_lon));
+    if (zone >= 0) {
+        origin.index = travel_destination_for_zone(zone);
+        return origin;
+    }
+    for (i = 0; i < count; i++) {
+        double distance;
+        if (!destinations[i].marker_color) continue;
+        distance = geo_distance_m(map_lat, map_lon, destinations[i].lat, destinations[i].lon);
+        if (distance < best) { best = distance; origin.index = i; }
+    }
+    return origin;
+}

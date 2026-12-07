@@ -163,7 +163,7 @@
   "default_spawn": [
     14.001852202244011,
     15.557394279142585,
-    0
+    30.0
   ],
   "attribution": "© OpenStreetMap contributors (ODbL); elevation: USGS 3DEP (public domain)",
   "style": "stanford",

@@ -5,7 +5,6 @@
 #include "favorites.h"
 #include "../app.h"
 #include "../audio/audio_out.h"
-#include "../map2d/map.h"
 #include "../travel/travel.h"
 #include <ctype.h>
 #include <stdio.h>
@@ -26,9 +25,7 @@ static struct {
     int order[GRP_COUNT][MAX_DESTS], count[GRP_COUNT];
     int ntabs;                /* GRP_OTHER only while it has entries */
     double dist[MAX_DESTS];
-    int here;                 /* zone the reference point is in, -1 */
-    double ref_lat, ref_lon;
-    int have_ref;
+    int here;                 /* departure destination index, or -1 */
     ListNav nav;
 } P;
 
@@ -61,14 +58,11 @@ static void regroup(void) {
     ui_scroll_to(P.nav.sel, VIS, P.count[P.nav.tab], &P.nav.first);
 }
 
-void travel_pick_open(void) {
+void travel_pick_open(const TravelOrigin *origin) {
     int i;
     P.nd = dest_list(P.d, MAX_DESTS);
-    P.have_ref = 1;
-    if (g_app.fix.valid) { P.ref_lat = g_app.fix.lat; P.ref_lon = g_app.fix.lon; }
-    else map_view_center(&P.ref_lat, &P.ref_lon);
-    P.here = app_zone_at(P.ref_lat, P.ref_lon);
-    for (i = 0; i < P.nd; i++) P.dist[i] = geo_distance_m(P.ref_lat, P.ref_lon, P.d[i].lat, P.d[i].lon);
+    P.here = origin->index;
+    for (i = 0; i < P.nd; i++) P.dist[i] = geo_distance_m(origin->lat, origin->lon, P.d[i].lat, P.d[i].lon);
     /* open on Favorites (else the first group with entries), at the top */
     P.nav.tab = 0;
     P.nav.sel = P.nav.first = 0;
@@ -143,7 +137,7 @@ void travel_pick_draw(void) {
         int row = P.nav.first + i, iy = ly + i * ROW_H, di = P.order[tab][row], sel = row == P.nav.sel;
         const Dest *d = &P.d[di];
         char nm[48], sub[64], dist[24];
-        int here = d->zone >= 0 && d->zone == P.here, fav = dest_is_fav(d);
+        int here = d->index == P.here, fav = dest_is_fav(d);
         if (sel) ui_row_sel(x + 4, iy, PW - 14, ROW_H - 2, acc, 255);
         else if (row & 1) d2_rect(x + 4, iy, PW - 14, ROW_H - 2, RGB(245, 241, 236));
         draw_badge(x + 20, iy + 11, d);

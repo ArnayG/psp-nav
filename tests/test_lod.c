@@ -4,6 +4,7 @@
 #include "../src/world3d/lod.h"
 #include "../src/world3d/mesh.h"
 #include "../src/world3d/chunks.h"
+#include "../src/world3d/wr_batch.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -127,6 +128,39 @@ static void test_texture_codec(void) {
            "wide UVs preserve repetition and compact positions");
 }
 
+static void test_texture_batch(void) {
+    static WRBatch batch;
+    WTexRun first = {.first = 12, .count = 6, .material = 4};
+    WTexRun next = {.first = 18, .count = 3, .material = 4};
+    uint32_t word;
+    unsigned a, b;
+
+    wr_batch_add(&batch, 64, 36, 2);
+    wr_batch_add(&batch, 4, 35, 2);
+    wr_batch_add(&batch, 4, 15, 2);
+    wr_batch_add(&batch, 4, 2, 2);
+    TCHECK(batch.used == (wr_material_bit(4) | wr_material_bit(64)), "bucket by material including ID 64");
+    word = batch.cells[3][0];
+    a = wr_batch_take(&word);
+    b = wr_batch_take(&word);
+    TCHECK(a == 2 && b == 15 && !word && batch.cells[3][1] == (1u << 3) &&
+           batch.cells[63][1] == (1u << 4), "material buckets enumerate cells in original order");
+    batch.used = 0;
+    wr_batch_add(&batch, 4, 39, 2);
+    TCHECK(!batch.cells[3][0] && batch.cells[3][1] == (1u << 7), "frame reset drops stale cells");
+
+    TCHECK(wr_batch_merge(&first, first.count, &next), "same material and adjacent vertices merge");
+    TCHECK(!wr_batch_merge(&next, next.count, &first), "reverse order stays separate");
+    next.first += 3;
+    TCHECK(!wr_batch_merge(&first, first.count, &next), "a gap stays separate");
+    next.first = 18;
+    next.material = 5;
+    TCHECK(!wr_batch_merge(&first, first.count, &next), "different materials stay separate");
+    next.material = 4;
+    next.count = R_DRAW_MAX_VERTICES;
+    TCHECK(!wr_batch_merge(&first, first.count, &next), "merge respects the GE count limit");
+}
+
 /* ---- synthetic pack: 3 chunks in a row along +x, each with lod 0 terrain, lod 1 detail, lod 2 stand-in ---- */
 static void put(FILE *f, const void *p, size_t n) { fwrite(p, 1, n, f); }
 static void quad(Vertex *v, float x0, float z0, float sz, float y, uint32_t c) {
@@ -137,7 +171,8 @@ static void quad(Vertex *v, float x0, float z0, float sz, float y, uint32_t c) {
 #define N0 (16 * 16 * 6)
 #define N1 (64 * 6)
 #define N2 (4 * 6)
-#define LIGHT_VERTS (3 * 6)
+#define LIGHT_VERTS (4 * 6)   /* three emissive LODs and one lit-window run */
+static size_t g_win_at;       /* offset of the lit-window SubMesh in the last chunk_blob() */
 static size_t chunk_blob(uint8_t *out, int cx, int textured) {
     static Vertex v0[N0], v1[N1], v2[N2];
     ChunkHeader h;
@@ -150,8 +185,8 @@ static size_t chunk_blob(uint8_t *out, int cx, int textured) {
     for (i = 0; i < 4; i++) quad(&v2[i * 6], ox + (i % 2) * 64 + 8, (i / 2) * 64 + 8, 48, 2, 0xffff0000u);
     memset(&h, 0, sizeof(h));
     memcpy(h.magic, "PNCK", 4);
-    h.version = textured ? PNCK_VERSION : 1; h.submesh_count = 6; h.cx = (int16_t)cx; h.cz = 0; h.collider_count = 1;
-    h.bmin[0] = ox; h.bmin[1] = 0; h.bmin[2] = 0; h.bmax[0] = ox + 128; h.bmax[1] = 6; h.bmax[2] = 128;
+    h.version = textured ? PNCK_VERSION : 1; h.submesh_count = 7; h.cx = (int16_t)cx; h.cz = 0; h.collider_count = 1;
+    h.bmin[0] = ox; h.bmin[1] = 0; h.bmin[2] = 0; h.bmax[0] = ox + 128; h.bmax[1] = 7; h.bmax[2] = 128;
     memcpy(out + o, &h, sizeof(h)); o += sizeof(h);
     s.kind = 1; s.prim = 3; s.lod = 0; s.vertex_count = N0; memcpy(out + o, &s, 8); o += 8; memcpy(out + o, v0, sizeof(v0)); o += sizeof(v0);
     s.kind = 7; s.prim = textured ? PNCK_TEX_TRI : PNCK_TRI; s.lod = textured ? 64 : 1; s.vertex_count = N1;
@@ -173,6 +208,15 @@ static size_t chunk_blob(uint8_t *out, int cx, int textured) {
         memcpy(out + o, &s, sizeof(s)); o += sizeof(s);
         memcpy(out + o, lamp, sizeof(lamp)); o += sizeof(lamp);
     }
+    {   /* lit windows: near only, between the ordinary and the emissive ranges. The pane straddles the
+         * x = 32 m cell edge: its two triangles' centroids fall in different cells (review 4 #21). */
+        Vertex pane[6];
+        quad(pane, ox + 30, 8, 4, 7, 0xff80c0ffu);
+        s = (SubMesh){SUB_WINDOW, PNCK_TRI, LOD_NEAR, 6};
+        g_win_at = o;
+        memcpy(out + o, &s, sizeof(s)); o += sizeof(s);
+        memcpy(out + o, pane, sizeof(pane)); o += sizeof(pane);
+    }
     {
         uint16_t n = 4;
         int16_t top = 30;
@@ -182,7 +226,7 @@ static size_t chunk_blob(uint8_t *out, int cx, int textured) {
     return o;
 }
 static int write_pak(const char *path) {
-    static uint8_t blob[3][N0 * 16 + N1 * 20 + N2 * 16 + 512];
+    static uint8_t blob[3][N0 * 16 + N1 * 20 + N2 * 16 + 640];
     size_t sz[3], off = 16 + 3 * 20;
     FILE *f = fopen(path, "wb");
     PakHeader ph;
@@ -240,12 +284,14 @@ static int check_layout(const WChunk *w) {
         for (i = c->start; i < c->start + c->n_near; i++) if (fabsf(dec[i].y - 3) > 0.01f) return 0;
         for (i = c->start + c->n_near + c->n_always; i < c->start + n; i++) if (fabsf(dec[i].y - 2) > 0.01f) return 0;
         i = c->start + n;
+        if (c->light_win && fabsf(dec[i].y - 7) > .01f) return 0;
+        i += c->light_win;
         if (c->light_near && fabsf(dec[i].y - 5) > .01f) return 0;
         i += c->light_near;
         if (c->light_always && fabsf(dec[i].y - 4) > .01f) return 0;
         i += c->light_always;
         if (c->light_far && fabsf(dec[i].y - 6) > .01f) return 0;
-        next += n + c->light_near + c->light_always + c->light_far;
+        next += n + c->light_win + c->light_near + c->light_always + c->light_far;
         if (c->tex_first != next_run) return 0;
         for (i = 0; i < c->tex_count; i++, next_run++) {
             TVertex t;
@@ -276,16 +322,46 @@ static void test_cache_lod(const char *dir, int fmt) {
     b = cc_get(&c, 2, 0);
     TCHECK(a && b && cc_get(&c, 1, 0), "chunks present");
     if (!a || !b) { cc_close(&c); return; }
-    TCHECK(a->has_near && a->file_near_verts == N1 + 6, "near chunk keeps lod 1");
-    TCHECK(!b->has_near && b->file_near_verts == N1 + 6, "far chunk drops lod 1 but knows it exists");
+    TCHECK(a->has_near && a->file_near_verts == N1 + 12, "near chunk keeps lod 1");
+    TCHECK(!b->has_near && b->file_near_verts == N1 + 12, "far chunk drops lod 1 but knows it exists");
     TCHECK(view_verts(a, 1) == N0 + N1 && view_verts(a, 0) == N0 + N2, "near chunk: near view %u, far view %u",
            view_verts(a, 1), view_verts(a, 0));
     TCHECK(view_verts(b, 0) == N0 + N2 && view_verts(b, 1) == N0, "far chunk: far view lod 0+2 (%u)", view_verts(b, 0));
     TCHECK(a->vbytes == (uint32_t)(N0 + N2 + LIGHT_VERTS) * mesh_vsize(fmt) +
                         N1 * mesh_tvsize(fmt == MESH_S16 ? MESH_T16 : MESH_TF32) + WC_CELLS * sizeof(WTexRun) &&
-           b->vbytes == (uint32_t)(N0 + N2 + LIGHT_VERTS - 6) * mesh_vsize(fmt) && !b->runs,
+           b->vbytes == (uint32_t)(N0 + N2 + LIGHT_VERTS - 12) * mesh_vsize(fmt) && !b->runs,
            "memory: only what is needed is kept (%u / %u bytes)", a->vbytes, b->vbytes);
     TCHECK(check_layout(a) && check_layout(b), "cell layout and lod order");
+    {   /* packs built before whole-pane windows can hold half a pane (3 vertices): they must still load */
+        static uint8_t blob[N0 * 16 + N1 * 20 + N2 * 16 + 640];
+        size_t sz = chunk_blob(blob, 0, 0), cut = g_win_at + sizeof(SubMesh) + 3 * sizeof(Vertex);
+        SubMesh s;
+        const char *err = "";
+        memcpy(&s, blob + g_win_at, sizeof(s));
+        s.vertex_count = 3;
+        memcpy(blob + g_win_at, &s, sizeof(s));
+        memmove(blob + cut, blob + cut + 3 * sizeof(Vertex), sz - cut - 3 * sizeof(Vertex));
+        TCHECK(chunk_validate(blob, (uint32_t)(sz - 3 * sizeof(Vertex)), &err) == 0,
+               "legacy half-pane window submesh still validates (%s)", err);
+    }
+    {   /* the straddling pane lands whole in one cell, and every share draws all of it or none of it */
+        int cells_with = 0, k, whole = 1;
+        float share;
+        uint32_t prev = 0;
+        for (k = 0; k < WC_CELLS; k++) {
+            const WCell *ce = &a->cell[k];
+            if (!ce->light_win) continue;
+            cells_with++;
+            whole &= ce->light_win == 6;
+            for (share = 0; share <= 1.0001f; share += 0.05f) {
+                uint32_t n = wc_window_verts(ce, share);
+                whole &= (n == 0 || n == 6) && n >= prev;
+                prev = n;
+            }
+            whole &= wc_window_verts(ce, 0) == 0 && wc_window_verts(ce, 1) == 6;
+        }
+        TCHECK(cells_with == 1 && whole, "a lit pane is never split across cells or halved by window_share");
+    }
     TCHECK(a->ncols == 1 && a->cols[0].has_top && fabsf(a->cols[0].top - 3.0f) < 1e-4f && a->cols[0].xz[0] == 10,
            "colliders copied out of the blob");
     /* walk east to chunk 2: chunk 2 gets an lod 1 upgrade (async path), chunk 0 is stripped */
@@ -293,7 +369,7 @@ static void test_cache_lod(const char *dir, int fmt) {
     a = cc_get(&c, 0, 0);
     b = cc_get(&c, 2, 0);
     TCHECK(b && b->has_near && b->runs && view_verts(b, 1) == N0 + N1 && check_layout(b), "upgrade brought lod 1 in");
-    TCHECK(a && !a->has_near && !a->runs && view_verts(a, 0) == N0 + N2 && !a->cell[0].light_near &&
+    TCHECK(a && !a->has_near && !a->runs && view_verts(a, 0) == N0 + N2 && !a->cell[0].light_near && !a->cell[0].light_win &&
            a->cell[0].light_always == 6 && a->cell[0].light_far == 6 && check_layout(a), "moving away stripped lod 1");
     TCHECK(c.upgrades >= 1 && c.downgrades >= 1, "upgrade/strip counters (%d %d)", c.upgrades, c.downgrades);
     {   /* resident byte count matches the slots */
@@ -384,6 +460,7 @@ void test_lod_all(const char *tmpdir) {
     test_adapt();
     test_mesh_codec();
     test_texture_codec();
+    test_texture_batch();
     test_cache_lod(tmpdir, MESH_F32);
     test_cache_lod(tmpdir, MESH_S16);
     test_cache_robust(tmpdir);

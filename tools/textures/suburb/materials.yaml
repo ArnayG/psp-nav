@@ -25,7 +25,7 @@ materials:
   tile_m: 2.0
   per_quad: false
   tint: true
-  mean_rgb: [0.816, 0.638, 0.578]
+  mean_rgb: [0.786, 0.6, 0.516]
   note: wall brick, running bond; tint with the house brick colour
 - id: 2
   name: brick_buff
@@ -35,7 +35,7 @@ materials:
   tile_m: 2.0
   per_quad: false
   tint: true
-  mean_rgb: [0.878, 0.803, 0.694]
+  mean_rgb: [0.849, 0.751, 0.608]
   note: buff / tan brick
 - id: 3
   name: siding_lap
@@ -45,7 +45,7 @@ materials:
   tile_m: 1.2
   per_quad: false
   tint: true
-  mean_rgb: [0.843, 0.843, 0.835]
+  mean_rgb: [0.852, 0.852, 0.844]
   note: horizontal lap siding, 8 boards per tile; tint with the siding colour
 - id: 4
   name: shingle_arch
@@ -55,7 +55,7 @@ materials:
   tile_m: 2.0
   per_quad: false
   tint: true
-  mean_rgb: [0.672, 0.665, 0.659]
+  mean_rgb: [0.705, 0.697, 0.688]
   note: architectural shingles; u along the eave, v up the slope
 - id: 5
   name: stucco
@@ -65,7 +65,7 @@ materials:
   tile_m: 1.5
   per_quad: false
   tint: true
-  mean_rgb: [0.92, 0.91, 0.883]
+  mean_rgb: [0.899, 0.891, 0.864]
   note: sand-finish stucco
 - id: 6
   name: ledgestone
@@ -75,7 +75,7 @@ materials:
   tile_m: 1.2
   per_quad: false
   tint: true
-  mean_rgb: [0.635, 0.61, 0.56]
+  mean_rgb: [0.678, 0.635, 0.567]
   note: stacked ledgestone accent (wainscot, columns)
 - id: 7
   name: window_colonial
@@ -85,7 +85,7 @@ materials:
   tile_m: 1.0
   per_quad: true
   tint: false
-  mean_rgb: [0.575, 0.605, 0.627]
+  mean_rgb: [0.669, 0.733, 0.786]
   note: double-hung 6-over-6 window; uv 0..1 over the window quad
 - id: 8
   name: shutter
@@ -115,7 +115,7 @@ materials:
   tile_m: 2.44
   per_quad: true
   tint: true
-  mean_rgb: [0.774, 0.78, 0.779]
+  mean_rgb: [0.789, 0.802, 0.808]
   note: 'carriage-style door leaf: u = metres across / tile_m, v 0..1 over the door height'
 - id: 11
   name: concrete
@@ -125,7 +125,7 @@ materials:
   tile_m: 1.5
   per_quad: false
   tint: false
-  mean_rgb: [0.817, 0.81, 0.785]
+  mean_rgb: [0.806, 0.798, 0.773]
   note: driveways, walks, curbs; control joint on the tile edge
 - id: 12
   name: asphalt
@@ -135,7 +135,7 @@ materials:
   tile_m: 2.0
   per_quad: false
   tint: false
-  mean_rgb: [0.385, 0.393, 0.408]
+  mean_rgb: [0.381, 0.38, 0.387]
   note: road surface with aggregate
 - id: 13
   name: grass
@@ -145,7 +145,7 @@ materials:
   tile_m: 2.0
   per_quad: false
   tint: false
-  mean_rgb: [0.408, 0.587, 0.247]
+  mean_rgb: [0.523, 0.661, 0.292]
   note: lawn
 - id: 14
   name: mulch
@@ -155,7 +155,7 @@ materials:
   tile_m: 1.0
   per_quad: false
   tint: false
-  mean_rgb: [0.336, 0.222, 0.151]
+  mean_rgb: [0.334, 0.221, 0.15]
   note: landscape beds
 - id: 15
   name: pavers
@@ -165,7 +165,7 @@ materials:
   tile_m: 1.0
   per_quad: false
   tint: false
-  mean_rgb: [0.688, 0.594, 0.497]
+  mean_rgb: [0.708, 0.614, 0.512]
   note: basketweave paver walks / patios
 - id: 16
   name: bark
@@ -175,7 +175,7 @@ materials:
   tile_m: 1.0
   per_quad: false
   tint: false
-  mean_rgb: [0.424, 0.36, 0.297]
+  mean_rgb: [0.442, 0.369, 0.298]
   note: tree trunks; u around the trunk
 - id: 17
   name: clay_tile_roof
@@ -185,5 +185,5 @@ materials:
   tile_m: 1.6
   per_quad: false
   tint: true
-  mean_rgb: [0.763, 0.656, 0.565]
+  mean_rgb: [0.75, 0.628, 0.536]
   note: barrel (mission) clay tile roof; u along the eave, v up the slope

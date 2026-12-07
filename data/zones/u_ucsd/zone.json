@@ -163,7 +163,7 @@
   "default_spawn": [
     0.24312638982084422,
     -6.161988212520506,
-    0
+    90.0
   ],
   "attribution": "© OpenStreetMap contributors (ODbL); elevation: USGS 3DEP (public domain)",
   "style": "stanford",
@@ -182,9 +182,9 @@
   "vehicles": [
     {
       "model": "mercedes_190d",
-      "x": 4.01,
-      "z": -1.16,
-      "yaw_deg": 272.7,
+      "x": 7.97,
+      "z": -1.03,
+      "yaw_deg": 271.5,
       "variant": "default"
     }
   ]

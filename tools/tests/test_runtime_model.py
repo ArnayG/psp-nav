@@ -9,7 +9,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import build_models
 import pnfmt
-from build_zone import hero_props
+from build_zone import ChunkData, Zone, hero_props
 
 
 def inspect_model(data):
@@ -53,7 +53,7 @@ def test_runtime_model_layout_and_pose():
 
 def test_exporter_cli_generic_and_named_variant(tmp_path, monkeypatch):
     path = tmp_path / "data" / "private" / "models" / "mercedes_190d_fixture.pnmd"
-    monkeypatch.setattr(sys, "argv", ["build_models.py", "--model", "mercedes_190d", "--out", str(path), "--plates", "TEST,QA123"])
+    monkeypatch.setattr(sys, "argv", ["build_models.py", "--out", str(path), "--plates", "TEST,QA123"])
     build_models.main()
     private = inspect_model(path.read_bytes())
     generic = inspect_model(build_models.runtime_model())
@@ -74,12 +74,12 @@ def test_model_writer_validates_geometry():
 
 def test_drivable_hero_prop_routes_to_placements_only():
     spec = {"model": "mercedes_190d", "at": "home_driveway"}
-    zone = SimpleNamespace(cfg={"hero_props": [dict(spec, drivable=True, variant="fixture",
-                                                  plates={"front": "SYNTH", "rear": "TEST"})]},
-                           chunk_of=lambda x, z: (0, 0))
+    zone = Zone("synthetic", {"origin": [0, 0], "chunk_size": 16, "bbox": [-0.01, -0.01, 0.01, 0.01],
+                              "hero_props": [dict(spec, drivable=True, variant="fixture",
+                                                  plates={"front": "SYNTH", "rear": "TEST"})]})
     driveway = SimpleNamespace(home_driveway=(4.25, -8.5, 35))
-    chunk = SimpleNamespace(props=[], far_extra=[])
-    chunks = {(0, 0): chunk}
+    chunk = ChunkData()
+    chunks = {zone.chunk_of(*driveway.home_driveway[:2]): chunk}
     report = {}
     placements = hero_props(zone, None, driveway, chunks, report)
     assert json.loads(json.dumps(placements)) == [
@@ -95,3 +95,15 @@ def test_drivable_hero_prop_routes_to_placements_only():
 
     assert hero_props(zone, terrain, driveway, {}, {}) == []
     assert hero_props(zone, terrain, None, chunks, {}) == []
+
+def test_plates_require_explicit_non_public_output(monkeypatch):
+    def unexpected_write(*args):
+        pytest.fail("invalid plate export must fail before writing")
+
+    monkeypatch.setattr(build_models, "write", unexpected_write)
+    for args in (["--model", "mercedes_190d"],
+                 ["--out", str(build_models.ROOT / "data/models/mercedes_190d.pnmd")]):
+        monkeypatch.setattr(sys, "argv", ["build_models.py", "--plates", "TEST,QA123", *args])
+        with pytest.raises(SystemExit) as error:
+            build_models.main()
+        assert error.value.code == 2

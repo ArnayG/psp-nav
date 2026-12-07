@@ -1,5 +1,6 @@
 /* Free-roam physics tests: rope constraint, roof landing, wall sliding, no tunnelling, chunk roof heights. */
 #include "../src/world3d/phys.h"
+#include "../src/world3d/chase_camera.h"
 #include "../src/world3d/chunks.h"
 #include <math.h>
 #include <stdio.h>
@@ -365,11 +366,85 @@ static void test_pavement(const char *path) {
     cc_close(&c);
 }
 
+static void test_chase_corridor(void) {
+    static const float left[] = {-2, -10, -0.72f, -10, -0.72f, 10, -2, 10};
+    static const float right[] = {0.72f, -10, 2, -10, 2, 10, 0.72f, 10};
+    static const PRing walls[] = {
+        {left, 4, 0, 0, -2, -10, -0.72f, 10},
+        {right, 4, 1, 3, 0.72f, -10, 2, 10}
+    };
+    const PRing *rings[] = {&walls[0], &walls[1]};
+    PEnv e = {flat, NULL, rings, 2};
+    ChaseCamera cam = {0};
+    const float pivot[] = {0, 1.4f, 0}, rear[] = {0, 0, 1}, side[] = {-1, 0, 0};
+    const float corner_scale = 1.85f;
+    float eye[3], near, pulled, expected;
+    int i;
+
+    near = chase_camera_step(&cam, &e, pivot, rear, 6, corner_scale, 0.5f, 0.6f, PHYS_DT, eye);
+    TCHECK(cam.distance == 6 && !cam.hide_avatar, "clear boom down corridor");
+    TCHECK(near >= 0.11f && near < 0.5f && (near + CHASE_NEAR_PAD) * corner_scale < 0.72f,
+           "parallel wall narrows near plane to %.3f m", near);
+
+    chase_camera_step(&cam, &e, pivot, side, 6, corner_scale, 0.5f, 0.6f, PHYS_DT, eye);
+    pulled = cam.distance;
+    TCHECK(fabsf(pulled - 0.43f) < 1e-5f && fabsf(eye[0] + pulled) < 1e-5f && cam.hide_avatar,
+           "orbit contracts immediately; wall safety takes priority at %.3f m", pulled);
+    for (i = 0; i < 4; i++) {
+        chase_camera_step(&cam, &e, pivot, rear, 6, corner_scale, 0.5f, 0.6f, PHYS_DT, eye);
+        chase_camera_step(&cam, &e, pivot, side, 6, corner_scale, 0.5f, 0.6f, PHYS_DT, eye);
+    }
+    TCHECK(cam.distance == pulled, "alternating hits and misses at a corner hold the boom steady");
+    chase_camera_step(&cam, &e, pivot, rear, 6, corner_scale, 0.5f, 0.6f, 0.08f, eye);
+    TCHECK(cam.distance == pulled, "recovery hold absorbs brief openings");
+    for (i = 0; i < 18; i++)
+        chase_camera_step(&cam, &e, pivot, rear, 6, corner_scale, 0.5f, 0.6f, PHYS_DT, eye);
+    expected = pulled + (6 - pulled) * (1 - expf(-1));
+    TCHECK(fabsf(cam.distance - expected) < 1e-4f && !cam.hide_avatar,
+           "restores 63%% of the boom in 0.3 s (%.3f m)", cam.distance);
+}
+
+static void test_chase_arch(void) {
+    /* Two piers frame an opening. A thin prop just past it clips only a boom at its height. */
+    static const float left[] = {-1.4f, 3, -0.8f, 3, -0.8f, 4, -1.4f, 4};
+    static const float right[] = {0.8f, 3, 1.4f, 3, 1.4f, 4, 0.8f, 4};
+    static const float prop[] = {-0.18f, 4.12f, 0.18f, 4.12f, 0.18f, 4.14f, -0.18f, 4.14f};
+    static const PRing arch[] = {
+        {left, 4, 1, 3, -1.4f, 3, -0.8f, 4},
+        {right, 4, 1, 3, 0.8f, 3, 1.4f, 4},
+        {prop, 4, 1, 1.6f, -0.18f, 4.12f, 0.18f, 4.14f}
+    };
+    const PRing *rings[] = {&arch[0], &arch[1], &arch[2]};
+    PEnv e = {flat, NULL, rings, 3};
+    ChaseCamera cam = {0};
+    const float low[] = {0, 1.4f, 0}, high[] = {0, 2, 0}, rear[] = {0, 0, 1};
+    const float grazes_pier[] = {0.65f, 1.4f, 0}, roof[] = {1, 4, 3.5f}, down[] = {0, -1, 0};
+    const float roof_edge[] = {0.65f, 4, 3.5f}, above[] = {1, 3.26f, 0};
+    const float inside[] = {1, 1.4f, 3.5f};
+    float eye[3], hit, near;
+
+    near = chase_camera_step(&cam, &e, high, rear, 9, 1.85f, 0.5f, 0.6f, PHYS_DT, eye);
+    TCHECK(cam.distance == 9 && fabsf(near - 0.5f) < 1e-6f, "boom clears arch opening and restores full near plane");
+    chase_camera_step(&cam, &e, low, rear, 9, 1.85f, 0.5f, 0.6f, PHYS_DT, eye);
+    TCHECK(fabsf(eye[2] - 3.83f) < 1e-5f && !cam.hide_avatar,
+           "continuous cast stops before a 2 cm prop and keeps the avatar visible (%.3f m)", eye[2]);
+    hit = phys_sphere_cast(&e, grazes_pier, rear, 9, 0.25f);
+    TCHECK(fabsf(hit - 2.8f) < 1e-5f, "sphere grazes the rounded pier corner (%.3f m)", hit);
+    hit = phys_sphere_cast(&e, roof, down, 3, 0.25f);
+    TCHECK(fabsf(hit - 0.75f) < 1e-5f, "downward cast hits roof face (%.3f m)", hit);
+    hit = phys_sphere_cast(&e, roof_edge, down, 3, 0.25f);
+    TCHECK(fabsf(hit - 0.8f) < 1e-5f, "downward cast hits rounded roof edge (%.3f m)", hit);
+    TCHECK(phys_sphere_cast(&e, above, rear, 9, 0.25f) == 9, "clears top of pier with radius to spare");
+    TCHECK(phys_sphere_cast(&e, inside, rear, 9, 0.25f) == 0, "initial overlap reports immediate contact");
+}
+
 void test_phys_all(const char *chunks_path) {
     test_rope();
     test_roof();
     test_walls();
     test_bike();
     test_glitches();
+    test_chase_corridor();
+    test_chase_arch();
     if (chunks_path) { test_chunk_tops(chunks_path); test_pavement(chunks_path); }
 }

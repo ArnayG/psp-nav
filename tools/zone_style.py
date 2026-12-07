@@ -49,6 +49,11 @@ PAL = {
     "lane_line":   hexrgb("#E8E6DE"),
     "crosswalk":   hexrgb("#ECEAE2"),
     "stall_line":  hexrgb("#E4E2DA"),
+    "oil_stain":   hexrgb("#4C4B4A"),   # drips in parking stalls / on driveways (zone_decals)
+    "chalk_pink":  hexrgb("#E890B0"),   # sidewalk chalk on Stanford's plazas
+    "chalk_blue":  hexrgb("#8CBDEB"),
+    "chalk_yellow": hexrgb("#F2D46A"),
+    "leaf_litter": hexrgb("#B09A58"),   # dry oak leaves under broadleaf trees
     # suburb paint (unused by Stanford)
     "driveway":    hexrgb("#BDB9AE"),
     "pavers":      hexrgb("#8D8A85"),          # grey concrete-paver driveways
@@ -117,7 +122,8 @@ PAINT_PRIORITY = ["pond_bank", "lawn_paint", "golf_rough", "golf_fairway", "golf
                   "oval_lawn", "pitch", "track", "lakebed", "dirt", "island", "mulch", "parking", "pool_deck",
                   "plaza", "path", "footway", "cycleway", "sidewalk", "driveway", "pavers", "curb", "apron", "road_minor", "road",
                   "stall_line", "lane_line", "road_line", "crosswalk", "flowers"]
-DECAL_KEYS = {"curb", "stall_line", "lane_line", "road_line", "crosswalk"}
+DECAL_KEYS = {"curb", "stall_line", "lane_line", "road_line", "crosswalk",
+              "oil_stain", "chalk_pink", "chalk_blue", "chalk_yellow", "leaf_litter"}   # + zone_decals
 
 
 def line_paint(tags):

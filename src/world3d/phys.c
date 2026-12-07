@@ -64,7 +64,7 @@ int phys_in_ring(const PRing *r, float x, float z) {
 
 static float ground(const PEnv *e, float x, float z) { return e->ground ? e->ground(e->u, x, z) : 0.0f; }
 
-float phys_ring_dist(const PRing *r, float x, float z) {
+static float ring_dist_sq(const PRing *r, float x, float z) {
     const float *p = r->xz;
     float bd = 1e30f;
     int k, n = r->n;
@@ -77,8 +77,10 @@ float phys_ring_dist(const PRing *r, float x, float z) {
         d2 = qx * qx + qz * qz;
         if (d2 < bd) bd = d2;
     }
-    return sqrtf(bd);
+    return bd;
 }
+
+float phys_ring_dist(const PRing *r, float x, float z) { return sqrtf(ring_dist_sq(r, x, z)); }
 
 float phys_mesh_height(const short *dm, int nx, int nz, float x0, float z0, float cell, int step, float x, float z) {
     int mnx, mnz, i, j;
@@ -125,6 +127,105 @@ int phys_solid_big(const PEnv *e, float x, float y, float z, float min_size) {
 }
 
 int phys_solid(const PEnv *e, float x, float y, float z) { return phys_solid_big(e, x, y, z, 0); }
+
+static float above_ring(const PRing *r, float y) { return r->has_top && y > r->top ? y - r->top : 0; }
+
+static float solid_dist_sq(const PRing *r, const float p[3], float dy) {
+    return dy * dy + (phys_in_ring(r, p[0], p[2]) ? 0 : ring_dist_sq(r, p[0], p[2]));
+}
+
+float phys_clearance(const PEnv *e, const float p[3], float limit) {
+    float best = limit * limit;
+    int i;
+    for (i = 0; i < e->nrings; i++) {
+        const PRing *r = e->rings[i];
+        float dx, dy, dz, d;
+        if (r->x0 > p[0] + limit || r->x1 < p[0] - limit ||
+            r->z0 > p[2] + limit || r->z1 < p[2] - limit) continue;
+        dx = p[0] < r->x0 ? r->x0 - p[0] : p[0] > r->x1 ? p[0] - r->x1 : 0;
+        dz = p[2] < r->z0 ? r->z0 - p[2] : p[2] > r->z1 ? p[2] - r->z1 : 0;
+        dy = above_ring(r, p[1]);
+        if (dx * dx + dy * dy + dz * dz >= best) continue;
+        d = solid_dist_sq(r, p, dy);
+        if (d < best) best = d;
+    }
+    return sqrtf(best);
+}
+
+/* Entry root of |offset + dir * t|^2 = radius^2. Use the product of the roots to avoid
+ * subtracting nearly equal numbers at close contacts. The caller checks the feature's extent. */
+static float sweep_root(float a, float b, float c, float best) {
+    float disc;
+    if (a == 0 || b >= 0 || c < 0) return best;
+    disc = b * b - a * c;
+    if (disc < 0) return best;
+    return c / (-b + sqrtf(disc));
+}
+
+float phys_sphere_cast(const PEnv *e, const float p[3], const float v[3], float length, float radius) {
+    float endx = p[0] + v[0] * length, endz = p[2] + v[2] * length;
+    float x0 = fminf(p[0], endx) - radius, x1 = fmaxf(p[0], endx) + radius;
+    float z0 = fminf(p[2], endz) - radius, z1 = fmaxf(p[2], endz) + radius;
+    float ymin = p[1] + fminf(0, v[1] * length) - radius;
+    float ymax = p[1] + fmaxf(0, v[1] * length) + radius;
+    float rr = radius * radius, vh = v[0] * v[0] + v[2] * v[2], best = length;
+    int i;
+    for (i = 0; i < e->nrings; i++) {
+        const PRing *r = e->rings[i];
+        float h = p[1] - r->top;
+        int k, roof_reachable;
+        if (r->x1 < x0 || r->x0 > x1 || r->z1 < z0 || r->z0 > z1 ||
+            (r->has_top && r->top < ymin)) continue;
+        if (p[0] >= r->x0 - radius && p[0] <= r->x1 + radius &&
+            p[2] >= r->z0 - radius && p[2] <= r->z1 + radius &&
+            solid_dist_sq(r, p, above_ring(r, p[1])) < rr) return 0;
+        roof_reachable = r->has_top && r->top <= ymax;
+
+        /* The roof interior, offset straight up by the sphere radius. */
+        if (roof_reachable && v[1] < 0 && h >= radius) {
+            float t = (radius - h) / v[1];
+            if (t < best && phys_in_ring(r, p[0] + v[0] * t, p[2] + v[2] * t)) best = t;
+        }
+        for (k = 0; k < r->n; k++) {
+            int j = k + 1 == r->n ? 0 : k + 1;
+            float ax = r->xz[2 * k], az = r->xz[2 * k + 1];
+            float bx = r->xz[2 * j], bz = r->xz[2 * j + 1];
+            float dx, dz, ex, ez, len, u, w, du, dw, t, b, c;
+            if ((ax < x0 && bx < x0) || (ax > x1 && bx > x1) ||
+                (az < z0 && bz < z0) || (az > z1 && bz > z1)) continue;
+            dx = p[0] - ax; dz = p[2] - az;
+            b = dx * v[0] + dz * v[2];
+            c = dx * dx + dz * dz - rr;
+
+            /* Rounded vertical corner and the sphere at its roof vertex. */
+            t = sweep_root(vh, b, c, best);
+            if (t < best && (!roof_reachable || h + v[1] * t <= 0)) best = t;
+            if (roof_reachable) {
+                t = sweep_root(vh + v[1] * v[1], b + h * v[1], c + h * h, best);
+                if (t < best) best = t;
+            }
+
+            ex = bx - ax; ez = bz - az;
+            len = sqrtf(ex * ex + ez * ez);
+            if (len < 1e-6f) continue;
+            ex /= len; ez /= len;
+            u = dx * ex + dz * ez; w = dz * ex - dx * ez;
+            du = v[0] * ex + v[2] * ez; dw = v[2] * ex - v[0] * ez;
+            /* Offset wall face, in coordinates along and across the edge. */
+            if (dw != 0) {
+                t = ((dw < 0 ? radius : -radius) - w) / dw;
+                if (t >= 0 && t < best && u + du * t >= 0 && u + du * t <= len &&
+                    (!roof_reachable || h + v[1] * t <= 0)) best = t;
+            }
+            /* Rounded horizontal edge where the wall meets the roof. */
+            if (roof_reachable) {
+                t = sweep_root(dw * dw + v[1] * v[1], w * dw + h * v[1], w * w + h * h - rr, best);
+                if (t < best && u + du * t >= 0 && u + du * t <= len) best = t;
+            }
+        }
+    }
+    return best;
+}
 
 /* Is this ring a wall for feet at height y? Above (or just below) its roof it is not. */
 static int is_wall(const PRing *r, float y) { return !r->has_top || y < r->top - PHYS_STEP; }

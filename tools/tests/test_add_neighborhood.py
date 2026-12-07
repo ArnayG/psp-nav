@@ -1,6 +1,7 @@
 """Offline end-to-end coverage for the neighbourhood pipeline."""
 from io import BytesIO
 import json
+import os
 from pathlib import Path
 import sys
 
@@ -157,6 +158,8 @@ def test_private_build_and_preview(repo, facade, monkeypatch, capsys):
     tiles, _, chunks, _, _, route = p.build_paths(p.data)
     assert pnfmt.read_pak(tiles)[0] == pnfmt.PAK_KIND_TILES
     assert pnfmt.read_pak(chunks)[0] == pnfmt.PAK_KIND_CHUNKS
+    from walkability import analyze
+    assert analyze("example", chunks.parent)["paths_checked"]  # the local neighborhood PBF
     assert "<trkpt" in route.read_text()
     assert neighborhood.read_yaml(p.budget_path)["attempts"][-1]["chunks_bytes"] == chunks.stat().st_size
 
@@ -221,3 +224,83 @@ def test_api_checks_metadata_and_dedupes_panoramas(tmp_path, facade, monkeypatch
     calls.clear()
     neighborhood.fetch_photos(points, tmp_path, "fixture")
     assert not calls
+
+def test_public_style_uses_public_parents_and_portable_fields(repo, monkeypatch):
+    public = repo / "tools/style_profiles"
+    private = repo / "private/style_profiles"
+    public.mkdir(parents=True)
+    private.mkdir(parents=True)
+    monkeypatch.setattr(style_profile, "PROFILES", public)
+    monkeypatch.setattr(style_profile, "SEARCH", (private, public))
+    base = {"base_style": "midwest_suburb", "house_types": [{"type": "fixture", "weight": 1}],
+            "roof_pitch_deg": [30, 31]}
+    neighborhood.write_yaml(public / "base.yaml", dict(base, id="base"))
+    neighborhood.write_yaml(private / "base.yaml", dict(base, roof_pitch_deg=[60, 61]))
+    neighborhood.write_yaml(private / "private-fixture.yaml", dict(base, id="private-fixture"))
+    neighborhood.write_yaml(public / "child.yaml", {
+        "id": "child", "parent": "base", "area": [[0, 0], [1, 0], [0, 1]], "examples": ["fixture"],
+        "lot": {"mailbox": "classic", "area": [[0, 0], [1, 0], [0, 1]]}})
+    pipe = run(repo, ADDRESS, "--public", "--streetview", "off", "--profile", "child", "--stage", "style")
+    out = neighborhood.read_yaml(pipe.profile_path)
+    assert out["roof_pitch_deg"] == [30, 31]
+    assert set(out) == {"id", "base_style", "house_types", "roof_pitch_deg", "lot"}
+    assert out["lot"] == {"mailbox": "classic"}
+    with pytest.raises(ValueError, match="unknown style profile"):
+        run(repo, "--public", "--profile", "private-fixture", "--stage", "style")
+    pipe.state["profile_choice"] = "auto"
+    assert {profile["id"] for profile in pipe.style_candidates()} == {"base", "child"}
+    neighborhood.write_yaml(public / "child.yaml", {"parent": str(private / "base.yaml")})
+    with pytest.raises(ValueError, match="require public style profiles"):
+        pipe.style_candidates()
+
+
+@pytest.mark.parametrize("explicit", [False, True])
+def test_geocode_and_clip_invalidate_after_extract_replacement(repo, explicit, capsys):
+    pbf = repo / "tools/cache/indiana-latest.osm.pbf"
+    args = ("--pbf", str(pbf)) if explicit else ()
+    first = run(repo, ADDRESS, "--stage", "osm", *args)
+    run(repo, ADDRESS, "--stage", "osm", *args)
+    assert "osm cached" in capsys.readouterr().out
+    st = pbf.stat()
+    os.utime(pbf, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000_000))
+    rebuilt = run(repo, ADDRESS, "--stage", "osm", *args)
+    assert rebuilt.state["geocode"] != first.state["geocode"]
+    assert rebuilt.state["osm"] != first.state["osm"]
+    output = capsys.readouterr().out
+    assert "geocode running" in output and "osm running" in output
+
+
+def test_style_cache_invalidates_inherited_profile(repo, monkeypatch, capsys):
+    profiles = repo / "tools/style_profiles"
+    profiles.mkdir()
+    monkeypatch.setattr(style_profile, "PROFILES", profiles)
+    monkeypatch.setattr(style_profile, "SEARCH", (profiles,))
+    base = {"base_style": "midwest_suburb", "house_types": [{"weight": 1}], "roof_pitch_deg": [30, 31]}
+    neighborhood.write_yaml(profiles / "parent.yaml", base)
+    neighborhood.write_yaml(profiles / "child.yaml", {"id": "child", "parent": "parent"})
+    p = run(repo, ADDRESS, "--streetview", "off", "--profile", "child", "--stage", "style")
+    assert neighborhood.read_yaml(p.profile_path)["roof_pitch_deg"] == [30, 31]
+    neighborhood.write_yaml(profiles / "parent.yaml", dict(base, roof_pitch_deg=[48, 49]))
+    capsys.readouterr()
+    q = run(repo, "--stage", "style")
+    assert "style running" in capsys.readouterr().out
+    assert neighborhood.read_yaml(q.profile_path)["roof_pitch_deg"] == [48, 49]
+    assert p.state["style"] != q.state["style"]
+
+
+def test_pipeline_keeps_public_ids_when_an_overlay_collides(repo, capsys):
+    private = repo / "private/regions.yaml"
+    neighborhood.write_yaml(private, {"regions": {"original": {"name": "Private conflict"}},
+                                      "zones": {"original": {"name": "Private conflict"},
+                                                "unique_home": {"name": "Private zone"}}})
+    cfg = neighborhood.oc.load_config(repo / "tools/regions.yaml", private=private)
+    assert cfg["regions"]["original"]["name"] == "Public region"
+    assert cfg["zones"]["original"]["name"] == "Public zone"
+    assert cfg["zones"]["unique_home"]["_private"]
+    assert capsys.readouterr().err.count("keeping public definition") == 2
+
+
+def test_neighborhood_id_boundary():
+    assert neighborhood.parse_args(["--id", "a" * 31]).id == "a" * 31
+    with pytest.raises(SystemExit):
+        neighborhood.parse_args(["--id", "a" * 32])

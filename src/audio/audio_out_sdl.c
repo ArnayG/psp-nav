@@ -21,6 +21,17 @@ int audio_out_start(int rate)
     if (rate != SFX_RATE) return -1;
     if (audio_device) return 0;
     if (audio_prepare(rate) < 0) return -1;
+
+    /* Muted, hidden-window and headless runs (screenshots, autotests, agents) never open a real
+     * CoreAudio device. Hundreds of those runs, some killed mid-flight, piled up client state in
+     * coreaudiod and made it grow without bound. They mix into SDL's dummy driver instead. */
+    const char *mute = SDL_getenv("PN_MUTE");
+    audio_muted = mute && strcmp(mute, "1") == 0;
+    SDL_Window *win = SDL_GL_GetCurrentWindow();
+    int offscreen = !win || (SDL_GetWindowFlags(win) & SDL_WINDOW_HIDDEN);
+    if (audio_muted || offscreen) SDL_setenv("SDL_AUDIODRIVER", "dummy", 1);
+    if (SDL_getenv("PN_AUDIO_DEBUG")) SDL_Log("audio driver request: %s", (audio_muted || offscreen) ? "dummy" : "default");
+
     if (SDL_InitSubSystem(SDL_INIT_AUDIO) < 0) return -1;
 
     SDL_AudioSpec want = {0};
@@ -35,8 +46,6 @@ int audio_out_start(int rate)
         return -1;
     }
 
-    const char *mute = SDL_getenv("PN_MUTE");
-    audio_muted = mute && strcmp(mute, "1") == 0;
     __atomic_store_n(&audio_active, 1, __ATOMIC_RELEASE);
     SDL_PauseAudioDevice(audio_device, 0);
     return 0;

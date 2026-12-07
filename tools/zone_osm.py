@@ -1,6 +1,6 @@
 """Minimal OSM fetch + parse for a 3D zone bbox (Overpass, cached in tools/cache/).
 
-Data © OpenStreetMap contributors, ODbL. One Overpass request per zone, cached forever
+Data © OpenStreetMap contributors, ODbL. Overpass responses are cached
 (delete the cache file or pass force=True to refresh).
 
 Returns plain Python features with geometry projected later by the zone builder:
@@ -10,55 +10,52 @@ Returns plain Python features with geometry projected later by the zone builder:
 """
 import json
 import os
-import time
+from pathlib import Path
 
-import requests
+import overpass
+from downloads import cache_lock
 from shapely.geometry import LineString, MultiPolygon, Polygon
 from shapely.ops import linemerge, polygonize, unary_union
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CACHE = os.path.join(HERE, "cache")
-ENDPOINTS = ["https://overpass-api.de/api/interpreter",
-             "https://overpass.kumi.systems/api/interpreter",
-             "https://overpass.private.coffee/api/interpreter"]
 UA = {"User-Agent": "psp-nav-pipeline/0.1"}
 
 AREA_KEYS = ("building", "building:part", "historic", "landuse", "leisure", "natural", "amenity", "area:highway", "water",
              "place", "surface", "man_made", "parking", "landcover", "golf")
 
 
-def fetch_raw(zone_id, bbox, force=False):
-    """bbox = (minLon, minLat, maxLon, maxLat). Returns parsed Overpass JSON."""
-    path = os.path.join(CACHE, f"osm_zone_{zone_id}.json")
-    if os.path.exists(path) and not force:
-        with open(path) as f:
-            return json.load(f)
+SOURCE_RECORD = ".osm-source"  # local build provenance, not part of distributable packs
+
+
+def json_cache(zone_id):
+    return os.path.join(CACHE, f"osm_zone_{zone_id}.json")
+
+
+def pbf_cache(zone_id):
+    return os.path.join(CACHE, f"osm_zone_{zone_id}.osm.pbf")
+
+
+def _query(bbox):
     w, s, e, n = bbox
-    q = f"""[out:json][timeout:300];
+    return f"""[out:json][timeout:300];
 (
   way({s},{w},{n},{e});
   relation["type"="multipolygon"]({s},{w},{n},{e});
   node["natural"="tree"]({s},{w},{n},{e});
 );
 out geom;"""
-    last = None
-    for attempt in range(3):
-        for url in ENDPOINTS:
-            try:
-                print(f"overpass: {url} (attempt {attempt + 1})")
-                r = requests.post(url, data={"data": q}, headers=UA, timeout=400)
-                if r.status_code == 200 and r.content.lstrip().startswith(b"{"):
-                    data = r.json()
-                    os.makedirs(CACHE, exist_ok=True)
-                    with open(path, "w") as f:
-                        json.dump(data, f)
-                    print(f"  -> {path} ({len(data.get('elements', []))} elements)")
-                    return data
-                last = f"HTTP {r.status_code}: {r.text[:200]}"
-            except requests.RequestException as ex:  # try the next mirror
-                last = str(ex)
-            time.sleep(5)
-    raise RuntimeError(f"Overpass failed: {last}")
+
+def fetch_raw(zone_id, bbox, force=False):
+    """bbox = (minLon, minLat, maxLon, maxLat). Returns parsed Overpass JSON."""
+    path = Path(json_cache(zone_id))
+    if force or not path.is_file():
+        with cache_lock(path):
+            if force or not path.is_file():
+                overpass.CLIENT.download(_query(bbox), path, headers=UA, log=print, bbox=bbox,
+                                         query_for_bbox=_query, json_output=True)
+    with path.open() as f:
+        return json.load(f)
 
 
 def _ring_poly(coords):
@@ -115,7 +112,10 @@ def is_area(tags, closed):
 
 
 def load(zone_id, bbox, force=False):
-    raw = fetch_raw(zone_id, bbox, force)
+    return parse_raw(fetch_raw(zone_id, bbox, force))
+
+
+def parse_raw(raw):
     ways, polys, trees = [], [], []
     for el in raw["elements"]:
         t = el.get("tags", {})
@@ -208,7 +208,7 @@ def load_pbf(zone_id, bbox, region_pbf, pad_deg=0.003):
     w, s, e, n = bbox
     zb = (w - pad_deg, s - pad_deg, e + pad_deg, n + pad_deg)
     src = Path(region_pbf)
-    out = Path(CACHE) / f"osm_zone_{zone_id}.osm.pbf"
+    out = Path(pbf_cache(zone_id))
     if not out.exists() or out.stat().st_mtime < src.stat().st_mtime:
         print(f"clipping {src.name} -> {out.name}")
         oc._clip_pbf(src, zb, out)

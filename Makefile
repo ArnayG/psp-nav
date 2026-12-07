@@ -60,6 +60,7 @@ install-psp: EBOOT.PBP
 	for f in manifest.json config.ini landmarks.json universities.json; do \
 	  if [ -f data/$$f ]; then cp data/$$f "$(PSP_GAME_DIR)/data/"; fi; done
 	cp data/sim/*.gpx "$(PSP_GAME_DIR)/data/sim/" 2>/dev/null || true
+	mkdir -p "$(PSP_GAME_DIR)/data/landmarks" && cp data/landmarks/*.json "$(PSP_GAME_DIR)/data/landmarks/" 2>/dev/null || true
 	mkdir -p "$(PSP_GAME_DIR)/data/world" && cp data/world/world.bin "$(PSP_GAME_DIR)/data/world/" 2>/dev/null || true
 	mkdir -p "$(PSP_GAME_DIR)/data/textures"
 	cp data/textures/*.ptx "$(PSP_GAME_DIR)/data/textures/"
@@ -70,7 +71,7 @@ install-psp: EBOOT.PBP
 	  for f in region.json tiles.pak; do if [ -f $$d$$f ]; then cp $$d$$f "$(PSP_GAME_DIR)/data/regions/$$id/"; fi; done; done
 	for d in data/zones/*/; do [ -d "$$d" ] || continue; id=$$(basename $$d); \
 	  mkdir -p "$(PSP_GAME_DIR)/data/zones/$$id"; \
-	  for f in zone.json chunks.pak height.bin; do if [ -f $$d$$f ]; then cp $$d$$f "$(PSP_GAME_DIR)/data/zones/$$id/"; fi; done; done
+	  for f in zone.json chunks.pak height.bin lights.bin; do if [ -f $$d$$f ]; then cp $$d$$f "$(PSP_GAME_DIR)/data/zones/$$id/"; fi; done; done
 	@echo "Installed to $(PSP_GAME_DIR)"
 
 .PHONY: install-psp

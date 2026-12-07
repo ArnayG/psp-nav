@@ -56,15 +56,16 @@ int prof_window_line(char *buf, int n) {
     r = snprintf(buf, n,
                  "perf f=%d n=%d ms: frame %.1f (max %.1f) busy %.1f (max %.1f) upd %.1f draw %.1f gpu %.1f vbl %.1f "
                  "cull %.2f clip %.2f stream %.2f tiles %.2f | vis %d near %d cells %d draws %d tris %d (max %d) clip %d "
-                 "list %dKB (max %d) cache %dKB tiles %dKB loaded %d loads %d near_m %d far_m %d tex_tris %d tex_binds %d "
-                 "mmap %.2f (max %.2f)",
+                 "list %dKB (max %d) cache %dKB tiles %dKB loaded %d loads %d near_m %d far_m %d tex_tris %d tex_binds %d tex_draws %d tex_calls %d "
+                 "mmap %.2f (max %.2f) amb %.2f amb_tris %d (max %d)",
                  plat_frame_index(), g_wn, A(PROF_FRAME), g_wmax_frame * 1000, A(PROF_FRAME) - A(PROF_VBLANK),
                  g_wmax_busy * 1000, A(PROF_UPDATE), A(PROF_DRAW), A(PROF_GPU), A(PROF_VBLANK), A(PROF_CULL),
                  A(PROF_CLIP), A(PROF_STREAM), A(PROF_TILES), C(PC_CHUNKS_VIS), C(PC_NEAR_CHUNKS), C(PC_CELLS),
                  C(PC_DRAWS), C(PC_TRIS), g_wcmax[PC_TRIS], C(PC_CLIP_TRIS), C(PC_LIST_BYTES) / 1024,
                  g_wcmax[PC_LIST_BYTES] / 1024, g_clast[PC_CACHE_KB], g_clast[PC_TILE_KB], g_clast[PC_CHUNKS_LOADED],
                  (int)g_wcsum[PC_LOADS], g_clast[PC_NEAR_DIST], g_clast[PC_FAR_DIST], C(PC_TEX_TRIS), C(PC_TEX_BINDS),
-                 A(PROF_MMAP), g_wmax_mmap * 1000);
+                 C(PC_TEX_DRAWS), C(PC_TEX_CALLS),
+                 A(PROF_MMAP), g_wmax_mmap * 1000, A(PROF_AMB), C(PC_AMB_TRIS), g_wcmax[PC_AMB_TRIS]);
 #undef A
 #undef C
     memset(g_wsum, 0, sizeof(g_wsum));

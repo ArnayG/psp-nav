@@ -18,7 +18,8 @@ typedef struct {
 } VehicleInput;
 
 typedef struct {
-    float centre[3];                 /* ground contact is centre.y - model radius */
+    float centre[3], normal[3];       /* hub and local ground normal in world space */
+    float sample[3];                  /* yaw-only terrain sample, for collision and suspension */
     float spin_deg, steer_deg;
 } VehicleWheel;
 
@@ -52,6 +53,7 @@ void vehicle_set_profile(Vehicle *v, const VehicleProfile *p);
 const VehiclePose *vehicle_pose(const Vehicle *v);
 float vehicle_speed(const Vehicle *v);   /* unsigned ground speed in m/s */
 void vehicle_body_matrix(const Vehicle *v, float m[16]);
+void vehicle_wheel_matrix(const Vehicle *v, int wheel, float m[16]);
 void vehicle_seat_point(const Vehicle *v, float point[3]);
 /* Returns 1 and writes player feet position if there's room beside the driver door. */
 int vehicle_exit_point(const Vehicle *v, const PEnv *env, float point[3]);

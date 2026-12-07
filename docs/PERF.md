@@ -200,6 +200,32 @@ and padding (the `world` set: 35,584 bytes). Materials that fit use the remainin
 CLUTs use aligned RAM with cache writeback. Profiling logs include `tex_tris` and
 `tex_binds` per-frame averages.
 
+## Ambient life (`src/world3d/ambient.c`, 2026-12-06)
+
+Budget (docs/ART.md section 6): < 1.5 ms CPU and <= 600 extra triangles a frame on the PSP path. The
+module builds every figure in world space into two static vertex buffers each frame (opaque + blended:
+shadows, water) and draws them with two persistent calls. A hard triangle budget (600) decides LOD: up to
+8 people in view get a 12-triangle impostor first, the nearest within 25 m are upgraded to full figures
+(~150 triangles; a dog walker with the dog ~230, a cyclist ~190) while ~110 triangles stay reserved, then
+fountain water, flags, birds and squirrels fill what is left. Objects that would reach the near plane are
+skipped (the GE does not clip there). The profiler has `PROF_AMB` (update + mesh building) and
+`PC_AMB_TRIS` (`amb` / `amb_tris` in the log line and on the overlay); `amb_tris` is not part of `tris`.
+
+PPSSPP, real EBOOT, time of day forced to day, `[gfx] ambient` off vs on, 30-frame windows after the
+TP (emulated CPU, so relative):
+
+| spot | ambient | busy ms | amb ms | amb triangles |
+|---|---|---|---|---|
+| Main Quad (37.427485, -122.170262) | off | 7.7 | 0 | 0 |
+| Main Quad | on | 8.2 | 0.50 | 137-295 |
+| Oval / flagpole (37.426726, -122.168503) | off | 13.5 | 0 | 0 |
+| Oval / flagpole | on | 14.3 | 0.80-0.82 | 538-552 |
+| Oval / flagpole, final build (other main changes since) | on | 10.6 | 0.82-0.86 | 558-586 |
+
+The worst window seen was 0.86 ms and 586 triangles (flag + fountain + 3 full figures + impostors +
+birds). Desktop: 0.01 ms. Switch: `[gfx] ambient = off` (or `PN_AMBIENT=0` on the desktop).
+Captures: `build/shots/art/phase3/` (not committed).
+
 ## Minimap (campus HUD, `src/ui/minimap.c`)
 
 The minimap draws the region vector tiles north-up into a 128x128 VRAM texture (64 KiB, right after

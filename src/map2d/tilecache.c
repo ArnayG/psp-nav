@@ -2,6 +2,7 @@
 #include "../ui/palette.h"
 #include "../core/prof.h"
 #include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -390,17 +391,13 @@ static void evict(TileCache *c, size_t need) {
     }
 }
 
-TileMesh *tc_get(TileCache *c, Pak *pak, int region, int z, int x, int y, int *absent) {
-    TileMesh *m = tc_peek(c, region, z, x, y);
+static TileMesh *tc_load(TileCache *c, Pak *pak, int region, int z, int x, int y, int *absent) {
+    TileMesh *m;
     const PakEntry *e;
     const char *err;
     int i;
-    *absent = 0;
-    if (m) { m->last_used = c->frame; return m; }
-    if (x < 0 || y < 0 || x >= (1 << z) || y >= (1 << z)) { *absent = 1; return NULL; }
     e = pak_find(pak, (uint32_t)z, (uint32_t)x, (uint32_t)y);
     if (!e) { *absent = 1; return NULL; }
-    if (c->loads_this_frame >= c->load_budget) return NULL;
     c->loads_this_frame++;
     evict(c, e->size * 3);
     for (i = 0; i < TILECACHE_MAX && c->t[i].in_use; i++) {}
@@ -435,4 +432,40 @@ TileMesh *tc_get(TileCache *c, Pak *pak, int region, int z, int x, int y, int *a
     m->last_used = c->frame;
     c->stat_loads++;
     return m;
+}
+
+void tc_close_paks(TilePaks *paks) {
+    int i;
+    for (i = 0; i < TILE_PAK_MAX; i++)
+        if (paks->slots[i].used) pak_close(&paks->slots[i].pak);
+    memset(paks, 0, sizeof(*paks));
+}
+
+TileMesh *tc_get_region(TilePaks *paks, TileCache *c, int region, int z, int x, int y, int *absent) {
+    TileMesh *m = tc_peek(c, region, z, x, y);
+    int i, slot = 0;
+    *absent = 0;
+    if (m) { m->last_used = c->frame; return m; }
+    if (x < 0 || y < 0 || x >= (1 << z) || y >= (1 << z)) { *absent = 1; return NULL; }
+    if (c->loads_this_frame >= c->load_budget || g_app.now < paks->retry_after[region]) return NULL;
+    for (i = 0; i < TILE_PAK_MAX; i++) {
+        if (paks->slots[i].used && paks->slots[i].region == region) { slot = i; break; }
+        if (paks->slots[i].used < paks->slots[slot].used) slot = i;
+    }
+    if (i == TILE_PAK_MAX) {
+        const RegionInfo *r = &g_app.regions[region];
+        char rel[256];
+        if (paks->slots[slot].used) pak_close(&paks->slots[slot].pak);
+        paks->slots[slot].used = 0;
+        snprintf(rel, sizeof(rel), "%s%s", r->dir, r->pak);
+        if (pak_open(&paks->slots[slot].pak, app_path(rel), PAK_KIND_TILES) != 0) {
+            c->loads_this_frame++;
+            paks->retry_after[region] = g_app.now + 1.0;
+            plat_log("map: %s", paks->slots[slot].pak.error);
+            return NULL;
+        }
+        paks->slots[slot].region = region;
+    }
+    paks->slots[slot].used = ++paks->clock;
+    return tc_load(c, &paks->slots[slot].pak, region, z, x, y, absent);
 }

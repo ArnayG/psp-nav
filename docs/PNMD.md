@@ -44,7 +44,8 @@ With no arguments it writes every drivable model (`data/models/mercedes_190d.pnm
 `tesla_model_3.pnmd`, `tesla_model_x.pnmd`, `corvette_c6.pnmd`), the runtime handling profiles
 `data/models/vehicles.json` (from `vehicles.yaml`), and, for every drivable hero prop in the private
 configuration with a `variant` and `plates`, `data/private/models/<model>_<variant>.pnmd` (git-ignored).
-One model: `--model corvette_c6 [--plates FRONT,REAR] [--out PATH]`. Plate geometry is present in the
+Use `--model corvette_c6` to export one model. With `--out PATH` alone, the exporter builds the Mercedes.
+Custom `--plates FRONT,REAR` requires an explicit output path outside `data/models/`. Plate geometry is present in the
 near body mesh.
 
 [Vehicle placements in zone.json](FORMATS.md#zonejson) describe which models to load and where to park

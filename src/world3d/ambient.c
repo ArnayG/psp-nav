@@ -1,0 +1,1250 @@
+/* Ambient life: see ambient.h. Model space for every figure faces -z with feet at y = 0 and is placed by
+ * a yaw/scale/translate transform; geometry is lit with the ART.md RGB light model (warm key from the
+ * south-west, cool fill) and then passed through the zone grade so it matches the graded chunks. */
+#include "ambient.h"
+#include "grade.h"
+#include "daylight.h"
+#include "../core/json.h"
+#include "../core/prof.h"
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define TRI_BUDGET_DEF 600
+#define TRI_BUDGET g_budget
+#define MAX_OV (2400 * 3 + 96)    /* opaque vertices (a final item may overrun the budget slightly) */
+#define MAX_BV 480                      /* blended vertices: shadows, water */
+#define MAX_NPC 12
+#define MAX_DRAWN 8
+#define NPC_FULL_M 25.0f
+#define NPC_FAR_M 60.0f
+#define NPC_DESPAWN_M 78.0f
+#define MAX_FLOCK 3
+#define FLOCK_BIRDS 7
+#define MAX_SQ 3
+#define MAX_PTS 512
+#define TWO_PI 6.2831853f
+#define DEG 0.01745329252f
+
+/* ---------------------------------------------------------------- palette (docs/ART.md 3.1, 4.3) */
+static uint32_t HX(uint32_t rgb) { return 0xff000000u | ((rgb & 0xff) << 16) | (rgb & 0xff00) | ((rgb >> 16) & 0xff); }
+static const uint32_t SKIN[6] = {0xF1CCAA, 0xE2B48C, 0xC68E62, 0xA26B44, 0x7A4E31, 0x56372A};
+static const uint32_t HAIR[6] = {0x2A221E, 0x3B2A20, 0x5A3E2A, 0x7E4A2C, 0xB89060, 0x8E8A84};
+static const uint32_t NEUTRAL[4] = {0x2B2D33, 0xE9E4D8, 0x3B5B8C, 0x6E7B57};
+static const uint32_t DOG[4] = {0xC8964E, 0x2E2C2C, 0xE6DED0, 0x7A5234};
+enum { ZK_CAMPUS, ZK_MIDWEST, ZK_FLORIDA };
+static const uint32_t ACCENT[3][3] = {
+    {0xA3262A, 0x7A9A6B, 0xE3B04B},   /* California campus: cardinal, sage, gold (other schools: their colours) */
+    {0x9C2F2A, 0x2E4A6E, 0x2A2A2E},   /* Midwest suburb */
+    {0x2F8F8A, 0xE07A5F, 0xF2C14E},   /* Florida suburb */
+};
+
+/* ---------------------------------------------------------------- state */
+enum { NK_WALK, NK_BIKE, NK_SIT, NK_LAWN, NK_JOG, NK_DOG };
+typedef struct {
+    uint32_t skin, top, bottom, shoe, hair, pack, cap;
+    uint8_t hair_style, has_pack, has_cap, short_sleeves, shorts, phone;
+    float scale;
+} Look;
+typedef struct {
+    int used, kind, seat;
+    float x, y, z, yaw, want_yaw, speed, phase, think, turn_bias, idle;
+    float dx, dz, dyaw, dphase;          /* the dog */
+    uint32_t bike_col, dog_col;
+    Look look;
+} Npc;
+typedef struct {
+    float ox, oz, yaw, peck, hop;
+    float x, y, z, vx, vy, vz, flap;
+    uint32_t col, wing;
+} Bird;
+typedef struct { int used, flying; float x, z, y, t; Bird b[FLOCK_BIRDS]; int n; } Flock;
+typedef struct {
+    int used, state;                     /* 0 forage, 1 hop burst, 2 flee to the tree, 3 climb */
+    float x, y, z, yaw, t, hop_t, tx, tz, hx, hz, hops;
+    uint32_t col;
+} Squirrel;
+typedef struct { float x, z, a; int k; } APt;   /* bench / picnic (a = yaw rad), fountain (a = r), flag */
+
+static struct {
+    int on, kind, squirrels, demo;   /* demo: PN_AMB_DEMO=1 lines everyone up in front of the player (captures) */
+    ChunkCache *cc;
+    AmGroundFn ground;
+    uint32_t accent[3];
+    float night, night_override, t, wind;
+    float px, py, pz, pspeed, ex, ez;
+    Npc npc[MAX_NPC];
+    Flock flock[MAX_FLOCK];
+    Squirrel sq[MAX_SQ];
+    APt bench[MAX_PTS], picnic[MAX_PTS], fount[64], flag[16];
+    int nbench, npicnic, nfount, nflag;
+    uint8_t seat_used[MAX_PTS * 6];   /* benches: 2 seats each from 0, picnic tables: 4 each from MAX_PTS * 2 */
+    float lift;                      /* zone paint lift: benches stand on the terrain below the paint */
+    int spawn_cool, frames;
+    uint32_t rng;
+} A;
+
+static Vertex g_ov[2][MAX_OV] __attribute__((aligned(16)));
+static Vertex g_bv[2][MAX_BV] __attribute__((aligned(16)));
+static int g_no, g_nb, g_buf, g_budget = TRI_BUDGET_DEF;   /* PN_AMB_BUDGET overrides (desktop captures, <= 2400) */
+
+static float rnd(void) {   /* xorshift32, [0, 1) */
+    A.rng ^= A.rng << 13; A.rng ^= A.rng >> 17; A.rng ^= A.rng << 5;
+    return (A.rng >> 8) * (1.0f / 16777216.0f);
+}
+static float rnd2(float a, float b) { return a + (b - a) * rnd(); }
+static int rndi(int n) { int i = (int)(rnd() * n); return i >= n ? n - 1 : i; }
+static float wrapa(float a) { while (a > 3.14159265f) a -= TWO_PI; while (a < -3.14159265f) a += TWO_PI; return a; }
+
+/* ---------------------------------------------------------------- lighting */
+static const float SUN[3] = {-0.4886f, 0.7330f, 0.4730f};   /* toward a 4 pm sun in the south-west */
+static uint32_t scale_c(uint32_t c, float kr, float kg, float kb) {
+    int r = (int)((c & 0xff) * kr), g = (int)(((c >> 8) & 0xff) * kg), b = (int)(((c >> 16) & 0xff) * kb);
+    if (r > 255) r = 255;
+    if (g > 255) g = 255;
+    if (b > 255) b = 255;
+    return (c & 0xff000000u) | ((uint32_t)b << 16) | ((uint32_t)g << 8) | (uint32_t)r;
+}
+/* ART.md 2.1: cool ambient + warm key + sky bounce + ground bounce, then the zone grade. */
+static uint32_t lit(uint32_t c, float nx, float ny, float nz) {
+    float d = nx * SUN[0] + ny * SUN[1] + nz * SUN[2], u = ny > 0 ? ny : 0, b = ny < 0 ? -ny : 0;
+    if (d < 0) d = 0;
+    return grade_abgr(scale_c(c, 1.10f * (0.56f + 0.50f * d + 0.044f * u + 0.032f * b),
+                              1.10f * (0.60f + 0.465f * d + 0.056f * u + 0.028f * b),
+                              1.10f * (0.70f + 0.40f * d + 0.076f * u + 0.020f * b)));
+}
+
+/* ---------------------------------------------------------------- emit */
+static int g_tris;
+static void put(Vertex *v, const float *p, uint32_t c) { v->abgr = c; v->x = p[0]; v->y = p[1]; v->z = p[2]; }
+static void tri(const float *a, const float *b, const float *c, uint32_t col) {
+    Vertex *v;
+    if (g_no + 3 > MAX_OV) return;
+    v = g_ov[g_buf] + g_no;
+    put(v, a, col); put(v + 1, b, col); put(v + 2, c, col);
+    g_no += 3;
+    g_tris++;
+}
+static void quad(const float *a, const float *b, const float *c, const float *d, uint32_t col) { tri(a, b, c, col); tri(a, c, d, col); }
+static void btri(const float *a, const float *b, const float *c, uint32_t col) {
+    Vertex *v;
+    if (g_nb + 3 > MAX_BV) return;
+    v = g_bv[g_buf] + g_nb;
+    put(v, a, col); put(v + 1, b, col); put(v + 2, c, col);
+    g_nb += 3;
+    g_tris++;
+}
+
+/* Model transform: yaw (radians, forward = (sin, -cos)), uniform scale, translation. */
+static struct { float c, s, k, x, y, z; } X;
+static void xf(float yaw, float k, float x, float y, float z) { X.c = cosf(yaw); X.s = sinf(yaw); X.k = k; X.x = x; X.y = y; X.z = z; }
+static void tw(const float *l, float *w) {
+    w[0] = X.x + (l[0] * X.c - l[2] * X.s) * X.k;
+    w[1] = X.y + l[1] * X.k;
+    w[2] = X.z + (l[0] * X.s + l[2] * X.c) * X.k;
+}
+/* Lit face from world corners; the normal is turned away from `ctr` (the solid's centre). */
+static void face(const float *a, const float *b, const float *c, const float *d, const float *ctr, uint32_t col) {
+    float e1[3] = {b[0] - a[0], b[1] - a[1], b[2] - a[2]}, e2[3] = {c[0] - a[0], c[1] - a[1], c[2] - a[2]}, n[3], l;
+    n[0] = e1[1] * e2[2] - e1[2] * e2[1];
+    n[1] = e1[2] * e2[0] - e1[0] * e2[2];
+    n[2] = e1[0] * e2[1] - e1[1] * e2[0];
+    l = sqrtf(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+    if (l < 1e-9f) return;
+    if (n[0] * (a[0] - ctr[0]) + n[1] * (a[1] - ctr[1]) + n[2] * (a[2] - ctr[2]) < 0) l = -l;
+    col = lit(col, n[0] / l, n[1] / l, n[2] / l);
+    if (d) quad(a, b, c, d, col); else tri(a, b, c, col);
+}
+
+/* Tapered box from local p0 to p1: half-width/depth w0,d0 at p0 and w1,d1 at p1; caps bit 1 = p0 end,
+ * bit 2 = p1 end (limbs hide their ends in the joints: 8 triangles without caps). */
+static void beam(const float *p0, const float *p1, float w0, float d0, float w1, float d1, int caps, uint32_t col) {
+    float a[3] = {p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]}, s[3], t[3], l, c[8][3], m[3], ctr[3];
+    int i;
+    l = sqrtf(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]);
+    if (l < 1e-5f) return;
+    a[0] /= l; a[1] /= l; a[2] /= l;
+    s[0] = 1 - a[0] * a[0]; s[1] = -a[0] * a[1]; s[2] = -a[0] * a[2];
+    l = sqrtf(s[0] * s[0] + s[1] * s[1] + s[2] * s[2]);
+    if (l < 0.1f) { s[0] = -a[2] * a[0]; s[1] = -a[2] * a[1]; s[2] = 1 - a[2] * a[2]; l = sqrtf(s[0] * s[0] + s[1] * s[1] + s[2] * s[2]); }
+    s[0] /= l; s[1] /= l; s[2] /= l;
+    t[0] = a[1] * s[2] - a[2] * s[1]; t[1] = a[2] * s[0] - a[0] * s[2]; t[2] = a[0] * s[1] - a[1] * s[0];
+    for (i = 0; i < 8; i++) {
+        const float *e = (i & 4) ? p1 : p0;
+        float w = (i & 4) ? w1 : w0, d = (i & 4) ? d1 : d0;
+        float u = (i & 1) ? w : -w, v = (i & 2) ? d : -d;
+        m[0] = e[0] + s[0] * u + t[0] * v; m[1] = e[1] + s[1] * u + t[1] * v; m[2] = e[2] + s[2] * u + t[2] * v;
+        tw(m, c[i]);
+    }
+    m[0] = (p0[0] + p1[0]) * 0.5f; m[1] = (p0[1] + p1[1]) * 0.5f; m[2] = (p0[2] + p1[2]) * 0.5f;
+    tw(m, ctr);
+    face(c[0], c[2], c[6], c[4], ctr, col);
+    face(c[1], c[5], c[7], c[3], ctr, col);
+    face(c[0], c[4], c[5], c[1], ctr, col);
+    face(c[2], c[3], c[7], c[6], ctr, col);
+    if (caps & 1) face(c[0], c[1], c[3], c[2], ctr, col);
+    if (caps & 2) face(c[4], c[6], c[7], c[5], ctr, col);
+}
+/* Vertical hexagonal frustum (heads, hair): centre (x, z), radius r0 at y0 and r1 at y1, depth squash dz,
+ * top cap always. 16 triangles. */
+static void hexp(float x, float z, float y0, float y1, float r0, float r1, float dz, uint32_t col) {
+    float lo[6][3], hi[6][3], m[3], ctr[3];
+    int i;
+    for (i = 0; i < 6; i++) {
+        float a = i * (TWO_PI / 6) + 0.5236f, ca = cosf(a), sa = sinf(a) * dz;
+        m[0] = x + ca * r0; m[1] = y0; m[2] = z + sa * r0; tw(m, lo[i]);
+        m[0] = x + ca * r1; m[1] = y1; m[2] = z + sa * r1; tw(m, hi[i]);
+    }
+    m[0] = x; m[1] = (y0 + y1) * 0.5f; m[2] = z;
+    tw(m, ctr);
+    for (i = 0; i < 6; i++) face(lo[i], lo[(i + 1) % 6], hi[(i + 1) % 6], hi[i], ctr, col);
+    m[1] = y0 - 1.0f; tw(m, ctr);   /* top: lit as an upward face */
+    face(hi[0], hi[1], hi[2], hi[3], ctr, col);
+    face(hi[0], hi[3], hi[4], hi[5], ctr, col);
+}
+
+/* ---------------------------------------------------------------- people */
+typedef struct {
+    float hip[2][3], knee[2][3], ankle[2][3], sh[2][3], elbow[2][3], hand[2][3];
+    float pelvis[3], neck[3];
+    float head_y, head_z, head_turn;     /* head base height / z offset (model space), turn (radians) */
+    int feet;                            /* draw shoes (not when they are hidden on pedals) */
+} Pose;
+
+static void set3(float *d, float x, float y, float z) { d[0] = x; d[1] = y; d[2] = z; }
+
+/* Walking or jogging at `ph` (radians, one cycle = two steps). The figure is lifted so its lowest foot
+ * touches the ground, which gives the step bounce for free. */
+static void pose_walk(Pose *p, float ph, int jog) {
+    int k;
+    float swing = jog ? 0.62f : 0.42f, lean = jog ? 0.10f : 0.02f, lo = 9, lift;
+    for (k = 0; k < 2; k++) {
+        float sg = k ? 1.0f : -1.0f, q = ph + (k ? 3.14159265f : 0), a = sinf(q) * swing;
+        float bend = (jog ? 1.1f : 0.65f) * fmaxf(0.0f, sinf(q + 1.9f)) + 0.08f, b = a - bend;
+        float arm = -sinf(q) * (jog ? 0.9f : 0.55f), eb = jog ? 1.35f : 0.35f + 0.15f * fmaxf(0.0f, -sinf(q));
+        set3(p->hip[k], sg * 0.105f, 0.88f, 0);
+        set3(p->knee[k], sg * 0.11f, 0.88f - 0.44f * cosf(a), -0.44f * sinf(a));
+        set3(p->ankle[k], sg * 0.11f, p->knee[k][1] - 0.42f * cosf(b), p->knee[k][2] - 0.42f * sinf(b));
+        if (p->ankle[k][1] < lo) lo = p->ankle[k][1];
+        set3(p->sh[k], sg * 0.235f, 1.40f, -lean * 0.5f);
+        set3(p->elbow[k], sg * 0.26f, 1.40f - 0.27f * cosf(arm), -lean * 0.5f - 0.27f * sinf(arm));
+        set3(p->hand[k], sg * 0.25f, p->elbow[k][1] - 0.25f * cosf(arm + eb), p->elbow[k][2] - 0.25f * sinf(arm + eb));
+    }
+    lift = 0.06f - lo;
+    for (k = 0; k < 2; k++) {
+        p->hip[k][1] += lift; p->knee[k][1] += lift; p->ankle[k][1] += lift;
+        p->sh[k][1] += lift; p->elbow[k][1] += lift; p->hand[k][1] += lift;
+        p->sh[k][2] -= lean * 0.5f; p->elbow[k][2] -= lean * 0.5f; p->hand[k][2] -= lean * 0.5f;
+    }
+    set3(p->pelvis, 0, 0.86f + lift, 0);
+    set3(p->neck, 0, 1.44f + lift, -lean * 1.0f);
+    p->head_y = 1.48f + lift;
+    p->head_z = -lean * 1.1f;
+    p->feet = 1;
+}
+
+static void pose_sit(Pose *p, int lawn, int phone, float t) {
+    int k;
+    for (k = 0; k < 2; k++) {
+        float sg = k ? 1.0f : -1.0f;
+        if (!lawn) {
+            set3(p->hip[k], sg * 0.11f, 0.50f, 0.02f);
+            set3(p->knee[k], sg * 0.12f, 0.53f, -0.40f);
+            set3(p->ankle[k], sg * 0.12f, 0.07f, -0.46f + (k ? 0.06f : 0));
+            set3(p->sh[k], sg * 0.235f, 1.02f, 0.06f);
+            if (phone) { set3(p->elbow[k], sg * 0.24f, 0.78f, -0.02f); set3(p->hand[k], sg * 0.06f, 0.86f, -0.24f); }
+            else { set3(p->elbow[k], sg * 0.26f, 0.76f, -0.06f); set3(p->hand[k], sg * 0.17f, 0.60f, -0.28f); }
+        } else {
+            set3(p->hip[k], sg * 0.11f, 0.13f, 0.0f);
+            set3(p->knee[k], sg * 0.13f, 0.40f, -0.32f);
+            set3(p->ankle[k], sg * 0.13f, 0.07f, -0.58f);
+            set3(p->sh[k], sg * 0.235f, 0.62f, 0.12f);
+            set3(p->elbow[k], sg * 0.27f, 0.36f, 0.24f);
+            set3(p->hand[k], sg * 0.28f, 0.05f, 0.33f);
+        }
+    }
+    if (!lawn) { set3(p->pelvis, 0, 0.48f, 0.04f); set3(p->neck, 0, 1.05f, 0.07f); p->head_y = 1.09f; p->head_z = 0.06f; }
+    else { set3(p->pelvis, 0, 0.11f, 0.03f); set3(p->neck, 0, 0.66f, 0.14f); p->head_y = 0.70f; p->head_z = 0.13f; }
+    p->head_turn = phone ? 0 : 0.5f * sinf(t * 0.37f) * sinf(t * 0.11f);
+    p->feet = 1;
+}
+
+/* Two-bone leg in the y-z plane, knee bending forward (-z) (as avatar.c). */
+static void leg_ik(const float *hip, const float *foot, float l1, float l2, float *knee) {
+    float dy = foot[1] - hip[1], dz = foot[2] - hip[2], d = sqrtf(dy * dy + dz * dz), a, b, ux, uy;
+    if (d > l1 + l2 - 1e-3f) d = l1 + l2 - 1e-3f;
+    if (d < 1e-3f) d = 1e-3f;
+    a = (l1 * l1 - l2 * l2 + d * d) / (2 * d);
+    b = l1 * l1 - a * a;
+    b = b > 0 ? sqrtf(b) : 0;
+    uy = dy / d; ux = dz / d;
+    knee[0] = hip[0];
+    knee[1] = hip[1] + uy * a + ux * b;
+    knee[2] = hip[2] + ux * a - uy * b;
+    if (knee[2] > hip[2] && knee[2] > foot[2]) { knee[1] = hip[1] + uy * a - ux * b; knee[2] = hip[2] + ux * a + uy * b; }
+}
+
+static void pose_bike(Pose *p, float crank) {
+    int k;
+    for (k = 0; k < 2; k++) {
+        float sg = k ? 1.0f : -1.0f, ph = crank + (k ? 3.14159265f : 0);
+        set3(p->hip[k], sg * 0.11f, 0.97f, 0.20f);
+        set3(p->ankle[k], sg * 0.12f, 0.30f + 0.17f * cosf(ph) + 0.05f, 0.02f - 0.17f * sinf(ph));
+        leg_ik(p->hip[k], p->ankle[k], 0.47f, 0.45f, p->knee[k]);
+        set3(p->sh[k], sg * 0.22f, 1.40f, -0.04f);
+        set3(p->elbow[k], sg * 0.25f, 1.22f, -0.22f);
+        set3(p->hand[k], sg * 0.23f, 1.04f, -0.42f);
+    }
+    set3(p->pelvis, 0, 0.95f, 0.20f);
+    set3(p->neck, 0, 1.44f, -0.04f);
+    p->head_y = 1.47f;
+    p->head_z = -0.09f;
+    p->head_turn = 0;
+    p->feet = 0;
+}
+
+/* Full figure: ~150 triangles (shoes, hands, tapered torso, hexagonal head and hair, eyes). */
+static void draw_person(const Look *L, const Pose *p, int eyes) {
+    int k;
+    uint32_t fore = L->short_sleeves ? L->skin : L->top, shin = L->shorts ? L->skin : L->bottom;
+    float hy = p->head_y, hz = p->head_z;
+    for (k = 0; k < 2; k++) {
+        float toe[3] = {p->ankle[k][0], p->ankle[k][1] - 0.02f, p->ankle[k][2] - 0.20f};
+        float heel[3] = {p->ankle[k][0], p->ankle[k][1] - 0.02f, p->ankle[k][2] + 0.04f};
+        beam(p->hip[k], p->knee[k], 0.085f, 0.095f, 0.07f, 0.08f, 0, L->bottom);
+        beam(p->knee[k], p->ankle[k], 0.068f, 0.075f, 0.05f, 0.055f, 0, shin);
+        if (p->feet) beam(heel, toe, 0.058f, 0.045f, 0.06f, 0.04f, 2, L->shoe);
+        beam(p->sh[k], p->elbow[k], 0.062f, 0.068f, 0.055f, 0.06f, 1, L->top);
+        beam(p->elbow[k], p->hand[k], 0.05f, 0.052f, 0.042f, 0.045f, 0, fore);
+        {   /* hand: 1.25x, slightly beyond the forearm */
+            float h1[3] = {p->hand[k][0] * 2 - p->elbow[k][0], p->hand[k][1] * 2 - p->elbow[k][1], p->hand[k][2] * 2 - p->elbow[k][2]};
+            float hh[3] = {p->hand[k][0] + (h1[0] - p->hand[k][0]) * 0.36f, p->hand[k][1] + (h1[1] - p->hand[k][1]) * 0.36f,
+                           p->hand[k][2] + (h1[2] - p->hand[k][2]) * 0.36f};
+            beam(p->hand[k], hh, 0.048f, 0.03f, 0.05f, 0.03f, 2, L->skin);
+        }
+    }
+    beam(p->pelvis, p->neck, 0.17f, 0.11f, 0.235f, 0.125f, 3, L->top);   /* torso, waist to shoulders */
+    if (L->has_pack) {
+        float b0[3] = {0, p->neck[1] - 0.42f, p->pelvis[2] * 0.3f + p->neck[2] * 0.7f + 0.20f};
+        float b1[3] = {0, p->neck[1] - 0.06f, p->neck[2] + 0.20f};
+        beam(b0, b1, 0.15f, 0.08f, 0.14f, 0.07f, 3, L->pack);
+    }
+    if (L->phone) {
+        float a0[3] = {0, p->hand[0][1] + 0.02f, p->hand[0][2] - 0.03f}, a1[3] = {0, a0[1] + 0.11f, a0[2] - 0.02f};
+        beam(a0, a1, 0.035f, 0.01f, 0.035f, 0.01f, 2, HX(0x22252B));
+    }
+    /* head (turned on its own yaw about the head centre), hair, eyes */
+    {
+        float save_c = X.c, save_s = X.s, save_x = X.x, save_z = X.z, cx, cz;
+        if (p->head_turn != 0) {
+            float c0 = cosf(p->head_turn), s0 = sinf(p->head_turn), nc = X.c * c0 - X.s * s0, ns = X.s * c0 + X.c * s0;
+            cx = X.x - hz * X.s * X.k; cz = X.z + hz * X.c * X.k;   /* world position of the head axis */
+            X.c = nc; X.s = ns;
+            X.x = cx + hz * X.s * X.k; X.z = cz - hz * X.c * X.k;
+        }
+        hexp(0, hz, hy, hy + 0.29f, 0.135f, 0.125f, 1.05f, L->skin);
+        switch (L->has_cap ? 5 : L->hair_style) {
+        case 0: hexp(0, hz + 0.018f, hy + 0.16f, hy + 0.315f, 0.148f, 0.12f, 1.07f, L->hair); break;     /* short */
+        case 1: hexp(0, hz + 0.01f, hy + 0.13f, hy + 0.34f, 0.168f, 0.14f, 1.08f, L->hair); break;      /* curly */
+        case 2: {                                                                                     /* long */
+            float a[3] = {0, hy + 0.26f, hz + 0.075f}, b[3] = {0, hy - 0.12f, hz + 0.10f};
+            hexp(0, hz + 0.018f, hy + 0.17f, hy + 0.315f, 0.148f, 0.12f, 1.07f, L->hair);
+            beam(a, b, 0.125f, 0.05f, 0.13f, 0.04f, 2, L->hair);
+            break;
+        }
+        case 3: {                                                                                     /* bun */
+            float a[3] = {0, hy + 0.27f, hz + 0.08f}, b[3] = {0, hy + 0.36f, hz + 0.11f};
+            hexp(0, hz + 0.018f, hy + 0.17f, hy + 0.31f, 0.147f, 0.12f, 1.07f, L->hair);
+            beam(a, b, 0.055f, 0.05f, 0.05f, 0.045f, 2, L->hair);
+            break;
+        }
+        case 4: hexp(0, hz + 0.01f, hy + 0.20f, hy + 0.30f, 0.140f, 0.12f, 1.06f, L->hair); break;     /* buzz */
+        default: {                                                                                    /* cap */
+            float a[3] = {0, hy + 0.205f, hz - 0.06f}, b[3] = {0, hy + 0.19f, hz - 0.27f};
+            if (L->has_cap == 2) { a[2] = hz + 0.06f; b[2] = hz + 0.26f; }
+            hexp(0, hz + 0.01f, hy + 0.19f, hy + 0.33f, 0.150f, 0.11f, 1.07f, L->cap);
+            beam(a, b, 0.105f, 0.012f, 0.10f, 0.012f, 2, L->cap);
+            break;
+        }
+        }
+        if (eyes) {
+            float y0 = hy + 0.135f, y1 = hy + 0.175f, z = hz - 0.136f;
+            uint32_t ec = HX(0x2A2220);
+            for (k = 0; k < 2; k++) {
+                float sg = k ? 1.0f : -1.0f, l0[3] = {sg * 0.035f, y0, z}, l1[3] = {sg * 0.065f, y0, z}, l2[3] = {sg * 0.065f, y1, z},
+                      l3[3] = {sg * 0.035f, y1, z}, w0[3], w1[3], w2[3], w3[3];
+                tw(l0, w0); tw(l1, w1); tw(l2, w2); tw(l3, w3);
+                quad(w0, w1, w2, w3, ec);
+            }
+        }
+        X.c = save_c; X.s = save_s; X.x = save_x; X.z = save_z;
+    }
+}
+
+/* Bicycle (48 triangles): hexagonal wheels as flat discs, five frame tubes. */
+static void draw_bike(uint32_t frame, float spin) {
+    static const float RW = 0.34f;
+    float wc[2][3] = {{0, RW, 0.53f}, {0, RW, -0.53f}};
+    float crank[3] = {0, 0.30f, 0.02f}, seat[3] = {0, 0.90f, 0.20f}, hb[3] = {0, 0.62f, -0.46f}, ht[3] = {0, 0.94f, -0.42f};
+    float st[3] = {0, 0.86f, 0.17f}, bar0[3] = {-0.25f, 1.03f, -0.44f}, bar1[3] = {0.25f, 1.03f, -0.44f};
+    uint32_t tire = lit(HX(0x2A2A2E), 0.6f, 0.3f, 0.0f), metal = HX(0xA8AAAE);
+    int w, i;
+    for (w = 0; w < 2; w++) {
+        float p[6][3];
+        for (i = 0; i < 6; i++) {
+            float a = spin + i * (TWO_PI / 6), l[3] = {0, wc[w][1] + cosf(a) * RW, wc[w][2] + sinf(a) * RW};
+            tw(l, p[i]);
+        }
+        quad(p[0], p[1], p[2], p[3], tire);
+        quad(p[0], p[3], p[4], p[5], tire);
+    }
+    beam(crank, seat, 0.028f, 0.028f, 0.028f, 0.028f, 0, frame);
+    beam(crank, hb, 0.032f, 0.032f, 0.032f, 0.032f, 0, frame);
+    beam(st, ht, 0.028f, 0.028f, 0.028f, 0.028f, 0, frame);
+    beam(hb, wc[1], 0.022f, 0.025f, 0.022f, 0.025f, 0, metal);
+    beam(crank, wc[0], 0.02f, 0.026f, 0.02f, 0.026f, 0, frame);
+    beam(bar0, bar1, 0.016f, 0.016f, 0.016f, 0.016f, 0, metal);
+}
+
+/* Dog (~72 triangles) at the current transform: body, neck, head with snout and ears, four legs, tail. */
+static void draw_dog(uint32_t col, float ph, float moving) {
+    float body0[3] = {0, 0.50f, 0.25f}, body1[3] = {0, 0.53f, -0.21f}, n0[3] = {0, 0.53f, -0.19f}, n1[3] = {0, 0.69f, -0.29f};
+    float h0[3] = {0, 0.71f, -0.25f}, h1[3] = {0, 0.66f, -0.49f};
+    float t0[3] = {0, 0.55f, 0.25f}, t1[3] = {0.07f * sinf(ph * 4.0f), 0.74f + 0.03f * sinf(ph * 3.0f), 0.36f};
+    uint32_t leg = scale_c(col, 0.88f, 0.88f, 0.9f);
+    int k;
+    beam(body0, body1, 0.085f, 0.11f, 0.095f, 0.12f, 3, col);
+    beam(n0, n1, 0.055f, 0.06f, 0.05f, 0.055f, 0, col);
+    beam(h0, h1, 0.075f, 0.075f, 0.05f, 0.045f, 2, col);
+    for (k = 0; k < 2; k++) {   /* ears */
+        float sg = k ? 1.0f : -1.0f, e0[3] = {sg * 0.035f, 0.76f, -0.26f}, e1[3] = {sg * 0.075f, 0.85f, -0.29f}, e2[3] = {sg * 0.06f, 0.75f, -0.33f}, a[3], b[3], c[3];
+        tw(e0, a); tw(e1, b); tw(e2, c);
+        tri(a, b, c, lit(scale_c(col, 0.8f, 0.8f, 0.82f), sg * 0.7f, 0.5f, 0));
+    }
+    beam(t0, t1, 0.025f, 0.03f, 0.018f, 0.02f, 0, col);
+    for (k = 0; k < 4; k++) {
+        float sx = (k & 1) ? 0.06f : -0.06f, z = k < 2 ? -0.16f : 0.19f, sw = moving * 0.4f * sinf(ph + ((k == 0 || k == 3) ? 0 : 3.14159f));
+        float a[3] = {sx, 0.48f, z}, b[3] = {sx, 0.02f, z - 0.46f * sinf(sw)};
+        b[1] = 0.48f - 0.46f * cosf(sw);
+        beam(a, b, 0.03f, 0.035f, 0.025f, 0.028f, 0, leg);
+    }
+}
+
+/* Impostor (12 triangles): six camera-facing quads; legs scissor along the walking direction. */
+static void bb(const float *base, const float *R, float x0, float x1, float y0, float y1, float dx1, uint32_t col) {
+    float a[3] = {base[0] + R[0] * x0, base[1] + y0, base[2] + R[2] * x0}, b[3] = {base[0] + R[0] * x1, base[1] + y0, base[2] + R[2] * x1};
+    float c[3] = {base[0] + R[0] * (x1 + dx1), base[1] + y1, base[2] + R[2] * (x1 + dx1)}, d[3] = {base[0] + R[0] * (x0 + dx1), base[1] + y1, base[2] + R[2] * (x0 + dx1)};
+    quad(a, b, c, d, col);
+}
+static void draw_impostor(const Npc *n, const float *eye) {
+    const Look *L = &n->look;
+    float base[3] = {n->x, n->y, n->z}, R[3], vx = eye[0] - n->x, vz = eye[2] - n->z, l = sqrtf(vx * vx + vz * vz) + 1e-4f, k = L->scale;
+    float fwd = sinf(n->yaw) * (-vz / l) + -cosf(n->yaw) * (vx / l);   /* forward projected on the screen right */
+    float sw = (n->kind == NK_WALK || n->kind == NK_DOG || n->kind == NK_JOG) ? sinf(n->phase) * 0.22f * fwd : 0;
+    uint32_t top = lit(L->top, vx / l, 0.2f, vz / l), bot = lit(L->bottom, vx / l, 0.1f, vz / l), sk = lit(L->skin, vx / l, 0.2f, vz / l);
+    uint32_t hair = lit(L->has_cap ? L->cap : L->hair, vx / l, 0.5f, vz / l);
+    R[0] = -vz / l; R[1] = 0; R[2] = vx / l;
+    if (n->kind == NK_SIT || n->kind == NK_LAWN) {
+        float y = n->kind == NK_SIT ? 0.0f : -0.38f;
+        bb(base, R, -0.15f * k, 0.15f * k, 0.08f * k, (0.55f + y * 0.3f) * k, 0, bot);
+        bb(base, R, -0.23f * k, 0.23f * k, (0.48f + y) * k, (1.06f + y) * k, 0, top);
+        bb(base, R, -0.12f * k, 0.12f * k, (1.08f + y) * k, (1.37f + y) * k, 0, sk);
+        bb(base, R, -0.14f * k, 0.14f * k, (1.27f + y) * k, (1.40f + y) * k, 0, hair);
+        return;
+    }
+    if (n->kind == NK_BIKE) {
+        float wf = fwd * 0.53f;
+        uint32_t tire = HX(0x2A2A2E);
+        bb(base, R, wf - 0.3f, wf + 0.3f, 0.04f, 0.64f, 0, tire);
+        bb(base, R, -wf - 0.3f, -wf + 0.3f, 0.04f, 0.64f, 0, tire);
+        bb(base, R, -0.12f * k, 0.12f * k, 0.45f * k, 0.97f * k, 0, bot);
+        bb(base, R, -0.22f * k, 0.22f * k, 0.95f * k, 1.45f * k, -fwd * 0.12f, top);
+        bb(base, R, -0.12f * k, 0.12f * k, 1.47f * k, 1.76f * k, 0, sk);
+        bb(base, R, -0.14f * k, 0.14f * k, 1.66f * k, 1.80f * k, 0, hair);
+        return;
+    }
+    bb(base, R, (-0.15f - sw) * k, (-0.02f - sw) * k, 0, 0.9f * k, sw * 2 * k, bot);
+    bb(base, R, (0.02f + sw) * k, (0.15f + sw) * k, 0, 0.9f * k, -sw * 2 * k, bot);
+    bb(base, R, -0.25f * k, 0.25f * k, 0.86f * k, 1.44f * k, 0, top);
+    bb(base, R, -0.125f * k, 0.125f * k, 1.47f * k, 1.77f * k, 0, sk);
+    bb(base, R, -0.145f * k, 0.145f * k, 1.66f * k, 1.80f * k, 0, hair);
+    if (n->kind == NK_DOG) {
+        float d[3] = {n->dx, n->y, n->dz};
+        uint32_t dc = lit(n->dog_col, vx / l, 0.3f, vz / l);
+        bb(d, R, -0.32f, 0.32f, 0.02f, 0.52f, 0, dc);
+    } else bb(base, R, -0.09f * k, 0.09f * k, 0.86f * k, 0.90f * k, 0, bot);   /* belt: keeps 12 */
+}
+
+/* Blob shadow under a figure (hexagon, blended). */
+static void shadow(float x, float y, float z, float r, float sz) {
+    float c[3] = {x, y + 0.03f, z}, p[6][3];
+    int i;
+    for (i = 0; i < 6; i++) {
+        float a = i * (TWO_PI / 6);
+        p[i][0] = x + cosf(a) * r; p[i][1] = y + 0.03f; p[i][2] = z + sinf(a) * r * sz;
+    }
+    for (i = 0; i < 6; i++) btri(c, p[i], p[(i + 1) % 6], 0x50281e1eu);
+}
+
+/* ---------------------------------------------------------------- world queries */
+static float gnd(float x, float z) { return A.ground ? A.ground(x, z) : 0; }
+static int paved(float x, float z) { return A.cc && cc_is_paved(A.cc, x, z); }
+static int loaded(float x, float z) {
+    int cs = A.cc ? A.cc->chunk_size : 128;
+    return A.cc && cc_get(A.cc, (int)floorf(x / cs), (int)floorf(z / cs)) != NULL;
+}
+/* Inside a collider of the chunk at (x, z), grown by `pad` metres (buildings, cars, trunks, bins). */
+static int blocked(float x, float z, float pad) {
+    int cs = A.cc ? A.cc->chunk_size : 128, i;
+    WChunk *w;
+    if (!A.cc) return 0;
+    w = cc_get(A.cc, (int)floorf(x / cs), (int)floorf(z / cs));
+    if (!w) return 1;
+    for (i = 0; i < w->ncols; i++) {
+        const PRing *r = &w->cols[i];
+        if (x < r->x0 - pad || x > r->x1 + pad || z < r->z0 - pad || z > r->z1 + pad) continue;
+        if (phys_in_ring(r, x, z)) return 1;
+        if (pad > 0 && (phys_in_ring(r, x + pad, z) || phys_in_ring(r, x - pad, z) || phys_in_ring(r, x, z + pad) ||
+                        phys_in_ring(r, x, z - pad)))
+            return 1;
+    }
+    return 0;
+}
+static int walkable(float x, float z) { return paved(x, z) && !blocked(x, z, 0.4f); }
+static int lawn(float x, float z) { return loaded(x, z) && !paved(x, z) && !blocked(x, z, 1.5f); }
+
+/* ---------------------------------------------------------------- data */
+static int load_points(const JNode *arr, APt *out, int max, int fields) {
+    int n = 0, i;
+    for (i = 0; arr && i < arr->n && n < max; i++) {
+        const JNode *it = json_at(arr, i);
+        out[n].x = (float)json_num(json_at(it, 0), 0);
+        out[n].z = (float)json_num(json_at(it, 1), 0);
+        out[n].a = (float)json_num(json_at(it, 2), 0);
+        out[n].k = fields > 3 ? (int)json_num(json_at(it, 3), 0) : 0;
+        n++;
+    }
+    return n;
+}
+
+void am_begin(const ZoneInfo *z, ChunkCache *cc, AmGroundFn ground) {
+    char rel[200];
+    size_t sz;
+    char *text;
+    const char *env = getenv("PN_AMBIENT");
+    int i;
+    memset(&A, 0, sizeof(A));
+    A.on = AMBIENT_DEFAULT && g_app.cfg.ambient;
+    A.night_override = -1;
+    if (env) A.on = atoi(env) != 0;
+    A.demo = getenv("PN_AMB_DEMO") ? atoi(getenv("PN_AMB_DEMO")) : 0;
+    g_budget = getenv("PN_AMB_BUDGET") ? atoi(getenv("PN_AMB_BUDGET")) : TRI_BUDGET_DEF;
+    if (g_budget < 0 || g_budget > 2400) g_budget = TRI_BUDGET_DEF;
+    if (!z || !A.on) { A.on = 0; return; }
+    A.cc = cc;
+    A.ground = ground;
+    A.lift = z->paint_lift_m;
+    A.rng = 0x9E3779B9u ^ (uint32_t)(z->origin_lat * 1e5) ^ ((uint32_t)(z->origin_lon * 1e5) << 7);
+    A.kind = strstr(z->style, "florida") ? ZK_FLORIDA : strstr(z->style, "midwest") || !strcmp(z->category, "home") ? ZK_MIDWEST : ZK_CAMPUS;
+    A.squirrels = strstr(z->id, "stanford") != NULL || !strcmp(z->style, "stanford");
+    for (i = 0; i < 3; i++) A.accent[i] = HX(ACCENT[A.kind][i]);
+    if (A.kind == ZK_CAMPUS && !A.squirrels)       /* other universities: their own two colours */
+        for (i = 0; i < g_app.nuni; i++)
+            if (g_app.uni[i].zone == (int)(z - g_app.zones) && g_app.uni[i].color) {
+                A.accent[0] = g_app.uni[i].color | 0xff000000u;
+                if (g_app.uni[i].color2) A.accent[2] = g_app.uni[i].color2 | 0xff000000u;
+            }
+    A.wind = rnd2(0, TWO_PI);
+    snprintf(rel, sizeof(rel), "%sambient.json", z->dir);
+    text = plat_load_file(app_path(rel), &sz);
+    if (text) {
+        JDoc d;
+        if (json_parse(&d, text) == 0) {
+            A.nbench = load_points(json_get(d.root, "benches"), A.bench, MAX_PTS, 3);
+            A.npicnic = load_points(json_get(d.root, "picnic"), A.picnic, MAX_PTS, 3);
+            A.nfount = load_points(json_get(d.root, "fountains"), A.fount, 64, 4);
+            A.nflag = load_points(json_get(d.root, "flags"), A.flag, 16, 3);
+            for (i = 0; i < A.nbench; i++) A.bench[i].a *= DEG;
+            for (i = 0; i < A.npicnic; i++) A.picnic[i].a *= DEG;
+            for (i = 0; i < A.nflag; i++) A.flag[i].k = (int)A.flag[i].a;
+            json_free(&d);
+        }
+        plat_free_aligned(text);
+    }
+    plat_log("ambient: %s kind %d, %d benches, %d picnic, %d fountains, %d flags", z->id, A.kind, A.nbench, A.npicnic,
+             A.nfount, A.nflag);
+}
+
+void am_end(void) { A.on = 0; A.cc = NULL; }
+void am_set_night(float k) { A.night_override = k < 0 ? -1 : k > 1 ? 1 : k; }
+
+/* ---------------------------------------------------------------- spawning */
+static void make_look(Look *L, int kind) {
+    uint32_t acc = A.accent[rndi(3)];
+    float r = rnd();
+    memset(L, 0, sizeof(*L));
+    L->skin = HX(SKIN[rndi(6)]);
+    L->hair = HX(HAIR[rnd() < 0.08f ? 5 : rndi(5)]);
+    L->hair_style = (uint8_t)rndi(5);
+    L->top = r < 0.5f ? acc : HX(NEUTRAL[rndi(4)]);
+    L->bottom = rnd() < 0.55f ? HX(0x3B5B8C) : rnd() < 0.5f ? HX(0x2B2D33) : HX(0xBDB09A);   /* denim, charcoal, khaki */
+    L->shoe = rnd() < 0.5f ? HX(0xE9E4D8) : A.accent[rndi(3)];
+    L->short_sleeves = rnd() < 0.55f;
+    L->shorts = rnd() < 0.3f;
+    L->scale = rnd2(0.93f, 1.07f);
+    if (kind == NK_WALK || kind == NK_BIKE) {
+        L->has_pack = A.kind == ZK_CAMPUS && rnd() < 0.6f;
+        L->pack = rnd() < 0.5f ? HX(NEUTRAL[rndi(4)]) : A.accent[rndi(3)];
+    }
+    if (rnd() < 0.18f) { L->has_cap = rnd() < 0.7f ? 1 : 2; L->cap = rnd() < 0.5f ? A.accent[rndi(3)] : HX(NEUTRAL[rndi(4)]); }
+    if (kind == NK_JOG) {
+        L->top = rnd() < 0.7f ? A.accent[rndi(3)] : HX(0xE9E4D8);
+        L->bottom = HX(0x2B2D33);
+        L->shorts = 1;
+        L->short_sleeves = 1;
+        L->shoe = A.accent[rndi(3)];
+        if (L->hair_style == 2) L->hair_style = 3;   /* long hair tied up */
+    }
+    if (kind == NK_SIT || kind == NK_LAWN) L->phone = rnd() < 0.35f;
+    {   /* per-instance jitter: value +-6% (ART.md 1.6) */
+        float k = rnd2(0.94f, 1.06f);
+        L->top = scale_c(L->top, k, k, k);
+        L->bottom = scale_c(L->bottom, k, k, k);
+    }
+}
+
+/* Where to try a spawn (angle about the player, distance). First fill: mostly inside the camera's view,
+ * 8-45 m. Later: out of view (behind or beside the camera) 22-50 m, or at the far edge in view, where a
+ * newcomer is a 12-triangle impostor a few pixels tall. */
+static void spawn_spot(int fill, float *a, float *d) {
+    float fwd = atan2f(A.pz - A.ez, A.px - A.ex), r = rnd();
+    if (fill) { *a = r < 0.65f ? fwd + rnd2(-0.8f, 0.8f) : rnd2(0, TWO_PI); *d = rnd2(8, 45); }
+    else if (r < 0.6f) { *a = fwd + 3.14159f + rnd2(-1.9f, 1.9f); *d = rnd2(22, 50); }
+    else { *a = fwd + rnd2(-0.8f, 0.8f); *d = rnd2(50, 58); }
+}
+
+/* Another person within 6 m: spread people out instead of spawning them in clumps. */
+static int crowded(float x, float z) {
+    int i;
+    for (i = 0; i < MAX_NPC; i++)
+        if (A.npc[i].used && (A.npc[i].x - x) * (A.npc[i].x - x) + (A.npc[i].z - z) * (A.npc[i].z - z) < 36.0f) return 1;
+    return 0;
+}
+
+/* Start a mover on the pavement 20-58 m away (closer on the first fill), facing along the paved ground. */
+static int spawn_mover(Npc *n, int kind, int fill) {
+    int tries;
+    for (tries = 0; tries < 4; tries++) {
+        float a, d, x, z, y0 = rnd2(0, TWO_PI);
+        spawn_spot(fill, &a, &d);
+        x = A.px + cosf(a) * d; z = A.pz + sinf(a) * d;
+        int k;
+        if (!walkable(x, z) || crowded(x, z)) continue;
+        for (k = 0; k < 8; k++) {
+            float yaw = y0 + k * (TWO_PI / 8);
+            if (walkable(x + sinf(yaw) * 3, z - cosf(yaw) * 3) && walkable(x + sinf(yaw) * 6, z - cosf(yaw) * 6)) {
+                memset(n, 0, sizeof(*n));
+                n->used = 1; n->kind = kind; n->seat = -1;
+                n->x = x; n->z = z; n->y = gnd(x, z);
+                n->yaw = n->want_yaw = yaw;
+                n->speed = kind == NK_BIKE ? rnd2(3.8f, 5.2f) : kind == NK_JOG ? rnd2(2.6f, 3.2f) : kind == NK_DOG ? rnd2(1.0f, 1.25f) : rnd2(1.15f, 1.45f);
+                n->phase = rnd2(0, TWO_PI);
+                n->turn_bias = rnd2(-0.3f, 0.3f);
+                make_look(&n->look, kind);
+                n->bike_col = rnd() < 0.5f ? A.accent[rndi(3)] : HX(NEUTRAL[rndi(4)]);
+                n->dog_col = HX(DOG[rndi(4)]);
+                n->dx = x + sinf(yaw) * 1.4f; n->dz = z - cosf(yaw) * 1.4f; n->dyaw = yaw;
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+
+static int spawn_sitter(Npc *n, int fill) {
+    int tries;
+    for (tries = 0; tries < 6; tries++) {
+        int pic = A.npicnic && (!A.nbench || rnd() < 0.4f), i, s;
+        const APt *p;
+        float lx, lz, yaw, c, sn, d;
+        if (!A.nbench && !A.npicnic) break;
+        i = rndi(pic ? A.npicnic : A.nbench);
+        p = pic ? &A.picnic[i] : &A.bench[i];
+        d = sqrtf((p->x - A.px) * (p->x - A.px) + (p->z - A.pz) * (p->z - A.pz));
+        if (d > 58 || d < (fill ? 6 : 26) || !loaded(p->x, p->z)) continue;
+        s = rndi(pic ? 4 : 2);
+        if (A.seat_used[(pic ? MAX_PTS * 2 : 0) + i * 2 + (pic ? i * 2 : 0) + s]) continue;
+        if (pic) { lx = (s & 1) ? 0.45f : -0.45f; lz = (s & 2) ? 0.675f : -0.675f; yaw = p->a + ((s & 2) ? 0 : 3.14159265f); }
+        else { lx = s ? 0.42f : -0.42f; lz = 0.0f; yaw = p->a; }
+        c = cosf(p->a); sn = sinf(p->a);
+        memset(n, 0, sizeof(*n));
+        n->used = 1; n->kind = NK_SIT;
+        n->seat = (pic ? MAX_PTS * 2 : 0) + i * 2 + (pic ? i * 2 : 0) + s;
+        A.seat_used[n->seat] = 1;
+        n->x = p->x + lx * c - lz * sn;
+        n->z = p->z + lx * sn + lz * c;
+        n->y = gnd(p->x, p->z) - A.lift;   /* the bench stands on the terrain, under the paint lift */
+        n->yaw = n->want_yaw = yaw;
+        n->phase = rnd2(0, 100);
+        make_look(&n->look, NK_SIT);
+        return 1;
+    }
+    return 0;
+}
+
+static int spawn_lawn_sitter(Npc *n, int fill) {
+    int tries;
+    for (tries = 0; tries < 4; tries++) {
+        float a, d, x, z;
+        spawn_spot(fill, &a, &d);
+        x = A.px + cosf(a) * d; z = A.pz + sinf(a) * d;
+        if (crowded(x, z) || !lawn(x, z) || !(paved(x + 5, z) || paved(x - 5, z) || paved(x, z + 5) || paved(x, z - 5))) continue;
+        memset(n, 0, sizeof(*n));
+        n->used = 1; n->kind = NK_LAWN; n->seat = -1;
+        n->x = x; n->z = z; n->y = gnd(x, z);
+        n->yaw = n->want_yaw = rnd2(0, TWO_PI);
+        n->phase = rnd2(0, 100);
+        make_look(&n->look, NK_LAWN);
+        return 1;
+    }
+    return 0;
+}
+
+static void free_npc(Npc *n) {
+    if (n->seat >= 0) A.seat_used[n->seat] = 0;
+    n->used = 0;
+}
+
+static void populate(int fill) {
+    int want[6] = {0}, have[6] = {0}, i, k, total = 0;
+    float dens = 1.0f - 0.75f * A.night;
+    if (A.kind == ZK_CAMPUS) { want[NK_WALK] = 6; want[NK_BIKE] = 2; want[NK_SIT] = (A.nbench + A.npicnic) ? 2 : 0; want[NK_LAWN] = 1; }
+    else { want[NK_JOG] = 2; want[NK_DOG] = 2; want[NK_WALK] = 1; want[NK_BIKE] = 1; }
+    for (k = 0; k < 6; k++) want[k] = (int)(want[k] * dens + 0.5f);
+    for (i = 0; i < MAX_NPC; i++) if (A.npc[i].used) { have[A.npc[i].kind]++; total++; }
+    for (k = 0; k < 6; k++) {
+        if (have[k] >= want[k] || total >= MAX_NPC) continue;
+        for (i = 0; i < MAX_NPC && A.npc[i].used; i++) {}
+        if (i == MAX_NPC) return;
+        if (k == NK_SIT) spawn_sitter(&A.npc[i], fill);
+        else if (k == NK_LAWN) spawn_lawn_sitter(&A.npc[i], fill);
+        else spawn_mover(&A.npc[i], k, fill);
+        if (!fill) return;      /* one spawn attempt per frame keeps the cost flat */
+        if (A.npc[i].used) total++;
+    }
+}
+
+/* Capture aid: a row of every kind of figure 4-9 m ahead of the player (facing yaw `fy`), standing still
+ * but animated, plus a flock and a squirrel. */
+static void demo_lineup(float fy) {
+    static const int K[6] = {NK_WALK, NK_JOG, NK_BIKE, NK_DOG, NK_LAWN, NK_SIT};
+    float fx = sinf(fy), fz = -cosf(fy), rx = cosf(fy), rz = sinf(fy);
+    int i;
+    for (i = 0; i < 6; i++) {
+        Npc *n = &A.npc[i];
+        float side = (i - 2.5f) * 1.5f, ahead = 4.5f + (i & 1) * 1.5f;
+        memset(n, 0, sizeof(*n));
+        n->used = 1; n->kind = K[i]; n->seat = -1;
+        n->x = A.px + fx * ahead + rx * side; n->z = A.pz + fz * ahead + rz * side; n->y = gnd(n->x, n->z);
+        n->yaw = n->want_yaw = fy + (A.demo == 3 ? 1.5708f : 3.14159f + (i - 2.5f) * 0.5f);   /* 3: side view */
+        n->speed = K[i] == NK_BIKE ? 4.5f : K[i] == NK_JOG ? 2.9f : 1.3f;
+        n->phase = i * 1.3f;
+        make_look(&n->look, K[i]);
+        n->bike_col = A.accent[i % 3];
+        n->dog_col = HX(DOG[i % 4]);
+        n->dx = n->x + sinf(n->yaw) * 1.4f; n->dz = n->z - cosf(n->yaw) * 1.4f; n->dyaw = n->yaw;
+        if (K[i] == NK_SIT) { n->kind = NK_LAWN; n->look.phone = 1; }
+    }
+    {
+        Flock *f = &A.flock[0];
+        memset(f, 0, sizeof(*f));
+        f->used = 1; f->x = A.px + fx * 3.0f - rx * 3.5f; f->z = A.pz + fz * 3.0f - rz * 3.5f; f->y = gnd(f->x, f->z); f->n = 6;
+        for (i = 0; i < f->n; i++) {
+            Bird *b = &f->b[i];
+            b->ox = rnd2(-1, 1); b->oz = rnd2(-1, 1); b->yaw = rnd2(0, TWO_PI); b->peck = rnd2(0, 3); b->hop = 9;
+            b->col = HX(i & 1 ? 0x8C90A0 : 0x8A6A4C); b->wing = HX(i & 1 ? 0x6E7282 : 0x6B5038);
+        }
+    }
+    {
+        Squirrel *q = &A.sq[0];
+        memset(q, 0, sizeof(*q));
+        q->used = 1; q->x = A.px + fx * 3.2f + rx * 3.2f; q->z = A.pz + fz * 3.2f + rz * 3.2f; q->y = gnd(q->x, q->z);
+        q->yaw = fy + 2.0f; q->t = 99; q->tx = q->x + 3; q->tz = q->z; q->col = HX(0x9C6A44);
+    }
+}
+
+/* ---------------------------------------------------------------- update */
+static void steer(Npc *n) {
+    static const float TRY[] = {0, 0.4f, -0.4f, 0.8f, -0.8f, 1.3f, -1.3f, 1.9f, -1.9f, 3.14159f};
+    float look = n->kind == NK_BIKE ? 5.0f : 2.6f, best = n->yaw;
+    int k, flip = rnd() < 0.5f, found = 0;
+    float base = n->yaw + n->turn_bias * 0.15f;
+    for (k = 0; k < 10; k++) {
+        float a = base + (flip ? -TRY[k] : TRY[k]);
+        if (walkable(n->x + sinf(a) * look, n->z - cosf(a) * look) && walkable(n->x + sinf(a) * look * 0.5f, n->z - cosf(a) * look * 0.5f)) {
+            best = a; found = 1;
+            break;
+        }
+    }
+    if (!found) best = n->yaw + 3.14159f;
+    if (rnd() < 0.05f) n->turn_bias = rnd2(-0.4f, 0.4f);
+    n->want_yaw = best;
+}
+
+static void update_npc(Npc *n, float dt) {
+    float dx = n->x - A.px, dz = n->z - A.pz, d2 = dx * dx + dz * dz, d = sqrtf(d2);
+    if (d > NPC_DESPAWN_M || (A.cc && !loaded(n->x, n->z))) { free_npc(n); return; }
+    if (n->kind == NK_SIT || n->kind == NK_LAWN) { n->phase += dt; return; }
+    n->think -= dt;
+    if (n->think <= 0 && !A.demo) { steer(n); n->think = rnd2(0.22f, 0.36f); }
+    /* avoid the player: veer away when they are ahead and close, slow down when very close */
+    {
+        float fx = sinf(n->yaw), fz = -cosf(n->yaw), ahead = -(dx * fx + dz * fz), v = n->speed;
+        if (d < 4.5f && ahead > 0) {
+            float side = fx * (-dz) - fz * (-dx);    /* > 0: the player is to the right */
+            n->want_yaw = n->yaw + (side > 0 ? -0.9f : 0.9f) * (1.0f - d / 4.5f) * 1.6f;
+            n->think = 0.4f;
+        }
+        if (d < 1.1f) {   /* never stand inside the player */
+            n->x = A.px + dx / (d + 1e-4f) * 1.1f;
+            n->z = A.pz + dz / (d + 1e-4f) * 1.1f;
+        }
+        if (d < 1.8f && ahead > 0) v *= 0.4f;
+        {
+            float dy = wrapa(n->want_yaw - n->yaw), rate = (n->kind == NK_BIKE ? 1.4f : 2.6f) * dt;
+            n->yaw = wrapa(n->yaw + (dy > rate ? rate : dy < -rate ? -rate : dy));
+        }
+        if (A.demo) { n->yaw = n->want_yaw = n->yaw; v = A.demo == 2 ? v : 0; n->phase += n->speed * dt * (n->kind == NK_BIKE ? TWO_PI / 4.2f : n->kind == NK_JOG ? TWO_PI / 1.9f : TWO_PI / 1.35f); }
+        n->x += sinf(n->yaw) * v * dt;
+        n->z -= cosf(n->yaw) * v * dt;
+        n->phase += v * dt * (n->kind == NK_BIKE ? TWO_PI / 4.2f : n->kind == NK_JOG ? TWO_PI / 1.9f : TWO_PI / 1.35f);
+        if (d < 62) n->y += (gnd(n->x, n->z) - n->y) * (1.0f - expf(-12.0f * dt));
+        if (n->kind == NK_DOG) {   /* the dog trots ahead on its leash, sniffing left and right */
+            float tx = n->x + fx * 1.5f + cosf(n->yaw) * 0.45f * sinf(A.t * 0.7f + n->phase * 0.05f);
+            float tz = n->z + fz * 1.5f + sinf(n->yaw) * 0.45f * sinf(A.t * 0.7f + n->phase * 0.05f);
+            float ex = tx - n->dx, ez = tz - n->dz, el = sqrtf(ex * ex + ez * ez), mv = fminf(el, (v * 1.3f + el * 1.5f) * dt);
+            if (el > 1e-3f) {
+                n->dx += ex / el * mv; n->dz += ez / el * mv;
+                n->dyaw = wrapa(n->dyaw + wrapa(atan2f(ex, -ez) - n->dyaw) * fminf(1.0f, 6.0f * dt));
+            }
+            n->dphase += (mv / (dt + 1e-5f)) * dt * TWO_PI / 0.55f;
+        }
+    }
+}
+
+static void spawn_flock(Flock *f) {
+    int tries, i;
+    for (tries = 0; tries < 3; tries++) {
+        float a = rnd2(0, TWO_PI), d = rnd2(14, 40), x = A.px + cosf(a) * d, z = A.pz + sinf(a) * d;
+        int pigeon = rnd() < 0.5f, crow = !pigeon && rnd() < 0.4f;
+        if (!lawn(x, z)) continue;
+        memset(f, 0, sizeof(*f));
+        f->used = 1; f->x = x; f->z = z; f->y = gnd(x, z);
+        f->n = 4 + rndi(FLOCK_BIRDS - 3);
+        for (i = 0; i < f->n; i++) {
+            Bird *b = &f->b[i];
+            b->ox = rnd2(-1.6f, 1.6f); b->oz = rnd2(-1.6f, 1.6f);
+            b->yaw = rnd2(0, TWO_PI); b->peck = rnd2(0, 10); b->hop = rnd2(0.5f, 3);
+            b->col = HX(pigeon ? 0x8C90A0 : crow ? 0x2E2E36 : 0x8A6A4C);
+            b->wing = HX(pigeon ? 0x6E7282 : crow ? 0x24242A : 0x6B5038);
+            b->col = scale_c(b->col, rnd2(0.94f, 1.06f), rnd2(0.94f, 1.06f), rnd2(0.94f, 1.06f));
+        }
+        return;
+    }
+}
+
+static void update_flock(Flock *f, float dt) {
+    float dx = f->x - A.px, dz = f->z - A.pz, d = sqrtf(dx * dx + dz * dz);
+    int i;
+    if (!f->flying) {
+        if (d > 64 || A.night > 0.5f) { f->used = 0; return; }
+        if (d < 4.0f + (A.pspeed > 3 ? 3.0f : 0)) {      /* scatter */
+            f->flying = 1;
+            for (i = 0; i < f->n; i++) {
+                Bird *b = &f->b[i];
+                float bx = f->x + b->ox - A.px, bz = f->z + b->oz - A.pz, bl = sqrtf(bx * bx + bz * bz) + 1e-3f, a = rnd2(-0.7f, 0.7f);
+                float ux = bx / bl, uz = bz / bl, sp = rnd2(3.0f, 4.5f);
+                b->x = f->x + b->ox; b->z = f->z + b->oz; b->y = f->y;
+                b->vx = (ux * cosf(a) - uz * sinf(a)) * sp; b->vz = (ux * sinf(a) + uz * cosf(a)) * sp;
+                b->vy = rnd2(3.0f, 4.5f);
+                b->flap = rnd2(0, TWO_PI);
+                b->peck = rnd2(0, 0.25f);    /* take-off delay */
+            }
+            f->t = 0;
+            return;
+        }
+        for (i = 0; i < f->n; i++) {     /* pecking and the odd hop */
+            Bird *b = &f->b[i];
+            b->peck += dt;
+            b->hop -= dt;
+            if (b->hop < 0) {
+                float a = rnd2(-1.2f, 1.2f);
+                b->yaw += a;
+                b->ox += sinf(b->yaw) * 0.18f; b->oz -= cosf(b->yaw) * 0.18f;
+                if (b->ox * b->ox + b->oz * b->oz > 6.0f) b->yaw += 3.14159f;
+                b->hop = rnd2(0.8f, 3.5f);
+            }
+        }
+        return;
+    }
+    f->t += dt;
+    for (i = 0; i < f->n; i++) {
+        Bird *b = &f->b[i];
+        if (f->t < b->peck) continue;
+        b->vy += (1.2f - b->vy) * dt * 0.8f;
+        b->vx *= 1.0f + 0.25f * dt; b->vz *= 1.0f + 0.25f * dt;
+        b->x += b->vx * dt; b->y += b->vy * dt; b->z += b->vz * dt;
+        b->flap += dt * 16.0f;
+        b->yaw = atan2f(b->vx, -b->vz);
+    }
+    if (f->t > 6.0f) f->used = 0;
+}
+
+static void spawn_squirrel(Squirrel *s) {
+    int cs = A.cc->chunk_size, ccx = (int)floorf(A.px / cs), ccz = (int)floorf(A.pz / cs), tries;
+    for (tries = 0; tries < 3; tries++) {
+        WChunk *w = cc_get(A.cc, ccx + rndi(3) - 1, ccz + rndi(3) - 1);
+        const WAnchor *t;
+        float a, x, z, d;
+        int i;
+        if (!w || !w->nanchors) continue;
+        i = rndi(w->nanchors);
+        t = &w->anchors[i];
+        if (t->kind != ANCHOR_TREE) continue;
+        d = sqrtf((t->x - A.px) * (t->x - A.px) + (t->z - A.pz) * (t->z - A.pz));
+        if (d < 12 || d > 34) continue;
+        a = rnd2(0, TWO_PI);
+        x = t->x + cosf(a) * rnd2(1.2f, 3.5f);
+        z = t->z + sinf(a) * rnd2(1.2f, 3.5f);
+        if (!lawn(x, z)) continue;
+        memset(s, 0, sizeof(*s));
+        s->used = 1; s->x = x; s->z = z; s->y = gnd(x, z); s->tx = t->x; s->tz = t->z;
+        s->yaw = rnd2(0, TWO_PI); s->t = rnd2(0.5f, 2.5f);
+        s->col = HX(rnd() < 0.5f ? 0x8C8478 : 0x9C6A44);
+        return;
+    }
+}
+
+static void update_squirrel(Squirrel *s, float dt) {
+    float dx = s->x - A.px, dz = s->z - A.pz, d = sqrtf(dx * dx + dz * dz);
+    if (d > 45 || A.night > 0.5f) { s->used = 0; return; }
+    if (s->state < 2 && d < 5.0f) { s->state = 2; s->hop_t = 0; }
+    s->t -= dt;
+    if (s->state == 0 && s->t <= 0) {          /* start a burst of hops, staying near the tree */
+        float ax = s->tx - s->x, az = s->tz - s->z;
+        s->state = 1; s->hops = (float)(3 + rndi(4)); s->hop_t = 0;
+        s->yaw = (ax * ax + az * az > 16.0f ? atan2f(ax, -az) : s->yaw) + rnd2(-1.0f, 1.0f);
+    }
+    if (s->state == 1 || s->state == 2) {
+        float sp = s->state == 2 ? 4.5f : 1.8f, ph;
+        if (s->state == 2) {
+            float ax = s->tx - s->x, az = s->tz - s->z;
+            s->yaw = atan2f(ax, -az);
+            if (ax * ax + az * az < 0.25f) { s->state = 3; s->t = 1.8f; }
+        }
+        s->x += sinf(s->yaw) * sp * dt; s->z -= cosf(s->yaw) * sp * dt;
+        s->hop_t += dt;
+        ph = fmodf(s->hop_t, 0.2f) / 0.2f;
+        s->y = gnd(s->x, s->z) + 0.13f * 4 * ph * (1 - ph);
+        if (s->state == 1 && s->hop_t > s->hops * 0.2f) { s->state = 0; s->t = rnd2(0.8f, 3.0f); s->y = gnd(s->x, s->z); }
+    } else if (s->state == 3) {                 /* up the trunk and gone */
+        s->y += 2.5f * dt;
+        if (s->t <= 0) s->used = 0;
+    }
+}
+
+void am_update(float px, float py, float pz, float speed) {
+    static double last;
+    double now = plat_time();
+    float dt = last > 0 ? (float)(now - last) : 0.033f;
+    int i;
+    last = now;
+    if (!A.on) return;
+    prof_begin(PROF_AMB);
+    if (dt > 0.1f) dt = 0.1f;
+    if (dt < 0) dt = 0;
+    A.t += dt;
+    A.px = px; A.py = py; A.pz = pz; A.pspeed = speed;
+    {   /* night from the daylight engine: fewer people after dusk, no birds or squirrels */
+        const DaylightState *ds = daylight_state();
+        float k = ds ? (4.0f - ds->sun_elevation) / 10.0f : 0;
+        A.night = k < 0 ? 0 : k > 1 ? 1 : k;
+        if (A.night_override >= 0) A.night = A.night_override;
+    }
+    A.wind += dt * 0.02f * sinf(A.t * 0.013f);
+    for (i = 0; i < MAX_NPC; i++) if (A.npc[i].used) update_npc(&A.npc[i], dt);
+    for (i = 0; i < MAX_FLOCK; i++) if (A.flock[i].used) update_flock(&A.flock[i], dt);
+    for (i = 0; i < MAX_SQ; i++) if (A.sq[i].used) update_squirrel(&A.sq[i], dt);
+    A.frames++;
+    if (A.demo && A.frames < 8) { if (A.frames == 6) demo_lineup(atan2f(A.px - A.ex, -(A.pz - A.ez))); A.spawn_cool = 1 << 20; }
+    if (A.frames > 2 && A.spawn_cool-- <= 0) {
+        int fill = A.frames < 40;
+        populate(fill);
+        if (A.night < 0.5f) {
+            for (i = 0; i < (A.kind == ZK_CAMPUS ? 3 : 2); i++)
+                if (!A.flock[i].used) { spawn_flock(&A.flock[i]); break; }
+            if (A.squirrels && A.cc)
+                for (i = 0; i < MAX_SQ; i++)
+                    if (!A.sq[i].used) { spawn_squirrel(&A.sq[i]); break; }
+        }
+        A.spawn_cool = fill ? 0 : 6;
+    }
+    prof_end(PROF_AMB);
+}
+
+/* ---------------------------------------------------------------- draw */
+static const float (*g_pl)[4];
+static float vis(float x, float y, float z, float r) {   /* -1 outside or too close to the near plane, else distance to it */
+    int k;
+    float s;
+    for (k = 0; k < 4; k++)
+        if (g_pl[k][0] * x + g_pl[k][1] * y + g_pl[k][2] * z + g_pl[k][3] < -r) return -1;
+    s = g_pl[4][0] * x + g_pl[4][1] * y + g_pl[4][2] * z + g_pl[4][3];
+    return s < r + 0.05f ? -1 : s;
+}
+
+static void draw_npc_full(const Npc *n, float d) {
+    Pose p;
+    memset(&p, 0, sizeof(p));
+    xf(n->yaw, n->look.scale, n->x, n->y, n->z);
+    switch (n->kind) {
+    case NK_SIT: pose_sit(&p, 0, n->look.phone, n->phase); break;
+    case NK_LAWN: pose_sit(&p, 1, n->look.phone, n->phase); break;
+    case NK_BIKE: pose_bike(&p, n->phase); break;
+    default: pose_walk(&p, n->phase, n->kind == NK_JOG); break;
+    }
+    draw_person(&n->look, &p, d < 12);
+    if (n->kind == NK_BIKE) { xf(n->yaw, 1.0f, n->x, n->y, n->z); draw_bike(n->bike_col, -n->phase * 1.7f); }
+    if (n->kind == NK_DOG) {
+        float hand[3], collar[3], a[3] = {p.hand[1][0], p.hand[1][1], p.hand[1][2]}, l[3];
+        tw(a, hand);
+        xf(n->dyaw, 0.9f, n->dx, gnd(n->dx, n->dz), n->dz);
+        draw_dog(n->dog_col, n->dphase, 1.0f);
+        l[0] = 0; l[1] = 0.5f; l[2] = -0.25f;
+        tw(l, collar);
+        {   /* leash: a thin sagging ribbon in two segments */
+            float mid[3] = {(hand[0] + collar[0]) * 0.5f, (hand[1] + collar[1]) * 0.5f - 0.18f, (hand[2] + collar[2]) * 0.5f};
+            float e = 0.012f, a0[3] = {hand[0], hand[1] - e, hand[2]}, a1[3] = {hand[0], hand[1] + e, hand[2]};
+            float m0[3] = {mid[0], mid[1] - e, mid[2]}, m1[3] = {mid[0], mid[1] + e, mid[2]};
+            float c0[3] = {collar[0], collar[1] - e, collar[2]}, c1[3] = {collar[0], collar[1] + e, collar[2]};
+            uint32_t lc = A.accent[0];
+            quad(a0, m0, m1, a1, lc);
+            quad(m0, c0, c1, m1, lc);
+        }
+    }
+    if (d < 30) shadow(n->x, n->y, n->z, n->kind == NK_BIKE ? 0.45f : 0.36f, n->kind == NK_BIKE ? 1.0f : 0.8f);
+}
+
+static void draw_bird(const Bird *b, float x, float y, float z, int flying, float peck) {
+    float nose[3] = {0, 0.12f - peck * 0.08f, -0.15f}, tail[3] = {0, 0.11f, 0.17f}, L[3] = {-0.07f, 0.09f, 0}, R[3] = {0.07f, 0.09f, 0};
+    float top[3] = {0, 0.17f - peck * 0.03f, -0.03f}, w[5][3];
+    xf(b->yaw, 1.25f, x, y, z);
+    tw(nose, w[0]); tw(tail, w[1]); tw(L, w[2]); tw(R, w[3]); tw(top, w[4]);
+    {
+        uint32_t c1 = lit(b->col, -0.5f, 0.8f, 0.1f), c2 = lit(b->col, 0.5f, 0.8f, 0.1f), c3 = lit(b->wing, 0, 0.9f, 0.4f);
+        tri(w[0], w[2], w[4], c1);
+        tri(w[0], w[4], w[3], c2);
+        tri(w[2], w[1], w[4], c3);
+        tri(w[4], w[1], w[3], c3);
+    }
+    {   /* head: a small raised pyramid at the front */
+        float hb0[3] = {-0.035f, 0.13f - peck * 0.08f, -0.10f}, hb1[3] = {0.035f, 0.13f - peck * 0.08f, -0.10f};
+        float ht[3] = {0, 0.21f - peck * 0.12f, -0.14f}, hn[3] = {0, 0.15f - peck * 0.11f, -0.22f}, a[3], bq[3], c[3], d[3];
+        uint32_t hc = lit(b->col, 0, 0.6f, -0.5f), bk = HX(0xC9A040);
+        tw(hb0, a); tw(hb1, bq); tw(ht, c); tw(hn, d);
+        tri(a, bq, c, hc);
+        tri(a, c, d, scale_c(hc, 0.9f, 0.9f, 0.95f));
+        tri(bq, d, c, bk == 0 ? hc : scale_c(hc, 0.95f, 0.95f, 1.0f));
+    }
+    if (flying) {
+        float fl = sinf(b->flap) * 0.9f, s0[3] = {-0.05f, 0.13f, -0.05f}, s1[3] = {-0.05f, 0.13f, 0.08f};
+        float t0[3] = {-0.30f * cosf(fl), 0.13f + 0.30f * sinf(fl), 0.04f}, a[3], bq[3], c[3];
+        uint32_t wc = lit(b->wing, 0, 0.9f, 0.3f);
+        tw(s0, a); tw(s1, bq); tw(t0, c); tri(a, bq, c, wc);
+        s0[0] = s1[0] = 0.05f; t0[0] = 0.30f * cosf(fl);
+        tw(s0, a); tw(s1, bq); tw(t0, c); tri(a, bq, c, wc);
+    }
+}
+
+static void draw_squirrel(const Squirrel *s) {
+    float up = s->state == 0 && fmodf(A.t + s->x, 4.0f) < 1.4f ? 1.0f : 0.0f;   /* sits up now and then */
+    float b0[3] = {0, 0.08f, 0.08f}, b1[3] = {0, 0.14f + up * 0.10f, -0.07f + up * 0.05f};
+    float h0[3] = {0, 0.15f + up * 0.12f, -0.07f + up * 0.05f}, h1[3] = {0, 0.19f + up * 0.13f, -0.15f + up * 0.04f};
+    float t0[3] = {0, 0.09f, 0.10f}, t1[3] = {0, 0.27f, 0.19f + 0.03f * sinf(A.t * 5.0f)};
+    float yaw = s->yaw;
+    if (s->state == 3) {   /* climbing: body vertical on the trunk */
+        b0[1] = 0.0f; b0[2] = 0.0f; b1[1] = 0.20f; b1[2] = 0.0f; h0[1] = 0.20f; h1[1] = 0.28f; h1[2] = -0.03f; t0[1] = 0.0f; t1[1] = -0.20f; t1[2] = 0.08f;
+    }
+    xf(yaw, 1.0f, s->x, s->y, s->z);
+    beam(b0, b1, 0.05f, 0.055f, 0.045f, 0.05f, 3, s->col);
+    beam(h0, h1, 0.04f, 0.04f, 0.03f, 0.03f, 2, s->col);
+    {   /* bushy tail: up from the rump, then curling forward over the back */
+        float t2[3] = {0, t1[1] + 0.07f, t1[2] - 0.08f};
+        uint32_t tc = scale_c(s->col, 1.10f, 1.07f, 1.04f);
+        if (s->state == 3) { t2[1] = t1[1] - 0.05f; t2[2] = t1[2] + 0.05f; }
+        beam(t0, t1, 0.03f, 0.04f, 0.055f, 0.065f, 0, tc);
+        beam(t1, t2, 0.055f, 0.065f, 0.04f, 0.05f, 2, tc);
+    }
+}
+
+/* Flag on a flagpole (pipeline pole: 9 m, radius 0.04 at the top). A 5 x 4 cloth grid waving downwind. */
+static void draw_flag(const APt *f, float y0) {
+    const int NC = 4, NR = 5;
+    float wx = cosf(A.wind), wz = sinf(A.wind), px = -wz, pz = wx, Lf = 1.9f, H = 1.2f, top = y0 + 8.85f;
+    float g[5][6][3];
+    int r, c;
+    for (r = 0; r <= NR; r++)
+        for (c = 0; c <= NC; c++) {
+            float u = (float)c / NC, along = 0.05f + u * Lf * (1.0f - 0.04f * u);
+            float wave = u * (0.16f + 0.05f * sinf(A.t * 0.9f)) * sinf(A.t * 6.0f - u * 4.5f + r * 0.15f);
+            g[c][r][0] = f->x + wx * along + px * wave;
+            g[c][r][1] = top - (float)r / NR * H - u * u * 0.10f;
+            g[c][r][2] = f->z + wz * along + pz * wave;
+        }
+    for (r = 0; r < NR; r++)
+        for (c = 0; c < NC; c++) {
+            uint32_t col;
+            float sh = 0.86f + 0.16f * cosf(A.t * 6.0f - (c + 0.5f) / NC * 4.5f);
+            if (f->k == 1) col = (c < 2 && r < 3) ? HX(0x3C3B6E) : (r & 1) ? HX(0xF2EEE4) : HX(0xB22234);   /* stars and stripes, simplified */
+            else col = r == 2 ? HX(0xF2EEE4) : A.accent[0];
+            col = grade_abgr(scale_c(col, sh * 1.05f, sh, sh * 0.96f));
+            quad(g[c][r], g[c + 1][r], g[c + 1][r + 1], g[c][r + 1], col);
+        }
+}
+
+/* Moving water on a fountain: kind 0 = the pipeline's generic basin (radius 2.2: water at +0.25, jet top
+ * at +1.0); kind 1 = a mapped fountain area: a ring of arcing jets. Blended, ~60 triangles. */
+static void drop(const float *p, const float *R, float s, uint32_t col) {
+    float a[3] = {p[0], p[1] - s * 1.6f, p[2]}, b[3] = {p[0] + R[0] * s, p[1], p[2] + R[2] * s};
+    float c[3] = {p[0], p[1] + s * 1.6f, p[2]}, d[3] = {p[0] - R[0] * s, p[1], p[2] - R[2] * s};
+    btri(a, b, c, col);
+    btri(a, c, d, col);
+}
+static void draw_fountain(const APt *f, const float *eye) {
+    float base = gnd(f->x, f->z) - A.lift - 0.05f, R[3], vx = eye[0] - f->x, vz = eye[2] - f->z, l = sqrtf(vx * vx + vz * vz) + 1e-3f;
+    uint32_t wcol = grade_abgr(0xB0F4E8D6u), spray = grade_abgr(0xD0FFF8EEu);
+    int j, k, nj = f->k ? 8 : 6;
+    float r = f->k ? f->a * 0.55f : 1.25f, h = f->k ? fminf(0.9f + f->a * 0.25f, 3.2f) : 1.3f;
+    float y0 = base + (f->k ? 0.35f : 1.0f), yw = base + (f->k ? 0.30f : 0.25f);
+    R[0] = -vz / l; R[1] = 0; R[2] = vx / l;
+    if (!f->k) {   /* central column */
+        float a[3] = {f->x - R[0] * 0.07f, y0, f->z - R[2] * 0.07f}, b[3] = {f->x + R[0] * 0.07f, y0, f->z + R[2] * 0.07f};
+        float tp = y0 + h * (0.92f + 0.08f * sinf(A.t * 9.0f)), c[3] = {f->x + R[0] * 0.03f, tp, f->z + R[2] * 0.03f}, d[3] = {f->x - R[0] * 0.03f, tp, f->z - R[2] * 0.03f};
+        btri(a, b, c, spray);
+        btri(a, c, d, spray);
+    }
+    for (j = 0; j < nj; j++) {
+        float ang = j * (TWO_PI / nj) + 0.3f, cx = cosf(ang), cz = sinf(ang);
+        for (k = 0; k < 4; k++) {
+            float t = fmodf(A.t * 0.9f + k * 0.25f + j * 0.37f, 1.0f), p[3], rad;
+            if (f->k) {   /* from the ring inward and up */
+                rad = r * (1.0f - t * 0.85f);
+                p[1] = y0 + 4 * h * t * (1 - t);
+            } else {      /* from the column top outward and down into the basin */
+                rad = r * t;
+                p[1] = y0 + h - (h + (y0 - yw)) * t * t + 0.25f * t * (1 - t);
+            }
+            p[0] = f->x + cx * rad; p[2] = f->z + cz * rad;
+            drop(p, R, 0.07f + 0.03f * (1 - t), k & 1 ? spray : wcol);
+        }
+        {   /* ripple where the stream lands */
+            float t = fmodf(A.t * 0.8f + j * 0.21f, 1.0f), rr = 0.12f + 0.3f * t, lx = f->x + cx * (f->k ? r * 0.15f : r), lz = f->z + cz * (f->k ? r * 0.15f : r);
+            float a[3] = {lx - rr, yw + 0.02f, lz}, b[3] = {lx, yw + 0.02f, lz - rr}, c[3] = {lx + rr, yw + 0.02f, lz}, d[3] = {lx, yw + 0.02f, lz + rr};
+            uint32_t rc = (wcol & 0x00ffffffu) | ((uint32_t)(150 * (1 - t)) << 24);
+            btri(a, b, c, rc);
+            btri(a, c, d, rc);
+        }
+    }
+}
+
+typedef struct { float d; int i; } Cand;
+
+void am_draw(const float eye[3], const float planes[6][4]) {
+    Cand c[MAX_NPC];
+    int nc = 0, i, j, budget_left;
+    if (!A.on) return;
+    prof_begin(PROF_AMB);
+    A.ex = eye[0]; A.ez = eye[2];
+    g_pl = planes;
+    g_buf ^= 1;
+    g_no = g_nb = 0;
+    g_tris = 0;
+    /* people: nearest visible first, <= 8; impostors reserved, then upgraded to full figures */
+    for (i = 0; i < MAX_NPC; i++) {
+        const Npc *n = &A.npc[i];
+        float dx, dz, d;
+        if (!n->used) continue;
+        dx = n->x - eye[0]; dz = n->z - eye[2];
+        d = sqrtf(dx * dx + dz * dz);
+        if (d > NPC_FAR_M || vis(n->x, n->y + 0.9f, n->z, n->kind == NK_DOG ? 2.0f : 1.2f) < 0) continue;
+        for (j = nc; j > 0 && c[j - 1].d > d; j--) c[j] = c[j - 1];
+        c[j].d = d; c[j].i = i;
+        nc++;
+    }
+    if (nc > MAX_DRAWN) nc = MAX_DRAWN;
+    budget_left = TRI_BUDGET - 12 * nc - 110;      /* 110: keep room for birds, a flag and a fountain */
+    for (i = 0; i < nc; i++) {
+        const Npc *n = &A.npc[c[i].i];
+        int full_cost = n->kind == NK_DOG ? 240 : n->kind == NK_BIKE ? 190 : 165;
+        if (c[i].d < NPC_FULL_M && budget_left >= full_cost - 12) {
+            int before = g_tris;
+            draw_npc_full(n, c[i].d);
+            budget_left -= (g_tris - before) - 12;
+        } else draw_impostor(n, eye);
+    }
+    /* fountains (nearest within 55 m), flags, birds, squirrels: while the budget lasts */
+    {
+        int best = -1;
+        float bd = 55;
+        for (i = 0; i < A.nfount; i++) {
+            float dx = A.fount[i].x - eye[0], dz = A.fount[i].z - eye[2], d = sqrtf(dx * dx + dz * dz);
+            if (d < bd && vis(A.fount[i].x, gnd(A.fount[i].x, A.fount[i].z) + 1.5f, A.fount[i].z, A.fount[i].a + 2) >= 0) { bd = d; best = i; }
+        }
+        if (best >= 0 && g_tris + 70 <= TRI_BUDGET) draw_fountain(&A.fount[best], eye);
+    }
+    for (i = 0; i < A.nflag; i++) {
+        const APt *f = &A.flag[i];
+        float dx = f->x - eye[0], dz = f->z - eye[2], y0;
+        if (dx * dx + dz * dz > 110.0f * 110.0f || g_tris + 40 > TRI_BUDGET) continue;
+        y0 = gnd(f->x, f->z) - A.lift;
+        if (vis(f->x, y0 + 8.2f, f->z, 2.2f) < 0) continue;
+        draw_flag(f, y0);
+    }
+    for (i = 0; i < MAX_FLOCK; i++) {
+        const Flock *f = &A.flock[i];
+        float dx, dz;
+        if (!f->used) continue;
+        dx = f->x - eye[0]; dz = f->z - eye[2];
+        if (dx * dx + dz * dz > 48.0f * 48.0f || g_tris + f->n * 9 > TRI_BUDGET) continue;
+        if (!f->flying && vis(f->x, f->y, f->z, 2.5f) < 0) continue;
+        for (j = 0; j < f->n; j++) {
+            const Bird *b = &f->b[j];
+            if (f->flying && f->t >= b->peck) { if (vis(b->x, b->y, b->z, 0.5f) >= 0) draw_bird(b, b->x, b->y, b->z, 1, 0); }
+            else {
+                float pk = fmodf(b->peck, 1.7f) < 0.25f ? 1.0f : 0.0f, x = f->x + b->ox, z = f->z + b->oz;
+                draw_bird(b, x, gnd(x, z) - 0.02f, z, 0, pk);
+            }
+        }
+    }
+    for (i = 0; i < MAX_SQ; i++) {
+        const Squirrel *s = &A.sq[i];
+        float dx, dz;
+        if (!s->used) continue;
+        dx = s->x - eye[0]; dz = s->z - eye[2];
+        if (dx * dx + dz * dz > 26.0f * 26.0f || g_tris + 40 > TRI_BUDGET || vis(s->x, s->y, s->z, 0.5f) < 0) continue;
+        draw_squirrel(s);
+    }
+    if (g_no) {
+        plat_cache_flush(g_ov[g_buf], (size_t)g_no * sizeof(Vertex));
+        r_draw_tris(g_ov[g_buf], g_no, R_PERSIST);
+    }
+    if (g_nb) {
+        plat_cache_flush(g_bv[g_buf], (size_t)g_nb * sizeof(Vertex));
+        r_blend(1);
+        r_draw_tris(g_bv[g_buf], g_nb, R_PERSIST);
+        r_blend(0);
+    }
+    prof_add(PC_AMB_TRIS, g_tris);
+    prof_end(PROF_AMB);
+}

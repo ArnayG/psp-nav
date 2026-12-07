@@ -2,10 +2,10 @@
 #ifndef PN_MAP_H
 #define PN_MAP_H
 #include "../platform/plat.h"
-#include "../data/pak.h"
+#include "tilecache.h"
 
 enum { MAP_NONE, MAP_TP, MAP_QUIT, MAP_TRAVEL };
-int  map_init(void);                     /* opens region packs; errors go to g_app.error */
+int  map_init(void);                     /* tile packs open on demand */
 void map_shutdown(void);
 void map_set_view(double lat, double lon, float zoom);
 void map_set_arrival_view(double lat, double lon, float zoom);
@@ -16,6 +16,6 @@ int  map_tp_zone(void);
 void map_view_center(double *lat, double *lon);
 int  map_view_region(void);              /* region containing the view centre, else the nearest; -1 none */
 void map_draw(void);
-/* Region ri's tile pak (opened on demand, shared with the minimap so a region is opened once); NULL if bad. */
-Pak *map_region_pak(int ri);
+/* Tile loads share the map's open pak cache with the minimap. */
+TileMesh *map_get_tile(TileCache *cache, int ri, int z, int x, int y, int *absent);
 #endif

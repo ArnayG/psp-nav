@@ -415,6 +415,17 @@ void r_fog(int on, float start, float end, uint32_t c) {
     } else glDisable(GL_FOG);
 }
 void r_blend(int on) { if (on) glEnable(GL_BLEND); else glDisable(GL_BLEND); }
+void r_blend_add(int on) {
+    if (on) {
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE);
+        glDepthMask(GL_FALSE);
+    } else {
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        glDepthMask(GL_TRUE);
+        glDisable(GL_BLEND);
+    }
+}
 void r_cull(int on) { if (on) glEnable(GL_CULL_FACE); else glDisable(GL_CULL_FACE); }
 
 void r_draw_tris(const Vertex *v, int n, int flags) {

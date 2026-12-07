@@ -32,12 +32,14 @@ def test_spawn_reaches_campus(rep):
 
 
 def test_no_path_crosses_a_collider(rep):
-    if W.load_paths("stanford") is None:
+    if not rep["paths_checked"]:
         pytest.skip("no OSM cache")
     assert rep["blocked_paths"] == [], rep["blocked_paths"][:10]
 
 
 def test_no_unreachable_pocket_with_paths(rep):
+    if not rep["paths_checked"]:
+        pytest.skip("no OSM cache")
     assert rep["path_pockets"] == [], rep["path_pockets"][:10]
 
 

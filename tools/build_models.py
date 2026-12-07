@@ -138,12 +138,15 @@ def write(path, data):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--model", choices=MODELS, help="build just this model (default: all)")
-    parser.add_argument("--out", type=Path, help="output path for --model")
+    parser.add_argument("--out", type=Path, help="single-model output path (defaults to Mercedes if --model is omitted)")
     parser.add_argument("--plates", type=parse_plates, metavar="FRONT,REAR")
     parser.add_argument("--no-private", action="store_true", help="skip private plate variants")
     args = parser.parse_args()
-    if args.model:
-        write(args.out or ROOT / f"data/models/{args.model}.pnmd", runtime_model(args.model, args.plates))
+    if args.plates is not None and (args.out is None or args.out.resolve().is_relative_to(ROOT / "data/models")):
+        parser.error("--plates requires --out outside the public data/models directory")
+    if args.model or args.out:
+        model = args.model or "mercedes_190d"
+        write(args.out or ROOT / f"data/models/{model}.pnmd", runtime_model(model, args.plates))
         return
     for model in MODELS:
         write(ROOT / f"data/models/{model}.pnmd", runtime_model(model))

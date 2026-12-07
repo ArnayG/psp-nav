@@ -2,6 +2,7 @@
 #ifndef PN_TILECACHE_H
 #define PN_TILECACHE_H
 #include "../data/pak.h"
+#include "../app.h"
 
 typedef struct {
     float x, y;          /* tile units */
@@ -33,12 +34,24 @@ typedef struct {
     int stat_loads, stat_evictions;
 } TileCache;
 
+/* Indexes belong to the shared pak cache. Tile meshes own their data after a synchronous read. */
+#define TILE_PAK_MAX 6
+typedef struct {
+    struct {
+        Pak pak;
+        unsigned used;  /* zero = closed */
+        int region;
+    } slots[TILE_PAK_MAX];
+    unsigned clock;
+    double retry_after[MAX_REGIONS];
+} TilePaks;
+void tc_close_paks(TilePaks *paks);
+/* Updates a hit, otherwise loads within the frame budget. Absent distinguishes a missing tile from a deferred read. */
+TileMesh *tc_get_region(TilePaks *paks, TileCache *c, int region, int z, int x, int y, int *absent);
+
 void tc_init(TileCache *c, size_t budget_bytes, int loads_per_frame);
 void tc_clear(TileCache *c);
 void tc_begin_frame(TileCache *c);
-/* Get (and possibly load) a tile. Returns NULL if absent from the pack or over the per-frame load budget.
- * *absent is set to 1 when the pack has no such tile. */
-TileMesh *tc_get(TileCache *c, Pak *pak, int region, int z, int x, int y, int *absent);
 /* Peek without loading. */
 TileMesh *tc_peek(TileCache *c, int region, int z, int x, int y);
 /* Make sure the line mesh matches zoom bucket (view zoom * 2, rounded). A tile that already has quads

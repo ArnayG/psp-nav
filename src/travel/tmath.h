@@ -8,6 +8,12 @@ void gc_interp(double lat1, double lon1, double lat2, double lon2, double f, dou
 /* Choose the longitude equivalent closest to reference (continuous across the date line). */
 double lon_near(double lon, double reference);
 
+/* The equirectangular map cuts out the polar cap on routes that cross it.
+ * before < after marks a cut, with a fully hidden switch at their midpoint. */
+typedef struct { float before, after; } FlightPolarCut;
+FlightPolarCut flight_polar_cut(double lat0, double lon0, double lat1, double lon1);
+float flight_polar_sample(FlightPolarCut cut, float s, float *blackout);
+
 /* Region choice: bbox[i] = {minLon, minLat, maxLon, maxLat}. Returns the index of the smallest bbox that
  * contains the point, else -1. region_nearest: the bbox closest to the point (0 distance if inside). */
 int region_pick(const double (*bbox)[4], int n, double lat, double lon);

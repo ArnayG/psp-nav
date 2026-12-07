@@ -116,6 +116,7 @@ def test_build_resume_and_budgets(tmp_path, monkeypatch, campus_osm):
     zone = json.loads((zone_dir / "zone.json").read_text())
     region = json.loads((region_dir / "region.json").read_text())
     assert zone["category"] == "university"
+    assert len(zone["vehicles"]) == 1
     assert zone["region"] == region["id"] == rid
     assert zone["where"] == row["where"]
     assert zone["origin"] == [row["lat"], row["lon"]]
@@ -188,6 +189,26 @@ def test_build_resume_and_budgets(tmp_path, monkeypatch, campus_osm):
     comparison = json.loads((reference / "compare.json").read_text())[row["id"]]
     assert comparison[0]["screenshot"] is True and comparison[1]["screenshot"] is False
 
+    from walkability import analyze, summary
+    checked = analyze(rid, zone_dir)
+    assert checked["paths_checked"], "walkability uses the builder's custom Overpass directory"
+    for path in (tmp_path / "cache" / "overpass").glob("*.osm"):
+        path.unlink()
+    unchecked = analyze(rid, zone_dir)
+    assert not unchecked["paths_checked"] and "paths unchecked" in summary(unchecked)
+    assert unchecked["enclosed_courtyards"] == []
+    (zone_dir / "height.bin").unlink()
+    # A failed rebuild must not leave either generated manifest entry selectable.
+    assert U.main(["--all", "--offline", *args, "--read-cache-dir", str(tmp_path / "unused")]) == 1
+    manifest = json.loads((data / "manifest.json").read_text())
+    assert manifest["zones"] == manifest["regions"] == ["existing"]
+    index = json.loads((data / "universities.json").read_text())["universities"]
+    assert "zone" not in index[0] and "region" not in index[0]
+    # A full zone explicitly linked by a catalogue row is outside generated readiness checks.
+    U.publish_indexes(data, [dict(row, zone="existing", region="existing")])
+    full = json.loads((data / "universities.json").read_text())["universities"][0]
+    assert full["zone"] == full["region"] == "existing"
+
 
 def test_elevation_fallback_and_cache(tmp_path, monkeypatch):
     calls = []
@@ -213,3 +234,30 @@ def test_elevation_fallback_and_cache(tmp_path, monkeypatch):
     dem = D.load_dem("sample", bbox, "US", tmp_path)
     assert dem.source == D.COPERNICUS_SOURCE and calls == ["3DEP"]
     assert D.load_dem("sample", bbox, "GB", tmp_path / "empty", offline=True).source == "flat terrain"
+
+
+def test_publish_night_lights_and_freshness(tmp_path):
+    """Review 4 #1: lights.bin is published with the pack, replaces a stale copy, and gates 'already built'."""
+    import struct
+    import zone_lights as L
+    data, rid = tmp_path / "data", "u_lamp"
+
+    def stage(points):
+        st = tmp_path / f"stage{len(points)}"
+        for sub, files in (("region", ("tiles.pak", "region.json")),
+                           ("zone", ("chunks.pak", "height.bin", "report.json", "source.json", "zone.json"))):
+            (st / sub).mkdir(parents=True)
+            for f in files:
+                (st / sub / f).write_bytes(b"x")
+        L.write_lights(str(st / "zone" / "lights.bin"), points)
+        return st
+
+    def published_count():
+        return struct.unpack_from("<I", (data / "zones" / rid / "lights.bin").read_bytes(), 8)[0]
+
+    U.publish_staged(stage([L.light_point("street", 1, 5, 2, 0)]), data, rid, "source.json")
+    assert published_count() == 1 and U.already_built(data, rid)
+    U.publish_staged(stage([]), data, rid, "source.json")          # rebuilt without the lamp
+    assert published_count() == 0
+    (data / "zones" / rid / "lights.bin").unlink()                  # a pack from before the night lights
+    assert not U.already_built(data, rid)

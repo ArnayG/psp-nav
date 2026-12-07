@@ -2,12 +2,12 @@
 #include "daylight.h"
 #include "lod.h"
 #include "mesh.h"
+#include "wr_batch.h"
 #include "../core/mat.h"
 #include "../core/prof.h"
 #include <math.h>
 #include <string.h>
 
-#define NEARCLIP_D 1.0f         /* CPU near clip plane, metres ahead of the camera's near plane */
 #define SIDECLIP_DEPTH 40.0f    /* triangles closer than this may be clipped against the side planes */
 #define FOG_MARGIN 20.0f        /* far plane = fog end + this */
 #define NEAR_PREFETCH 50.0f     /* lod 1 is loaded this far beyond near_m (time to stream it in) */
@@ -99,12 +99,16 @@ typedef struct { WChunk *w; float d; } VisChunk;
 typedef struct {
     const WChunk *w;
     const WCell *cell;
-    uint16_t tex_next, tex_end;
+    uint16_t tex_next, tex_end;     /* near-view material runs still to draw */
     int near_view, clip;
     float side_depth;
 } DrawItem;
 static VisChunk g_vis[WC_SLOTS];
 static DrawItem g_items[WC_SLOTS * WC_CELLS];
+static WRBatch g_tex_batch;
+#ifdef PN_RENDER_BENCH
+void wr_bench_chunk(const WChunk *w);
+#endif
 
 /* Smallest signed distance of a box to a plane (the corner furthest on the negative side). */
 static float plane_box_min(const float *pl, const float bmin[3], const float bmax[3]) {
@@ -121,10 +125,10 @@ static float side_depth(const WCell *c) {
     return d < SIDECLIP_DEPTH ? d : SIDECLIP_DEPTH;
 }
 
-/* A cell needs the CPU clipper only if it reaches within NEARCLIP_D of the near plane, or comes closer
+/* A cell needs the CPU clipper only if it reaches within near_pad of the near plane, or comes closer
  * than its side_depth() and crosses a side plane. planes: 0-3 sides, 4 near, 5 far (mat_frustum_planes). */
-static int cell_needs_clip(const float planes[6][4], const WCell *c, float sd) {
-    float dn = plane_box_min(planes[4], c->bmin, c->bmax) - NEARCLIP_D;
+static int cell_needs_clip(const float planes[6][4], const WCell *c, float sd, float near_pad) {
+    float dn = plane_box_min(planes[4], c->bmin, c->bmax) - near_pad;
     int k;
     if (dn < 0) return 1;
     if (dn >= sd) return 0;
@@ -140,15 +144,22 @@ static TVertex g_tdec[DEC_BATCH];
 static union { Vertex plain[CLIP_VERTS]; TVertex tex[CLIP_VERTS]; } g_clip;
 static int g_nclip;
 static const float (*g_planes)[4];
+static float g_near_pad;
+
+static void count_draw(uint32_t count, int textured, int sampled) {
+    int tris = count / 3;
+    if (textured) prof_add(PC_TEX_DRAWS, 1);
+    if (sampled) prof_add(PC_TEX_TRIS, tris);
+    prof_add(PC_TRIS, tris);
+    prof_add(PC_DRAWS, 1);
+}
 
 static void clip_flush(int textured, int sampled) {
     if (!g_nclip) return;
     r_set_model(NULL);                 /* clipped output is in zone metres */
     if (textured) r_draw_material_tris(g_clip.tex, g_nclip);
     else r_draw_tris(g_clip.plain, g_nclip, 0);
-    if (sampled) prof_add(PC_TEX_TRIS, g_nclip / 3);
-    prof_add(PC_TRIS, g_nclip / 3);
-    prof_add(PC_DRAWS, 1);
+    count_draw(g_nclip, textured, sampled);
     g_nclip = 0;
 }
 static void clip_lerp(TVertex *o, const TVertex *a, const TVertex *b, float da, float db) {
@@ -163,19 +174,17 @@ static void clip_lerp(TVertex *o, const TVertex *a, const TVertex *b, float da, 
         o->abgr |= (uint32_t)(ca + (cb - ca) * t + 0.5f) << k;
     }
 }
-/* k = 0: near plane (offset NEARCLIP_D); k = 1..4: the side planes. */
+/* k = 0: padded near plane; k = 1..4: the side planes. */
 static float plane_d(int k, float x, float y, float z) {
     const float *pl = g_planes[k == 0 ? 4 : k - 1];
-    return pl[0] * x + pl[1] * y + pl[2] * z + pl[3] - (k == 0 ? NEARCLIP_D : 0);
+    return pl[0] * x + pl[1] * y + pl[2] * z + pl[3] - (k == 0 ? g_near_pad : 0);
 }
 
 static void draw_run(const WChunk *w, const char *src, uint32_t n, int textured, int sampled) {
     if (n < 3) return;
     if (textured) r_draw_material_mesh(src, (int)n, w->tex_fmt, w->mo, w->ms);
     else r_draw_mesh(src, (int)n, w->fmt, w->mo, w->ms);
-    if (sampled) prof_add(PC_TEX_TRIS, (int)(n / 3));
-    prof_add(PC_TRIS, (int)(n / 3));
-    prof_add(PC_DRAWS, 1);
+    count_draw(n, textured, sampled);
 }
 
 static void clip_push(const TVertex *v, int textured) {
@@ -262,21 +271,70 @@ static void draw_clipped(const WChunk *w, const char *base, uint32_t count, int 
     prof_end(PROF_CLIP);
 }
 
-static uint64_t material_bit(unsigned id) { return UINT64_C(1) << (id - 1); }
-
 static void submit(const DrawItem *it, uint32_t first, uint32_t count, int textured, int sampled) {
     const WChunk *w = it->w;
     int vs = textured ? mesh_tvsize(w->tex_fmt) : mesh_vsize(w->fmt);
     const char *src;
     if (!count) return;
+#ifdef PN_RENDER_BENCH
+    wr_bench_chunk(w);
+#endif
     src = (const char *)w->vbuf + (textured ? w->tex_offset : 0) + (size_t)first * vs;
     if (it->clip) draw_clipped(w, src, count, vs, it->side_depth, textured, sampled);
     else draw_run(w, src, count, textured, sampled);
 }
 
-void wr_draw(ChunkCache *cc, const float eye[3], const float planes[6][4], int frame) {
+/* Only complete, unclipped spans can use the immutable PSP lists. */
+static void submit_tex(const DrawItem *it, const WTexRun *run, uint32_t count, int runs, int sampled) {
+#ifdef __PSP__
+    const WChunk *w = it->w;
+    if (sampled && !it->clip && w->tex_calls && count <= R_DRAW_MAX_VERTICES) {
+        unsigned index = run->call_first + runs - 1;
+        r_draw_material_call((const char *)w->tex_calls + index * R_MATERIAL_CALL_BYTES, w->tex_fmt, w->mo, w->ms);
+        prof_add(PC_TEX_CALLS, 1);
+        count_draw(count, 1, sampled);
+        return;
+    }
+#else
+    (void)runs;
+#endif
+    submit(it, run->first, count, 1, sampled);
+}
+
+/* Draws every run of material `id` in visible-cell order; unsampled (vertex colour) runs keep the same
+ * material order at depth ties (review 3, finding 18), so sampling on/off submits identically. */
+static void draw_material(unsigned id, unsigned words, int sampled) {
+    const WTexRun *first = NULL;
+    const DrawItem *prev = NULL;
+    uint32_t count = 0;
+    unsigned i, runs = 0;
+    for (i = 0; i < words; i++) {
+        uint32_t word = g_tex_batch.cells[id - 1][i];
+        while (word) {
+            DrawItem *it = &g_items[i * 32 + wr_batch_take(&word)];
+            const WTexRun *run = &it->w->runs[it->tex_next];
+            /* IDs are visited in order and the bucket guarantees a match. */
+            while (run->material < id) run++;
+            it->tex_next = run - it->w->runs + 1;
+            if (first && prev->w == it->w && !prev->clip && !it->clip && wr_batch_merge(first, count, run)) {
+                count += run->count;
+                runs++;
+                continue;
+            }
+            if (first) submit_tex(prev, first, count, runs, sampled);
+            first = run;
+            prev = it;
+            count = run->count;
+            runs = 1;
+        }
+    }
+    if (first) submit_tex(prev, first, count, runs, sampled);
+}
+
+void wr_draw(ChunkCache *cc, const float eye[3], const float planes[6][4], float near_pad, int frame) {
     const DaylightState *light = daylight_state();
-    int i, k, nvis = 0, nitems = 0, nnear = 0, have_lights = 0;
+    int i, k, nvis = 0, nitems = 0, nnear = 0, have_lights = 0, have_windows = 0;
+    unsigned words;
     uint64_t available = g_app.cfg.textures ? R.materials : 0, visible = 0;
     uint64_t enabled = R.ad.textures ? available : 0;
     float far_m = wr_far_m(R.zone), near_m = wr_near_m();
@@ -304,10 +362,12 @@ void wr_draw(ChunkCache *cc, const float eye[3], const float planes[6][4], int f
             float d;
             int j;
             int emissive = light->lights_on && (c->light_always + (near_view ? c->light_near : c->light_far));
-            if (!wc_count(c, near_view) && !(near_view && c->tex_count) && !emissive) continue;
+            int windows = near_view && c->light_win && light->window_share > 0;
+            if (!wc_count(c, near_view) && !(near_view && c->tex_count) && !emissive && !windows) continue;
             if (lod_box_dist_xz(eye, c->bmin, c->bmax) > far_m) continue;
             if (!mat_aabb_visible(planes, c->bmin, c->bmax)) continue;
             have_lights |= emissive;
+            have_windows |= windows;
             d = lod_box_dist(eye, c->bmin, c->bmax);
             for (j = no; j > 0 && cd[j - 1] > d; j--) { cd[j] = cd[j - 1]; order[j] = order[j - 1]; }
             cd[j] = d;
@@ -323,7 +383,7 @@ void wr_draw(ChunkCache *cc, const float eye[3], const float planes[6][4], int f
             it->tex_next = c->tex_first;
             it->tex_end = c->tex_first + (near_view ? c->tex_count : 0);
             it->side_depth = side_depth(c);
-            it->clip = cell_needs_clip(planes, c, it->side_depth);
+            it->clip = cell_needs_clip(planes, c, it->side_depth, near_pad);
         }
         if (nitems > start) nnear += near_view;
     }
@@ -332,44 +392,64 @@ void wr_draw(ChunkCache *cc, const float eye[3], const float planes[6][4], int f
     prof_add(PC_NEAR_CHUNKS, nnear);
     prof_add(PC_CELLS, nitems);
     g_planes = planes;
+    g_near_pad = near_pad;
+    g_tex_batch.used = 0;
+    words = (nitems + 31) / 32;
     for (i = 0; i < nitems; i++) {
         const DrawItem *it = &g_items[i];
         unsigned run;
         submit(it, wc_first(it->cell, it->near_view), wc_count(it->cell, it->near_view), 0, 0);
         for (run = it->tex_next; run < it->tex_end; run++) {
-            const WTexRun *r = &it->w->runs[run];
-            uint64_t bit = material_bit(r->material);
-            visible |= bit;
-            if (!(enabled & bit)) submit(it, r->first, r->count, 1, 0);
+            unsigned id = it->w->runs[run].material;
+            visible |= wr_material_bit(id);
+            wr_batch_add(&g_tex_batch, id, i, words);
         }
     }
     R.ad.textures_visible = (visible & available) != 0;
-    if (visible & enabled) {
-        unsigned id;
+    if (g_tex_batch.used) {
+        unsigned id, bound = 0;
         for (id = 1; id <= PN_MATERIALS; id++) {
-            if (!(visible & enabled & material_bit(id))) continue;
-            r_material_bind(id);
-            prof_add(PC_TEX_BINDS, 1);
+            uint64_t bit = wr_material_bit(id);
+            unsigned want;
+            if (!(g_tex_batch.used & bit)) continue;
+            want = (enabled & bit) ? id : 0;
+            if (want != bound) {
+                r_material_bind(want);
+                if (want) prof_add(PC_TEX_BINDS, 1);
+                bound = want;
+            }
+            draw_material(id, words, want != 0);
+        }
+        if (bound) r_material_bind(0);
+    }
+    if (have_lights || have_windows) {
+        /* Night pass. Lit windows come first in each cell, sorted by the pipeline so that a prefix is a
+         * believable subset: window_share trims it late at night. They glow a little dimmer at dusk. */
+        int glow = (int)(light->window_glow * 255 + .5f), full = glow >= 255;
+        uint32_t win_light = full ? UINT32_MAX : UINT32_C(0xff000000) | (uint32_t)glow * UINT32_C(0x010101);
+        float share = light->window_share > 1 ? 1 : light->window_share;
+        if (have_windows) {
+            r_world_light(win_light);
             for (i = 0; i < nitems; i++) {
-                DrawItem *it = &g_items[i];
-                while (it->tex_next < it->tex_end) {
-                    const WTexRun *r = &it->w->runs[it->tex_next];
-                    if (r->material > id) break;
-                    it->tex_next++;
-                    if (r->material == id) submit(it, r->first, r->count, 1, 1);
-                }
+                const DrawItem *it = &g_items[i];
+                const WCell *c = it->cell;
+                uint32_t n = it->near_view ? wc_window_verts(c, share) : 0;
+                /* all of them and the lamps right after: one draw (below) */
+                if (n && !(full && have_lights && n == c->light_win))
+                    submit(it, c->start + c->n_near + c->n_always + c->n_far, n, 0, 0);
             }
         }
-        r_material_bind(0);
-    }
-    if (have_lights) {
-        r_world_light(UINT32_MAX);
-        for (i = 0; i < nitems; i++) {
-            const DrawItem *it = &g_items[i];
-            const WCell *c = it->cell;
-            uint32_t first = c->start + c->n_near + c->n_always + c->n_far;
-            uint32_t count = c->light_always + (it->near_view ? c->light_near : c->light_far);
-            submit(it, first + (it->near_view ? 0 : c->light_near), count, 0, 0);
+        if (have_lights) {
+            r_world_light(UINT32_MAX);
+            for (i = 0; i < nitems; i++) {
+                const DrawItem *it = &g_items[i];
+                const WCell *c = it->cell;
+                uint32_t first = c->start + c->n_near + c->n_always + c->n_far + c->light_win;
+                uint32_t count = c->light_always + (it->near_view ? c->light_near : c->light_far);
+                uint32_t n = it->near_view && have_windows ? wc_window_verts(c, share) : 0;
+                if (full && n && n == c->light_win) { first -= n; count += n; }
+                submit(it, first + (it->near_view ? 0 : c->light_near), count, 0, 0);
+            }
         }
         r_world_light(light->world_light);
     }

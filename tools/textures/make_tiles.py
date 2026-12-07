@@ -99,163 +99,206 @@ def quantise(img, colours=16):
     return im.quantize(colors=colours, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
 
 
+# ------------------------------------------------------------------ painterly helpers (docs/ART.md 7)
+MORTAR = hexc("#CFC2A8")                    # warm mortar / joint colour (art bible 7)
+
+
+def blotches(n, rng, amp=0.08, h=None, scales=((2, 0.5), (4, 0.3), (8, 0.2))):
+    """Soft value variation 1 +- amp at 2-3 scales (big blotches, never per-texel noise), periodic.
+    `scales` are lattice cells across the tile: 2 / 4 / 8 cells = 32 / 16 / 8-texel blotches at 64."""
+    f = fbm(n, rng, scales, h=h)
+    f = (f - f.mean()) / max(float(f.std()), 1e-6)
+    return 1.0 + amp * np.clip(f / 2.0, -1.0, 1.0)
+
+
+def hue_shift(c, deg):
+    """Rotate an RGB colour (or array of them) about the grey axis by deg degrees."""
+    a = np.radians(deg)
+    k = np.ones(3) / np.sqrt(3.0)
+    cs, sn = np.cos(a), np.sin(a)
+    K = np.array([[0, -k[2], k[1]], [k[2], 0, -k[0]], [-k[1], k[0], 0]])
+    R = np.eye(3) * cs + sn * K + (1 - cs) * np.outer(k, k)
+    return np.asarray(c, dtype=np.float64) @ R.T
+
+
+def jitter(rng, col, val=0.08, hue=3.0):
+    """Per-element colour variance: value +- val, hue +- hue degrees."""
+    return hue_shift(col, rng.uniform(-hue, hue)) * (1.0 + rng.uniform(-val, val))
+
+
 # ------------------------------------------------------------------ masonry
-def brick(rng, base, var, mortar, size=64, course=4, length=16):
-    """Running bond: courses of `course` texels (course-1 brick + 1 mortar), bricks `length` long."""
-    img = solid(size, size, mortar) * (0.97 + 0.06 * fbm(size, rng, ((8, 1.0),)))[..., None]
-    tones = [base * (1 + d) for d in var]
-    n = fbm(size, rng, ((16, 0.6), (32, 0.4)))
+def brick(rng, base, var, mortar=MORTAR, size=64, course=4, length=16):
+    """Running bond: courses of `course` texels (course-1 brick + 1 warm mortar joint), bricks `length`
+    long; per-brick tone + small hue jitter, a lit top row and a shaded bottom row per brick, and soft
+    blotches at three scales over the whole wall (weighted to the smaller scales: the 2 m repeat of a
+    big blotch would show as a grid on long walls)."""
+    blot = blotches(size, rng, 0.06, scales=((2, 0.25), (4, 0.4), (8, 0.35)))
+    img = solid(size, size, mortar) * blot[..., None]
     for r in range(size // course):
         y0 = r * course
         off = (length // 2) * (r % 2) + int(rng.integers(-1, 2)) * (r % 3 == 0)
         for b in range(size // length):
-            t = tones[int(rng.integers(len(tones)))] * (0.96 + 0.08 * rng.random())
+            t = jitter(rng, base * (1 + var[int(rng.integers(len(var)))]), 0.03, 2.5)
             for x in range(length - 1):
                 xx = (off + b * length + x) % size
                 for k in range(course - 1):
                     yy = y0 + k
-                    shade = (1.04, 1.0, 0.9)[min(k, 2)] if course - 1 == 3 else (1.03 if k == 0 else (0.9 if k == course - 2 else 1.0))
-                    img[yy, xx] = t * shade * (0.95 + 0.1 * n[yy, xx])
+                    shade = 1.06 if k == 0 else (0.90 if k == course - 2 else 1.0)
+                    img[yy, xx] = t * shade * blot[yy, xx]
     return img
 
 
 def brick_red(rng):
-    return brick(rng, rgb(0.80, 0.55, 0.48), (-0.12, -0.05, 0.0, 0.05, 0.10), rgb(0.90, 0.88, 0.84))
+    return brick(rng, rgb(0.80, 0.55, 0.47), (-0.10, -0.05, 0.0, 0.05, 0.09))
 
 
 def brick_buff(rng):
-    return brick(rng, rgb(0.88, 0.78, 0.64), (-0.10, -0.04, 0.0, 0.04, 0.08), rgb(0.93, 0.91, 0.87))
+    return brick(rng, rgb(0.85, 0.73, 0.57), (-0.08, -0.04, 0.0, 0.04, 0.07), mortar=MORTAR * 1.10)
 
 
 def ledgestone(rng, size=64):
-    img = solid(size, size, rgb(0.30, 0.29, 0.27))
-    tones = [rgb(0.80, 0.77, 0.70), rgb(0.70, 0.67, 0.61), rgb(0.88, 0.85, 0.78), rgb(0.62, 0.60, 0.56),
-             rgb(0.78, 0.72, 0.62), rgb(0.92, 0.90, 0.85)]
-    n = fbm(size, rng, ((16, 0.5), (32, 0.5)))
+    """Stacked ledgestone: random-length stones in 3-6 texel courses, warm dark recess between them."""
+    blot = blotches(size, rng, 0.07)
+    img = solid(size, size, rgb(0.38, 0.33, 0.28)) * blot[..., None]
+    tones = [rgb(0.82, 0.78, 0.70), rgb(0.72, 0.68, 0.61), rgb(0.88, 0.84, 0.76), rgb(0.66, 0.62, 0.56),
+             rgb(0.80, 0.73, 0.62), rgb(0.92, 0.89, 0.83)]
     y = 0
     for hgt in partition(size, 3, 6, rng):
         x0 = int(rng.integers(size))
         x = 0
         for L in partition(size, 5, 18, rng):
-            t = tones[int(rng.integers(len(tones)))]
+            t = jitter(rng, tones[int(rng.integers(len(tones)))], 0.04, 3.0)
             for dx in range(L - 1):
                 xx = (x0 + x + dx) % size
                 for k in range(hgt - 1):
                     yy = y + k
                     s = 1.08 if k == 0 else (0.86 if k == hgt - 2 and hgt > 3 else 1.0)
-                    img[yy, xx] = t * s * (0.9 + 0.2 * n[yy, xx])
+                    img[yy, xx] = t * s * blot[yy, xx]
             x += L
         y += hgt
     return img
 
 
 def sandstone_ashlar(rng, size=64):
-    """Big dressed sandstone blocks: 16-texel courses, 32-texel blocks, half offset, light joints."""
-    img = solid(size, size, rgb(0.93, 0.89, 0.80))
-    tones = [rgb(0.90, 0.80, 0.64), rgb(0.86, 0.75, 0.58), rgb(0.93, 0.84, 0.69), rgb(0.82, 0.72, 0.56),
+    """Big dressed (rusticated) sandstone blocks: 16-texel courses, 32-texel blocks, half offset, light
+    warm joints with a crisp shadow under each block; each block has its own tone and hue, a lit top
+    edge, and soft weathering blotches run over the wall at three scales."""
+    blot = blotches(size, rng, 0.06, scales=((2, 0.55), (4, 0.3), (8, 0.15)))
+    img = solid(size, size, MORTAR * 1.14) * blot[..., None]
+    tones = [rgb(0.89, 0.79, 0.63), rgb(0.86, 0.75, 0.58), rgb(0.92, 0.83, 0.68), rgb(0.83, 0.73, 0.57),
              rgb(0.89, 0.77, 0.60)]
-    n = fbm(size, rng, ((8, 0.4), (16, 0.35), (64, 0.25)))
     for r in range(size // 16):
         off = 16 * (r % 2)
         for b in range(size // 32):
-            t = tones[int(rng.integers(len(tones)))]
+            t = jitter(rng, tones[int(rng.integers(len(tones)))], 0.03, 2.5)
             for x in range(31):
                 xx = (off + b * 32 + x) % size
                 for k in range(15):
                     yy = r * 16 + k
-                    s = 1.05 if k == 0 else (0.88 if k == 14 else (0.95 if x == 30 else 1.0))
-                    img[yy, xx] = t * s * (0.92 + 0.16 * n[yy, xx])
+                    s = 1.06 if k == 0 else (0.76 if k == 14 else (0.92 if (k == 13 or x == 30) else 1.0))
+                    img[yy, xx] = t * s * blot[yy, xx]
     return img
 
 
 def stucco(rng, size=32):
-    n = fbm(size, rng, ((4, 0.45), (8, 0.35), (16, 0.2)))
-    sp = rng.random((size, size))
-    v = 0.88 + 0.08 * n - 0.06 * (sp > 0.93) + 0.04 * (sp < 0.05)
-    return np.ones((size, size, 3)) * v[..., None] * rgb(1.0, 0.99, 0.96)
+    """Sand-finish stucco: only soft trowel blotches at three scales (no speckle)."""
+    v = 0.90 * blotches(size, rng, 0.04)
+    return v[..., None] * rgb(1.0, 0.99, 0.96)
 
 
 # ------------------------------------------------------------------ siding, roofs
 def siding_lap(rng, size=32, board=4):
-    """Horizontal lap siding: bright board face fading down to a dark shadow line under each lap."""
-    prof = {4: [0.97, 0.93, 0.88, 0.66]}[board]
-    grain = fbm(size, rng, ((16, 0.5), (32, 0.5)), h=size)
+    """Horizontal lap siding: bright board face fading down to a dark shadow line under each lap; boards
+    vary a little in value, with soft blotches over the wall."""
+    prof = {4: [0.98, 0.94, 0.89, 0.66]}[board]
+    blot = blotches(size, rng, 0.035)
     img = np.zeros((size, size, 3))
     for y in range(size):
-        v = prof[y % board] * (0.99 + 0.02 * grain[y])
+        if y % board == 0:
+            bv = 1.0 + rng.uniform(-0.025, 0.025)
+        v = prof[y % board] * bv * blot[y]
         img[y] = v[:, None] * rgb(0.98, 0.98, 0.97)
     return img
 
 
 def shingle_arch(rng, size=64, course=8):
-    """Architectural (laminated) shingles: random-width tabs per course in 5 tones, dark shadow line at
-    the butt, darker 'dragon tooth' laminate patches, granule speckle."""
+    """Architectural (laminated) shingles: random-width tabs per course, each with its own value (+-8%)
+    and hue (+-3 deg); a sunlit highlight along the top edge of every row, a shadow line at the butt,
+    darker 'dragon tooth' laminate patches and soft weathering blotches (no granule speckle)."""
     img = np.zeros((size, size, 3))
-    tones = [0.80, 0.72, 0.86, 0.66, 0.76]
-    sp = rng.random((size, size))
+    base = rgb(0.78, 0.77, 0.76)
+    blot = blotches(size, rng, 0.06)
     for r in range(size // course):
         y0 = r * course
         x0 = int(rng.integers(size))
         x = 0
         for L in partition(size, 4, 11, rng):
-            t = tones[int(rng.integers(len(tones)))]
+            t = jitter(rng, base, 0.08, 3.0)
             tooth = rng.random() < 0.45
             for dx in range(L):
                 xx = (x0 + x + dx) % size
                 for k in range(course):
                     yy = y0 + k
-                    if dx == L - 1:
-                        v = t * 0.72                      # gap between tabs
-                    elif k == course - 1:
-                        v = 0.56                           # shadow under the next course
+                    if k == course - 1:
+                        c = base * 0.56                    # shadow under the next course
+                    elif dx == L - 1:
+                        c = t * 0.74                       # gap between tabs
+                    elif k == 0:
+                        c = t * 1.14                       # top-edge highlight of the row
                     elif tooth and k >= course - 4:
-                        v = t * 0.78
+                        c = t * 0.80
                     else:
-                        v = t * (1.04 if k == 0 else 1.0)
-                    v *= 0.94 + 0.10 * sp[yy, xx]
-                    img[yy, xx] = v
+                        c = t
+                    img[yy, xx] = c * blot[yy, xx]
             x += L
-    return img * rgb(0.99, 0.98, 0.97)
+    return img
 
 
 def clay_tile_roof(rng, size=64, col=8, row=16):
     """Mission / barrel clay tiles: alternating convex caps (lit crest) and concave pans in 8-texel
-    columns, 16-texel rows with an overlap shadow; per-tile tone variation (blended clay)."""
+    columns, 16-texel rows; every tile has its own value (+-8%) and hue (+-3 deg) (blended clay), a
+    highlight along the top edge of each row and an overlap shadow at its foot."""
     img = np.zeros((size, size, 3))
-    tones = [rgb(0.95, 0.80, 0.70), rgb(0.90, 0.72, 0.62), rgb(0.98, 0.86, 0.74), rgb(0.84, 0.66, 0.58),
-             rgb(0.93, 0.76, 0.62)]
-    cap = [0.62, 0.86, 1.00, 1.04, 0.98, 0.88, 0.70, 0.55]
+    base = rgb(0.93, 0.76, 0.65)
+    cap = [0.62, 0.86, 1.00, 1.05, 0.98, 0.88, 0.70, 0.55]
     pan = [0.70, 0.66, 0.62, 0.60, 0.60, 0.62, 0.66, 0.70]
-    n = fbm(size, rng, ((16, 0.5), (32, 0.5)))
+    blot = blotches(size, rng, 0.06)
     for c in range(size // col):
         is_cap = c % 2 == 0
         offs = (row // 2) * (c % 2)
         for r in range(size // row):
-            t = tones[int(rng.integers(len(tones)))]
+            t = jitter(rng, base, 0.08, 3.0)
             for k in range(row):
                 yy = (offs + r * row + k) % size
-                along = 1.06 if k < 2 else (0.70 if k == row - 1 else (0.85 if k == row - 2 else 1.0))
+                along = 1.14 if k == 0 else (1.07 if k == 1 else (0.68 if k == row - 1 else (0.84 if k == row - 2 else 1.0)))
                 for dx in range(col):
                     xx = c * col + dx
                     p = (cap if is_cap else pan)[dx]
-                    img[yy, xx] = t * p * along * (0.95 + 0.1 * n[yy, xx])
-    return img * 1.16
+                    img[yy, xx] = t * p * along * blot[yy, xx]
+    return img * 1.14
 
 
 # ------------------------------------------------------------------ openings (per quad)
-GLASS_TOP, GLASS_BOT = rgb(0.42, 0.50, 0.58), rgb(0.12, 0.15, 0.19)
+GLASS_TOP, GLASS_BOT = hexc("#9CC3E6"), hexc("#3E5672")   # sky reflection, top to bottom (art bible 7)
+GLINT = hexc("#DCEBF7")
 
 
-def _glass(h, w, rng):
-    y = np.linspace(0, 1, h)[:, None]
-    x = np.linspace(0, 1, w)[None, :]
-    t = np.clip(y * 1.1 - x * 0.35 + 0.1, 0, 1)              # sky reflection, diagonal
-    t = np.round(t * 4) / 4                                    # banded: survives quantisation
-    return GLASS_TOP * (1 - t)[..., None] + GLASS_BOT * t[..., None]
+def _glass(h, w, rng, glint=True):
+    """Glass: vertical sky gradient (banded so it survives 16 colours) and one diagonal glint."""
+    y = np.linspace(0, 1, h)[:, None] * np.ones((1, w))
+    t = np.round(y * 5) / 5
+    img = GLASS_TOP * (1 - t)[..., None] + GLASS_BOT * t[..., None]
+    if glint:
+        xx, yy = np.meshgrid(np.arange(w), np.arange(h))
+        d = (xx + yy) - int(w * 0.62)                      # one 45-degree band, upper left half
+        band = (d >= 0) & (d < 3) & (yy < h * 0.62)
+        img[band] = GLINT
+        img[(d == 3) & (yy < h * 0.62)] = GLASS_TOP * 1.04
+    return img
 
 
 def window_colonial(rng, size=32):
-    """Double-hung window, 6-over-6 colonial grids: white frame, meeting rail, dark glass."""
+    """Double-hung window, 6-over-6 colonial grids: white frame, meeting rail, sky-reflecting glass."""
     W = rgb(0.96, 0.96, 0.94)
     img = _glass(size, size, rng)
     img[:2, :] = W; img[-2:, :] = W; img[:, :2] = W; img[:, -2:] = W
@@ -271,7 +314,7 @@ def window_colonial(rng, size=32):
 
 
 def window_casement(rng, size=32):
-    """Campus / commercial window: deeper cream frame, 2x3 lites, dark glass."""
+    """Campus / commercial window: deeper cream frame, 2x3 lites, sky-reflecting glass."""
     F = rgb(0.92, 0.88, 0.80)
     img = _glass(size, size, rng)
     img[:3, :] = F; img[-3:, :] = F; img[:, :3] = F; img[:, -3:] = F
@@ -320,7 +363,7 @@ def garage_carriage(rng, size=32):
     """Carriage-house door leaf (one per 2.44 m): row of 4 lites on top, vertical board grooves,
     frame, dark strap hinges and a handle."""
     img = solid(size, size, rgb(0.90, 0.90, 0.89))
-    g = _glass(6, 32, rng)
+    g = _glass(6, 32, rng, glint=False)
     for p in range(4):
         x0 = p * 8
         img[2:7, x0 + 2:x0 + 7] = g[:5, x0 + 2:x0 + 7]
@@ -337,88 +380,101 @@ def garage_carriage(rng, size=32):
 
 # ------------------------------------------------------------------ ground
 def concrete(rng, size=64):
-    """Broom-finished concrete with a control joint on the tile edge (every tile_m)."""
-    n = fbm(size, rng, ((4, 0.5), (8, 0.3), (32, 0.2)))
-    sp = rng.random((size, size))
-    v = 0.80 + 0.08 * n - 0.05 * (sp > 0.94)
+    """Broom-finished concrete with a control joint on the tile edge (every tile_m); soft blotches at
+    three scales instead of speckle."""
+    v = 0.82 * blotches(size, rng, 0.05, scales=((4, 0.5), (8, 0.3), (16, 0.2)))   # one slab per tile
     streak = 0.015 * np.sin(np.arange(size) * 2 * np.pi * 8 / size)[:, None]   # broom marks
     v = v + streak
     v[0, :] = 0.58; v[:, 0] = 0.58
     v[1, :] = np.minimum(v[1, :], 0.74); v[:, 1] = np.minimum(v[:, 1], 0.74)
+    v[-1, :] = np.minimum(v[-1, :], 0.74); v[:, -1] = np.minimum(v[:, -1], 0.74)   # bevel both sides of the joint
     return v[..., None] * rgb(0.99, 0.98, 0.95)
 
 
 def asphalt(rng, size=64):
-    n = fbm(size, rng, ((4, 0.5), (16, 0.5)))
-    sp = rng.random((size, size))
-    v = 0.36 + 0.05 * n
-    v = np.where(sp > 0.92, v + 0.11, v)
-    v = np.where(sp < 0.05, v - 0.08, v)
-    return v[..., None] * rgb(0.98, 1.0, 1.04)
+    """Road surface: soft worn (warm, light) and patched (cool, dark) blotches at three scales."""
+    w = blotches(size, rng, 0.08, scales=((2, 0.3), (4, 0.35), (8, 0.2), (16, 0.15)))
+    tone = blotches(size, rng, 1.0, scales=((2, 0.6), (4, 0.4)))     # >1 worn, <1 fresh patch
+    img = (0.38 * w)[..., None] * np.ones(3)
+    warm = np.clip(tone - 1.0, -1, 1)[..., None]
+    return img * (rgb(1.0, 1.0, 1.02) + warm * rgb(0.03, 0.01, -0.03))
 
 
 def grass(rng, size=64):
-    """Lawn: patchy green with short vertical blade strokes (light and dark)."""
-    n = fbm(size, rng, ((4, 0.5), (8, 0.3), (16, 0.2)))
-    base = rgb(0.40, 0.58, 0.25)
-    img = base * (0.90 + 0.18 * n)[..., None]
-    img = img + (rgb(0.03, 0.03, -0.01) * (n > 0.6)[..., None])
-    for _ in range(180):
-        x, y = int(rng.integers(size)), int(rng.integers(size))
-        L = int(rng.integers(2, 4))
-        c = rgb(0.50, 0.67, 0.31) if rng.random() < 0.5 else rgb(0.32, 0.48, 0.21)
-        for k in range(L):
-            img[(y + k) % size, x] = c * (0.95 + 0.1 * rng.random())
+    """Lawn: yellow-green with soft painted clumps (4-8 texels): a lighter, yellower top and a cooler,
+    darker crescent at the foot of each clump, over big mowing blotches. No 1-texel blades."""
+    base = rgb(0.52, 0.66, 0.29)
+    img = base * blotches(size, rng, 0.08)[..., None]
+    yy, xx = np.mgrid[0:size, 0:size]
+    light, dark = rgb(0.60, 0.72, 0.31), rgb(0.42, 0.57, 0.28)
+    for _ in range(34):
+        cx, cy = rng.uniform(0, size), rng.uniform(0, size)
+        rx, ry = rng.uniform(2.5, 4.5), rng.uniform(2.0, 3.2)
+        dx = (xx - cx + size / 2) % size - size / 2
+        dy = (yy - cy + size / 2) % size - size / 2
+        inside = (dx / rx) ** 2 + (dy / ry) ** 2 <= 1.0
+        foot = inside & (((dx / rx) ** 2 + ((dy + 1.4) / ry) ** 2) > 1.0)    # lower rim (v down)
+        top = inside & (((dx / rx) ** 2 + ((dy + 1.2) / (ry * 0.8)) ** 2) <= 1.0)
+        k = 0.96 + 0.08 * rng.random()
+        img[inside] = base * 1.02 * k
+        img[top] = light * k
+        img[foot] = dark * k
     return img
 
 
 def mulch(rng, size=32):
-    img = solid(size, size, rgb(0.30, 0.20, 0.14))
-    cols = [rgb(0.44, 0.29, 0.18), rgb(0.36, 0.23, 0.15), rgb(0.22, 0.14, 0.10), rgb(0.52, 0.36, 0.24)]
-    for _ in range(170):
+    """Shredded bark mulch: 2-texel-wide chips in four browns over a dark base with soft blotches."""
+    blot = blotches(size, rng, 0.08)
+    img = solid(size, size, rgb(0.30, 0.20, 0.14)) * blot[..., None]
+    cols = [rgb(0.44, 0.29, 0.18), rgb(0.36, 0.23, 0.15), rgb(0.24, 0.15, 0.10), rgb(0.52, 0.36, 0.24)]
+    for _ in range(70):
         x, y = int(rng.integers(size)), int(rng.integers(size))
         c = cols[int(rng.integers(len(cols)))]
         horiz = rng.random() < 0.5
-        L = int(rng.integers(2, 5))
+        L = int(rng.integers(3, 6))
         for k in range(L):
-            img[(y + (0 if horiz else k)) % size, (x + (k if horiz else 0)) % size] = c
+            for t in range(2):
+                yy = (y + (t if horiz else k)) % size
+                xx = (x + (k if horiz else t)) % size
+                img[yy, xx] = c * blot[yy, xx]
     return img
 
 
 def pavers(rng, size=64):
     """Tumbled concrete pavers in a basketweave (pairs of 16x8 bricks alternating direction in 16x16
-    cells), tan/brown/charcoal blend, sand joints."""
-    img = solid(size, size, rgb(0.62, 0.58, 0.50))
+    cells), tan/brown/charcoal blend with per-paver hue jitter, lit top edge, shaded foot, warm sand
+    joints, soft blotches."""
+    blot = blotches(size, rng, 0.07)
+    img = solid(size, size, MORTAR * 0.84) * blot[..., None]
     tones = [rgb(0.80, 0.68, 0.54), rgb(0.70, 0.56, 0.44), rgb(0.62, 0.50, 0.42), rgb(0.86, 0.78, 0.64),
-             rgb(0.54, 0.50, 0.48)]
-    n = fbm(size, rng, ((16, 0.5), (32, 0.5)))
+             rgb(0.56, 0.51, 0.48)]
     for cy in range(size // 16):
         for cx in range(size // 16):
             horiz = (cx + cy) % 2 == 0
             for k in range(2):
-                t = tones[int(rng.integers(len(tones)))]
+                t = jitter(rng, tones[int(rng.integers(len(tones)))], 0.04, 3.0)
                 if horiz:
                     ys, xs = slice(cy * 16 + k * 8, cy * 16 + k * 8 + 7), slice(cx * 16, cx * 16 + 15)
                 else:
                     ys, xs = slice(cy * 16, cy * 16 + 15), slice(cx * 16 + k * 8, cx * 16 + k * 8 + 7)
-                img[ys, xs] = t * (0.94 + 0.12 * n[ys, xs])[..., None]
-                img[ys.start, xs] = t * 1.06
+                img[ys, xs] = t * blot[ys, xs][..., None]
+                img[ys.start, xs] = t * 1.07 * blot[ys.start, xs][..., None]
+                img[ys.stop - 1, xs] = t * 0.90 * blot[ys.stop - 1, xs][..., None]
     return img
 
 
 def bark(rng, size=32):
     """Furrowed bark: vertical ridges with meandering dark fissures (u wraps around the trunk)."""
-    base = rgb(0.47, 0.40, 0.33)
-    n = fbm(size, rng, ((4, 0.4), (8, 0.6)), h=size)
-    img = base * (0.9 + 0.2 * n)[..., None]
+    base = rgb(0.49, 0.41, 0.33)
+    img = base * blotches(size, rng, 0.09, h=size)[..., None]
     for k in range(5):
         x0 = k * size / 5 + rng.random() * 2
         ph = rng.random() * 2 * np.pi
         for y in range(size):
             x = int(round(x0 + 1.4 * np.sin(2 * np.pi * y / size * 2 + ph))) % size
-            img[y, x] = base * 0.45
-            img[y, (x + 1) % size] = base * 0.7
-            img[y, (x - 1) % size] = base * 1.18
+            img[y, x] = base * 0.50
+            img[y, (x + 1) % size] = base * 0.72
+            img[y, (x - 1) % size] = base * 1.16
     return img
 
 
@@ -440,6 +496,7 @@ def slate_roof(rng, size=64):
             img[y + 1:y + 8, x] *= 0.80
             cols = (np.arange(x + 1, x + 16) % size)
             img[y + 1:y + 8, cols] *= rng.uniform(0.89, 1.12)
+            img[y + 1, cols] *= 1.08                         # top-edge highlight of the row
     return img
 
 

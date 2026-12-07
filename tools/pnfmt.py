@@ -9,6 +9,7 @@ VT_EXTENT = 4096
 GEOM_POINT, GEOM_LINE, GEOM_TRI = 1, 2, 3
 LAYER_WATER, LAYER_LANDUSE, LAYER_WATERWAY, LAYER_BUILDING, LAYER_ROAD, LAYER_PLACE = range(1, 7)
 SUB_TERRAIN, SUB_BUILDING, SUB_GROUND, SUB_TREE, SUB_WATER, SUB_LANDMARK, SUB_PROP, SUB_EMISSIVE = range(1, 9)
+SUB_WINDOW = 9   # lit window panes: plain triangles, LOD 1 only, ordered by how late they stay lit
 CHUNK_VERSION, TRI, TEX_TRI = 2, 3, 4
 UV_SCALE = 256    # textured vertices store int16 UVs in 1/256 tile repeats (20 B on disk)
 MAX_CHUNK_SUBMESHES, MAX_CHUNK_BYTES = 256, 4 << 20
@@ -150,6 +151,8 @@ def encode_chunk(cx, cz, submeshes, colliders=()):
         lod = sm[2] if len(sm) > 2 else 0
         if kind == SUB_EMISSIVE and (len(sm) == 4 or lod not in (0, 1, 2)):
             raise ValueError("emissive submeshes require plain triangles with LOD 0–2")
+        if kind == SUB_WINDOW and (len(sm) == 4 or lod != 1 or len(verts) % 6):
+            raise ValueError("window submeshes require whole panes (triangle pairs) with LOD 1")
         if len(verts) % 3:
             raise ValueError("triangle list must be a multiple of three vertices")
         if len(sm) == 4:
@@ -219,6 +222,8 @@ def encode_chunk_np(cx, cz, submeshes, colliders=(), textured=()):
     for kind, V, C, lod in subs:
         if kind == SUB_EMISSIVE and lod not in (0, 1, 2):
             raise ValueError("emissive submeshes require LOD 0–2")
+        if kind == SUB_WINDOW and (lod != 1 or len(V) % 6):
+            raise ValueError("window submeshes require whole panes (triangle pairs) with LOD 1")
         out += struct.pack("<BBHI", kind, 3, lod, len(V))
         a = np.empty(len(V), dt)
         a["c"], a["p"] = C, V

@@ -13,6 +13,7 @@ typedef struct {
     float walk_speed, sprint_speed;
     int camera_first;       /* camera = first */
     int minimap;            /* [ui] minimap = on (heading-up, 1) | northup (2) | off (0: the compass) */
+    int lm_popups;          /* [ui] landmark_popups = all (0) | major (1) | off (2): LP_* in ui/landmark_popup.h */
     double fixed_lat, fixed_lon; /* [gps] fixed_lat/fixed_lon (optional) */
     Tunables tun;           /* [game] movement tunables (walk/bike/grapple), see data/config.ini */
     float near_dist;        /* [gfx] near_dist: chunks closer than this draw near detail (lod 1), metres */
@@ -21,6 +22,7 @@ typedef struct {
     int time_of_day;        /* [gfx] time_of_day = auto|day|evening|night: CONFIG_TOD_* (= DaylightMode values) */
     int textures;           /* [gfx] textures = on | off */
     char texture_set[32];   /* [gfx] texture_set: filename stem under data/textures/ */
+    int ambient;            /* [gfx] ambient = on | off: people, birds, flags, fountains (world3d/ambient.c) */
     int volume;             /* [audio] volume = 0..100 (percent) */
     int debug_perf;         /* [debug] perf = 1: profiler overlay on from the start */
 } Config;
