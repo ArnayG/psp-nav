@@ -17,14 +17,17 @@ def tris(blob, near_only):
     _, _, ns, _, _, _, _ = struct.unpack_from("<4sHHhhHH", blob, 0)
     off, out = 40, {}
     for _ in range(ns):
-        kind, _, lod, n = struct.unpack_from("<BBHI", blob, off)
+        kind, prim, lod, n = struct.unpack_from("<BBHI", blob, off)
         off += 8
-        raw = np.frombuffer(blob, np.uint8, 16 * n, off).reshape(-1, 48)
-        off += 16 * n
-        if near_only and lod == 2:
+        vs = 20 if prim == F.TEX_TRI else 16              # textured: 20 B vertices, near only
+        raw = np.frombuffer(blob, np.uint8, vs * n, off).reshape(-1, 3 * vs)
+        off += vs * n
+        if prim == F.TEX_TRI:
+            kind = (kind, "tex", lod)                      # kept apart from the plain kinds
+        if near_only and lod == 2 and prim != F.TEX_TRI:
             continue
         out.setdefault(kind, []).append(raw)
-    return {k: np.sort(np.concatenate(v).view("V48").ravel()) for k, v in out.items()}, blob[off:]
+    return {k: np.sort(np.concatenate(v).view("V%d" % v[0].shape[1]).ravel()) for k, v in out.items()}, blob[off:]
 
 
 def main(ref, new):

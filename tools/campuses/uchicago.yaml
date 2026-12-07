@@ -1,0 +1,38 @@
+# University of Chicago (Illinois): campus look + landmark picks. Public; schema in docs/UNIVERSITIES.md,
+# style profiles in tools/style_profiles/ (docs/CAMPUS_STYLES.md). Facts only: OSM ids from the cached
+# Overpass extract, heights/columns from public descriptions. No simulator code or assets.
+# Main Quad: Indiana limestone Collegiate Gothic modelled on Oxford.
+style_profile: campus_collegiate_gothic
+centre: {lat: 41.789, lon: -87.5995}
+radius_m: 800
+landmarks:
+  - name: "Rockefeller Memorial Chapel"
+    osm_type: way
+    osm_id: 150457349
+    type: chapel
+    parameters: {height_m: 63, spire: false, tower: gothic}
+    note: "207 ft tower with carillon"
+  - name: "Harper Memorial Library"
+    osm_type: way
+    osm_id: 156128082
+    type: collegiate_gothic_quad
+    parameters: {height_m: 24, towers: 2}
+    note: "twin towers on the Midway"
+  - name: "Mitchell Tower"
+    osm_type: way
+    osm_id: 1228219576
+    type: gothic_tower
+    parameters: {height_m: 40, cap: pinnacles}
+    note: "modelled on Magdalen Tower"
+  - name: "Cobb Hall"
+    osm_type: way
+    osm_id: 156343655
+    type: collegiate_gothic_quad
+    parameters: {height_m: 15}
+  - name: "Bond Chapel"
+    osm_type: way
+    osm_id: 151173255
+    type: chapel
+    parameters: {height_m: 16, spire: true}
+extra_detail_areas:
+  - {name: "Main Quad", centre: {lat: 41.7896, lon: -87.6}, radius_m: 120}

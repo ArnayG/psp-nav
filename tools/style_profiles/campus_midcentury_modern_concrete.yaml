@@ -1,0 +1,61 @@
+# Campus style: mid-century / Brutalist concrete and 1960s-70s modern (UCSD, UT Dallas, Waterloo).
+# Public, generic profile (schema: docs/CAMPUS_STYLES.md). Observed traits: board-formed or
+# bush-hammered concrete, precast panels, buff/brown brick slabs (Waterloo), ribbon windows and deep
+# vertical fins, flat roofs with mechanical penthouses, pilotis and cantilevers, the odd glass box,
+# broad concrete plazas and walkways, eucalyptus groves (UCSD), live oaks (UTD), maples (Waterloo).
+id: campus_midcentury_modern_concrete
+kind: campus
+examples: [utd, ucsb, waterloo, ucsd]
+walls:
+  - {material: concrete,      colour: "#BDB8AE", weight: 0.45}
+  - {material: concrete,      colour: "#A8A398", weight: 0.15}
+  - {material: brick_buff,    colour: "#A88B6A", weight: 0.15}   # brown/buff brick slabs
+  - {material: glass_curtain, colour: "#6E8494", weight: 0.15}
+  - {material: metal_panel,   colour: "#9EA3A6", weight: 0.10}
+trim: {material: concrete, colour: "#C8C3B9"}
+roofs:
+  - {material: membrane_flat, colour: "#8F8D88", weight: 0.85}
+  - {material: standing_seam_metal, colour: "#8C9296", weight: 0.15}
+roof_shapes: {flat: 0.90, skillion: 0.05, gabled: 0.05}
+roof_pitch_deg: [5, 15]
+windows:
+  pattern: ribbon                   # continuous horizontal bands between concrete spandrels
+  width_m: 3.0
+  height_m: 1.6
+  spacing_m: 3.2
+  wall_ratio: 0.35
+  arched_share: 0.0
+  frame: "#4F5356"
+  glass: "#3A4A55"
+  fins: {share: 0.25, depth_m: 0.6, spacing_m: 1.5}
+heights:
+  storey_m: 3.9
+  levels: [[2, 0.20], [3, 0.30], [4, 0.25], [6, 0.15], [8, 0.10]]
+  default_m: 14
+  tower_m: [25, 45]
+landmark_defaults: {tower: modern_glass_box}
+ground:
+  path: {material: concrete, colour: "#C9C4B8"}
+  plaza: {material: concrete, colour: "#C1BCB0"}
+  lawn: "#7E9A4E"
+vegetation:
+  density_per_ha: 18
+  tree_mix: {broadleaf: 0.35, conifer: 0.25, live_oak: 0.15, shade_maple: 0.15, palm: 0.10}
+  species_note: eucalyptus groves (UCSD), Texas live oak and cedar elm (UTD), sugar maple and spruce (Waterloo)
+atmosphere: {sky_rgb: [142, 192, 238], fog_rgb: [212, 222, 230], fog_start: 120, fog_end: 230}
+
+# --- builder block: the campus-fidelity schema (docs/UNIVERSITIES.md "campus" mapping), the dominant values of
+# the mixes above. Regenerate rather than hand-edit when the mixes change.
+campus:
+  default_height_m: 14
+  building_heights_m: {university: 14, college: 14, school: 11.2, dormitory: 15.6, residential: 11.7, library: 15.4, church: 16.8,
+    chapel: 14.0, stadium: 17, grandstand: 8, garage: 3.5, garages: 3.5, shed: 3, parking: 11.7}
+  wall_material: concrete
+  wall_colour: '#BDB8AE'
+  roof_material: metal_roof
+  roof_colour: '#8C9296'
+  window_material: window_casement
+  roof_shape: flat
+  roof_angle: 10
+  palette: {lawn: '#7E9A4E', park: '#7E9A4E', oval_lawn: '#7E9A4E', footway: '#C9C4B8', path: '#C9C4B8', plaza: '#C1BCB0',
+    flat_roof: '#8F8D88'}

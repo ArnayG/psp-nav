@@ -1,0 +1,5 @@
+materials:
+  - {id: 1, name: brick, size: 32, palette_size: 16, mip_levels: 4}
+  - {id: 2, name: siding, size: 32, palette_size: 16, mip_levels: 4}
+  - {id: 3, name: shingles, size: 64, palette_size: 16, mip_levels: 5}
+  - {id: 4, name: windows, size: 64, palette_size: 256, mip_levels: 5}

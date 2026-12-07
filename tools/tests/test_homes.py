@@ -83,11 +83,13 @@ def subs_of(blob):
     ns = struct.unpack_from("<H", blob, 6)[0]
     off, out = 40, []
     dt = np.dtype([("c", "<u4"), ("p", "<f4", 3)])
+    dtx = np.dtype([("uv", "<i2", 2), ("c", "<u4"), ("p", "<f4", 3)])      # textured (v2, prim 4)
     for _ in range(ns):
         kind, prim, lod, n = struct.unpack_from("<BBHI", blob, off)
-        v = np.frombuffer(blob, dtype=dt, count=n, offset=off + 8)
-        out.append((kind, lod, n // 3, v["p"].reshape(-1, 3, 3)))
-        off += 8 + 16 * n
+        tex = prim == F.TEX_TRI
+        v = np.frombuffer(blob, dtype=dtx if tex else dt, count=n, offset=off + 8)
+        out.append((kind, 1 if tex else lod, n // 3, v["p"].reshape(-1, 3, 3)))   # textured = near, field = material
+        off += 8 + (20 if tex else 16) * n
     return out
 
 

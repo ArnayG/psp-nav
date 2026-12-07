@@ -7,6 +7,8 @@
     -122.1702
   ],
   "y_ref_m": 27.51,
+  "terrain_mesh_m": 8.0,
+  "paint_lift_m": 0.15,
   "polygon": [
     [
       37.438,
@@ -53,10 +55,33 @@
   "default_spawn": [
     -5.5,
     -9.5,
-    0
+    196
   ],
   "attribution": "© OpenStreetMap contributors (ODbL); elevation: USGS 3DEP (public domain)",
   "style": "stanford",
   "region": "paloalto",
-  "airport": "SFO"
+  "airport": "SFO",
+  "vehicles": [
+    {
+      "model": "corvette_c6",
+      "x": -27.33,
+      "z": -356.02,
+      "yaw_deg": 249.7,
+      "variant": "default"
+    },
+    {
+      "model": "tesla_model_3",
+      "x": 374.56,
+      "z": 5.8,
+      "yaw_deg": 14.9,
+      "variant": "default"
+    },
+    {
+      "model": "tesla_model_x",
+      "x": 18.55,
+      "z": -180.2,
+      "yaw_deg": 104.9,
+      "variant": "default"
+    }
+  ]
 }

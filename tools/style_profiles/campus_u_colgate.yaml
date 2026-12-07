@@ -1,0 +1,18 @@
+# Colgate University: campus-specific look from the Street View/3D reference pass
+# (tools/cache/ref/campus_sv/colgate/observations.yaml, colours sampled from imagery; facts only).
+# Inherits campus_collegiate_gothic; the `campus` block overrides the builder defaults with sampled values.
+# Signature trees: large maples, oaks; evergreen hedges
+# Distinctive: Grey rubble-stone 19th-c. halls with slate roofs and small white cupolas - 'grey stone on a green hill'. Red brick or limestone-white would be wrong.
+# Distinctive: Very steep hillside campus overlooking the Chenango valley; quad sits high, town and Taylor Lake below.
+# Distinctive: Memorial Chapel's white portico and steeple facing the quad lawn.
+# Distinctive: Small rural scale (3-4 storeys), lots of lawn and big maples; white clapboard village/Greek houses on Broad St.
+id: campus_u_colgate
+kind: campus_site
+parent: campus_collegiate_gothic
+campus:
+  wall_material: ledgestone
+  wall_colour: '#7E776C'
+  roof_shape: gabled
+  roof_material: slate_roof
+  roof_colour: '#5F6064'
+  palette: {footway: '#6E6E6C', path: '#6E6E6C', flat_roof: '#BDBAB2'}

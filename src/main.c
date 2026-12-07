@@ -1,9 +1,14 @@
 /* PSP Nav: app loop + mode state machine (MAP <-> CAMPUS). */
 #include "app.h"
+#include "audio/audio_out.h"
+#include "data/textures.h"
 #include "map2d/map.h"
 #include "world3d/world.h"
+#include "world3d/wrender.h"
 #include "travel/travel.h"
 #include "ui/ui.h"
+#include "world3d/daylight.h"
+#include "ui/favorites.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -27,9 +32,11 @@ static uint32_t btn_from_name(const char *s) {
 }
 
 static int g_zone = -1;   /* zone shown in campus mode */
+static int g_map_destination = -1;
+static double g_arrival_lat, g_arrival_lon;
 
 /* Arrive in zone zi without live GPS: free roam at its home (facing the house) or default_spawn. */
-static void arrive(int zi) {
+static void arrive_zone(int zi) {
     double la, lo;
     const ZoneInfo *z = &g_app.zones[zi];
     float sp[3];
@@ -41,21 +48,73 @@ static void arrive(int zi) {
         world_enter_ex(zi, sp, WORLD_FREE | WORLD_FACE);
     } else world_enter_ex(zi, z->spawn, WORLD_FREE);
     g_zone = zi;
+    g_map_destination = -1;
     g_app.mode = MODE_CAMPUS;
     map_set_view(la, lo, 16.5f);          /* the 2D map recentres on that region */
     map_follow(0);
     g_app.fade_until = g_app.now + 0.8;
 }
 
-/* START > Travel picked zone zi: fly there from wherever you are now. */
-static void start_travel(int zi) {
-    double la, lo;
-    int from = g_app.mode == MODE_CAMPUS ? g_zone : -1;
-    map_view_center(&la, &lo);
-    if (from < 0) from = app_zone_in_region(app_region_at(la, lo));
+static void arrive(int index) {
+    const Destination *dest = travel_destination(index);
+    const RegionInfo *region;
+    float zoom = 16.5f;
+    double lat, lon;
+    if (!dest) { g_app.mode = MODE_MAP; return; }
+    if (dest->zone >= 0) { arrive_zone(dest->zone); return; }
+    lat = dest->lat;
+    lon = dest->lon;
+    if (dest->region >= 0) {
+        region = &g_app.regions[dest->region];
+        if (lon < region->bbox[0] || lon > region->bbox[2] || lat < region->bbox[1] || lat > region->bbox[3]) {
+            lat = (region->bbox[1] + region->bbox[3]) / 2;
+            lon = (region->bbox[0] + region->bbox[2]) / 2;
+        }
+        if (zoom > region->max_zoom) zoom = region->max_zoom;
+        if (zoom < region->min_zoom) zoom = region->min_zoom;
+    }
+    {
+        char msg[128];
+        snprintf(msg, sizeof(msg), "%s: %s", dest->name, dest->region >= 0 ? "no 3D campus yet, shown on the map" : "no 3D campus or offline map yet");
+        app_toast(msg);
+    }
+    g_zone = -1;
+    g_app.mode = MODE_MAP;
+    map_set_arrival_view(lat, lon, zoom);
+    g_map_destination = index;
+    g_arrival_lat = lat;
+    g_arrival_lon = lon;
+    g_app.fade_until = g_app.now + 0.8;
+}
+
+static int map_origin(double lat, double lon) {
+    int i, count, nearest = -1;
+    double best = 1000;
+    const Destination *places = travel_destinations(&count);
+    /* A map-only arrival still supplies the airport for the next departure. */
+    if (g_map_destination >= 0 && geo_distance_m(lat, lon, g_arrival_lat, g_arrival_lon) < best)
+        return g_map_destination;
+    i = app_zone_at(lat, lon);
+    if (i < 0) i = app_zone_in_region(app_region_at(lat, lon));
+    if (i >= 0) return travel_destination_for_zone(i);
+    for (i = 0; i < count; i++) {
+        double d;
+        if (!places[i].marker_color) continue;
+        d = geo_distance_m(lat, lon, places[i].lat, places[i].lon);
+        if (d < best) { best = d; nearest = i; }
+    }
+    return nearest;
+}
+
+static void start_travel(int index) {
+    double lat, lon;
+    int from;
+    if (!travel_destination(index)) return;
+    map_view_center(&lat, &lon);
+    from = g_app.mode == MODE_CAMPUS ? travel_destination_for_zone(g_zone) : map_origin(lat, lon);
     if (g_app.mode == MODE_CAMPUS) world_leave();
-    if (travel_begin(from, la, lo, zi) == 0) g_app.mode = MODE_TRAVEL;
-    else { travel_end(); arrive(zi); }
+    if (travel_begin(from, lat, lon, index) == 0) g_app.mode = MODE_TRAVEL;
+    else { travel_end(); arrive(index); }
 }
 
 static int exists(const char *path) {
@@ -90,9 +149,10 @@ int main(int argc, char **argv) {
     const char *data_override = NULL, *mode = "map", *gps_override = NULL, *zone_arg = NULL, *travel_arg = NULL;
     int have_simtime = 0;
     double lat = 0, lon = 0;
-    int have_latlon = 0, have_spawn = 0, i;
+    int have_latlon = 0, have_spawn = 0, travel_index, i;
     float zoom = -1, spawn[3] = {0, 0, 0};
     double last;
+    void *texture_blob = NULL;
     Input in;
 
     memset(&po, 0, sizeof(po));
@@ -107,6 +167,9 @@ int main(int argc, char **argv) {
         else if (ARG("--screenshot")) po.screenshot = v;
         else if (ARG("--scale")) po.scale = atoi(v);
         else if (!strcmp(a, "--hidden")) po.hidden = 1;
+#ifndef __PSP__
+        else if (!strcmp(a, "--headless")) po.headless = 1;
+#endif
         else if (ARG("--mode")) mode = v;
         else if (ARG("--latlon")) { have_latlon = sscanf(v, "%lf,%lf", &lat, &lon) == 2; }
         else if (ARG("--zoom")) zoom = (float)atof(v);
@@ -136,13 +199,27 @@ int main(int argc, char **argv) {
     }
 
     if (plat_init(&po) != 0) return 1;
-    d2_init();
+    if (audio_out_start(SFX_RATE) < 0) plat_log("audio: unavailable");
+    if (!po.headless) d2_init();
     resolve_data_dir(argc > 0 ? argv[0] : NULL, data_override);
     snprintf(g_app.config_path, sizeof(g_app.config_path), "%sconfig.ini", g_app.data_dir);
     config_defaults(&g_app.cfg);
     if (config_load(&g_app.cfg, g_app.config_path) != 0) plat_log("config: %s missing, using defaults", g_app.config_path);
+    daylight_mode_set((DaylightMode)g_app.cfg.time_of_day);
+    audio_out_set_volume(g_app.cfg.volume / 100.0f);
+    if (g_app.cfg.textures && !po.headless) {   /* headless: no GPU context to upload to */
+        static PntxSet set;
+        char rel[64];
+        const char *path;
+        snprintf(rel, sizeof(rel), "textures/%s.ptx", g_app.cfg.texture_set);
+        path = app_path(rel);
+        texture_blob = ptx_load(&set, path);
+        if (texture_blob) wr_set_materials(r_materials_upload(&set));
+        else plat_log("gfx: missing or invalid texture set %s", path);
+    }
     plat_log("PSP Nav (%s), data dir: %s", plat_name(), g_app.data_dir);
     app_load_data();
+    fav_load(app_path(FAV_FILE));   /* the user's favourites (gitignored data/user/), if any */
 
     /* sim route: "auto" = data/sim/<zone>.gpx of the zone in view (Stanford's at start, or the zone holding
      * --latlon / the zone given with --zone / --travel); a file name pins one route */
@@ -181,16 +258,17 @@ int main(int argc, char **argv) {
     if (have_latlon) map_follow(0);
 
     if (zone_arg && app_zone_by_id(zone_arg) < 0) app_toast("--zone: unknown zone id");
-    if (travel_arg && app_zone_by_id(travel_arg) < 0) app_toast("--travel: unknown zone id");
-    if (travel_arg && app_zone_by_id(travel_arg) >= 0) {
-        start_travel(app_zone_by_id(travel_arg));
+    travel_index = travel_destination_by_id(travel_arg);
+    if (travel_arg && travel_index < 0) app_toast("--travel: unknown destination id");
+    if (travel_index >= 0) {
+        start_travel(travel_index);
     } else if (zone_arg && app_zone_by_id(zone_arg) >= 0) {
         int zi = app_zone_by_id(zone_arg);
         if (have_spawn || (g_app.fix.valid && app_zone_at(g_app.fix.lat, g_app.fix.lon) == zi)) {
             g_app.mode = MODE_CAMPUS;
             g_zone = zi;
             world_enter(zi, have_spawn ? spawn : NULL);
-        } else arrive(zi);
+        } else arrive_zone(zi);
     } else if (!strcmp(mode, "campus") && g_app.nzones > 0) {
         g_app.mode = MODE_CAMPUS;
         g_zone = g_app.fix.valid && app_zone_at(g_app.fix.lat, g_app.fix.lon) >= 0 && !have_spawn ? app_zone_at(g_app.fix.lat, g_app.fix.lon) : 0;
@@ -230,16 +308,6 @@ int main(int argc, char **argv) {
             int pick = travel_pick_update(&in);
             memset(&in, 0, sizeof(in));
             if (pick >= 0) start_travel(pick);
-            else if (pick == TRAVEL_PICK_MARKER) {   /* no 3D zone there (yet): show it on the 2D map */
-                double la, lo;
-                char msg[96];
-                const char *nm = travel_pick_marker(&la, &lo);
-                if (g_app.mode == MODE_CAMPUS) { world_leave(); g_app.mode = MODE_MAP; }
-                map_set_view(la, lo, 15.0f);
-                map_follow(0);
-                snprintf(msg, sizeof(msg), "%s: no 3D campus yet, shown on the map", nm);
-                app_toast(msg);
-            }
         }
         if (g_app.mode == MODE_MAP) {
             r = map_update(&in, g_app.dt);
@@ -248,6 +316,7 @@ int main(int argc, char **argv) {
             else if (r == MAP_TP && map_tp_zone() >= 0) {
                 g_app.mode = MODE_CAMPUS;
                 g_zone = map_tp_zone();
+                snd_play(SFX_TP_WARP, 1.0f, 0.0f, 0.0f);
                 world_enter(g_zone, NULL);
             }
             if (g_app.mode == MODE_MAP) {     /* the sim replays the route of the region in view */
@@ -256,7 +325,7 @@ int main(int argc, char **argv) {
                 app_sim_select_zone(app_zone_in_region(app_region_at(la, lo)), 1);
             }
         } else if (g_app.mode == MODE_CAMPUS) {
-            r = world_update(&in, g_app.dt);
+            r = world_update(&in, g_app.dt, travel_pick_active());
             if (r == WORLD_QUIT) g_app.quit = 1;
             else if (r == WORLD_TRAVEL) travel_pick_open();
             else if (r == WORLD_TO_MAP) {
@@ -274,19 +343,22 @@ int main(int argc, char **argv) {
             if (r == TRAVEL_DONE) {
                 int dz = travel_dest();
                 travel_end();
+                snd_play(SFX_AIRPORT_CHIME, 1.0f, 0.0f, 0.0f);
                 arrive(dz);
             }
         }
 
-        if (g_app.mode == MODE_MAP) map_draw();
-        else if (g_app.mode == MODE_CAMPUS) world_draw();
-        else travel_draw();
-        travel_pick_draw();
-        if (g_app.now < g_app.fade_until && g_app.mode == MODE_CAMPUS) {   /* fade in after travel */
-            float a = (float)((g_app.fade_until - g_app.now) / 0.8);
-            d2_begin();
-            d2_rect(0, 0, SCR_W, SCR_H, RGBA(0, 0, 0, (unsigned)((a > 1 ? 1 : a) * 255)));
-            d2_flush();
+        if (!po.headless) {
+            if (g_app.mode == MODE_MAP) map_draw();
+            else if (g_app.mode == MODE_CAMPUS) world_draw();
+            else travel_draw();
+            travel_pick_draw();
+            if (g_app.now < g_app.fade_until && g_app.mode != MODE_TRAVEL) {   /* fade in after travel */
+                float a = (float)((g_app.fade_until - g_app.now) / 0.8);
+                d2_begin();
+                d2_rect(0, 0, SCR_W, SCR_H, RGBA(0, 0, 0, (unsigned)((a > 1 ? 1 : a) * 255)));
+                d2_flush();
+            }
         }
         plat_frame_end();
     }
@@ -295,6 +367,8 @@ int main(int argc, char **argv) {
     travel_end();
     map_shutdown();
     gps_stop();
+    audio_out_stop();
+    if (texture_blob) plat_free_aligned(texture_blob);
     plat_shutdown();
     return 0;
 }

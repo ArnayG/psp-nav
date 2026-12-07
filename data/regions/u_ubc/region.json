@@ -1,0 +1,20 @@
+{
+  "id": "u_ubc",
+  "name": "University of British Columbia",
+  "format": 1,
+  "bbox": [
+    -123.27352939664787,
+    49.24251256534085,
+    -123.21847060335212,
+    49.27868743465914
+  ],
+  "data_zooms": [
+    12,
+    14,
+    16
+  ],
+  "min_view_zoom": 11,
+  "max_view_zoom": 19,
+  "pak": "tiles.pak",
+  "attribution": "© OpenStreetMap contributors"
+}

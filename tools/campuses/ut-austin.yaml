@@ -1,0 +1,32 @@
+# UT Austin (Texas): campus look + landmark picks. Public; schema in docs/UNIVERSITIES.md,
+# style profiles in tools/style_profiles/ (docs/CAMPUS_STYLES.md). Facts only: OSM ids from the cached
+# Overpass extract, heights/columns from public descriptions. No simulator code or assets.
+# Main Mall below the Tower; South Mall and Littlefield Fountain; DKR stadium at the east edge.
+style_profile: campus_texas_limestone_red_tile
+centre: {lat: 30.2861, lon: -97.7394}
+radius_m: 900
+landmarks:
+  - name: "Main Building (UT Tower)"
+    osm_type: way
+    osm_id: 27397894
+    type: clock_tower
+    parameters: {height_m: 94, width_m: 13, cap: tempietto, base_width_m: 60}
+    note: "limestone tower on the Main Building, red tile base roofs"
+  - name: "Battle Hall"
+    osm_type: way
+    osm_id: 126148593
+    type: classical_portico
+    parameters: {columns: 4, height_m: 18}
+  - name: "Darrell K Royal-Texas Memorial Stadium"
+    osm_type: relation
+    osm_id: 1639372
+    type: stadium_bowl
+    parameters: {capacity: 100119}
+  - name: "Texas Union"
+    osm_type: way
+    osm_id: 38607786
+    type: collegiate_gothic_quad
+    parameters: {height_m: 18}
+extra_detail_areas:
+  - {name: "Main Mall", centre: {lat: 30.2861, lon: -97.7394}, radius_m: 110}
+  - {name: "South Mall", centre: {lat: 30.2848, lon: -97.7394}, radius_m: 100}

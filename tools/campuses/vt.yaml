@@ -1,0 +1,31 @@
+# Virginia Tech (Virginia): campus look + landmark picks. Public; schema in docs/UNIVERSITIES.md,
+# style profiles in tools/style_profiles/ (docs/CAMPUS_STYLES.md). Facts only: OSM ids from the cached
+# Overpass extract, heights/columns from public descriptions. No simulator code or assets.
+# The Drillfield ringed by Collegiate Gothic Hokie Stone halls.
+style_profile: campus_collegiate_gothic
+centre: {lat: 37.2272, lon: -80.4222}
+radius_m: 900
+landmarks:
+  - name: "Burruss Hall"
+    osm_type: relation
+    osm_id: 1074686
+    type: gothic_tower
+    parameters: {height_m: 30, cap: pinnacles}
+  - name: "War Memorial Hall / Chapel"
+    osm_type: way
+    osm_id: 32954440
+    type: chapel
+    parameters: {height_m: 19, pylons: 8}
+    note: "8 pylons above the chapel on the Drillfield"
+  - name: "Lane Stadium"
+    osm_type: way
+    osm_id: 126711097
+    type: stadium_bowl
+    parameters: {capacity: 65632}
+  - name: "Torgersen Hall"
+    osm_type: relation
+    osm_id: 1074689
+    type: collegiate_gothic_quad
+    parameters: {height_m: 18, bridge: true}
+extra_detail_areas:
+  - {name: "Drillfield", centre: {lat: 37.2272, lon: -80.4222}, radius_m: 160}

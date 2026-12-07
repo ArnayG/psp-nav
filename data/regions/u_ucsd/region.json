@@ -1,0 +1,20 @@
+{
+  "id": "u_ucsd",
+  "name": "UC San Diego",
+  "format": 1,
+  "bbox": [
+    -117.25539323923472,
+    32.862012565340855,
+    -117.21260676076527,
+    32.89818743465914
+  ],
+  "data_zooms": [
+    12,
+    14,
+    16
+  ],
+  "min_view_zoom": 11,
+  "max_view_zoom": 19,
+  "pak": "tiles.pak",
+  "attribution": "© OpenStreetMap contributors"
+}

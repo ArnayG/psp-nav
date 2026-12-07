@@ -3,11 +3,14 @@
  * read the FBO, so they work with a hidden window too. */
 #include "../plat.h"
 #include "../../core/prof.h"
+#include "../../data/textures.h"
 #include "../../world3d/mesh.h"
 #include <SDL.h>
 #include <OpenGL/gl.h>
 #include <OpenGL/glext.h>
 #include <stdarg.h>
+#include <time.h>
+#include <sys/stat.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -18,6 +21,7 @@ static SDL_GameController *g_pad;
 static int g_scale = 2, g_running = 1, g_frame, g_max_frames;
 static const char *g_shot;
 static GLuint g_fbo, g_fbo_color, g_fbo_depth, g_font_tex;
+static GLuint g_material_tex[PN_MATERIALS + 1];
 static uint32_t g_inject, g_prev_held;
 static float g_proj[16], g_view[16], g_model[16];
 static int g_have_model;
@@ -41,6 +45,18 @@ int plat_init(const PlatOpts *o) {
     if (getenv("PN_PERF")) g_perf_every = atoi(getenv("PN_PERF"));
     g_shot = o ? o->screenshot : NULL;
     if (o && o->scale > 0) g_scale = o->scale;
+    if (o && o->headless) {
+        if (g_max_frames <= 0 || g_shot) {
+            plat_log("--headless requires --frames and cannot capture a screenshot");
+            return -1;
+        }
+        if (SDL_Init(SDL_INIT_EVENTS | SDL_INIT_TIMER) != 0) {
+            plat_log("SDL_Init: %s", SDL_GetError());
+            return -1;
+        }
+        plat_log("desktop: headless");
+        return 0;
+    }
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER | SDL_INIT_TIMER) != 0) {
         plat_log("SDL_Init: %s", SDL_GetError());
         return -1;
@@ -95,7 +111,10 @@ int plat_init(const PlatOpts *o) {
 
 void plat_shutdown(void) {
     if (g_pad) SDL_GameControllerClose(g_pad);
-    if (g_ctx) SDL_GL_DeleteContext(g_ctx);
+    if (g_ctx) {
+        glDeleteTextures(PN_MATERIALS + 1, g_material_tex);
+        SDL_GL_DeleteContext(g_ctx);
+    }
     if (g_win) SDL_DestroyWindow(g_win);
     SDL_Quit();
 }
@@ -103,6 +122,15 @@ void plat_shutdown(void) {
 int plat_running(void) { return g_running; }
 void plat_request_quit(void) { g_running = 0; }
 double plat_time(void) { return (double)SDL_GetPerformanceCounter() / (double)SDL_GetPerformanceFrequency(); }
+int64_t plat_utc_time(void) { return (int64_t)time(NULL); }
+int plat_local_time(int *hour, int *minute) {
+    time_t now = time(NULL);
+    struct tm tmv;
+    if (now == (time_t)-1 || !localtime_r(&now, &tmv)) return -1;
+    *hour = tmv.tm_hour;
+    *minute = tmv.tm_min;
+    return 0;
+}
 void plat_inject_buttons(uint32_t held) { g_inject = held; }
 static int g_stick_on;
 static float g_stick_x, g_stick_y;
@@ -294,6 +322,11 @@ void plat_frame_begin(uint32_t c) {
 void plat_frame_end(void) {
     int dw, dh;
     double t0, t1, now;
+    if (!g_win) {
+        if (++g_frame >= g_max_frames) g_running = 0;
+        SDL_Delay(1000 / 60);    /* give the audio callback time to consume queued effects */
+        return;
+    }
     prof_hud_draw();
     t0 = plat_time();
     prof_add_time(PROF_DRAW, t0 - g_t_begin);
@@ -354,6 +387,24 @@ void r_depth(int on) {
     if (on) { glEnable(GL_DEPTH_TEST); glDepthMask(GL_TRUE); }
     else { glDisable(GL_DEPTH_TEST); glDepthMask(GL_FALSE); }
 }
+void r_world_light(uint32_t abgr) {
+    static uint32_t current = UINT32_MAX;
+    if (current == abgr) return;
+    if (abgr == UINT32_MAX) {
+        glDisable(GL_LIGHTING);
+        glDisable(GL_COLOR_MATERIAL);
+    } else {
+        const GLfloat rgb[4] = {(abgr & 255) / 255.0f, ((abgr >> 8) & 255) / 255.0f,
+                                ((abgr >> 16) & 255) / 255.0f, 1.0f};
+        glLightModelfv(GL_LIGHT_MODEL_AMBIENT, rgb);
+        if (current == UINT32_MAX) {
+            glColorMaterial(GL_FRONT_AND_BACK, GL_AMBIENT);
+            glEnable(GL_COLOR_MATERIAL);
+            glEnable(GL_LIGHTING);
+        }
+    }
+    current = abgr;
+}
 void r_fog(int on, float start, float end, uint32_t c) {
     if (on) {
         float col[4] = {(c & 0xff) / 255.0f, ((c >> 8) & 0xff) / 255.0f, ((c >> 16) & 0xff) / 255.0f, 1.0f};
@@ -397,6 +448,71 @@ void r_draw_mesh(const void *v, int n, int fmt, const float o[3], const float s[
     } else glInterleavedArrays(GL_C4UB_V3F, 0, v);
     glDrawArrays(GL_TRIANGLES, 0, n);
 }
+
+uint64_t r_materials_upload(const PntxSet *set) {
+    uint32_t rgba[128 * 64];
+    uint64_t available = 0;
+    unsigned id;
+    for (id = 1; id <= PN_MATERIALS; id++) {
+        const PntxMaterial *m = &set->material[id];
+        GLuint *tex = &g_material_tex[id];
+        unsigned l;
+        if (!m->levels) continue;
+        while (glGetError() != GL_NO_ERROR) {}
+        glGenTextures(1, tex);
+        if (!*tex) continue;
+        glBindTexture(GL_TEXTURE_2D, *tex);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, m->levels - 1);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, m->levels > 1 ? GL_LINEAR_MIPMAP_NEAREST : GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        for (l = 0; l < m->levels; l++) {
+            ptx_expand(m, l, rgba);
+            glTexImage2D(GL_TEXTURE_2D, l, GL_RGBA8, m->mip[l].width, m->mip[l].height,
+                         0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+        }
+        if (glGetError() == GL_NO_ERROR) available |= UINT64_C(1) << (id - 1);
+        else {
+            glDeleteTextures(1, tex);
+            *tex = 0;
+            plat_log("gfx: could not upload material %u", id);
+        }
+    }
+    return available;
+}
+
+void r_material_bind(unsigned id) {
+    if (!id) {
+        glDisable(GL_TEXTURE_2D);
+        return;
+    }
+    glEnable(GL_TEXTURE_2D);
+    glBindTexture(GL_TEXTURE_2D, g_material_tex[id]);
+    glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
+}
+
+void r_draw_material_tris(const TVertex *v, int n) {
+    glInterleavedArrays(GL_T2F_C4UB_V3F, 0, v);
+    glDrawArrays(GL_TRIANGLES, 0, n);
+}
+
+void r_draw_material_mesh(const void *v, int n, int fmt, const float o[3], const float s[3]) {
+    static TVertex decoded[1536];
+    if (fmt == MESH_TF32) r_draw_material_tris(v, n);
+    else {
+        const char *p = v;
+        int stride = mesh_tvsize(fmt);
+        while (n > 0) {
+            int count = n > 1536 ? 1536 : n;
+            mesh_decode_tex(fmt, decoded, p, count, o, s);
+            r_draw_material_tris(decoded, count);
+            p += (size_t)count * stride;
+            n -= count;
+        }
+    }
+}
+
 void r_font_texture(const uint32_t *rgba) {
     if (!g_font_tex) glGenTextures(1, &g_font_tex);
     glBindTexture(GL_TEXTURE_2D, g_font_tex);
@@ -412,6 +528,12 @@ void r_draw_text_tris(const TVertex *v, int n) {
     glInterleavedArrays(GL_T2F_C4UB_V3F, 0, v);
     glDrawArrays(GL_TRIANGLES, 0, n);
     glDisable(GL_TEXTURE_2D);
+}
+
+int plat_mkdir(const char *path) {
+    struct stat st;
+    if (stat(path, &st) == 0) return S_ISDIR(st.st_mode) ? 0 : -1;
+    return mkdir(path, 0777) == 0 ? 0 : -1;
 }
 
 int plat_write_file(const char *path, const void *data, size_t size) {
@@ -461,4 +583,65 @@ void plat_exe_dir(const char *argv0, char *out, size_t n) {
     if (len >= n) len = n - 1;
     if (len) memcpy(out, argv0, len);
     out[len] = 0;
+}
+
+/* ---- offscreen render target (minimap): a GL texture behind its own FBO ---- */
+static GLuint g_tgt_fbo, g_tgt_tex;
+int r_target_begin(void) {
+    static const float o[16] = {2.0f / R_TARGET_SIZE, 0, 0, 0, 0, -2.0f / R_TARGET_SIZE, 0, 0, 0, 0, -1, 0, -1, 1, 0, 1};
+    static const float id[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+    if (!g_win) return 0;
+    if (!g_tgt_fbo) {
+        glGenTextures(1, &g_tgt_tex);
+        glBindTexture(GL_TEXTURE_2D, g_tgt_tex);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, R_TARGET_SIZE, R_TARGET_SIZE, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+        glGenFramebuffersEXT(1, &g_tgt_fbo);
+        glBindFramebufferEXT(GL_FRAMEBUFFER_EXT, g_tgt_fbo);
+        glFramebufferTexture2DEXT(GL_FRAMEBUFFER_EXT, GL_COLOR_ATTACHMENT0_EXT, GL_TEXTURE_2D, g_tgt_tex, 0);
+        if (glCheckFramebufferStatusEXT(GL_FRAMEBUFFER_EXT) != GL_FRAMEBUFFER_COMPLETE_EXT) {
+            plat_log("minimap FBO incomplete");
+            glBindFramebufferEXT(GL_FRAMEBUFFER_EXT, g_fbo);
+            glDeleteFramebuffersEXT(1, &g_tgt_fbo);
+            g_tgt_fbo = 0;
+            return 0;
+        }
+    }
+    glBindFramebufferEXT(GL_FRAMEBUFFER_EXT, g_tgt_fbo);
+    glViewport(0, 0, R_TARGET_SIZE, R_TARGET_SIZE);
+    r_set_projection(o);
+    g_have_model = 0;
+    r_set_view(id);
+    r_depth(0);
+    r_fog(0, 0, 0, 0);
+    r_blend(0);
+    r_cull(0);
+    glDisable(GL_TEXTURE_2D);
+    return 1;
+}
+
+void r_target_end(void) {
+    glBindFramebufferEXT(GL_FRAMEBUFFER_EXT, g_fbo);
+    glViewport(0, 0, SCR_W * g_scale, SCR_H * g_scale);
+}
+
+void r_draw_target_tris(const TVertex *v, int n) {
+    static TVertex flip[192];
+    int i;
+    if (n < 3 || !g_tgt_tex) return;
+    glEnable(GL_TEXTURE_2D);
+    glBindTexture(GL_TEXTURE_2D, g_tgt_tex);
+    glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
+    while (n >= 3) {   /* GL texture rows start at the bottom of the viewport: flip v */
+        int k = n > 192 ? 192 : n - n % 3;
+        for (i = 0; i < k; i++) { flip[i] = v[i]; flip[i].v = 1.0f - v[i].v; }
+        glInterleavedArrays(GL_T2F_C4UB_V3F, 0, flip);
+        glDrawArrays(GL_TRIANGLES, 0, k);
+        v += k;
+        n -= k;
+    }
+    glDisable(GL_TEXTURE_2D);
 }

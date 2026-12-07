@@ -1,5 +1,7 @@
 /* Tests: great-circle interpolation, region choice, flight timeline, sim routes + GPS smoothing. */
 #include "../src/travel/tmath.h"
+#include "../src/travel/destinations.h"
+#include "../src/app.h"
 #include "../src/core/geo.h"
 #include "../src/core/smooth.h"
 #include "../src/gps/gps.h"
@@ -42,6 +44,78 @@ static void test_great_circle(void) {
     CHECK(a2 < a1 && o2 > o1, "ORD-MCO heads south-east");
 }
 
+static void test_world_routes(void) {
+    static const double routes[][4] = {
+        {37.6189, -122.375, 40.0801, 116.5846},  /* transpacific */
+        {40.0801, 116.5846, 37.6189, -122.375},  /* reverse direction */
+        {42.3656, -71.0096, 51.4700, -0.4543},   /* transatlantic */
+        {0, 0, 0, -180},                         /* exact antipodes */
+        {0, 179, 0, -179},                       /* date line by the short arc */
+    };
+    unsigned i;
+    for (i = 0; i < sizeof(routes) / sizeof(routes[0]); i++) {
+        const double *r = routes[i];
+        double end = lon_near(r[3], r[1]), last = r[1];
+        double total = geo_distance_m(r[0], r[1], r[2], r[3]);
+        int step, valid = 1;
+        for (step = 0; step <= 100; step++) {
+            double lat, lon, s = step / 100.0;
+            gc_interp(r[0], r[1], r[2], end, s, &lat, &lon);
+            lon = lon_near(lon, r[1] + s * (end - r[1]));
+            if (!NEAR(geo_distance_m(r[0], r[1], lat, lon), total * s, 1.0) ||
+                !NEAR(lon, last, 5.0)) valid = 0;
+            last = lon;
+        }
+        CHECK(valid && NEAR(last, end, 1e-9), "world route %u stays continuous and evenly spaced", i);
+    }
+    CHECK(lon_near(-179, 179) == 181 && lon_near(179, -179) == -181, "wrap across both date-line edges");
+}
+
+static void test_destinations(const char *root, int with_overlay) {
+    int n, index;
+    char *saved;
+    const Destination *list, *dest;
+    memset(&g_app, 0, sizeof(g_app));
+    snprintf(g_app.data_dir, sizeof(g_app.data_dir), "%s/travel-%s/", root, with_overlay ? "overlay" : "public");
+    CHECK(app_load_data() == 0, "load destination fixtures");
+    list = travel_destinations(&n);
+    CHECK(n == 4 + with_overlay, "one linked campus and all destination types (%d)", n);
+    CHECK(list[0].category == (with_overlay ? CAT_HOME : CAT_UNI), "category order");
+    dest = travel_destination(travel_destination_by_id("marker"));
+    CHECK(dest && dest->zone == -1 && dest->region == -1 &&
+          dest->marker_color == 0xff563412u && NEAR(dest->airport_lat, 40.5, 1e-9) &&
+          NEAR(dest->airport_lon, 177.5, 1e-9), "marker-only university with data-supplied airport");
+    dest = travel_destination(travel_destination_by_id("region"));
+    CHECK(dest && dest->zone == -1 && dest->region == app_region_by_id("u_region") && dest->region >= 0,
+          "region-only university");
+    index = travel_destination_by_id("zone");
+    dest = travel_destination(index);
+    CHECK(dest && dest->zone == app_zone_by_id("u_zone") && dest->zone >= 0 &&
+          dest->region == app_region_by_id("testregion") && travel_destination_by_id("u_zone") == index,
+          "linked zone and its region, with zone-id alias");
+    dest = travel_destination(travel_destination_by_id("campus"));
+    CHECK(dest && !strcmp(dest->name, "campus"), "a public id keeps its public zone (the overlay can't shadow it)");
+    {
+        int i, nl = 0;
+        for (i = 0; i < g_app.nlm; i++) nl += g_app.lm[i].src != LM_UNI;
+        CHECK(nl == 1 + with_overlay, "merge landmarks when overlay exists (%d)", nl);
+    }
+    if (!with_overlay) return;
+    dest = travel_destination(travel_destination_by_id("test-home"));
+    CHECK(dest && dest->category == CAT_HOME && !strcmp(dest->where, "Synthetic Region") &&
+          dest->region == app_region_by_id("private-test") && dest->region >= 0 &&
+          NEAR(dest->lat, 10.5, 1e-9) && NEAR(dest->airport_lon, 21.0, 1e-9), "private home and airport fallback");
+    CHECK(dest && dest->zone >= 0 && !strncmp(g_app.zones[dest->zone].dir, "private/zones/", 14),
+          "overlay zone assets resolve under private");
+    index = app_region_by_id("private-test");
+    CHECK(index >= 0 && !strcmp(g_app.regions[index].dir, "private/regions/private-test/"),
+          "overlay region assets resolve under private");
+    CHECK(app_save_landmarks() == 0, "save public landmarks");
+    saved = plat_load_file(app_path("landmarks.json"), NULL);
+    CHECK(saved && strstr(saved, "Public POI") && !strstr(saved, "Overlay POI"), "private landmarks never saved publicly");
+    if (saved) plat_free_aligned(saved);
+}
+
 static void test_regions(void) {
     /* paloalto, a big bay-area box that contains it, and two synthetic boxes (Denver, Orlando) */
     static const double b[4][4] = {{-122.205, 37.385, -122.095, 37.47}, {-123.0, 37.0, -121.5, 38.2},
@@ -81,9 +155,13 @@ static void test_flight(void) {
     flight_profile(FLIGHT_SECONDS, &s, &alt, &pitch);
     CHECK(alt < 0.01f, "touched down");
     CHECK(FLIGHT_SECONDS >= 12 && FLIGHT_SECONDS <= 18, "12-18 s flight");
-    CHECK(airport_lookup("ORD", &la, &lo) && NEAR(la, 41.97, 0.05), "ORD airport");
-    CHECK(airport_lookup("MCO", &la, &lo) && airport_lookup("SFO", &la, &lo), "MCO/SFO airports");
-    CHECK(!airport_lookup("XYZ", &la, &lo) && !airport_lookup(NULL, &la, &lo), "unknown airport");
+    CHECK(airport_lookup("ORD", NULL, &la, &lo) && NEAR(la, 41.97, 0.05), "ORD airport");
+    CHECK(airport_lookup("MCO", NULL, &la, &lo) && airport_lookup("SFO", NULL, &la, &lo), "MCO/SFO airports");
+    CHECK(!airport_lookup("XYZ", NULL, &la, &lo) && !airport_lookup(NULL, NULL, &la, &lo), "unknown airport");
+    CHECK(airport_lookup("XYZ", (double[]){10, 120}, &la, &lo) && la == 10 && lo == 120, "airport data fallback");
+    CHECK(!airport_lookup("XYZ", (double[]){NAN, 120}, &la, &lo), "invalid airport coordinates rejected");
+    CHECK(airport_lookup("SFO", (double[]){10, 120}, &la, &lo) && NEAR(la, 37.6189, 1e-9),
+          "built-in airport takes precedence");
 }
 
 /* Replay a sim route through the filter like main.c does (5 Hz fixes, 60 Hz smooth_tick) and compare
@@ -136,9 +214,9 @@ static void test_sim_route(const char *gpx) {
 }
 
 /* Review fixes: NaN/inf inputs must never reach map or physics state. */
-static void test_robustness(void) {
+static void test_robustness(const char *test_data) {
     double tx, ty, d;
-    char st[64], path[] = "/tmp/pspnav_test_XXXXXX";
+    char st[64], path[512];
     GpsFix f;
     Config c;
     FILE *fp;
@@ -152,6 +230,7 @@ static void test_robustness(void) {
     geo_to_tile(0.0 / 0.0, 0, 10, &tx, &ty);
     CHECK(ty == ty, "NaN latitude stays finite");
     /* a GPX with two identical points: stationary fix, never NaN */
+    snprintf(path, sizeof(path), "%s/pspnav_test_XXXXXX", test_data);
     fd = mkstemp(path);
     fp = fd >= 0 ? fdopen(fd, "w") : NULL;
     if (fp) {
@@ -179,10 +258,13 @@ static void test_robustness(void) {
     }
 }
 
-void test_travel_all(const char *real_data) {
-    test_robustness();
+void test_travel_all(const char *test_data, const char *real_data) {
+    test_robustness(test_data);
     char p[512];
     test_great_circle();
+    test_world_routes();
+    test_destinations(test_data, 0);
+    test_destinations(test_data, 1);
     test_regions();
     test_flight();
     if (real_data) {

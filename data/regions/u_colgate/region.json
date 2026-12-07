@@ -1,0 +1,20 @@
+{
+  "id": "u_colgate",
+  "name": "Colgate University",
+  "format": 1,
+  "bbox": [
+    -75.5622932028642,
+    42.799712565340855,
+    -75.51330679713581,
+    42.83588743465914
+  ],
+  "data_zooms": [
+    12,
+    14,
+    16
+  ],
+  "min_view_zoom": 11,
+  "max_view_zoom": 19,
+  "pak": "tiles.pak",
+  "attribution": "© OpenStreetMap contributors"
+}

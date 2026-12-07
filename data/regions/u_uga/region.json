@@ -1,0 +1,20 @@
+{
+  "id": "u_uga",
+  "name": "University of Georgia",
+  "format": 1,
+  "bbox": [
+    -83.39895793195647,
+    33.92991256534086,
+    -83.35564206804354,
+    33.966087434659144
+  ],
+  "data_zooms": [
+    12,
+    14,
+    16
+  ],
+  "min_view_zoom": 11,
+  "max_view_zoom": 19,
+  "pak": "tiles.pak",
+  "attribution": "© OpenStreetMap contributors"
+}

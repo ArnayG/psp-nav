@@ -59,6 +59,16 @@ static void test_adapt(void) {
     TCHECK(adapt_step(&a, 10) == 1 && a.far_m > a.far_min && a.near_m == a.near_min, "grows far first");
     for (i = 0; i < 20000; i++) adapt_step(&a, 10);
     TCHECK(a.near_m == 90 && a.far_m == 280, "fully recovered (%f %f)", a.near_m, a.far_m);
+    adapt_init(&a, 90, 280, 33.3f);
+    a.textures_visible = a.textures = 1;
+    for (i = 0; i < ADAPT_OVER_FRAMES; i++) r = adapt_step(&a, 50);
+    TCHECK(r == -1 && !a.textures && a.near_m == 90 && a.far_m == 280, "texture sampling sheds first");
+    for (i = 0; i < ADAPT_COOLDOWN + ADAPT_UNDER_FRAMES; i++) r = adapt_step(&a, 10);
+    TCHECK(r == 1 && a.textures, "texture sampling recovers after sustained fast frames");
+    a.textures_visible = 0;
+    for (i = 0; i < ADAPT_OVER_FRAMES; i++) r = adapt_step(&a, 50);
+    TCHECK(r == -1 && a.textures && a.near_m < 90, "legacy geometry can reduce distance immediately");
+
 }
 
 static void test_mesh_codec(void) {
@@ -89,6 +99,34 @@ static void test_mesh_codec(void) {
     }
 }
 
+static void test_texture_codec(void) {
+    const float bmin[3] = {-64, 0, -64}, bmax[3] = {64, 12, 64};
+    TVertex v[3] = {{-200.195f, 15.75f, 0xff102030u, -64.0f, 0.2f, 12.25f},
+                    {-199.113f, 18.138f, 0xffffffffu, 63.9f, 4.0f, -50.0f},
+                    {-180.937f, 16.007f, 0xff000000u, 0.0f, 12.0f, 0.0f}};
+    TVertex dec[3];
+    MeshTV16 compact[3];
+    MeshTVWide wide[3];
+    float o[3], s[3];
+    int i;
+    mesh_frame(bmin, bmax, o, s);
+    TCHECK(mesh_uv_fits(v), "negative and large common UV origins fit the compact format");
+    mesh_encode_tex(MESH_T16, compact, v, o, s);
+    mesh_decode_tex(MESH_T16, dec, compact, 3, o, s);
+    for (i = 0; i < 3; i++) {
+        TCHECK(fabsf(dec[i].u - (v[i].u + 201)) <= 0.000489f &&
+               fabsf(dec[i].v - (v[i].v - 15)) <= 0.000489f, "UV error within half a quantization step");
+        TCHECK(fabsf(dec[i].x - v[i].x) < 0.004f && fabsf(dec[i].y - v[i].y) < 0.004f &&
+               fabsf(dec[i].z - v[i].z) < 0.004f, "textured s16 positions within 4 mm");
+    }
+    v[2].u = 85.25f;
+    TCHECK(!mesh_uv_fits(v), "long UV span uses float UVs");
+    mesh_encode_tex(MESH_TWIDE, wide, v, o, s);
+    mesh_decode_tex(MESH_TWIDE, dec, wide, 3, o, s);
+    TCHECK(dec[2].u == v[2].u + 201 && fabsf(dec[2].y - v[2].y) < 0.004f,
+           "wide UVs preserve repetition and compact positions");
+}
+
 /* ---- synthetic pack: 3 chunks in a row along +x, each with lod 0 terrain, lod 1 detail, lod 2 stand-in ---- */
 static void put(FILE *f, const void *p, size_t n) { fwrite(p, 1, n, f); }
 static void quad(Vertex *v, float x0, float z0, float sz, float y, uint32_t c) {
@@ -99,7 +137,8 @@ static void quad(Vertex *v, float x0, float z0, float sz, float y, uint32_t c) {
 #define N0 (16 * 16 * 6)
 #define N1 (64 * 6)
 #define N2 (4 * 6)
-static size_t chunk_blob(uint8_t *out, int cx) {
+#define LIGHT_VERTS (3 * 6)
+static size_t chunk_blob(uint8_t *out, int cx, int textured) {
     static Vertex v0[N0], v1[N1], v2[N2];
     ChunkHeader h;
     SubMesh s;
@@ -111,12 +150,29 @@ static size_t chunk_blob(uint8_t *out, int cx) {
     for (i = 0; i < 4; i++) quad(&v2[i * 6], ox + (i % 2) * 64 + 8, (i / 2) * 64 + 8, 48, 2, 0xffff0000u);
     memset(&h, 0, sizeof(h));
     memcpy(h.magic, "PNCK", 4);
-    h.version = 1; h.submesh_count = 3; h.cx = (int16_t)cx; h.cz = 0; h.collider_count = 1;
-    h.bmin[0] = ox; h.bmin[1] = 0; h.bmin[2] = 0; h.bmax[0] = ox + 128; h.bmax[1] = 3; h.bmax[2] = 128;
+    h.version = textured ? PNCK_VERSION : 1; h.submesh_count = 6; h.cx = (int16_t)cx; h.cz = 0; h.collider_count = 1;
+    h.bmin[0] = ox; h.bmin[1] = 0; h.bmin[2] = 0; h.bmax[0] = ox + 128; h.bmax[1] = 6; h.bmax[2] = 128;
     memcpy(out + o, &h, sizeof(h)); o += sizeof(h);
     s.kind = 1; s.prim = 3; s.lod = 0; s.vertex_count = N0; memcpy(out + o, &s, 8); o += 8; memcpy(out + o, v0, sizeof(v0)); o += sizeof(v0);
-    s.kind = 7; s.prim = 3; s.lod = 1; s.vertex_count = N1; memcpy(out + o, &s, 8); o += 8; memcpy(out + o, v1, sizeof(v1)); o += sizeof(v1);
+    s.kind = 7; s.prim = textured ? PNCK_TEX_TRI : PNCK_TRI; s.lod = textured ? 64 : 1; s.vertex_count = N1;
+    memcpy(out + o, &s, sizeof(s)); o += sizeof(s);
+    for (i = 0; i < N1; i++) {
+        if (textured) {   /* int16 UVs in 1/256 repeats, shifted per triangle by whole repeats */
+            const Vertex *t0 = &v1[i - i % 3];
+            int16_t uv[] = {(int16_t)((v1[i].x - floorf(t0->x / 2) * 2) / 2 * PNCK_UV_SCALE),
+                            (int16_t)((v1[i].z - floorf(t0->z / 2) * 2) / 2 * PNCK_UV_SCALE)};
+            memcpy(out + o, uv, sizeof(uv)); o += sizeof(uv);
+        }
+        memcpy(out + o, &v1[i], sizeof(Vertex)); o += sizeof(Vertex);
+    }
     s.kind = 2; s.prim = 3; s.lod = 2; s.vertex_count = N2; memcpy(out + o, &s, 8); o += 8; memcpy(out + o, v2, sizeof(v2)); o += sizeof(v2);
+    for (i = 0; i < 3; i++) {
+        Vertex lamp[6];
+        quad(lamp, ox + 8, 8, 4, 4 + i, 0xff00ffffu);
+        s = (SubMesh){SUB_EMISSIVE, PNCK_TRI, (uint16_t)i, 6};
+        memcpy(out + o, &s, sizeof(s)); o += sizeof(s);
+        memcpy(out + o, lamp, sizeof(lamp)); o += sizeof(lamp);
+    }
     {
         uint16_t n = 4;
         int16_t top = 30;
@@ -126,7 +182,7 @@ static size_t chunk_blob(uint8_t *out, int cx) {
     return o;
 }
 static int write_pak(const char *path) {
-    static uint8_t blob[3][N0 * 16 + N1 * 16 + N2 * 16 + 512];
+    static uint8_t blob[3][N0 * 16 + N1 * 20 + N2 * 16 + 512];
     size_t sz[3], off = 16 + 3 * 20;
     FILE *f = fopen(path, "wb");
     PakHeader ph;
@@ -138,7 +194,7 @@ static int write_pak(const char *path) {
     off = (off + 15) & ~(size_t)15;
     for (i = 0; i < 3; i++) {
         PakEntry e;
-        sz[i] = chunk_blob(blob[i], i);
+        sz[i] = chunk_blob(blob[i], i, i != 1);
         e.k0 = (uint32_t)(i + 32768); e.k1 = 32768; e.k2 = 0; e.offset = (uint32_t)off; e.size = (uint32_t)sz[i];
         put(f, &e, sizeof(e));
         off = (off + sz[i] + 15) & ~(size_t)15;
@@ -156,16 +212,22 @@ static int write_pak(const char *path) {
 static uint32_t view_verts(const WChunk *w, int near_view) {
     uint32_t n = 0;
     int k;
-    for (k = 0; k < WC_CELLS; k++) n += wc_count(&w->cell[k], near_view);
+    for (k = 0; k < WC_CELLS; k++) {
+        const WCell *c = &w->cell[k];
+        unsigned r;
+        n += wc_count(c, near_view);
+        for (r = 0; near_view && r < c->tex_count; r++) n += w->runs[c->tex_first + r].count;
+    }
     return n;
 }
 
 /* Every kept triangle is inside its cell's bbox, cells tile the chunk, ranges don't overlap. */
 static int check_layout(const WChunk *w) {
-    static Vertex dec[N0 + N1 + N2];
-    uint32_t total = w->vbytes / mesh_vsize(w->fmt), next = 0, i;
+    static Vertex dec[N0 + N1 + N2 + LIGHT_VERTS];
+    uint32_t total = w->tex_offset / mesh_vsize(w->fmt), next = 0, next_tex = 0, next_run = 0, i;
+    int stride = mesh_tvsize(w->tex_fmt);
     int k, j;
-    if (total > N0 + N1 + N2) return 0;
+    if (total > N0 + N1 + N2 + LIGHT_VERTS) return 0;
     mesh_decode(w->fmt, dec, w->vbuf, total, w->mo, w->ms);
     for (k = 0; k < WC_CELLS; k++) {
         const WCell *c = &w->cell[k];
@@ -177,9 +239,25 @@ static int check_layout(const WChunk *w) {
         /* lod order inside the cell: near detail (blue, y 3) first, far stand-ins (red, y 2) last */
         for (i = c->start; i < c->start + c->n_near; i++) if (fabsf(dec[i].y - 3) > 0.01f) return 0;
         for (i = c->start + c->n_near + c->n_always; i < c->start + n; i++) if (fabsf(dec[i].y - 2) > 0.01f) return 0;
-        next += n;
+        i = c->start + n;
+        if (c->light_near && fabsf(dec[i].y - 5) > .01f) return 0;
+        i += c->light_near;
+        if (c->light_always && fabsf(dec[i].y - 4) > .01f) return 0;
+        i += c->light_always;
+        if (c->light_far && fabsf(dec[i].y - 6) > .01f) return 0;
+        next += n + c->light_near + c->light_always + c->light_far;
+        if (c->tex_first != next_run) return 0;
+        for (i = 0; i < c->tex_count; i++, next_run++) {
+            TVertex t;
+            const WTexRun *r = &w->runs[next_run];
+            const char *p = (const char *)w->vbuf + w->tex_offset + (size_t)r->first * stride;
+            if (r->first != next_tex || r->material != 64 || !r->count) return 0;
+            mesh_decode_tex(w->tex_fmt, &t, p, 1, w->mo, w->ms);
+            if (fabsf(t.y - 3.0f) > 0.01f) return 0;
+            next_tex += r->count;
+        }
     }
-    return next == total;
+    return next == total && w->tex_offset + next_tex * stride + next_run * sizeof(WTexRun) == w->vbytes;
 }
 
 static void test_cache_lod(const char *dir, int fmt) {
@@ -198,12 +276,14 @@ static void test_cache_lod(const char *dir, int fmt) {
     b = cc_get(&c, 2, 0);
     TCHECK(a && b && cc_get(&c, 1, 0), "chunks present");
     if (!a || !b) { cc_close(&c); return; }
-    TCHECK(a->has_near && a->file_near_verts == N1, "near chunk keeps lod 1");
-    TCHECK(!b->has_near && b->file_near_verts == N1, "far chunk drops lod 1 but knows it exists");
+    TCHECK(a->has_near && a->file_near_verts == N1 + 6, "near chunk keeps lod 1");
+    TCHECK(!b->has_near && b->file_near_verts == N1 + 6, "far chunk drops lod 1 but knows it exists");
     TCHECK(view_verts(a, 1) == N0 + N1 && view_verts(a, 0) == N0 + N2, "near chunk: near view %u, far view %u",
            view_verts(a, 1), view_verts(a, 0));
     TCHECK(view_verts(b, 0) == N0 + N2 && view_verts(b, 1) == N0, "far chunk: far view lod 0+2 (%u)", view_verts(b, 0));
-    TCHECK(a->vbytes == (uint32_t)(N0 + N1 + N2) * mesh_vsize(fmt) && b->vbytes == (uint32_t)(N0 + N2) * mesh_vsize(fmt),
+    TCHECK(a->vbytes == (uint32_t)(N0 + N2 + LIGHT_VERTS) * mesh_vsize(fmt) +
+                        N1 * mesh_tvsize(fmt == MESH_S16 ? MESH_T16 : MESH_TF32) + WC_CELLS * sizeof(WTexRun) &&
+           b->vbytes == (uint32_t)(N0 + N2 + LIGHT_VERTS - 6) * mesh_vsize(fmt) && !b->runs,
            "memory: only what is needed is kept (%u / %u bytes)", a->vbytes, b->vbytes);
     TCHECK(check_layout(a) && check_layout(b), "cell layout and lod order");
     TCHECK(a->ncols == 1 && a->cols[0].has_top && fabsf(a->cols[0].top - 3.0f) < 1e-4f && a->cols[0].xz[0] == 10,
@@ -212,8 +292,9 @@ static void test_cache_lod(const char *dir, int fmt) {
     for (f = 2; f < 40; f++) cc_update(&c, 300, 64, 400, f);
     a = cc_get(&c, 0, 0);
     b = cc_get(&c, 2, 0);
-    TCHECK(b && b->has_near && view_verts(b, 1) == N0 + N1 && check_layout(b), "upgrade brought lod 1 in");
-    TCHECK(a && !a->has_near && view_verts(a, 0) == N0 + N2 && check_layout(a), "moving away stripped lod 1");
+    TCHECK(b && b->has_near && b->runs && view_verts(b, 1) == N0 + N1 && check_layout(b), "upgrade brought lod 1 in");
+    TCHECK(a && !a->has_near && !a->runs && view_verts(a, 0) == N0 + N2 && !a->cell[0].light_near &&
+           a->cell[0].light_always == 6 && a->cell[0].light_far == 6 && check_layout(a), "moving away stripped lod 1");
     TCHECK(c.upgrades >= 1 && c.downgrades >= 1, "upgrade/strip counters (%d %d)", c.upgrades, c.downgrades);
     {   /* resident byte count matches the slots */
         uint32_t sum = 0;
@@ -242,7 +323,7 @@ static int write_pak_grid(const char *path, int n, int nbad, int huge) {
     memset(&ph, 0, sizeof(ph));
     memcpy(ph.magic, "PNPK", 4); ph.version = 1; ph.kind = PAK_KIND_CHUNKS; ph.count = (uint32_t)n;
     put(f, &ph, sizeof(ph));
-    sz = chunk_blob(blob, 0);             /* same geometry for every chunk; keys differ (sorted by k0, k1) */
+    sz = chunk_blob(blob, 0, 0);             /* same geometry for every chunk; keys differ (sorted by k0, k1) */
     off = (16 + (size_t)n * 20 + 15) & ~(size_t)15;
     for (i = 0; i < n; i++) {             /* key order: cx major, cz minor */
         PakEntry e;
@@ -302,6 +383,7 @@ void test_lod_all(const char *tmpdir) {
     test_lod_choose();
     test_adapt();
     test_mesh_codec();
+    test_texture_codec();
     test_cache_lod(tmpdir, MESH_F32);
     test_cache_lod(tmpdir, MESH_S16);
     test_cache_robust(tmpdir);

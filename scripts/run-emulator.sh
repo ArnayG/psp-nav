@@ -109,7 +109,9 @@ if [[ $SYNC -eq 1 ]]; then
   if [[ -d "$REPO/data" ]]; then
     # data/private/ (the gitignored private overlay, docs/FORMATS.md) is copied along with the rest;
     # PN_PUBLIC=1 leaves it out (and removes it from the memstick) to test the public-only data.
-    excl=(--exclude '.DS_Store')
+    # data/user/ (favourites saved inside the emulator, gitignored) is excluded, so --delete keeps the
+    # memstick's copy between runs and the desktop's own choices never overwrite it.
+    excl=(--exclude '.DS_Store' --exclude '/user/')
     [[ "${PN_PUBLIC:-0}" == 1 ]] && excl+=(--exclude '/private/' --delete-excluded)
     rsync -a --delete "${excl[@]}" "${DATA_SRC:-$REPO/data}/" "$GAME_DIR/data/"
   else

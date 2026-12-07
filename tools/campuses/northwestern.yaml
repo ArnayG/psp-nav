@@ -1,0 +1,27 @@
+# Northwestern University (Illinois): campus look + landmark picks. Public; schema in docs/UNIVERSITIES.md,
+# style profiles in tools/style_profiles/ (docs/CAMPUS_STYLES.md). Facts only: OSM ids from the cached
+# Overpass extract, heights/columns from public descriptions. No simulator code or assets.
+# Lakeside campus: limestone Collegiate Gothic (Deering, Alice Millar) with Victorian University Hall.
+style_profile: campus_collegiate_gothic
+centre: {lat: 42.053, lon: -87.6755}
+radius_m: 800
+landmarks:
+  - name: "University Hall"
+    osm_type: way
+    osm_id: 33908928
+    type: gothic_tower
+    parameters: {height_m: 34, cap: pinnacles}
+    note: "1869 Joliet limestone, oldest building"
+  - name: "Deering Library"
+    osm_type: way
+    osm_id: 214618504
+    type: chapel
+    parameters: {height_m: 30, spire: false}
+    note: "Gothic library modelled on King's College Chapel"
+  - name: "Alice Millar Chapel"
+    osm_type: way
+    osm_id: 42703716
+    type: chapel
+    parameters: {height_m: 48, spire: true}
+extra_detail_areas:
+  - {name: "Deering Meadow", centre: {lat: 42.0533, lon: -87.6743}, radius_m: 100}

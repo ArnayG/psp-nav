@@ -1,5 +1,5 @@
 """Memorial Church (original low-poly model): gabled facade with a mosaic suggested by coloured
-triangle panels, a nave, a transept crossing with an octagonal drum, and an apse.
+triangle panels above a porch of three round arches with the portals recessed behind them, a nave, a transept crossing with an octagonal drum, and an apse.
 Local frame: facade faces local -z (towards the Inner Quad), origin at the footprint centre.
 Dimensions are fitted to the footprint length L (along the nave) and width W (transepts)."""
 import math
@@ -8,7 +8,10 @@ from zone_common import Mesh, hexrgb
 from models.prims import box, frustum, gable, panel_z
 
 STONE = hexrgb("#D9C3A0")
-WALK_TOP = 17.5        # collider top: midway between the nave eave (14) and ridge (21)
+WALK_TOP = 17.5
+PORCH = 5.0           # depth of the arched entrance porch (OSM's outline includes it; the Inner Quad
+                      # arcade walk runs through it, ~4 m behind the front)
+PIER_D = 1.2        # collider top: midway between the nave eave (14) and ridge (21)
 STONE_LIGHT = hexrgb("#E6D5B6")
 ROOF = hexrgb("#B5523B")
 DARK = hexrgb("#3A322C")
@@ -16,10 +19,9 @@ GOLD = hexrgb("#D6A93A")
 MOSAIC = [hexrgb(h) for h in ("#2F5DA8", "#B83A2E", "#3E8A4E", "#E3C25A", "#7A4A9A", "#F2E6C8")]
 
 
-def _mosaic(m, x0, x1, y0, y1, z, peak):
+def _mosaic(m, x0, x1, y0, y1, z, peak, *, n_x=8, n_y=4):
     """Gold field with figures suggested by coloured triangles, in the facade plane z (facing -z).
     Covers the rectangle [x0,x1]x[y0,y1] plus the gable triangle up to `peak`."""
-    n_x, n_y = 8, 4
     dx, dy = (x1 - x0) / n_x, (y1 - y0) / n_y
     for i in range(n_x):
         for j in range(n_y):
@@ -65,9 +67,28 @@ def build(L=62.0, W=40.0):
     rc = nave_w * 0.55
     frustum(m, 0, zc, rc, rc, ridge - 2, ridge + 5, 8, STONE_LIGHT, cap=False)
     frustum(m, 0, zc, rc + 0.4, 0.0, ridge + 5, ridge + 10, 8, ROOF)
-    # facade block with gable
-    fz0, fz1 = zf, zf + 3.0
-    box(m, 0, (fz0 + fz1) / 2, fac_w, 3.0, 0, 16.0, STONE, top=True)
+    # facade: the upper wall (mosaic, gable) stands on a porch of three round arches; the portals
+    # are recessed PORCH metres behind the arches (not panels on the front plane)
+    fz0, fz1 = zf, zf + 3.0 + PORCH
+    spring, crown_y, top_lo = 4.4, 6.6, 7.4
+    box(m, 0, (fz0 + fz1) / 2, fac_w, fz1 - fz0, top_lo, 16.0, STONE, top=True)
+    m.quad((-fac_w / 2, top_lo, fz0), (fac_w / 2, top_lo, fz0), (fac_w / 2, top_lo, fz0 + PORCH),
+           (-fac_w / 2, top_lo, fz0 + PORCH), STONE * 0.7, out=(0, -1, 0))                  # porch ceiling
+    box(m, 0, fz0 + PORCH + 1.5, fac_w, 3.0, 0, top_lo, STONE * 0.74, top=False)          # portal wall (in shade)
+    pier = 1.5
+    span = (fac_w - 4 * pier) / 3
+    xs = [-fac_w / 2 + pier / 2 + k * (span + pier) for k in range(4)]
+    for k, x in enumerate(xs):
+        box(m, x, fz0 + PIER_D / 2, pier, PIER_D, 0, top_lo, STONE_LIGHT, top=False)
+    for k in range(3):                                                                   # arch haunches
+        xa, xb = xs[k] + pier / 2, xs[k + 1] - pier / 2
+        h = span * 0.32
+        m.quad((xa, crown_y, fz0), (xb, crown_y, fz0), (xb, top_lo, fz0), (xa, top_lo, fz0), STONE_LIGHT, out=(0, 0, -1))
+        m.tri((xa, spring, fz0), (xa, crown_y, fz0), (xa + h, crown_y, fz0), STONE_LIGHT, out=(0, 0, -1))
+        m.tri((xb, spring, fz0), (xb - h, crown_y, fz0), (xb, crown_y, fz0), STONE_LIGHT, out=(0, 0, -1))
+        # recessed portal (dark door with a round head) in the back wall of the porch
+        xm, w = (xa + xb) / 2, (1.9 if k == 1 else 1.5)
+        panel_z(m, xm - w, xm + w, 0.0, 4.6 if k == 1 else 4.0, fz0 + PORCH - 0.06, DARK, arch=w * 0.8)
     peak = 24.0
     m.tri((-fac_w / 2, 16, fz0), (fac_w / 2, 16, fz0), (0, peak, fz0), STONE, out=(0, 0, -1))
     m.tri((-fac_w / 2, 16, fz1), (fac_w / 2, 16, fz1), (0, peak, fz1), STONE, out=(0, 0, 1))
@@ -76,18 +97,27 @@ def build(L=62.0, W=40.0):
     # facade side turrets
     for sx in (-1, 1):
         x = sx * (fac_w / 2 + 1.2)
-        box(m, x, fz0 + 1.5, 2.6, 3.0, 0, 19.0, STONE_LIGHT)
-        frustum(m, x, fz0 + 1.5, 1.8, 0.0, 19.0, 22.5, 4, ROOF, phase=math.pi / 4)
-    # mosaic + portals (dark arched doorways)
+        box(m, x, fz0 + PORCH + 1.5, 2.6, 3.0, 0, 19.0, STONE_LIGHT)
+        frustum(m, x, fz0 + PORCH + 1.5, 1.8, 0.0, 19.0, 22.5, 4, ROOF, phase=math.pi / 4)
+    # the mosaic fills the wall between the porch and the gable, and the gable itself
     zm = fz0 - 0.12
-    _mosaic(m, -fac_w / 2 + 1.5, fac_w / 2 - 1.5, 8.2, 15.4, zm, peak - 1.5)
-    for k in (-1, 0, 1):
-        x = k * fac_w * 0.28
-        w = 1.9 if k == 0 else 1.5
-        panel_z(m, x - w, x + w, 0.0, 5.0 if k == 0 else 4.4, zm, DARK, arch=w)
-    # rose band under mosaic
-    panel_z(m, -fac_w / 2 + 1.0, fac_w / 2 - 1.0, 7.4, 8.0, zm, STONE_LIGHT)
+    panel_z(m, -fac_w / 2 + 0.6, fac_w / 2 - 0.6, top_lo + 0.1, top_lo + 0.6, zm, STONE_LIGHT)     # cornice band
+    _mosaic(m, -fac_w / 2 + 1.0, fac_w / 2 - 1.0, top_lo + 0.7, 15.6, zm, peak - 1.2)
     return m
+
+
+def porch_layout(L=62.0, W=40.0):
+    """Local-frame (x, z) rectangles: the walkable porch strip across the whole front, and the
+    porch piers (collider posts). Same frame as build()."""
+    zf = -L / 2
+    nave_w = max(14.0, W * 0.42)
+    fac_w = nave_w + 4.0
+    pier = 1.5
+    span = (fac_w - 4 * pier) / 3
+    xs = [-fac_w / 2 + pier / 2 + k * (span + pier) for k in range(4)]
+    strip = [(-W, zf - 3.0), (W, zf - 3.0), (W, zf + PORCH - 0.3), (-W, zf + PORCH - 0.3)]
+    piers = [[(x - pier / 2, zf), (x + pier / 2, zf), (x + pier / 2, zf + PIER_D), (x - pier / 2, zf + PIER_D)] for x in xs]
+    return strip, piers
 
 
 def fit_from_footprint(poly_xz, quad_center_xz):
@@ -108,3 +138,15 @@ def fit_from_footprint(poly_xz, quad_center_xz):
     # facade direction (ux, uz) in zone coords -> compass yaw (north = -z, east = +x)
     yaw = math.degrees(math.atan2(ux, -uz))
     return cen.x, cen.y, yaw, L, W
+
+
+def floodlights(L, W):
+    """A coarse warm mosaic wash for the emissive pass."""
+    fac_w = max(14.0, W * .42) + 4.0
+    m = Mesh()
+    _mosaic(m, -fac_w / 2 + 1, fac_w / 2 - 1, 8.1, 15.6, -L / 2 - .23, 22.8, n_x=4, n_y=2)
+    P, C, _ = m.arrays()
+    strength = (0.66 - .019 * (P[..., 1] - 8.1))[..., None]
+    light = Mesh()
+    light.add_arrays(P, C * strength * hexrgb("#FFF0D5"))
+    return light

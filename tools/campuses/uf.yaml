@@ -1,0 +1,31 @@
+# University of Florida (Florida): campus look + landmark picks. Public; schema in docs/UNIVERSITIES.md,
+# style profiles in tools/style_profiles/ (docs/CAMPUS_STYLES.md). Facts only: OSM ids from the cached
+# Overpass extract, heights/columns from public descriptions. No simulator code or assets.
+# Catalogue point is south of the core; centre moved to the Plaza of the Americas / Century Tower. Red brick Collegiate Gothic.
+style_profile: campus_southern_red_brick
+centre: {lat: 29.649, lon: -82.343}
+radius_m: 900
+landmarks:
+  - name: "Century Tower"
+    osm_type: way
+    osm_id: 150860043
+    type: bell_tower
+    parameters: {height_m: 48, cap: pyramid}
+  - name: "University Auditorium"
+    osm_type: way
+    osm_id: 154223635
+    type: chapel
+    parameters: {height_m: 20, spire: false}
+    note: "Collegiate Gothic"
+  - name: "Ben Hill Griffin Stadium"
+    osm_type: way
+    osm_id: 45719890
+    type: stadium_bowl
+    parameters: {capacity: 88548}
+  - name: "Smathers Library (Library East)"
+    osm_type: way
+    osm_id: 154223625
+    type: collegiate_gothic_quad
+    parameters: {height_m: 16}
+extra_detail_areas:
+  - {name: "Plaza of the Americas", centre: {lat: 29.649, lon: -82.343}, radius_m: 110}

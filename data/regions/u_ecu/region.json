@@ -1,0 +1,20 @@
+{
+  "id": "u_ecu",
+  "name": "East Carolina University",
+  "format": 1,
+  "bbox": [
+    -77.38849775991085,
+    35.58851256534086,
+    -77.34430224008915,
+    35.624687434659144
+  ],
+  "data_zooms": [
+    12,
+    14,
+    16
+  ],
+  "min_view_zoom": 11,
+  "max_view_zoom": 19,
+  "pak": "tiles.pak",
+  "attribution": "© OpenStreetMap contributors"
+}

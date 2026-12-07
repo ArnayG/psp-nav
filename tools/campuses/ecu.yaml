@@ -1,0 +1,23 @@
+# East Carolina University (North Carolina): campus look + landmark picks. Public; schema in docs/UNIVERSITIES.md,
+# style profiles in tools/style_profiles/ (docs/CAMPUS_STYLES.md). Facts only: OSM ids from the cached
+# Overpass extract, heights/columns from public descriptions. No simulator code or assets.
+# Red brick Georgian campus; the Cupola and Wright Auditorium.
+style_profile: campus_southern_red_brick
+centre: {lat: 35.607, lon: -77.366}
+radius_m: 800
+landmarks:
+  - name: "The Cupola"
+    osm_type: way
+    osm_id: 267463522
+    type: bell_tower
+    parameters: {height_m: 10, cap: cupola, freestanding: true}
+  - name: "Wright Auditorium"
+    osm_type: way
+    osm_id: 253124610
+    type: classical_portico
+    parameters: {columns: 6, height_m: 16}
+  - name: "Joyner Library"
+    osm_type: relation
+    osm_id: 8481198
+    type: modern_glass_box
+    parameters: {height_m: 20, cladding: brick}

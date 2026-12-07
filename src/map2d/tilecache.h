@@ -47,6 +47,13 @@ TileMesh *tc_peek(TileCache *c, int region, int z, int x, int y);
  * Panning never rebuilds anything. */
 #define TC_REBUILDS_PER_FRAME 3
 void tc_build_lines(TileCache *c, TileMesh *m, int bucket);
+/* Minimap style (ui/minimap.c, its own cache): bucket = TC_MINIMAP_BUCKET + zoom * 2. Roads are drawn
+ * TC_MINIMAP_WIDTH x wider (paths and footways TC_MINIMAP_PATH_WIDTH x) and each class appears
+ * TC_MINIMAP_SHOW zoom levels earlier than on the map, so a small rotated disc stays readable. */
+#define TC_MINIMAP_BUCKET 1000
+#define TC_MINIMAP_WIDTH 1.35f
+#define TC_MINIMAP_PATH_WIDTH 1.9f
+#define TC_MINIMAP_SHOW 1.5f
 
 /* Exposed for tests: style */
 float road_width_px(int cls, float zoom);

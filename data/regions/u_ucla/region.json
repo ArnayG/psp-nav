@@ -1,0 +1,20 @@
+{
+  "id": "u_ucla",
+  "name": "UCLA",
+  "format": 1,
+  "bbox": [
+    -118.46548904509487,
+    34.05181256534085,
+    -118.42211095490512,
+    34.08798743465914
+  ],
+  "data_zooms": [
+    12,
+    14,
+    16
+  ],
+  "min_view_zoom": 11,
+  "max_view_zoom": 19,
+  "pak": "tiles.pak",
+  "attribution": "© OpenStreetMap contributors"
+}

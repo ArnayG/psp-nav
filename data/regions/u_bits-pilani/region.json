@@ -1,0 +1,20 @@
+{
+  "id": "u_bits-pilani",
+  "name": "BITS Pilani",
+  "format": 1,
+  "bbox": [
+    75.56658261287987,
+    28.345912565340857,
+    75.60741738712014,
+    28.382087434659145
+  ],
+  "data_zooms": [
+    12,
+    14,
+    16
+  ],
+  "min_view_zoom": 11,
+  "max_view_zoom": 19,
+  "pak": "tiles.pak",
+  "attribution": "© OpenStreetMap contributors"
+}

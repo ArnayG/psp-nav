@@ -13,7 +13,9 @@ import style_profile as SPf  # noqa: E402
 from models import house as H  # noqa: E402
 
 MW = "midwest_2000s_traditional"
-PUBLIC = sorted(p.stem for p in (Path(__file__).resolve().parents[1] / "style_profiles").glob("*.yaml"))
+# campus_*.yaml are campus style profiles (docs/CAMPUS_STYLES.md), not house profiles
+PUBLIC = sorted(p.stem for p in (Path(__file__).resolve().parents[1] / "style_profiles").glob("*.yaml")
+                if not p.stem.startswith("campus_"))
 
 
 @pytest.mark.parametrize("pid", PUBLIC)

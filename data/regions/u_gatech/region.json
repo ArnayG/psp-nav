@@ -1,0 +1,20 @@
+{
+  "id": "u_gatech",
+  "name": "Georgia Tech",
+  "format": 1,
+  "bbox": [
+    -84.41791424826305,
+    33.75751256534085,
+    -84.37468575173695,
+    33.79368743465914
+  ],
+  "data_zooms": [
+    12,
+    14,
+    16
+  ],
+  "min_view_zoom": 11,
+  "max_view_zoom": 19,
+  "pak": "tiles.pak",
+  "attribution": "© OpenStreetMap contributors"
+}

@@ -12,16 +12,17 @@
  *   PROF_CLIP    CPU near/side-plane clipping (inside DRAW)
  *   PROF_STREAM  chunk streaming: read completion, parse, vertex conversion (inside UPDATE)
  *   PROF_TILES   2D map tile mesh builds: fill/labels on load, road quads per zoom bucket
+ *   PROF_MMAP    3D-mode minimap: whole minimap_draw (pins, disc, texture refreshes incl. its tile builds)
  * Section timers nest freely; each id accumulates over the frame. All timing uses plat_time(). */
 #ifndef PN_PROF_H
 #define PN_PROF_H
 
 enum { PROF_UPDATE, PROF_DRAW, PROF_GPU, PROF_VBLANK, PROF_FRAME, PROF_CULL, PROF_CLIP, PROF_STREAM, PROF_TILES,
-       PROF_NT };
+       PROF_MMAP, PROF_NT };
 enum {
     PC_CHUNKS_VIS,   /* chunks with at least one visible cell */
     PC_CELLS,        /* cells drawn (sub-chunk frustum culling unit) */
-    PC_DRAWS,        /* chunk draw calls submitted (one per visible cell, plus clip runs) */
+    PC_DRAWS,        /* chunk draw submissions (plain, material and clip runs) */
     PC_TRIS,         /* 3D triangles submitted (chunks + clipped output) */
     PC_CLIP_TRIS,    /* triangles that went through the CPU clipper */
     PC_NEAR_CHUNKS,  /* visible chunks drawn with near detail (lod 0+1) */
@@ -32,6 +33,8 @@ enum {
     PC_LOADS,        /* chunk loads completed this frame */
     PC_NEAR_DIST,    /* current near distance, m (adaptive) */
     PC_FAR_DIST,     /* current far distance, m (adaptive) */
+    PC_TEX_TRIS,     /* chunk triangles submitted with material sampling enabled */
+    PC_TEX_BINDS,    /* world material binds */
     PC_COUNT
 };
 

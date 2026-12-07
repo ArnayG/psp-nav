@@ -1,0 +1,177 @@
+"""Original parametric campus details fitted to OSM outlines."""
+import math
+
+import numpy as np
+from shapely.geometry import Point, Polygon
+
+from campus_buildings import axes
+from models import prims
+from zone_common import Mesh, hexrgb
+
+DARK = hexrgb("#41474B")
+IVORY = hexrgb("#F2E5C9")
+METAL = hexrgb("#8F713D")
+
+# Fraction of mapped height reserved above the facade for a landmark's crown.
+BODY_FRACTION = {
+    "clock_tower": 0.74, "bell_tower": 0.75, "gothic_tower": 0.83,
+    "dome": 0.58, "chapel": 0.56, "pagoda": 0.47,
+}
+
+
+def dimensions(poly, params):
+    center = poly.representative_point()
+    axis, cross = axes(poly)
+    yaw = math.degrees(math.atan2(axis[1], axis[0]))
+    pts = np.asarray(poly.exterior.coords)
+    return (center, float(params.get("width_m", np.ptp(pts @ axis))),
+            float(params.get("depth_m", np.ptp(pts @ cross))),
+            float(params.get("rotation_deg", yaw)))
+
+
+def stadium_outline(poly):
+    if poly.interiors:
+        return poly
+    inset = poly.buffer(-max(3, min(18, poly.area / poly.length * 0.55)))
+    if inset.geom_type != "Polygon" or inset.is_empty:
+        return poly
+    return Polygon(poly.exterior, [inset.exterior])
+
+
+
+class StadiumRoof:
+    def __init__(self, polygon, base, top, parameters):
+        self.polygon, self.top = polygon, top
+        self.eave = base + 0.58 * (top - base)
+        self.tiers = max(2, min(10, int(parameters.get("tiers", 6))))
+
+    def add(self, mesh, roof_colour, wall_colour):
+        stadium_roof(mesh, self.polygon, self.eave, self.top, roof_colour, self.tiers)
+
+def stadium_roof(mesh, poly, eave, top, colour, tiers):
+    """Stepped terraces fitted between the field and outer wall."""
+    from zone_buildings import flat_roof, walls
+    from zone_osm import iter_polygons
+
+    if not poly.interiors:
+        flat_roof(mesh, poly, top, colour)
+        return
+    field = max((Polygon(ring) for ring in poly.interiors), key=lambda p: p.area)
+    lo, hi = 0.0, max(poly.bounds[2] - poly.bounds[0], poly.bounds[3] - poly.bounds[1])
+    for _ in range(12):
+        mid = (lo + hi) / 2
+        if field.buffer(mid).covers(poly):
+            hi = mid
+        else:
+            lo = mid
+    cover = field
+    for i in range(tiers):
+        next_cover = field.buffer(hi * (i + 1) / tiers, quad_segs=3)
+        tread = next_cover.difference(cover).intersection(poly)
+        y = eave + (top - eave) * i / (tiers - 1)
+        for surface in iter_polygons(tread):
+            flat_roof(mesh, surface, y, colour * (1 if i % 3 else 0.85))
+        if i:
+            ring = poly.intersection(cover.boundary)
+            lines = [ring] if ring.geom_type == "LineString" else getattr(ring, "geoms", [])
+            for line in lines:
+                if line.geom_type != "LineString":
+                    continue
+                for a, b in zip(line.coords[:-1], line.coords[1:]):
+                    inside = field.centroid
+                    mesh.quad((a[0], y, a[1]), (b[0], y, b[1]),
+                              (b[0], y - (top - eave) / (tiers - 1), b[1]),
+                              (a[0], y - (top - eave) / (tiers - 1), a[1]), colour * 0.78,
+                              out=(inside.x - a[0], 0, inside.y - a[1]))
+        cover = next_cover
+    for piece in iter_polygons(poly):
+        # A narrow upper rim closes the outer silhouette.
+        from shapely.geometry.polygon import orient
+        outer = Polygon(piece.exterior)
+        walls(mesh, orient(outer), eave, top, colour * 0.85)
+
+
+def detail(poly, ground, body_top, top, spec, stone, roof):
+    """Return the elements above and around the facade. The shared shell owns walkable openings."""
+    kind, params = spec["type"], spec.get("parameters", {})
+    p, w, d, yaw = dimensions(poly, params)
+    if min(w, d) <= 0:
+        raise ValueError("landmark dimensions must be positive")
+    m = Mesh()
+    y = body_top
+    rise = max(0.4, top - y)
+    r = min(w, d) * 0.43
+    if kind in ("clock_tower", "bell_tower", "gothic_tower"):
+        width, depth = w * 0.82, d * 0.82
+        ring_top, crown_base = y + rise * 0.12, y + rise * 0.69
+        prims.box(m, 0, 0, w, d, y, ring_top, stone * 1.1)
+        prims.box(m, 0, 0, width * 0.88, depth * 0.88, ring_top, crown_base, DARK)
+        for x in (-width * 0.43, width * 0.43):
+            for z in (-depth * 0.43, depth * 0.43):
+                prims.box(m, x, z, width * 0.17, depth * 0.17, ring_top, crown_base, stone)
+                if kind == "gothic_tower":
+                    prims.frustum(m, x, z, r * 0.19, 0, crown_base, top, 4, roof)
+        if kind == "clock_tower":
+            for sign in (-1, 1):
+                clock_y = ring_top + (crown_base - ring_top) * 0.5
+                clock_r = min(width * 0.19, (crown_base - ring_top) * 0.39)
+                z = sign * depth * 0.46
+                rim = prims.ngon(0, clock_y, clock_r, 12)
+                for a, b in zip(rim, rim[1:] + rim[:1]):
+                    m.tri((0, clock_y, z), (*a, z), (*b, z), IVORY, out=(0, 0, sign))
+                tick = clock_r * 0.06
+                m.quad((-tick, clock_y, z + sign * 0.02), (tick, clock_y, z + sign * 0.02),
+                       (tick, clock_y + clock_r * 0.72, z + sign * 0.02),
+                       (-tick, clock_y + clock_r * 0.72, z + sign * 0.02), DARK, out=(0, 0, sign))
+        elif kind == "bell_tower":
+            prims.frustum(m, 0, 0, r * 0.41, r * 0.22, ring_top, crown_base - rise * 0.12, 10, METAL)
+        prims.box(m, 0, 0, w, d, crown_base - rise * 0.05, crown_base, stone * 1.07)
+        if kind != "gothic_tower":
+            prims.gable(m, -w / 2, w / 2, -d / 2, d / 2, crown_base, top, stone, roof)
+    elif kind == "dome":
+        drum_top = y + rise * 0.33
+        prims.frustum(m, 0, 0, r, r, y, drum_top, 20, stone, cap=False)
+        if params.get("colonnade"):
+            n = min(20, max(4, int(params.get("columns", 12))))
+            for x, z in prims.ngon(0, 0, r * 1.04, n):
+                prims.frustum(m, x, z, r * 0.065, r * 0.055, y, drum_top, 6, stone * 1.1, cap=False)
+        prims.dome(m, 0, 0, r, drum_top, top - drum_top, 20, 5, roof)
+    elif kind == "chapel":
+        gable_top = y + rise * 0.22
+        prims.gable(m, -w / 2, w / 2, -d / 2, d / 2, y, gable_top, stone, roof)
+        z = -d * 0.30
+        prims.box(m, 0, z, r * 0.85, r * 0.85, y, gable_top + rise * 0.18, stone)
+        prims.frustum(m, 0, z, r * 0.56, 0, gable_top + rise * 0.18, top, 8, roof)
+    elif kind == "pagoda":
+        tiers = min(7, max(2, int(params.get("tiers", 4))))
+        for i in range(tiers):
+            u = 1 - i * 0.64 / tiers
+            lower, upper = y + i * rise / tiers, y + (i + 1) * rise / tiers
+            mid = lower + (upper - lower) * 0.35
+            prims.box(m, 0, 0, w * u * 0.75, d * u * 0.75, lower, mid, stone)
+            prims.gable(m, -w * u / 2, w * u / 2, -d * u / 2, d * u / 2, mid, upper, roof, roof)
+    elif kind == "classical_portico":
+        col_h = min(7, (y - ground) * 0.72)
+        half = w * 0.38
+        front = -d * 0.52
+        col_r = min(0.62, max(0.18, half / 9))
+        columns = min(12, max(2, int(params.get("columns", 6))))
+        # A roof and pediment above the entrance without a ground-level cross wall.
+        for x in np.linspace(-half, half, columns):
+            prims.frustum(m, x, front, col_r, col_r * 0.76, 0, col_h, 8, stone, cap=False)
+        span = max(1.5, min(6, d * 0.2))
+        prims.box(m, 0, front + span * 0.22, 2 * half + 1, span, col_h, col_h + 0.38, stone * 1.06)
+        prims.gable(m, -half - 0.5, half + 0.5, front - span * 0.28, front + span * 0.72,
+                    col_h + 0.38, col_h + 1.5, stone, roof)
+        return m.transformed(yaw_deg=yaw, tx=p.x, ty=ground, tz=p.y)
+    elif kind == "collegiate_gothic_quad":
+        # Crenellated parapets follow the range and keep the courtyard open.
+        for ring in [poly.exterior, *poly.interiors]:
+            for s in np.arange(1.4, ring.length, 3.6):
+                a, b = ring.interpolate(s), ring.interpolate(min(s + 0.5, ring.length))
+                prims.box(m, a.x, a.y, 1.5, 0.55, y - 0.05, y + 0.75, stone,
+                          yaw=math.atan2(b.y - a.y, b.x - a.x))
+        return m
+    elif kind == "modern_glass_box":
+        prims.box(m, 0, 0, w * 0.55, d * 0.55, y - 0.05, y + 0.7, roof)
+    return m.transformed(yaw_deg=yaw, tx=p.x, tz=p.y)

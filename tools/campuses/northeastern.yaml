@@ -1,0 +1,24 @@
+# Northeastern University (Massachusetts): campus look + landmark picks. Public; schema in docs/UNIVERSITIES.md,
+# style profiles in tools/style_profiles/ (docs/CAMPUS_STYLES.md). Facts only: OSM ids from the cached
+# Overpass extract, heights/columns from public descriptions. No simulator code or assets.
+# Urban campus off Huntington Ave: brick/limestone 1930s blocks plus glass research buildings.
+style_profile: campus_urban_modern
+centre: {lat: 42.3398, lon: -71.0892}
+radius_m: 700
+landmarks: []
+# not yet matched to an OSM id (extract still downloading); the builder ignores this list
+landmarks_pending:
+  - name: "Ell Hall"
+    type: classical_portico
+    parameters: {columns: 6, height_m: 20}
+  - name: "Snell Library"
+    type: modern_glass_box
+    parameters: {height_m: 25}
+  - name: "Interdisciplinary Science and Engineering Complex"
+    type: modern_glass_box
+    parameters: {height_m: 45}
+  - name: "Matthews Arena"
+    type: stadium_bowl
+    parameters: {capacity: 4666, roofed: true}
+extra_detail_areas:
+  - {name: "Centennial Common", centre: {lat: 42.3391, lon: -71.0885}, radius_m: 70}

@@ -1,0 +1,67 @@
+# Campus style: Indian institutes (BITS Pilani, Manipal, Jadavpur). Public, generic profile (schema:
+# docs/CAMPUS_STYLES.md). Observed traits: BITS Pilani's cream/ochre and pink-sandstone Indo-Saracenic
+# main building with chhatris, domes and jharokha arches; Manipal's 6-12 storey concrete blocks in
+# white/cream/terracotta paint on a laterite plateau; Jadavpur's whitewashed and red-oxide colonial-era
+# blocks with green louvred shutters; flat RCC roofs with water tanks, verandahs, sunshades (chajjas),
+# neem, banyan, gulmohar, ashoka trees and coconut palms (coastal), dusty laterite or sand ground,
+# hazy bright sky.
+id: campus_indian_campus
+kind: campus
+examples: [manipal, bits-pilani, jadavpur]
+walls:
+  - {material: stucco,           colour: "#E6D7B4", weight: 0.30}   # cream paint
+  - {material: stucco,           colour: "#EFEBE1", weight: 0.20}   # white paint
+  - {material: sandstone_ashlar, colour: "#D2A98A", weight: 0.10}   # pink/ochre sandstone
+  - {material: stucco,           colour: "#C4704E", weight: 0.10}   # terracotta / red-oxide
+  - {material: concrete,         colour: "#B8B2A6", weight: 0.20}
+  - {material: brick_red,        colour: "#9D4E39", weight: 0.10}   # exposed brick
+trim: {material: stucco, colour: "#F2EEE4"}
+roofs:
+  - {material: membrane_flat,  colour: "#A8A096", weight: 0.85}     # flat RCC with parapet
+  - {material: clay_tile_roof, colour: "#A65A3E", weight: 0.10}     # Mangalore tile (coastal)
+  - {material: standing_seam_metal, colour: "#8A8E90", weight: 0.05}
+roof_shapes: {flat: 0.85, hipped: 0.08, gabled: 0.05, dome: 0.02}
+roof_pitch_deg: [22, 32]
+parapet: {share: 0.70, style: plain, height_m: 1.0}
+rooftop_tanks: 0.35
+windows:
+  pattern: louvred_chajja           # grilled/louvred windows under projecting concrete sunshades
+  width_m: 1.3
+  height_m: 1.6
+  spacing_m: 3.0
+  wall_ratio: 0.22
+  arched_share: 0.10
+  frame: "#3F6B4E"
+  glass: "#3B4448"
+heights:
+  storey_m: 3.5
+  levels: [[2, 0.25], [3, 0.30], [4, 0.20], [6, 0.15], [10, 0.10]]
+  default_m: 12
+  tower_m: [25, 40]
+landmark_defaults: {tower: clock_tower, tower_cap: chhatri_dome, dome_colour: "#E6D7B4"}
+ground:
+  path: {material: asphalt, colour: "#5C5A56"}
+  plaza: {material: concrete, colour: "#C7BCA8"}
+  lawn: "#8A9550"
+  bare: "#B98C62"                                       # laterite / sand
+vegetation:
+  density_per_ha: 18
+  tree_mix: {broadleaf: 0.55, oak: 0.15, palm: 0.20, conifer: 0.10}
+  species_note: neem, banyan, peepal, gulmohar, ashoka (columnar), coconut palm (Manipal), khejri (Pilani)
+atmosphere: {sky_rgb: [176, 196, 214], fog_rgb: [218, 214, 204], fog_start: 85, fog_end: 195}
+
+# --- builder block: the campus-fidelity schema (docs/UNIVERSITIES.md "campus" mapping), the dominant values of
+# the mixes above. Regenerate rather than hand-edit when the mixes change.
+campus:
+  default_height_m: 12
+  building_heights_m: {university: 12, college: 12, school: 9.6, dormitory: 14.0, residential: 10.5, library: 13.2, church: 14.4,
+    chapel: 12.0, stadium: 17, grandstand: 8, garage: 3.5, garages: 3.5, shed: 3, parking: 10.5}
+  wall_material: stucco
+  wall_colour: '#E6D7B4'
+  roof_material: clay_tile_roof
+  roof_colour: '#A65A3E'
+  window_material: window_casement
+  roof_shape: flat
+  roof_angle: 27
+  palette: {lawn: '#8A9550', park: '#8A9550', oval_lawn: '#8A9550', footway: '#5C5A56', path: '#5C5A56', plaza: '#C7BCA8',
+    flat_roof: '#A8A096', tile_roof: '#A65A3E', dirt: '#B98C62'}

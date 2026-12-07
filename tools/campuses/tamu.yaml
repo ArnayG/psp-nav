@@ -1,0 +1,36 @@
+# Texas A&M University (Texas): campus look + landmark picks. Public; schema in docs/UNIVERSITIES.md,
+# style profiles in tools/style_profiles/ (docs/CAMPUS_STYLES.md). Facts only: OSM ids from the cached
+# Overpass extract, heights/columns from public descriptions. No simulator code or assets.
+# Catalogue point is northeast of the core; centre moved to Academic Plaza.
+style_profile: campus_texas_limestone_red_tile
+centre: {lat: 30.6154, lon: -96.3414}
+radius_m: 1000
+landmarks:
+  - name: "Academic Building"
+    osm_type: way
+    osm_id: 86199626
+    type: dome
+    parameters: {height_m: 36, width_m: 16, colour: "#6E9D8A", portico_columns: 4}
+    note: "copper dome"
+  - name: "Albritton Bell Tower"
+    osm_type: way
+    osm_id: 45827879
+    type: bell_tower
+    parameters: {height_m: 42, width_m: 12, cap: flat}
+  - name: "Kyle Field"
+    osm_type: relation
+    osm_id: 8117457
+    type: stadium_bowl
+    parameters: {capacity: 102733}
+  - name: "Memorial Student Center"
+    osm_type: relation
+    osm_id: 2083295
+    type: modern_glass_box
+    parameters: {height_m: 14}
+  - name: "Rudder Tower"
+    osm_type: way
+    osm_id: 260795121
+    type: modern_glass_box
+    parameters: {height_m: 40, storeys: 11}
+extra_detail_areas:
+  - {name: "Academic Plaza", centre: {lat: 30.61539, lon: -96.34138}, radius_m: 110}

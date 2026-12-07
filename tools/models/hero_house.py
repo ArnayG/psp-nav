@@ -48,7 +48,7 @@ import numpy as np
 from shapely.geometry import Polygon, box as sbox
 from shapely.ops import unary_union
 
-from zone_common import Mesh, hexrgb
+from zone_common import Mesh, hexrgb, material_id
 from models.house import (_quad, _tri, _facade, _glass, _slope, _mean_roof, TRIM_WHITE, WINDOW, GARAGE_DOOR,
                           EAVE_1, WIN_SILL, WIN_HEAD, DOOR_H)
 
@@ -556,6 +556,9 @@ def build(spec, near_max=None, lod_off=()):
         lod[k] = False
         near = make()
 
+    if TEXTURES:
+        _hero_texture(near, C, glass, tile, style)
+
     # footprint, colliders, walk tops
     polys = [block_poly(b) for b in blocks]
     fp = unary_union(polys)
@@ -835,6 +838,30 @@ def _porch(m, b, p, C, trim, lod, ov):
                        trim * 0.9, out=o, two_sided=True)
 
 
+TEXTURES = True        # tag the near mesh with texture materials (tools/textures, PNCK v2)
+
+
+def _hero_texture(m, C, glass, tile, style="midwest"):
+    """Materials by colour (models/texmap.py): windows, shutters, brick, siding / stucco, shingles or
+    clay tile, porch floor concrete. The garage door keeps its modelled panels; stone courses are
+    tagged ledgestone where they are built."""
+    from models import texmap
+    g = np.asarray(glass, np.float64)
+    table = [(C["trim"], "", (1.0, 0.97, 0.96)),
+             (C["garage_door"], "", texmap.SHADES),
+             ([g[0], g[1]] if g.ndim == 2 else [g], "window_colonial", texmap.SHADES + (1.18,)),
+             (C["shutter"], "shutter"),
+             (C["brick"], texmap.brick_material(C["brick"]) if C.get("brick") is not None else None),
+             (C["siding"], "siding_lap"),
+             (C["stucco"], "stucco")]
+    if style == "florida":
+        table[-2], table[-1] = table[-1], table[-2]
+    table += [
+             (C["roof"], "clay_tile_roof" if tile else "shingle_arch"),
+             (C["porch_floor"], "concrete")]
+    texmap.assign(m, table)
+
+
 def _stone_facade(m, A, B, y0, y1, cols, out, sh, seed=0):
     """Stacked ledgestone wall: the facade drawn in 0.3-0.45 m courses of varied stone tones (each
     course its own _facade pass, so openings cut through every course)."""
@@ -849,6 +876,9 @@ def _stone_facade(m, A, B, y0, y1, cols, out, sh, seed=0):
         lo, hi = tone * 0.9, np.minimum(tone * 1.06, 1.0)
         tmp = Mesh()
         _facade(tmp, A, B, y, yb, cols, np.stack([lo, hi]) * sh, out)
+        if TEXTURES:
+            from models import texmap
+            texmap.assign(tmp, [(list(np.stack([lo, hi]) * sh), "ledgestone", (1.0,))])
         _mottle(tmp, seed)
         m.extend(tmp)
         y = yb
@@ -876,6 +906,7 @@ def _stone_gable(m, xe, ye, yr, z0, z1, out, seed=0):
         b0, b1 = z0 + (zm - z0) * f1, z1 - (z1 - zm) * f1
         tone = hexrgb(STONE_TONES[int(rng.random() * len(STONE_TONES))]) * (0.9 + 0.12 * rng.random())
         tmp = Mesh()
+        tmp.mat = material_id("ledgestone") if TEXTURES else 0
         if yb >= yr - 1e-6:
             _tri(tmp, (xe, y, a0), (xe, y, a1), (xe, yb, zm), tone, out)
         else:

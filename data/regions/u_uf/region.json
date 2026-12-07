@@ -1,0 +1,20 @@
+{
+  "id": "u_uf",
+  "name": "University of Florida",
+  "format": 1,
+  "bbox": [
+    -82.37557176935425,
+    29.625512565340856,
+    -82.33422823064575,
+    29.661687434659143
+  ],
+  "data_zooms": [
+    12,
+    14,
+    16
+  ],
+  "min_view_zoom": 11,
+  "max_view_zoom": 19,
+  "pak": "tiles.pak",
+  "attribution": "© OpenStreetMap contributors"
+}

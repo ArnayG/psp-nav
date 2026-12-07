@@ -27,7 +27,12 @@ zones:
     # Area that gets built in 3D (minLon, minLat, maxLon, maxLat); a bit larger than the polygon
     bbox: [-122.1900, 37.4100, -122.1500, 37.4420]
     terrain_cell_m: 4
-    default_spawn: [0, 30, 0]          # x, z, yaw_deg (just south of the Quad courtyard, facing north)
+    default_spawn: [-5.5, -9.5, 196]   # x, z, yaw_deg: Inner Quad centre, facing Memorial Church
     style: stanford
     region: paloalto
     airport: SFO
+    # drivable cars at cool spots (tools/zone_vehicles.py: nearest clear road / car-park spot, generic plates)
+    vehicles:
+      - {model: corvette_c6, near: [37.4306, -122.1705]}     # the Oval loop road
+      - {model: tesla_model_3, near: [37.4274, -122.1662]}   # Hoover Tower
+      - {model: tesla_model_x, near: [37.4290, -122.1700]}   # Main Quad entrance (Memorial Court)

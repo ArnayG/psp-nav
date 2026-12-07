@@ -1,4 +1,6 @@
 """Palette and OSM tag classification for 3D zones (stylised California campus look)."""
+import math
+
 from zone_common import hexrgb
 
 PAL = {
@@ -19,6 +21,7 @@ PAL = {
     "road_minor":  hexrgb("#6B6D70"),
     "parking":     hexrgb("#727477"),
     "footway":     hexrgb("#D9CFBC"),
+    "cycleway":    hexrgb("#76787B"),   # asphalt bike paths (darker than the concrete walks)
     "path":        hexrgb("#CBB990"),   # decomposed granite paths
     "plaza":       hexrgb("#D9C9A6"),   # sandstone plaza
     "pitch":       hexrgb("#5E9C46"),
@@ -99,7 +102,7 @@ ROAD_W = {
     "motorway": 14, "trunk": 12, "primary": 11, "secondary": 10, "tertiary": 8,
     "primary_link": 7, "secondary_link": 7, "tertiary_link": 6, "motorway_link": 7, "trunk_link": 7,
     "residential": 7, "unclassified": 7, "living_street": 6, "service": 4.5, "road": 6,
-    "pedestrian": 5, "footway": 2.4, "cycleway": 2.4, "path": 1.8, "steps": 2.4, "track": 3,
+    "pedestrian": 5, "footway": 2.4, "cycleway": 3.0, "path": 1.8, "steps": 2.4, "track": 3,
     "bridleway": 2, "corridor": 0,
 }
 ROAD_STYLE = {
@@ -107,12 +110,12 @@ ROAD_STYLE = {
     "primary_link": "road", "secondary_link": "road", "tertiary_link": "road", "motorway_link": "road",
     "trunk_link": "road", "residential": "road_minor", "unclassified": "road_minor",
     "living_street": "road_minor", "service": "road_minor", "road": "road_minor",
-    "pedestrian": "plaza", "footway": "footway", "cycleway": "footway", "steps": "footway",
+    "pedestrian": "plaza", "footway": "footway", "cycleway": "cycleway", "steps": "footway",
     "path": "path", "track": "dirt", "bridleway": "path",
 }
 PAINT_PRIORITY = ["pond_bank", "lawn_paint", "golf_rough", "golf_fairway", "golf_tee", "golf_green", "bunker",
                   "oval_lawn", "pitch", "track", "lakebed", "dirt", "island", "mulch", "parking", "pool_deck",
-                  "plaza", "path", "footway", "sidewalk", "driveway", "pavers", "curb", "apron", "road_minor", "road",
+                  "plaza", "path", "footway", "cycleway", "sidewalk", "driveway", "pavers", "curb", "apron", "road_minor", "road",
                   "stall_line", "lane_line", "road_line", "crosswalk", "flowers"]
 DECAL_KEYS = {"curb", "stall_line", "lane_line", "road_line", "crosswalk"}
 
@@ -188,9 +191,11 @@ def parse_len(v):
     s = str(v).strip().lower().replace(",", ".")
     try:
         if s.endswith("ft") or s.endswith("'"):
-            return float(s.rstrip("ft'").strip()) * 0.3048
-        return float(s.split()[0].rstrip("m"))
-    except ValueError:
+            result = float(s.rstrip("ft'").strip()) * 0.3048
+        else:
+            result = float(s.split()[0].rstrip("m"))
+        return result if math.isfinite(result) else None
+    except (IndexError, ValueError):
         return None
 
 
@@ -237,6 +242,8 @@ class Style:
 
 STYLES = {
     "stanford": Style("stanford", dry_hills=True, campus=True),
+    "campus_lite": Style("campus_lite", tri_cap=4000),
+    "campus": Style("campus", tri_cap=5000),
     "midwest_suburb": Style(
         "midwest_suburb",
         pal_over={"ground": "#6F9C47", "dry_grass": "#7FA24E", "lawn": "#68A23F", "park": "#6CA444",

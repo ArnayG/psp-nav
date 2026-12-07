@@ -1,0 +1,20 @@
+{
+  "id": "u_mit",
+  "name": "MIT",
+  "format": 1,
+  "bbox": [
+    -71.11851401009035,
+    42.34201256534086,
+    -71.06988598990965,
+    42.37818743465915
+  ],
+  "data_zooms": [
+    12,
+    14,
+    16
+  ],
+  "min_view_zoom": 11,
+  "max_view_zoom": 19,
+  "pak": "tiles.pak",
+  "attribution": "© OpenStreetMap contributors"
+}

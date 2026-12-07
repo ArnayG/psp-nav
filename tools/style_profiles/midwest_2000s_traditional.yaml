@@ -2,7 +2,8 @@
 # Public profile: no place-specific data. Observed traits: 2-storey "brick-front" traditionals with
 # siding on the sides and back, steep street-facing gables, black/dark shutters on every front window,
 # white trim, architectural shingles; ranches with steep front gables; 2-3 car attached garages,
-# front- or side-loaded; concrete driveways, tree lawns, rolled curbs, black post mailboxes.
+# front- or side-loaded; concrete driveways, tree lawns, rolled curbs, black post mailboxes; by now most
+# lots have one or two mature shade trees (maple, oak, ash) or a tall spruce / arborvitae row.
 id: midwest_2000s_traditional
 base_style: midwest_suburb
 house_types:
@@ -26,4 +27,6 @@ roof_pitch_deg: [36, 42]
 front_gable_pitch_deg: [42, 47]
 front_gables: [[1, 0.45], [2, 0.45], [3, 0.10]]
 features: {dormer_share: 0.0, chimney_share: 0.15, window_grids: true, coach_lights: true}
-lot: {driveway_width_m: 5.5, mailbox: post_black, street_tree_spacing_m: 25, street_tree_share: 0.6, street_tree_kind: maple, sidewalk: both, curb: rolled, fences_share: 0.1}
+lot: {driveway_width_m: 5.5, mailbox: post_black, street_tree_spacing_m: 25, street_tree_share: 0.6, street_tree_kind: maple, sidewalk: both, curb: rolled, fences_share: 0.1,
+      mature_trees_per_lot: [1, 2], mature_tree_share: 0.85,
+      mature_tree_mix: {shade_maple: 0.45, shade_oak: 0.30, tall_spruce: 0.15, arborvitae: 0.10}}

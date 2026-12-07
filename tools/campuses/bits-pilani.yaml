@@ -1,0 +1,25 @@
+# BITS Pilani (Rajasthan, India): campus look + landmark picks. Public; schema in docs/UNIVERSITIES.md,
+# style profiles in tools/style_profiles/ (docs/CAMPUS_STYLES.md). Facts only: OSM ids from the cached
+# Overpass extract, heights/columns from public descriptions. No simulator code or assets.
+# Indo-Saracenic main building with clock tower and domes; the white-marble Saraswati (Birla) Temple.
+style_profile: campus_indian_campus
+centre: {lat: 28.363, lon: 75.5875}
+radius_m: 900
+landmarks:
+  - name: "Main Building (FD-2 & FD-3)"
+    osm_type: relation
+    osm_id: 5372463
+    type: clock_tower
+    parameters: {height_m: 32, cap: chhatri_dome, domes: true}
+    note: "Indo-Saracenic, central clock tower, chhatris"
+  - name: "Saraswati Temple (Birla Mandir)"
+    osm_type: way
+    osm_id: 336073002
+    type: chapel
+    parameters: {height_m: 34, spire: true, shikhara: true, colour: "#F2EEE4"}
+    note: "white marble, shikhara spire"
+  - name: "FD-1"
+    osm_type: relation
+    osm_id: 5372513
+    type: collegiate_gothic_quad
+    parameters: {height_m: 14, courtyard: true}

@@ -1,0 +1,63 @@
+# Campus style: London institutional (Imperial College, South Kensington). Public, generic profile
+# (schema: docs/CAMPUS_STYLES.md). Observed traits: Victorian red brick with Portland stone dressings
+# (Royal Albert Hall terracotta, Queen's Tower in Portland stone and brick with a copper lantern cap),
+# Edwardian Portland stone Baroque fronts, 1960s concrete and glass slabs on Exhibition Road and the
+# Queen's Lawn, 6-8 storey mansion blocks, slate and lead roofs, London planes, narrow streets and
+# paved squares, soft grey sky.
+id: campus_british_red_brick_portland_stone
+kind: campus
+examples: [imperial]
+walls:
+  - {material: brick_red,      colour: "#9A4A38", weight: 0.30}
+  - {material: portland_stone, colour: "#DCD6C6", weight: 0.25}
+  - {material: concrete,       colour: "#B2AFA8", weight: 0.20}
+  - {material: glass_curtain,  colour: "#71848F", weight: 0.15}
+  - {material: brick_buff,     colour: "#B8A27E", weight: 0.10}   # London stock brick
+trim: {material: portland_stone, colour: "#E2DCCC"}
+roofs:
+  - {material: slate,         colour: "#4B4F55", weight: 0.35}
+  - {material: lead_grey,     colour: "#7D8287", weight: 0.10}
+  - {material: copper_patina, colour: "#6E9C88", weight: 0.05}
+  - {material: membrane_flat, colour: "#7C7B78", weight: 0.50}
+roof_shapes: {flat: 0.50, mansard: 0.20, gabled: 0.20, hipped: 0.10}
+roof_pitch_deg: [35, 50]
+windows:
+  pattern: sash_stone_surround      # tall sash in stone surrounds; ribbon glazing on the modern slabs
+  width_m: 1.2
+  height_m: 2.3
+  spacing_m: 2.8
+  wall_ratio: 0.30
+  arched_share: 0.10
+  frame: "#EDEAE2"
+  glass: "#36434C"
+heights:
+  storey_m: 3.6
+  levels: [[4, 0.25], [5, 0.30], [6, 0.25], [8, 0.15], [12, 0.05]]
+  default_m: 20
+  tower_m: [50, 90]
+landmark_defaults: {tower: bell_tower, tower_cap: lantern_dome, dome_colour: "#6E9C88"}
+ground:
+  path: {material: pavers, colour: "#A9A49A"}         # York stone / concrete flags
+  plaza: {material: pavers, colour: "#B0AA9E"}
+  lawn: "#5E8A44"
+vegetation:
+  density_per_ha: 12
+  tree_mix: {broadleaf: 0.60, shade_maple: 0.20, shade_oak: 0.15, conifer: 0.05}
+  species_note: London plane, lime, horse chestnut
+atmosphere: {sky_rgb: [170, 188, 206], fog_rgb: [200, 206, 214], fog_start: 95, fog_end: 200}
+
+# --- builder block: the campus-fidelity schema (docs/UNIVERSITIES.md "campus" mapping), the dominant values of
+# the mixes above. Regenerate rather than hand-edit when the mixes change.
+campus:
+  default_height_m: 20
+  building_heights_m: {university: 20, college: 20, school: 16.0, dormitory: 21.6, residential: 10.8, library: 22.0, church: 24.0,
+    chapel: 20.0, stadium: 17, grandstand: 8, garage: 3.5, garages: 3.5, shed: 3, parking: 10.8}
+  wall_material: brick_red
+  wall_colour: '#9A4A38'
+  roof_material: slate_roof
+  roof_colour: '#4B4F55'
+  window_material: window_colonial
+  roof_shape: flat
+  roof_angle: 42
+  palette: {lawn: '#5E8A44', park: '#5E8A44', oval_lawn: '#5E8A44', footway: '#A9A49A', path: '#A9A49A', plaza: '#B0AA9E',
+    flat_roof: '#7C7B78'}

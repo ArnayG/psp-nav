@@ -1,0 +1,18 @@
+# Columbia University: campus-specific look from the Street View/3D reference pass
+# (tools/cache/ref/campus_sv/columbia/observations.yaml, colours sampled from imagery; facts only).
+# Inherits campus_beaux_arts_buff_brick; the `campus` block overrides the builder defaults with sampled values.
+# Signature trees: London plane and honey locust rows along College Walk and South Lawn
+# Distinctive: Green copper hip roofs on red-brick/limestone Renaissance blocks: from above, the campus is a grid of verdigris roofs inside a Manhattan street grid.
+# Distinctive: Strict symmetric axis: Low Library dome + Low Steps facing Butler across College Walk and the sunken South Lawn.
+# Distinctive: Urban: the campus is a dense closed super-block between Broadway and Amsterdam; surrounding Upper West Side 6-15 storey apartment blocks.
+# Distinctive: Wrong if: gothic, slate gables, sprawling lawns, isolated buildings, missing domes.
+id: campus_u_columbia
+kind: campus_site
+parent: campus_beaux_arts_buff_brick
+campus:
+  wall_material: brick_red
+  wall_colour: '#8C4E3E'
+  roof_shape: hipped
+  roof_material: metal_roof
+  roof_colour: '#6F9C8E'
+  palette: {footway: '#9A6A58', path: '#9A6A58', flat_roof: '#6F6E6A'}

@@ -1,0 +1,63 @@
+# Campus style: Texas Mediterranean / Spanish Renaissance (UT Austin, Rice, Texas A&M). Public, generic
+# profile (schema: docs/CAMPUS_STYLES.md). Observed traits: cream Texas limestone and pale buff brick
+# (UT's Cret buildings), Rice's pinkish St. Joe brick with Texas limestone and marble Byzantine-Lombard
+# detailing, A&M's buff/tan brick and limestone, red clay barrel-tile hipped roofs with deep bracketed
+# eaves, round arches, loggias, live oak allées, wide lawns, hot hazy sky.
+id: campus_texas_limestone_red_tile
+kind: campus
+examples: [tamu, ut-austin, rice, lsu]
+walls:
+  - {material: limestone,  colour: "#D6C9A8", weight: 0.35}
+  - {material: brick_buff, colour: "#C9AE88", weight: 0.25}
+  - {material: brick_buff, colour: "#C99C80", weight: 0.15}   # Rice pinkish St. Joe brick
+  - {material: brick_red,  colour: "#9E5C44", weight: 0.10}
+  - {material: concrete,   colour: "#BDB6A8", weight: 0.15}
+trim: {material: limestone, colour: "#E0D6BE"}
+roofs:
+  - {material: clay_tile_roof, colour: "#A9533A", weight: 0.55}
+  - {material: clay_tile_roof, colour: "#B9663F", weight: 0.10}
+  - {material: membrane_flat,  colour: "#A9A49A", weight: 0.35}
+roof_shapes: {hipped: 0.45, gabled: 0.15, flat: 0.40}
+roof_pitch_deg: [20, 30]
+eave_overhang_m: 1.1
+arcade: {share: 0.15, arch: round, bay_m: 3.6, depth_m: 2.8}
+windows:
+  pattern: arched_deep
+  width_m: 1.2
+  height_m: 2.3
+  spacing_m: 3.2
+  wall_ratio: 0.22
+  arched_share: 0.30
+  frame: "#5A4535"
+  glass: "#34404A"
+heights:
+  storey_m: 4.0
+  levels: [[2, 0.15], [3, 0.35], [4, 0.30], [6, 0.15], [8, 0.05]]
+  default_m: 15
+  tower_m: [40, 94]
+landmark_defaults: {tower: clock_tower, tower_cap: tile_pyramid, dome_colour: "#C9A64E"}
+ground:
+  path: {material: concrete, colour: "#D2CBBC"}
+  plaza: {material: pavers, colour: "#C8B49A"}
+  lawn: "#6E8E44"
+vegetation:
+  density_per_ha: 20
+  tree_mix: {live_oak: 0.60, broadleaf: 0.20, shade_oak: 0.10, sabal: 0.05, conifer: 0.05}
+  species_note: southern / Texas live oak (Rice's allées), cedar elm, pecan, yaupon
+atmosphere: {sky_rgb: [148, 192, 232], fog_rgb: [218, 222, 224], fog_start: 105, fog_end: 210}
+
+# --- builder block: the campus-fidelity schema (docs/UNIVERSITIES.md "campus" mapping), the dominant values of
+# the mixes above. Regenerate rather than hand-edit when the mixes change.
+campus:
+  default_height_m: 15
+  building_heights_m: {university: 15, college: 15, school: 12.0, dormitory: 16.0, residential: 12.0, library: 16.5, church: 18.0,
+    chapel: 15.0, stadium: 17, grandstand: 8, garage: 3.5, garages: 3.5, shed: 3, parking: 12.0}
+  wall_material: sandstone_ashlar
+  wall_colour: '#D6C9A8'
+  roof_material: clay_tile_roof
+  roof_colour: '#A9533A'
+  window_material: window_casement
+  roof_shape: hipped
+  roof_angle: 25
+  palette: {lawn: '#6E8E44', park: '#6E8E44', oval_lawn: '#6E8E44', footway: '#D2CBBC', path: '#D2CBBC', plaza: '#C8B49A',
+    flat_roof: '#A9A49A', tile_roof: '#A9533A'}

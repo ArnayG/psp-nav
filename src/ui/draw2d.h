@@ -12,6 +12,7 @@
 #define GLYPH_CROSS    "\x05"
 #define GLYPH_DEG      "\x06"
 #define GLYPH_ARROW_UP "\x07"
+#define GLYPH_STAR     "\x08"  /* filled star: favourites */
 
 void d2_init(void);               /* builds + uploads the font texture */
 void d2_begin(void);              /* r_begin_2d() and resets batches */

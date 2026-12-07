@@ -1,0 +1,962 @@
+{
+  "format": 1,
+  "universities": [
+    {
+      "id": "stanford",
+      "name": "Stanford University",
+      "where": "California",
+      "abbr": "SU",
+      "lat": 37.4275,
+      "lon": -122.1697,
+      "colors": [
+        "#8C1515",
+        "#FFFFFF"
+      ],
+      "airport": "SJC",
+      "airport_ll": [
+        37.3626,
+        -121.9291
+      ],
+      "region": "paloalto",
+      "zone": "stanford"
+    },
+    {
+      "id": "mit",
+      "name": "MIT",
+      "where": "Massachusetts",
+      "abbr": "",
+      "lat": 42.3601,
+      "lon": -71.0942,
+      "colors": [
+        "#A31F34",
+        "#8A8B8C"
+      ],
+      "airport": "BOS",
+      "airport_ll": [
+        42.3656,
+        -71.0096
+      ],
+      "region": "u_mit",
+      "zone": "u_mit"
+    },
+    {
+      "id": "berkeley",
+      "name": "UC Berkeley",
+      "where": "California",
+      "abbr": "",
+      "lat": 37.8719,
+      "lon": -122.2585,
+      "colors": [
+        "#003262",
+        "#FDB515"
+      ],
+      "airport": "OAK",
+      "airport_ll": [
+        37.7126,
+        -122.2197
+      ],
+      "region": "u_berkeley",
+      "zone": "u_berkeley"
+    },
+    {
+      "id": "yale",
+      "name": "Yale University",
+      "where": "Connecticut",
+      "abbr": "YALE",
+      "lat": 41.3163,
+      "lon": -72.9223,
+      "colors": [
+        "#00356B",
+        "#FFFFFF"
+      ],
+      "airport": "BDL",
+      "airport_ll": [
+        41.9389,
+        -72.6832
+      ],
+      "region": "u_yale",
+      "zone": "u_yale"
+    },
+    {
+      "id": "columbia",
+      "name": "Columbia University",
+      "where": "New York",
+      "abbr": "CU",
+      "lat": 40.8075,
+      "lon": -73.9626,
+      "colors": [
+        "#B9D9EB",
+        "#1D4F91"
+      ],
+      "airport": "LGA",
+      "airport_ll": [
+        40.7772,
+        -73.8726
+      ],
+      "region": "u_columbia",
+      "zone": "u_columbia"
+    },
+    {
+      "id": "vanderbilt",
+      "name": "Vanderbilt University",
+      "where": "Tennessee",
+      "abbr": "VU",
+      "lat": 36.1447,
+      "lon": -86.8027,
+      "colors": [
+        "#CFAE70",
+        "#1C1C1C"
+      ],
+      "airport": "BNA",
+      "airport_ll": [
+        36.1245,
+        -86.6782
+      ],
+      "region": "u_vanderbilt",
+      "zone": "u_vanderbilt"
+    },
+    {
+      "id": "utd",
+      "name": "UT Dallas",
+      "where": "Texas",
+      "abbr": "",
+      "lat": 32.9858,
+      "lon": -96.7501,
+      "colors": [
+        "#154734",
+        "#E87500"
+      ],
+      "airport": "DAL",
+      "airport_ll": [
+        32.8471,
+        -96.8518
+      ],
+      "region": "u_utd",
+      "zone": "u_utd"
+    },
+    {
+      "id": "harvard",
+      "name": "Harvard University",
+      "where": "Massachusetts",
+      "abbr": "H",
+      "lat": 42.377,
+      "lon": -71.1167,
+      "colors": [
+        "#A51C30",
+        "#FFFFFF"
+      ],
+      "airport": "BOS",
+      "airport_ll": [
+        42.3656,
+        -71.0096
+      ],
+      "region": "u_harvard",
+      "zone": "u_harvard"
+    },
+    {
+      "id": "uoft",
+      "name": "University of Toronto",
+      "where": "Ontario, Canada",
+      "abbr": "UofT",
+      "lat": 43.6629,
+      "lon": -79.3957,
+      "colors": [
+        "#1E3765",
+        "#FFFFFF"
+      ],
+      "airport": "YYZ",
+      "airport_ll": [
+        43.6772,
+        -79.6306
+      ],
+      "region": "u_uoft",
+      "zone": "u_uoft"
+    },
+    {
+      "id": "northwestern",
+      "name": "Northwestern University",
+      "where": "Illinois",
+      "abbr": "NU",
+      "lat": 42.0565,
+      "lon": -87.6753,
+      "colors": [
+        "#4E2A84",
+        "#FFFFFF"
+      ],
+      "airport": "ORD",
+      "airport_ll": [
+        41.9742,
+        -87.9073
+      ],
+      "region": "u_northwestern",
+      "zone": "u_northwestern"
+    },
+    {
+      "id": "uchicago",
+      "name": "University of Chicago",
+      "where": "Illinois",
+      "abbr": "UC",
+      "lat": 41.7886,
+      "lon": -87.5987,
+      "colors": [
+        "#800000",
+        "#FFFFFF"
+      ],
+      "airport": "MDW",
+      "airport_ll": [
+        41.7868,
+        -87.7522
+      ],
+      "region": "u_uchicago",
+      "zone": "u_uchicago"
+    },
+    {
+      "id": "georgetown",
+      "name": "Georgetown University",
+      "where": "Washington, D.C.",
+      "abbr": "GU",
+      "lat": 38.9076,
+      "lon": -77.0723,
+      "colors": [
+        "#041E42",
+        "#8D817B"
+      ],
+      "airport": "DCA",
+      "airport_ll": [
+        38.8521,
+        -77.0377
+      ]
+    },
+    {
+      "id": "penn",
+      "name": "University of Pennsylvania",
+      "where": "Pennsylvania",
+      "abbr": "PENN",
+      "lat": 39.9522,
+      "lon": -75.1932,
+      "colors": [
+        "#011F5B",
+        "#990000"
+      ],
+      "airport": "PHL",
+      "airport_ll": [
+        39.8719,
+        -75.2411
+      ],
+      "region": "u_penn",
+      "zone": "u_penn"
+    },
+    {
+      "id": "northeastern",
+      "name": "Northeastern University",
+      "where": "Massachusetts",
+      "abbr": "NEU",
+      "lat": 42.3398,
+      "lon": -71.0892,
+      "colors": [
+        "#D41B2C",
+        "#000000"
+      ],
+      "airport": "BOS",
+      "airport_ll": [
+        42.3656,
+        -71.0096
+      ]
+    },
+    {
+      "id": "cornell",
+      "name": "Cornell University",
+      "where": "New York",
+      "abbr": "CU",
+      "lat": 42.4534,
+      "lon": -76.4735,
+      "colors": [
+        "#B31B1B",
+        "#FFFFFF"
+      ],
+      "airport": "SYR",
+      "airport_ll": [
+        43.1112,
+        -76.1063
+      ],
+      "region": "u_cornell",
+      "zone": "u_cornell"
+    },
+    {
+      "id": "princeton",
+      "name": "Princeton University",
+      "where": "New Jersey",
+      "abbr": "PU",
+      "lat": 40.3431,
+      "lon": -74.6551,
+      "colors": [
+        "#E77500",
+        "#121212"
+      ],
+      "airport": "EWR",
+      "airport_ll": [
+        40.6925,
+        -74.1687
+      ],
+      "region": "u_princeton",
+      "zone": "u_princeton"
+    },
+    {
+      "id": "cmu",
+      "name": "Carnegie Mellon University",
+      "where": "Pennsylvania",
+      "abbr": "",
+      "lat": 40.4433,
+      "lon": -79.9436,
+      "colors": [
+        "#C41230",
+        "#6D6E71"
+      ],
+      "airport": "PIT",
+      "airport_ll": [
+        40.4915,
+        -80.2329
+      ],
+      "region": "u_cmu",
+      "zone": "u_cmu"
+    },
+    {
+      "id": "uw-madison",
+      "name": "University of Wisconsin–Madison",
+      "where": "Wisconsin",
+      "abbr": "UW",
+      "lat": 43.0766,
+      "lon": -89.4125,
+      "colors": [
+        "#C5050C",
+        "#FFFFFF"
+      ],
+      "airport": "MSN",
+      "airport_ll": [
+        43.1399,
+        -89.3375
+      ],
+      "region": "u_uw-madison",
+      "zone": "u_uw-madison"
+    },
+    {
+      "id": "ucsb",
+      "name": "UC Santa Barbara",
+      "where": "California",
+      "abbr": "",
+      "lat": 34.414,
+      "lon": -119.8489,
+      "colors": [
+        "#003660",
+        "#FEBC11"
+      ],
+      "airport": "LAX",
+      "airport_ll": [
+        33.9416,
+        -118.4085
+      ],
+      "region": "u_ucsb",
+      "zone": "u_ucsb"
+    },
+    {
+      "id": "michigan",
+      "name": "University of Michigan",
+      "where": "Michigan",
+      "abbr": "UM",
+      "lat": 42.278,
+      "lon": -83.7382,
+      "colors": [
+        "#00274C",
+        "#FFCB05"
+      ],
+      "airport": "DTW",
+      "airport_ll": [
+        42.2124,
+        -83.3534
+      ],
+      "region": "u_michigan",
+      "zone": "u_michigan"
+    },
+    {
+      "id": "ucla",
+      "name": "UCLA",
+      "where": "California",
+      "abbr": "",
+      "lat": 34.0699,
+      "lon": -118.4438,
+      "colors": [
+        "#2774AE",
+        "#FFD100"
+      ],
+      "airport": "LAX",
+      "airport_ll": [
+        33.9416,
+        -118.4085
+      ],
+      "region": "u_ucla",
+      "zone": "u_ucla"
+    },
+    {
+      "id": "wellesley",
+      "name": "Wellesley College",
+      "where": "Massachusetts",
+      "abbr": "WEL",
+      "lat": 42.2936,
+      "lon": -71.3061,
+      "colors": [
+        "#002776",
+        "#FFFFFF"
+      ],
+      "airport": "BOS",
+      "airport_ll": [
+        42.3656,
+        -71.0096
+      ],
+      "region": "u_wellesley",
+      "zone": "u_wellesley"
+    },
+    {
+      "id": "tamu",
+      "name": "Texas A&M University",
+      "where": "Texas",
+      "abbr": "TAMU",
+      "lat": 30.6187,
+      "lon": -96.3365,
+      "colors": [
+        "#500000",
+        "#FFFFFF"
+      ],
+      "airport": "IAH",
+      "airport_ll": [
+        29.9844,
+        -95.3414
+      ],
+      "region": "u_tamu",
+      "zone": "u_tamu"
+    },
+    {
+      "id": "uva",
+      "name": "University of Virginia",
+      "where": "Virginia",
+      "abbr": "",
+      "lat": 38.0336,
+      "lon": -78.508,
+      "colors": [
+        "#232D4B",
+        "#E57200"
+      ],
+      "airport": "RIC",
+      "airport_ll": [
+        37.5052,
+        -77.3197
+      ],
+      "region": "u_uva",
+      "zone": "u_uva"
+    },
+    {
+      "id": "umass",
+      "name": "UMass Amherst",
+      "where": "Massachusetts",
+      "abbr": "UMASS",
+      "lat": 42.3868,
+      "lon": -72.5301,
+      "colors": [
+        "#881C1C",
+        "#FFFFFF"
+      ],
+      "airport": "BDL",
+      "airport_ll": [
+        41.9389,
+        -72.6832
+      ],
+      "region": "u_umass",
+      "zone": "u_umass"
+    },
+    {
+      "id": "waterloo",
+      "name": "University of Waterloo",
+      "where": "Ontario, Canada",
+      "abbr": "UW",
+      "lat": 43.4723,
+      "lon": -80.5449,
+      "colors": [
+        "#FFD54F",
+        "#000000"
+      ],
+      "airport": "YYZ",
+      "airport_ll": [
+        43.6772,
+        -79.6306
+      ],
+      "region": "u_waterloo",
+      "zone": "u_waterloo"
+    },
+    {
+      "id": "ucsd",
+      "name": "UC San Diego",
+      "where": "California",
+      "abbr": "",
+      "lat": 32.8801,
+      "lon": -117.234,
+      "colors": [
+        "#182B49",
+        "#C69214"
+      ],
+      "airport": "SAN",
+      "airport_ll": [
+        32.7336,
+        -117.1897
+      ],
+      "region": "u_ucsd",
+      "zone": "u_ucsd"
+    },
+    {
+      "id": "purdue",
+      "name": "Purdue University",
+      "where": "Indiana",
+      "abbr": "PU",
+      "lat": 40.4237,
+      "lon": -86.9212,
+      "colors": [
+        "#CFB991",
+        "#000000"
+      ],
+      "airport": "IND",
+      "airport_ll": [
+        39.7173,
+        -86.2944
+      ],
+      "region": "u_purdue",
+      "zone": "u_purdue"
+    },
+    {
+      "id": "uiuc",
+      "name": "University of Illinois Urbana-Champaign",
+      "where": "Illinois",
+      "abbr": "UIUC",
+      "lat": 40.1074,
+      "lon": -88.2272,
+      "colors": [
+        "#E84A27",
+        "#13294B"
+      ],
+      "airport": "IND",
+      "airport_ll": [
+        39.7173,
+        -86.2944
+      ],
+      "region": "u_uiuc",
+      "zone": "u_uiuc"
+    },
+    {
+      "id": "manipal",
+      "name": "Manipal Institute of Technology",
+      "where": "Karnataka, India",
+      "abbr": "MNP",
+      "lat": 13.3525,
+      "lon": 74.7928,
+      "colors": [
+        "#E36C0A",
+        "#1F3A60"
+      ],
+      "airport": "IXE",
+      "airport_ll": [
+        12.9613,
+        74.8901
+      ]
+    },
+    {
+      "id": "colgate",
+      "name": "Colgate University",
+      "where": "New York",
+      "abbr": "CLG",
+      "lat": 42.8178,
+      "lon": -75.5378,
+      "colors": [
+        "#821019",
+        "#FFFFFF"
+      ],
+      "airport": "SYR",
+      "airport_ll": [
+        43.1112,
+        -76.1063
+      ],
+      "region": "u_colgate",
+      "zone": "u_colgate"
+    },
+    {
+      "id": "imperial",
+      "name": "Imperial College London",
+      "where": "London, UK",
+      "abbr": "ICL",
+      "lat": 51.4988,
+      "lon": -0.1749,
+      "colors": [
+        "#003E74",
+        "#FFFFFF"
+      ],
+      "airport": "LHR",
+      "airport_ll": [
+        51.47,
+        -0.4543
+      ]
+    },
+    {
+      "id": "alabama",
+      "name": "University of Alabama",
+      "where": "Alabama",
+      "abbr": "UA",
+      "lat": 33.214,
+      "lon": -87.5391,
+      "colors": [
+        "#9E1B32",
+        "#FFFFFF"
+      ],
+      "airport": "BHM",
+      "airport_ll": [
+        33.5629,
+        -86.7535
+      ],
+      "region": "u_alabama",
+      "zone": "u_alabama"
+    },
+    {
+      "id": "ecu",
+      "name": "East Carolina University",
+      "where": "North Carolina",
+      "abbr": "",
+      "lat": 35.6066,
+      "lon": -77.3664,
+      "colors": [
+        "#592A8A",
+        "#FDC82F"
+      ],
+      "airport": "RDU",
+      "airport_ll": [
+        35.8776,
+        -78.7875
+      ],
+      "region": "u_ecu",
+      "zone": "u_ecu"
+    },
+    {
+      "id": "gatech",
+      "name": "Georgia Tech",
+      "where": "Georgia",
+      "abbr": "GT",
+      "lat": 33.7756,
+      "lon": -84.3963,
+      "colors": [
+        "#B3A369",
+        "#003057"
+      ],
+      "airport": "ATL",
+      "airport_ll": [
+        33.6407,
+        -84.4277
+      ],
+      "region": "u_gatech",
+      "zone": "u_gatech"
+    },
+    {
+      "id": "bits-pilani",
+      "name": "BITS Pilani",
+      "where": "Rajasthan, India",
+      "abbr": "BITS",
+      "lat": 28.364,
+      "lon": 75.587,
+      "colors": [
+        "#1A4D8F",
+        "#E8B000"
+      ],
+      "airport": "DEL",
+      "airport_ll": [
+        28.5562,
+        77.1
+      ],
+      "region": "u_bits-pilani",
+      "zone": "u_bits-pilani"
+    },
+    {
+      "id": "ut-austin",
+      "name": "UT Austin",
+      "where": "Texas",
+      "abbr": "UT",
+      "lat": 30.2849,
+      "lon": -97.7341,
+      "colors": [
+        "#BF5700",
+        "#FFFFFF"
+      ],
+      "airport": "AUS",
+      "airport_ll": [
+        30.1975,
+        -97.6664
+      ],
+      "region": "u_ut-austin",
+      "zone": "u_ut-austin"
+    },
+    {
+      "id": "vt",
+      "name": "Virginia Tech",
+      "where": "Virginia",
+      "abbr": "VT",
+      "lat": 37.2284,
+      "lon": -80.4234,
+      "colors": [
+        "#861F41",
+        "#E5751F"
+      ],
+      "airport": "ROA",
+      "airport_ll": [
+        37.3255,
+        -79.9754
+      ],
+      "region": "u_vt",
+      "zone": "u_vt"
+    },
+    {
+      "id": "merrimack",
+      "name": "Merrimack College",
+      "where": "Massachusetts",
+      "abbr": "MC",
+      "lat": 42.668,
+      "lon": -71.1225,
+      "colors": [
+        "#003768",
+        "#FFC72C"
+      ],
+      "airport": "BOS",
+      "airport_ll": [
+        42.3656,
+        -71.0096
+      ],
+      "region": "u_merrimack",
+      "zone": "u_merrimack"
+    },
+    {
+      "id": "south-carolina",
+      "name": "University of South Carolina",
+      "where": "South Carolina",
+      "abbr": "USC",
+      "lat": 33.9988,
+      "lon": -81.0274,
+      "colors": [
+        "#73000A",
+        "#000000"
+      ],
+      "airport": "CAE",
+      "airport_ll": [
+        33.9388,
+        -81.1195
+      ],
+      "region": "u_south-carolina",
+      "zone": "u_south-carolina"
+    },
+    {
+      "id": "eiu",
+      "name": "Eastern Illinois University",
+      "where": "Illinois",
+      "abbr": "",
+      "lat": 39.4818,
+      "lon": -88.1756,
+      "colors": [
+        "#004B83",
+        "#8E9093"
+      ],
+      "airport": "IND",
+      "airport_ll": [
+        39.7173,
+        -86.2944
+      ],
+      "region": "u_eiu",
+      "zone": "u_eiu"
+    },
+    {
+      "id": "babson",
+      "name": "Babson College",
+      "where": "Massachusetts",
+      "abbr": "BAB",
+      "lat": 42.298,
+      "lon": -71.265,
+      "colors": [
+        "#006644",
+        "#FFFFFF"
+      ],
+      "airport": "BOS",
+      "airport_ll": [
+        42.3656,
+        -71.0096
+      ],
+      "region": "u_babson",
+      "zone": "u_babson"
+    },
+    {
+      "id": "jadavpur",
+      "name": "Jadavpur University",
+      "where": "West Bengal, India",
+      "abbr": "JU",
+      "lat": 22.4989,
+      "lon": 88.3714,
+      "colors": [
+        "#7A1F2B",
+        "#F4C430"
+      ],
+      "airport": "CCU",
+      "airport_ll": [
+        22.6547,
+        88.4467
+      ]
+    },
+    {
+      "id": "rice",
+      "name": "Rice University",
+      "where": "Texas",
+      "abbr": "RICE",
+      "lat": 29.7174,
+      "lon": -95.4018,
+      "colors": [
+        "#00205B",
+        "#C1C6C8"
+      ],
+      "airport": "HOU",
+      "airport_ll": [
+        29.6454,
+        -95.2789
+      ],
+      "region": "u_rice",
+      "zone": "u_rice"
+    },
+    {
+      "id": "ohio-state",
+      "name": "Ohio State University",
+      "where": "Ohio",
+      "abbr": "OSU",
+      "lat": 40.0067,
+      "lon": -83.0305,
+      "colors": [
+        "#BB0000",
+        "#666666"
+      ],
+      "airport": "CMH",
+      "airport_ll": [
+        39.998,
+        -82.8919
+      ],
+      "region": "u_ohio-state",
+      "zone": "u_ohio-state"
+    },
+    {
+      "id": "uf",
+      "name": "University of Florida",
+      "where": "Florida",
+      "abbr": "",
+      "lat": 29.6436,
+      "lon": -82.3549,
+      "colors": [
+        "#0021A5",
+        "#FA4616"
+      ],
+      "airport": "JAX",
+      "airport_ll": [
+        30.4941,
+        -81.6879
+      ],
+      "region": "u_uf",
+      "zone": "u_uf"
+    },
+    {
+      "id": "lsu",
+      "name": "Louisiana State University",
+      "where": "Louisiana",
+      "abbr": "LSU",
+      "lat": 30.4133,
+      "lon": -91.18,
+      "colors": [
+        "#461D7C",
+        "#FDD023"
+      ],
+      "airport": "MSY",
+      "airport_ll": [
+        29.9934,
+        -90.258
+      ],
+      "region": "u_lsu",
+      "zone": "u_lsu"
+    },
+    {
+      "id": "uw",
+      "name": "University of Washington",
+      "where": "Washington",
+      "abbr": "UW",
+      "lat": 47.6553,
+      "lon": -122.3035,
+      "colors": [
+        "#4B2E83",
+        "#B7A57A"
+      ],
+      "airport": "SEA",
+      "airport_ll": [
+        47.4502,
+        -122.3088
+      ]
+    },
+    {
+      "id": "uga",
+      "name": "University of Georgia",
+      "where": "Georgia",
+      "abbr": "UGA",
+      "lat": 33.948,
+      "lon": -83.3773,
+      "colors": [
+        "#BA0C2F",
+        "#000000"
+      ],
+      "airport": "ATL",
+      "airport_ll": [
+        33.6407,
+        -84.4277
+      ],
+      "region": "u_uga",
+      "zone": "u_uga"
+    },
+    {
+      "id": "ubc",
+      "name": "University of British Columbia",
+      "where": "British Columbia, Canada",
+      "abbr": "",
+      "lat": 49.2606,
+      "lon": -123.246,
+      "colors": [
+        "#002145",
+        "#FFFFFF"
+      ],
+      "airport": "YVR",
+      "airport_ll": [
+        49.1939,
+        -123.1844
+      ],
+      "region": "u_ubc",
+      "zone": "u_ubc"
+    },
+    {
+      "id": "pku",
+      "name": "Peking University",
+      "where": "Beijing, China",
+      "abbr": "",
+      "lat": 39.9928,
+      "lon": 116.3055,
+      "colors": [
+        "#8C0000",
+        "#FFFFFF"
+      ],
+      "airport": "PEK",
+      "airport_ll": [
+        40.0801,
+        116.5846
+      ],
+      "region": "u_pku",
+      "zone": "u_pku"
+    }
+  ]
+}

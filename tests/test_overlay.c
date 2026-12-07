@@ -3,6 +3,8 @@
  * tools/make_testdata.py: <td> has the overlay, <td>_public is the same tree without private/. */
 #include "../src/app.h"
 #include "../src/ui/picker.h"   /* Dest, dest_list (src/ui/dest.c) */
+#include "../src/ui/favorites.h"
+#include "../src/travel/destinations.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -52,6 +54,16 @@ static void test_with_overlay(const char *td) {
     CHECK(!strcmp(g_app.regions[ri].dir, "private/regions/testtown/"), "private region dir (%s)", g_app.regions[ri].dir);
     zi = app_zone_by_id("testzone");
     CHECK(zi >= 0 && !g_app.zones[zi].priv && !strcmp(g_app.zones[zi].category, "campus"), "public zone, default category");
+    if (zi >= 0) {
+        const ZoneInfo *z = &g_app.zones[zi];
+        char path[96];
+        CHECK(z->nvehicles == 2, "retains valid vehicle placements only");
+        CHECK(z->vehicles[0].x == 1 && z->vehicles[0].z == 2 && z->vehicles[0].yaw_deg == 90 &&
+              model_relpath(&z->vehicles[0], path, sizeof(path)) == 0 &&
+              !strcmp(path, "models/mercedes_190d.pnmd"), "default placement resolves to public model");
+        CHECK(z->vehicles[1].yaw_deg == 340 && model_relpath(&z->vehicles[1], path, sizeof(path)) == 0 &&
+              !strcmp(path, "private/models/mercedes_190d_fixture.pnmd"), "named variant resolves to private model");
+    }
     /* landmarks: public, then private, then universities */
     CHECK(count_src(LM_USER) >= 1 && count_src(LM_PRIVATE) == 1 && count_src(LM_UNI) == 3,
           "landmark sources %d/%d/%d", count_src(LM_USER), count_src(LM_PRIVATE), count_src(LM_UNI));
@@ -121,7 +133,138 @@ static void test_no_universities(void) {
     CHECK(g_app.error[0] != 0 && g_app.nzones == 0 && g_app.nuni == 0, "missing data reports an error, no crash");
 }
 
+/* More zones/regions than the old 8-slot limit: 60 university campuses + 2 private homes all load,
+ * link to their universities and reach the picker (zone assets are lazy, so only metadata is held). */
+static void test_many_zones(const char *td) {
+    char dir[256];
+    static Dest d[MAX_DESTS];
+    int n, i, linked = 0;
+    snprintf(dir, sizeof(dir), "%s/many-zones", td);
+    load(dir);
+    CHECK(!g_app.error[0], "many-zones loads without error (%s)", g_app.error);
+    CHECK(g_app.nzones == 62 && g_app.nregions == 60, "62 zones / 60 regions loaded (%d, %d)", g_app.nzones, g_app.nregions);
+    CHECK(MAX_ZONES >= 62 && MAX_REGIONS >= 60, "slot limits cover 51 universities + Stanford + homes");
+    CHECK(g_app.nuni == 60, "60 universities (%d)", g_app.nuni);
+    for (i = 0; i < g_app.nuni; i++) linked += g_app.uni[i].zone >= 0 && g_app.uni[i].region >= 0 &&
+                                               g_app.uni[i].zone == app_zone_by_id(g_app.uni[i].zone_id);
+    CHECK(linked == 60, "every university links its zone and region (%d)", linked);
+    n = dest_list(d, MAX_DESTS);
+    CHECK(n == 62 && count_cat(d, n, CAT_UNI) == 60 && count_cat(d, n, CAT_HOME) == 2,
+          "picker lists each campus once plus the homes (%d)", n);
+    CHECK(app_zone_by_id("u_t59") == 59 && app_region_by_id("u_t59") == 59, "the last zone/region are addressable");
+}
+
+
+static int find_dest(const Dest *d, int n, const char *id) {
+    int i;
+    for (i = 0; i < n; i++) if (!strcmp(d[i].id, id)) return i;
+    return -1;
+}
+static int find_lm(const char *name) {
+    int i;
+    for (i = 0; i < g_app.nlm; i++) if (!strcmp(g_app.lm[i].name, name)) return i;
+    return -1;
+}
+static int in_group(int order[GRP_COUNT][MAX_DESTS], const int *count, int g, int di) {
+    int i;
+    for (i = 0; i < count[g]; i++) if (order[g][i] == di) return 1;
+    return 0;
+}
+
+/* A full campus zone around a school that links a lite zone: one Universities row (the full zone), the
+ * lite zone hidden, an unrelated campus zone in "Other". Then favourites: computed defaults (Stanford,
+ * homes), toggling, the Favorites group, persistence to a user file, landmark keys. */
+static void test_merge_and_favorites(const char *td) {
+    char dir[256], path[300], key[FAV_KEY];
+    static Dest d[MAX_DESTS];
+    static int order[GRP_COUNT][MAX_DESTS];
+    int count[GRP_COUNT], n, st, mu, ho, ot, li;
+    snprintf(dir, sizeof(dir), "%s/merge-campus", td);
+    load(dir);
+    fav_reset();
+    CHECK(!g_app.error[0], "merge-campus loads (%s)", g_app.error);
+    n = dest_list(d, MAX_DESTS);
+    st = find_dest(d, n, "stanford");
+    mu = find_dest(d, n, "museum");
+    ho = find_dest(d, n, "home_a");
+    ot = find_dest(d, n, "other");
+    CHECK(n == 4, "stanford + other college + museum + home, no duplicate (%d)", n);
+    CHECK(st >= 0 && d[st].cat == CAT_UNI && d[st].zone == app_zone_by_id("fullcampus"),
+          "Stanford is a university linking the full campus zone (zone %d)", st >= 0 ? d[st].zone : -9);
+    CHECK(find_dest(d, n, "fullcampus") < 0 && find_dest(d, n, "u_lite") < 0, "no separate campus / lite rows");
+    CHECK(st >= 0 && g_app.uni[0].region == app_region_by_id("full"), "the school takes the full zone's region");
+    CHECK(mu >= 0 && d[mu].cat == CAT_OTHER, "an unrelated campus zone is in Other");
+    CHECK(ho >= 0 && d[ho].cat == CAT_HOME && ot >= 0, "home and map-only college listed");
+
+    /* defaults: Stanford and homes, nothing stored */
+    CHECK(st >= 0 && dest_fav_default(&d[st]) && dest_is_fav(&d[st]), "Stanford is a default favourite");
+    CHECK(ho >= 0 && dest_fav_default(&d[ho]) && dest_is_fav(&d[ho]), "homes are default favourites");
+    CHECK(ot >= 0 && mu >= 0 && !dest_is_fav(&d[ot]) && !dest_is_fav(&d[mu]), "others are not");
+    CHECK(fav_count() == 0, "defaults are computed, not stored");
+    dest_group(d, n, order, count);
+    CHECK(count[GRP_FAV] == 2 && count[GRP_HOME] == 1 && count[GRP_UNI] == 2 && count[GRP_OTHER] == 1,
+          "groups fav/home/uni/other %d/%d/%d/%d", count[GRP_FAV], count[GRP_HOME], count[GRP_UNI], count[GRP_OTHER]);
+    CHECK(in_group(order, count, GRP_FAV, st) && in_group(order, count, GRP_UNI, st), "a favourite also stays in its group");
+
+    /* toggling: unstar a default, star another */
+    CHECK(fav_toggle(d[st].id, dest_fav_default(&d[st])) == 0 && !dest_is_fav(&d[st]), "unstar Stanford");
+    CHECK(fav_toggle(d[ot].id, dest_fav_default(&d[ot])) == 1 && dest_is_fav(&d[ot]), "star Other College");
+    CHECK(fav_toggle(d[mu].id, 0) == 1 && fav_toggle(d[mu].id, 0) == 0, "toggle twice = back off");
+    dest_group(d, n, order, count);
+    CHECK(count[GRP_FAV] == 2 && in_group(order, count, GRP_FAV, ot) && !in_group(order, count, GRP_FAV, st),
+          "Favorites group follows the toggles (%d)", count[GRP_FAV]);
+
+    /* persistence: the user file holds exactly the choices; a reload restores them */
+    snprintf(path, sizeof(path), "%s/user/favorites.json", dir);
+    {
+        char udir[280];
+        snprintf(udir, sizeof(udir), "%s/user", dir);
+        remove(path);
+        CHECK(fav_save(path, udir) == 0, "favorites.json saved (dir created)");
+    }
+    fav_reset();
+    CHECK(dest_is_fav(&d[st]) && !dest_is_fav(&d[ot]), "reset = back to the defaults");
+    CHECK(fav_load(path) == 0 && fav_count() == 3, "reload (%d choices)", fav_count());
+    CHECK(!dest_is_fav(&d[st]) && dest_is_fav(&d[ot]) && !dest_is_fav(&d[mu]) && dest_is_fav(&d[ho]),
+          "choices survive a reload, incl. un-starring a default");
+    {
+        char *text = plat_load_file(path, NULL);
+        CHECK(text && strstr(text, "\"stanford\": false") && strstr(text, "\"other\": true") && !strstr(text, "home_a"),
+              "the file holds only the user's choices: %s", text ? text : "(none)");
+        if (text) plat_free_aligned(text);
+    }
+    remove(path);
+    CHECK(fav_load(path) == -1 && fav_count() == 0, "missing file: defaults only");
+
+    /* landmarks share the keys: the school marker = university id, a home landmark = its home zone */
+    li = find_lm("Stanford University");
+    fav_lm_key(li, key, sizeof(key));
+    CHECK(li >= 0 && !strcmp(key, "stanford") && fav_lm_default(li) && fav_lm(li), "Stanford marker key %s", key);
+    li = find_lm("Home A");
+    fav_lm_key(li, key, sizeof(key));
+    CHECK(li >= 0 && !strcmp(key, "home_a") && fav_lm(li), "home landmark keyed by its zone (%s)", key);
+    li = find_lm("Fountain");
+    fav_lm_key(li, key, sizeof(key));
+    CHECK(li >= 0 && !strcmp(key, "lm:Fountain") && !fav_lm(li), "plain landmark key %s, not a default", key);
+    fav_toggle(key, 0);
+    CHECK(fav_lm(li), "starred landmark");
+    fav_toggle("stanford", 1);
+    CHECK(!fav_lm(find_lm("Stanford University")) && !dest_is_fav(&d[st]), "unstarring in one list unstars both");
+    {   /* malformed file: ignored, no crash */
+        const char *bad = "{ \"favorites\": { \"x\": tru", *mixed = "{ \"favorites\": { \"a\": true, \"b\": 3, \"c\": false } }";
+        plat_write_file(path, bad, strlen(bad));
+        CHECK(fav_load(path) == -1 && fav_count() == 0, "malformed favorites.json ignored");
+        plat_write_file(path, mixed, strlen(mixed));
+        CHECK(fav_load(path) == 0 && fav_count() == 2 && fav_get("a", 0) && !fav_get("c", 1) && !fav_get("b", 0),
+              "only boolean entries load");
+        remove(path);
+    }
+    fav_reset();
+}
+
 void test_overlay_all(const char *td) {
+    test_many_zones(td);
+    test_merge_and_favorites(td);
     test_with_overlay(td);
     test_save_public_only(td);
     test_public_only(td);

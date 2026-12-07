@@ -290,7 +290,9 @@ void tc_build_lines(TileCache *c, TileMesh *m, int bucket) {
     VtFeature f;
     LineFeat *feats = NULL;
     int nf = 0, cap = 0, pass, i, o, n = 0;
-    float zoom = bucket * 0.5f;
+    int mini = bucket >= TC_MINIMAP_BUCKET;
+    float zoom = (mini ? bucket - TC_MINIMAP_BUCKET : bucket) * 0.5f;
+    float vz = mini ? zoom + TC_MINIMAP_SHOW : zoom;   /* zoom used for "is this class shown" */
     float units_per_px = VT_EXTENT / (256.0f * powf(2.0f, zoom - m->z));
     if (m->lines && m->lines_bucket == bucket) return;
     if (m->lines && c->rebuilds_this_frame >= TC_REBUILDS_PER_FRAME) return;   /* next frame */
@@ -332,7 +334,8 @@ void tc_build_lines(TileCache *c, TileMesh *m, int bucket) {
             if (feats[i].kind != VT_LAYER_WATERWAY) continue;
             w = (feats[i].cls == 1 ? 3.5f : 1.4f) * powf(1.5f, zoom - 16);
             if (w < 1) w = 1;
-            if (zoom < 13 && feats[i].cls != 1) continue;
+            if (mini) w *= TC_MINIMAP_WIDTH;
+            if (vz < 13 && feats[i].cls != 1) continue;
             for (p = 0; p < feats[i].nparts; p++) {
                 const int16_t *xy;
                 int np = vt_next_part(&cur, &xy);
@@ -342,9 +345,11 @@ void tc_build_lines(TileCache *c, TileMesh *m, int bucket) {
         for (o = 0; o < 2 * NORDER; o++) {
             int casing = o < NORDER, cls = ROAD_ORDER[o % NORDER];
             float w;
-            if (!road_visible(cls, zoom)) continue;
-            if (casing && (!has_casing(cls) || zoom < 13)) continue;
-            w = road_width_px(cls, zoom) + (casing ? 2.0f : 0.0f);
+            if (!road_visible(cls, vz)) continue;
+            if (casing && (!has_casing(cls) || vz < 13)) continue;
+            w = road_width_px(cls, zoom);
+            if (mini) w *= cls == ROAD_FOOTWAY || cls == ROAD_PATH || cls == ROAD_CYCLEWAY ? TC_MINIMAP_PATH_WIDTH : TC_MINIMAP_WIDTH;
+            w += casing ? (mini ? 1.5f : 2.0f) : 0.0f;
             for (i = 0; i < nf; i++) {
                 const uint8_t *cur = feats[i].parts;
                 int p;

@@ -1,0 +1,30 @@
+# UT Dallas (Texas): campus look + landmark picks. Public; schema in docs/UNIVERSITIES.md,
+# style profiles in tools/style_profiles/ (docs/CAMPUS_STYLES.md). Facts only: OSM ids from the cached
+# Overpass extract, heights/columns from public descriptions. No simulator code or assets.
+# Flat modern campus; Chess Plaza and the trellis/reflecting pools between the library and the Student Union.
+style_profile: campus_u_utd
+centre: {lat: 32.9868, lon: -96.7495}
+radius_m: 800
+landmarks:
+  - name: "Eugene McDermott Library"
+    osm_type: way
+    osm_id: 221317443
+    type: modern_glass_box
+    parameters: {height_m: 15}
+  - name: "Edith O'Donnell ATEC Building"
+    osm_type: way
+    osm_id: 243352628
+    type: modern_glass_box
+    parameters: {height_m: 15, cladding: metal_panel}
+  - name: "Student Union"
+    osm_type: way
+    osm_id: 470346956
+    type: modern_glass_box
+    parameters: {height_m: 12}
+  - name: "Founders Building"
+    osm_type: way
+    osm_id: 598197630
+    type: modern_glass_box
+    parameters: {height_m: 17, cladding: brick}
+extra_detail_areas:
+  - {name: "Chess Plaza", centre: {lat: 32.9869, lon: -96.7486}, radius_m: 70}

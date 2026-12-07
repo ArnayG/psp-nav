@@ -1,0 +1,30 @@
+# Louisiana State University (Louisiana): campus look + landmark picks. Public; schema in docs/UNIVERSITIES.md,
+# style profiles in tools/style_profiles/ (docs/CAMPUS_STYLES.md). Facts only: OSM ids from the cached
+# Overpass extract, heights/columns from public descriptions. No simulator code or assets.
+# LSU is Italian Renaissance (tan stucco, red tile), so it uses the Texas/Mediterranean profile, not the Southern red brick one.
+style_profile: campus_texas_limestone_red_tile
+centre: {lat: 30.414, lon: -91.18}
+radius_m: 900
+landmarks:
+  - name: "Memorial Tower"
+    osm_type: way
+    osm_id: 155026538
+    type: clock_tower
+    parameters: {height_m: 53, width_m: 10, cap: tile_pyramid}
+  - name: "Tiger Stadium"
+    osm_type: way
+    osm_id: 515632965
+    type: stadium_bowl
+    parameters: {capacity: 102321}
+  - name: "Middleton Library"
+    osm_type: way
+    osm_id: 155026562
+    type: collegiate_gothic_quad
+    parameters: {height_m: 16, arcade: true}
+  - name: "Hill Memorial Library"
+    osm_type: way
+    osm_id: 155026537
+    type: classical_portico
+    parameters: {columns: 6, height_m: 16}
+extra_detail_areas:
+  - {name: "The Quad", centre: {lat: 30.414, lon: -91.18}, radius_m: 110}

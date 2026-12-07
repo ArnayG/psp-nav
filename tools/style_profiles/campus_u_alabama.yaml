@@ -1,0 +1,18 @@
+# University of Alabama (Tuscaloosa): campus-specific look from the Street View/3D reference pass
+# (tools/cache/ref/campus_sv/alabama/observations.yaml, colours sampled from imagery; facts only).
+# Inherits campus_southern_red_brick; the `campus` block overrides the builder defaults with sampled values.
+# Signature trees: huge live oaks & water oaks around Quad edges, magnolias, crepe myrtles
+# Distinctive: Red brick + big white Greek Revival column porticos everywhere - Southern Neoclassical. Must have porticos.
+# Distinctive: The Quad: huge open lawn framed by giant live oaks, Gorgas Library portico on the north, Denny Chimes tower on the south.
+# Distinctive: Bryant-Denny Stadium is a massive brick bowl just SW of the Quad; crimson.
+# Distinctive: Dark grey hipped roofs; low-rise (3-4 storey); generous tree canopy.
+id: campus_u_alabama
+kind: campus_site
+parent: campus_southern_red_brick
+campus:
+  wall_material: brick_red
+  wall_colour: '#A4553F'
+  roof_shape: hipped
+  roof_material: slate_roof
+  roof_colour: '#5A5D62'
+  palette: {footway: '#A15A45', path: '#A15A45', plaza: '#A15A45', flat_roof: '#C9C6BF'}

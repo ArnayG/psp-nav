@@ -2,7 +2,7 @@
 """Generate a small synthetic data tree (region + zone) for developing/testing the app before the real
 pipeline output exists.  Usage: tools/.venv/bin/python tools/make_testdata.py [--out data-test]
 
-Writes: manifest.json, config.ini, landmarks.json, world/conus.bin (copied from data/), two regions and two
+Writes: manifest.json, config.ini, landmarks.json, world/world.bin (copied from data/), two regions and two
 zones for multi-region / travel testing:
   regions/testregion + zones/testzone   synthetic campus around the Main Quad (airport SFO)
   private/regions/testtown + private/zones/testhome   the same synthetic layout moved to downtown Denver
@@ -11,6 +11,8 @@ zones for multi-region / travel testing:
   universities.json   three synthetic universities (one linked to testzone)
 and sim/<zone>.gpx loops along each zone's synthetic paths.  Uses tools/pnfmt.py writers.
 """
+from pathlib import Path
+
 import argparse, json, math, os, shutil, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -298,6 +300,96 @@ def write_sim_route(out_dir, zid, origin):
     open(os.path.join(out_dir, "sim", zid + ".gpx"), "w").write("\n".join(lines))
 
 
+def travel_fixtures(out):
+    for with_overlay in (False, True):
+        root = Path(out) / ("travel-overlay" if with_overlay else "travel-public")
+        fixtures = {
+            "manifest.json": {"regions": ["testregion", "u_region"], "zones": ["campus", "u_zone"]},
+            "regions/testregion/region.json": {"bbox": [-10, -10, 10, 10]},
+            "regions/u_region/region.json": {"bbox": [50, 50, 52, 52]},
+            "zones/campus/zone.json": {"origin": [0, 0], "airport": "SFO", "region": "testregion"},
+            "zones/u_zone/zone.json": {"origin": [1, 2], "category": "university", "region": "testregion"},
+            "landmarks.json": {"landmarks": [{"name": "Public POI", "lat": 0, "lon": 0}]},
+            "universities.json": {"format": 1, "universities": [
+                {"id": "marker", "name": "Marker University", "lat": 40, "lon": 178,
+                 "airport": "XYZ", "airport_ll": [40.5, 177.5], "colors": ["#123456", "#FFFFFF"]},
+                {"id": "region", "name": "Regional University", "lat": 51, "lon": 51, "region": "u_region"},
+                {"id": "zone", "name": "Campus University", "lat": 1.1, "lon": 2.1, "zone": "u_zone"},
+            ]},
+        }
+        if with_overlay:
+            fixtures.update({
+                "private/manifest.json": {"regions": ["private-test"], "zones": ["test-home", "campus"]},
+                "private/regions/private-test/region.json": {"bbox": [19, 9, 22, 12]},
+                "private/zones/test-home/zone.json": {
+                    "origin": [10, 20], "home": [10.5, 20.5], "category": "home",
+                    "where": "Synthetic Region", "airport": "TST", "airport_ll": [11, 21],
+                },
+                "private/zones/campus/zone.json": {
+                    "name": "Campus Override", "origin": [0, 0], "airport": "SFO", "region": "testregion",
+                },
+                "private/landmarks.json": {"landmarks": [{"name": "Overlay POI", "lat": 10, "lon": 20}]},
+            })
+        for path, content in fixtures.items():
+            dest = root / path
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_text(json.dumps(content) + "\n", encoding="utf-8")
+
+
+def many_zones_fixture(out, n=60):
+    """many-zones/: n lite university zones + regions (more than the old 8-slot limit), all linked
+    from universities.json, plus 2 private homes; metadata only (zone assets load lazily)."""
+    root = Path(out) / "many-zones"
+    ids = [f"u_t{i:02d}" for i in range(n)]
+    files = {"manifest.json": {"format": 1, "regions": ids, "zones": ids},
+             "universities.json": {"format": 1, "universities": [
+                 {"id": f"t{i:02d}", "name": f"Test University {i:02d}", "lat": -60 + 2 * i, "lon": -170 + 5 * i,
+                  "airport": "SFO", "colors": ["#123456", "#FFFFFF"], "region": rid, "zone": rid}
+                 for i, rid in enumerate(ids)]},
+             "private/manifest.json": {"format": 1, "regions": [], "zones": ["home_a", "home_b"]},
+             "private/zones/home_a/zone.json": {"origin": [10, 20], "category": "home"},
+             "private/zones/home_b/zone.json": {"origin": [11, 21], "category": "home"}}
+    for i, rid in enumerate(ids):
+        lat, lon = -60 + 2 * i, -170 + 5 * i
+        files[f"regions/{rid}/region.json"] = {"bbox": [lon - 0.02, lat - 0.02, lon + 0.02, lat + 0.02]}
+        files[f"zones/{rid}/zone.json"] = {"origin": [lat, lon], "category": "university", "region": rid}
+    for path, content in files.items():
+        dest = root / path
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(json.dumps(content) + "\n", encoding="utf-8")
+
+
+def merge_campus_fixture(out):
+    """merge-campus/: a full campus zone (category "campus", like stanford in paloalto) around a school
+    whose universities.json entry links a lite university zone, plus an unrelated campus zone. The school
+    must link the full zone (one Universities row, no duplicate), the lite zone must not be listed, and
+    the unrelated zone goes to the "Other" picker group. Also a private home for default favourites."""
+    root = Path(out) / "merge-campus"
+    box = lambda la, lo, d: [[la - d, lo - d], [la - d, lo + d], [la + d, lo + d], [la + d, lo - d]]
+    files = {
+        "manifest.json": {"format": 1, "regions": ["full", "u_lite"], "zones": ["fullcampus", "u_lite", "museum"]},
+        "regions/full/region.json": {"bbox": [-122.3, 37.3, -122.0, 37.6]},
+        "regions/u_lite/region.json": {"bbox": [-122.2, 37.4, -122.1, 37.5]},
+        "zones/fullcampus/zone.json": {"name": "Big Campus", "origin": [37.43, -122.17], "region": "full",
+                                       "polygon": box(37.43, -122.17, 0.03)},
+        "zones/u_lite/zone.json": {"origin": [37.43, -122.17], "category": "university", "region": "u_lite",
+                                   "polygon": box(37.43, -122.17, 0.01)},
+        "zones/museum/zone.json": {"name": "Museum", "origin": [40.0, -100.0], "polygon": box(40.0, -100.0, 0.01)},
+        "universities.json": {"format": 1, "universities": [
+            {"id": "stanford", "name": "Stanford University", "lat": 37.4275, "lon": -122.1697,
+             "colors": ["#8C1515", "#FFFFFF"], "region": "u_lite", "zone": "u_lite"},
+            {"id": "other", "name": "Other College", "lat": 10, "lon": 10, "colors": ["#123456", "#FFFFFF"]}]},
+        "private/manifest.json": {"format": 1, "regions": [], "zones": ["home_a"]},
+        "private/zones/home_a/zone.json": {"origin": [30, 30], "category": "home", "polygon": box(30, 30, 0.01)},
+        "private/landmarks.json": {"landmarks": [{"name": "Home A", "lat": 30, "lon": 30, "category": "home", "icon": "home"}]},
+        "landmarks.json": {"landmarks": [{"name": "Fountain", "lat": 37.43, "lon": -122.17}]},
+    }
+    for path, content in files.items():
+        dest = root / path
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(json.dumps(content) + "\n", encoding="utf-8")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=os.path.join(ROOT, "data-test"))
@@ -305,7 +397,14 @@ def main():
     out = a.out
     os.makedirs(os.path.join(out, "sim"), exist_ok=True)
     nt = build_tiles(out)
-    nc = build_zone(out, extra={"region": "testregion", "airport": "SFO", "style": "stanford"})
+    nc = build_zone(out, extra={
+        "region": "testregion", "airport": "SFO", "style": "stanford",
+        "vehicles": [
+            {"model": "mercedes_190d", "x": 1, "z": 2, "yaw_deg": 90},
+            {"model": "../invalid", "x": 1, "z": 2, "yaw_deg": 90},
+            {"model": "mercedes_190d", "x": -5, "z": 18, "yaw_deg": -20, "variant": "fixture"},
+        ],
+    })
     priv = os.path.join(out, "private")
     os.makedirs(os.path.join(priv, "sim"), exist_ok=True)
     nt += build_tiles(priv, "testtown", "Test Town", SHIFT2)
@@ -329,11 +428,17 @@ def main():
          "lon": -1.2544, "colors": ["#002147", "#FFFFFF"], "airport": "LHR", "airport_ll": [51.47, -0.4543]}]},
         open(os.path.join(out, "universities.json"), "w"))
     os.makedirs(os.path.join(out, "world"), exist_ok=True)
-    for rel in ("config.ini", "landmarks.json", os.path.join("world", "conus.bin")):
+    for rel in ("config.ini", "landmarks.json", os.path.join("world", "world.bin")):
         src = os.path.join(ROOT, "data", rel)
         dst = os.path.join(out, rel)
         if os.path.exists(src) and not (rel == "landmarks.json" and os.path.exists(dst)):
             shutil.copyfile(src, dst)
+    travel_fixtures(out)
+    many_zones_fixture(out)
+    merge_campus_fixture(out)
+    os.makedirs(os.path.join(out, "textures"), exist_ok=True)
+    shutil.copyfile(os.path.join(ROOT, "data", "textures", "default.ptx"),
+                    os.path.join(out, "textures", "default.ptx"))
     print("testdata: %s  (%d tiles, %d chunks)" % (out, nt, nc))
 
 

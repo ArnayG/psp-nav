@@ -1,0 +1,18 @@
+# University of Illinois Urbana-Champaign: campus-specific look from the Street View/3D reference pass
+# (tools/cache/ref/campus_sv/uiuc/observations.yaml, colours sampled from imagery; facts only).
+# Inherits campus_big_ten_brick_limestone; the `campus` block overrides the builder defaults with sampled values.
+# Signature trees: rows of elms/oaks/honey locust lining the quad edges; open lawn centre
+# Distinctive: Main Quad: long rectangular lawn with bold X diagonal walks, closed by Illini Union (cupola, N) and Foellinger (green dome, S).
+# Distinctive: Georgian Revival deep-red brick with white trim/columns and slate or copper-green roofs; NOT gothic, NOT limestone.
+# Distinctive: Altgeld Hall's Romanesque bell tower + red tile roof at the NW corner of the quad.
+# Distinctive: Flat prairie, strict city street grid; campus blocks fit into Champaign-Urbana grid with Campustown high-rises to the NW.
+id: campus_u_uiuc
+kind: campus_site
+parent: campus_big_ten_brick_limestone
+campus:
+  wall_material: brick_red
+  wall_colour: '#8E3F32'
+  roof_shape: hipped
+  roof_material: slate_roof
+  roof_colour: '#5E6670'
+  palette: {footway: '#D4D0C6', path: '#D4D0C6', plaza: '#A86450', flat_roof: '#3A3D40'}

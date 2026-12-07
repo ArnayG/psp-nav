@@ -1,0 +1,18 @@
+# University of Texas at Dallas: campus-specific look from the Street View/3D reference pass
+# (tools/cache/ref/campus_sv/utd/observations.yaml, colours sampled from imagery; facts only).
+# Inherits campus_midcentury_modern_concrete; the `campus` block overrides the builder defaults with sampled values.
+# Signature trees: dense allées of Lacebark elms/live oaks along the main mall (dark green tree rows visible from above), crape myrtles; Chess Plaza tree grid
+# Distinctive: Flat, modern, suburban-Texas campus: flat-roofed tan/grey buildings, big parking lots, prairie-flat terrain.
+# Distinctive: The tree allées and reflecting pools of the central mall ending at the Plinth/Trellis; from above, dark green tree rows bisect the beige roofs.
+# Distinctive: Residence halls: 4-storey cream EIFS over tan brick base with green-tinted windows; University Village apartments with pitched brown shingle roofs.
+# Distinctive: Wrong if: historic gothic/Georgian buildings, red-tile or slate roofs, hilly or heavily wooded.
+id: campus_u_utd
+kind: campus_site
+parent: campus_midcentury_modern_concrete
+campus:
+  wall_material: brick_buff
+  wall_colour: '#8D7F6B'
+  roof_shape: flat
+  roof_material: concrete
+  roof_colour: '#BA9A78'
+  palette: {footway: '#C9C3B8', path: '#C9C3B8', flat_roof: '#BA9A78'}

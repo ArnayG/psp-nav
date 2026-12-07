@@ -1,4 +1,4 @@
-# Data formats (v1)
+# Data formats
 
 All binary files are **little-endian** (PSP is LE MIPS). The PSP's MIPS CPU **faults on unaligned access**, so every field is naturally aligned: u16/i16 on 2-byte boundaries, u32/float on 4-byte boundaries. Writers pad where noted. Readers load whole files/blobs into a 16-byte aligned buffer.
 
@@ -13,6 +13,10 @@ ms0:/PSP/GAME/PSPNAV/
     manifest.json
     config.ini
     landmarks.json
+    universities.json
+    user/favorites.json      (written by the app; gitignored)
+    world/world.bin
+    models/<name>.pnmd
     regions/<region_id>/region.json
     regions/<region_id>/tiles.pak
     zones/<zone_id>/zone.json
@@ -95,7 +99,7 @@ repeat collider_count:           // building footprints for free-roam collision
   u16 point_count; i16 top_dm; float xz[point_count*2];   // closed ring, zone coords
 ```
 - `Vertex` matches `GU_COLOR_8888 | GU_VERTEX_32BITF` on PSP and `GL_C4UB_V3F` on desktop exactly. `abgr` as a u32 puts R in the low byte (memory order R,G,B,A).
-- **Lighting is baked into vertex colors** in the pipeline: a fixed sun direction plus ambient, with a slight height tint. The PSP draws with lighting off.
+- **Lighting is baked into vertex colors** in the pipeline using a fixed sun direction, ambient light and a slight height tint. The renderer scales the baked colors as daylight changes.
 - `prim`: 3 = triangle list (GU_TRIANGLES). It's the only value in v1.
 - `lod`: level-of-detail class. Old data has 0 here, so it stays valid.
   - 0 = always drawn.
@@ -103,6 +107,11 @@ repeat collider_count:           // building footprints for free-roam collision
   - 2 = **far only**: a simplified stand-in drawn only beyond the near distance, e.g. buildings as plain boxes, or merged tree blobs.
   - Writers emit `lod 0` for terrain and ground paint, and either a `lod 1`/`lod 2` pair or `lod 0` for everything else.
 - `kind`: 1 terrain, 2 building walls+roofs, 3 ground paint (paths/roads/lawns draped on terrain, slightly raised), 4 trees, 5 water, 6 landmark model, 7 misc props.
+- Kind 8 is emissive geometry for PNCK v1 and v2. Use plain triangles and LOD 0, 1 or 2. The
+  renderer submits these faces only while night lights are on. Their ABGR colour bypasses the
+  daylight multiplier and still receives depth testing and fog. Keep the original daytime surfaces
+  and offset the emissive faces slightly outward to avoid depth fighting. Existing chunks need no
+  conversion. A reader that predates kind 8 may draw it as ordinary geometry.
 - Positions are absolute zone coordinates in metres.
 - `top_dm` is the building's roof height in decimetres, relative to `y_ref_m`, the same reference as `y`. The value 0 means unknown, and data written before this field existed has 0. The game uses it to land on roofs and to anchor the grapple.
 - **Prop colliders.** Props get plain box rings in the same list, written by `tools/prop_colliders.py`, with `top_dm` set to the prop's top. Covered: parked cars (and hero cars such as the Mercedes), lanai cages, mailboxes, hydrants, bins, sign/light posts, hoops, AC units, hero fences and tree trunks (0.5 m squares). A collider is written only if its mesh survived the chunk triangle budget, so there are no invisible walls. The game treats them like buildings: you can't walk through them, you can stand on a car roof and jump a mailbox. It also ignores colliders smaller than 1.2 m for camera pull-in, and smaller than 2.5 m as grapple anchors and grapple line-of-sight blockers.
@@ -131,6 +140,33 @@ Used for spawn snapping and walking. Points outside the grid get the nearest edg
   "airport": "SFO" }                     // optional: label used by the travel/flight screen
 ```
 
+The optional `vehicles` array places parked cars in the zone.
+
+```json
+"vehicles": [
+  { "model": "mercedes_190d", "x": 12.5, "z": -8.0, "yaw_deg": 90, "variant": "default" }
+]
+```
+
+- `x` and `z` locate the model origin in zone metres. The car starts on the ground at that
+  location. `yaw_deg` is a compass heading, with 0 north and 90 east.
+- Omitting `variant` or using `"default"` selects `data/models/<model>.pnmd`. A named variant
+  selects `data/private/models/<model>_<variant>.pnmd`. Both IDs allow 1–31 lowercase ASCII
+  letters, digits, underscores, or hyphens. The loader keeps up to 32 valid placements per zone.
+- In the zone pipeline (`tools/zone_vehicles.py`), a `hero_props` entry with `drivable: true`
+  produces a vehicle placement: `at: home_driveway` (the home's driveway slot) or `at: hero_local`
+  with `pos: [x, z, yaw]` in the hero house's local frame (`snap: curb` parks it on the street at
+  the nearest curb, clear of the driveway and mailbox). Give the entry a `variant` (and `plates`) to
+  refer to a separately exported private model. A zone's own `vehicles:` list in regions.yaml adds
+  public cars (`near: [lat, lon]` = nearest clear road or car-park spot, or `at: [x, z, yaw]`), and
+  university zones without one get a car near the arrival point (`vehicles: []` turns that off;
+  `tools/place_vehicles.py` adds it to campuses built before this default existed).
+  See [PNMD](PNMD.md) for the model frame, format and exporter.
+- Handling comes from `data/models/vehicles.json` (one profile per model id, exported from the
+  documented `data/models/vehicles.yaml` by `tools/build_models.py`). A model without a profile
+  drives with a built-in default. At runtime (`src/world3d/drive.c`) each car is also a collider
+  ring (its oriented box, roof height on top) while parked.
+
 ## `manifest.json`
 ```json
 { "format": 1, "regions": ["paloalto"], "zones": ["stanford"] }
@@ -156,15 +192,32 @@ smoothing = 0.35
 [ui]
 units = imperial     ; imperial | metric
 start_zoom = 15
+minimap = on         ; on (heading-up) | northup | off (compass) - campus-mode minimap
 [game]
 walk_speed = 1.6
 sprint_speed = 5.5
 camera = third       ; third | first
+[gfx]
+time_of_day = auto   ; auto (real daylight at the zone) | day | evening | night
+[audio]
+volume = 100         ; 0..100 percent
 ```
+The START menu rewrites `[gfx] time_of_day`, `[ui] units`, `[gps] backend`, `[game] camera` and
+`[audio] volume` in place (docs/APP.md "START menu").
 
-## World map `data/world/conus.bin`, magic `PNWM`
+## Favourites `data/user/favorites.json` (per user, gitignored)
 
-A small whole-country basemap of the continental US used by the plane-flight animation. It is baked by `tools/build_world.py` from **Natural Earth** 1:50m vector data (public domain, <https://www.naturalearthdata.com>), which the script downloads and caches in `tools/cache/naturalearth/`. The file is about 61 KB.
+```
+{ "format": 1, "favorites": { "stanford": false, "mit": true, "lm:Green Library": true } }
+```
+Keys are destination ids (university or zone id) or `lm:<landmark name>`. Only the user's own choices are
+stored; the defaults (Stanford and homes) are computed by the app. Non-boolean entries are ignored.
+See docs/APP.md "Favorites".
+
+## Flight basemap `data/world/world.bin`, magic `PNWM`
+
+The plane-flight renderer uses `world.bin`. It also accepts the legacy CONUS file `conus.bin` as a
+fallback. The original v1 layout and layer definitions follow.
 ```
 struct WmHeader { char magic[4]="PNWM"; u16 version=1; u16 layer_count; float lon0, lat0, q; u32 reserved=0; }   // 24 B
 repeat layer_count:
@@ -187,6 +240,20 @@ repeat layer_count:
 | 4 | coastline | 2 | Natural Earth coastline plus the Great Lakes shorelines |
 | 5 | state borders | 2 | US internal state borders (segments across the Great Lakes removed) |
 | 6 | international borders | 2 | US–Canada (including the line through the Great Lakes) and US–Mexico |
+
+### Global PNWM v2
+
+Version 2 uses the same field sizes, offsets and layer/part encoding as v1. The final header word
+stores the box's longitude half-span in its low 16 bits and latitude half-span in its high 16 bits,
+both unsigned whole degrees. Subtract and add those spans to `lon0` and `lat0` to recover the box.
+The global bake declares centre (0°, 0°), half-spans (180°, 90°), and `q = 1/128°`. The renderer
+uses the declared bounds and repeats full-longitude boxes across the date line.
+
+The global file uses layer kind 2 for land triangles worldwide and kind 4 for coastline lines.
+Triangles and lines are cut into even-aligned 2° cells, and triangles are CCW after quantization.
+`tools/build_world.py` caches public-domain Natural Earth 1:110m land and coastlines under
+`tools/cache/naturalearth/`. The `--source 50m` option uses dissolved 1:50m country polygons and
+coastlines. The baker simplifies geometry as needed to keep the file at or below 300,000 bytes.
 
 ## Categories, the private overlay and universities (added 2026-12-06)
 
@@ -219,8 +286,59 @@ pipeline work without it, so a public clone builds and runs on the public data a
     "colors": ["#A31F34", "#8A8B8C"], "airport": "BOS", "airport_ll": [42.3656, -71.0096],
     "region": "u_mit", "zone": "u_mit" } ] }
 ```
+- Run `tools/build_universities.py` to refresh the file. It assigns the closest airport by great-circle distance from the curated `tools/airports.yaml` table.
 - Each university is a map marker (category `university`, school colour) and a flight destination.
 - `region` and `zone` are optional ids of a small 2D region and a lite 3D campus zone (`u_<id>`). When
   they're missing, flying there ends on the map at the campus marker.
 - Lite university zones use the normal zone format with `"category": "university"`, a smaller radius
   (about 600–900 m) and smaller budgets. See docs/UNIVERSITIES.md.
+
+## Textured zone chunks (PNCK v2)
+
+A chunk containing a textured submesh uses header version 2. The chunk header, plain
+triangle submeshes and collider records use the PNCK v1 layout above. Untextured
+writers still emit v1. A single PNPK v1 pack may contain both chunk versions.
+
+PNCK v2 adds primitive 4 for a textured triangle list. Its submesh header has the
+same eight bytes as above. For primitive 4, the u16 field holds a material ID
+(1–64) and the LOD is implicitly 1. Each following vertex is 20 bytes.
+
+```
+struct TexturedVertex { i16 u, v; u32 abgr; float x, y, z; }   // u, v in 1/256 tile repeats
+```
+
+UVs are stored as int16 in 1/256 tile repeats (the loader divides by 256), so a textured vertex costs
+only 4 bytes more than a plain one. Writers shift each triangle's UVs by whole repeats so the smallest
+is in [0, 1); one triangle can therefore span at most 127 repeats. Integer UVs are repeat
+boundaries. The top row of the tile is v=0. Allow UVs to extend past the unit square
+across a triangle so they interpolate continuously. The engine modulates the tile
+RGB by the vertex's baked light × tint, then applies fog. Materials are opaque.
+Provide plain lod 2 geometry for the far view. When a material is unavailable or
+sampling is disabled, the near triangles draw with their baked vertex colours.
+PNCK v2 allows up to 256 submeshes. The streamer accepts chunk blobs up to 4 MiB.
+
+## Material set `data/textures/<set>.ptx` (PNTX v1)
+
+```
+struct TextureSet { char magic[4]="PNTX"; u16 version=1, count; u32 file_bytes, reserved=0; }     // 16 B
+repeat count:
+  struct Material { u16 id, width, height; u8 bits, mip_count; u32 reserved[2]={0,0}; }          // 16 B
+  u32 abgr_palette[1 << bits];
+  byte mip_pixels[mip_count][...];    // concatenated levels, each sized by the rules below
+```
+
+- A set contains 1–64 materials, with strictly ascending, unique IDs in 1–64. IDs
+  may be sparse. Textured chunks refer to the active set by ID.
+- Base tiles are 32×32, 64×64 or 128×64. `bits` is 4 or 8. One ABGR8888 palette
+  serves all levels of a material. At 4 bpp the even x texel occupies the low nibble.
+- `mip_count` includes the base level. Halve each dimension per level, clamping it
+  to one. The chain can stop at any level up to 1×1 (at most eight levels).
+- At each level, round the packed row size up to 16 bytes and height up to eight rows.
+  Store blocks of 16 bytes × 8 rows, with blocks ordered left-to-right then top-to-bottom
+  and each block stored in row order. Writers zero-fill the padding. Each level starts
+  on a 16-byte boundary. There is no additional padding between records.
+- The file ends at `file_bytes`, with a 1 MiB maximum. The PSP samples the indexed
+  data with a GU 8888 CLUT. The desktop expands each level to RGBA8 at upload.
+- `[gfx] texture_set = default` selects the filename stem. Stems have 1–31 letters,
+  digits, hyphens or underscores. `[gfx] textures = off` disables sampling and loading
+  the set. Sampling defaults to on and can be shed by adaptive quality.

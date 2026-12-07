@@ -1,0 +1,18 @@
+# Vanderbilt University: campus-specific look from the Street View/3D reference pass
+# (tools/cache/ref/campus_sv/vanderbilt/observations.yaml, colours sampled from imagery; facts only).
+# Inherits campus_southern_red_brick; the `campus` block overrides the builder defaults with sampled values.
+# Signature trees: arboretum: Southern magnolias, willow oaks, white oaks, the Bicentennial Oak (huge bur oak), tulip poplars
+# Distinctive: Arboretum campus: buildings half hidden under a heavy oak/magnolia canopy; very green from above.
+# Distinctive: Red brick throughout, Victorian-gothic slate gables on main campus and the Kirkland clock tower as focal point.
+# Distinctive: Peabody: formal Jeffersonian lawn with domed white-portico library; must contrast with the informal main campus.
+# Distinctive: Adjacent dense West End/Midtown towers and Medical Center high-rises frame the edges. Wrong if: open treeless quads, limestone, flat roofs everywhere.
+id: campus_u_vanderbilt
+kind: campus_site
+parent: campus_southern_red_brick
+campus:
+  wall_material: brick_red
+  wall_colour: '#94564A'
+  roof_shape: gabled
+  roof_material: slate_roof
+  roof_colour: '#6B6878'
+  palette: {lawn: '#7E9A4E', park: '#7E9A4E', oval_lawn: '#7E9A4E', footway: '#9A5E4C', path: '#9A5E4C', flat_roof: '#A4A7A6'}

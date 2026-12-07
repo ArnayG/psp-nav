@@ -1,0 +1,23 @@
+# Eastern Illinois University (Illinois): campus look + landmark picks. Public; schema in docs/UNIVERSITIES.md,
+# style profiles in tools/style_profiles/ (docs/CAMPUS_STYLES.md). Facts only: OSM ids from the cached
+# Overpass extract, heights/columns from public descriptions. No simulator code or assets.
+# Old Main, a grey limestone Gothic castle.
+style_profile: campus_big_ten_brick_limestone
+centre: {lat: 39.4825, lon: -88.1755}
+radius_m: 700
+landmarks:
+  - name: "Old Main (Livingston C. Lord Administration Building)"
+    osm_type: way
+    osm_id: 191757790
+    type: gothic_tower
+    parameters: {height_m: 33, cap: crenellated, castle: true}
+  - name: "Booth Library"
+    osm_type: way
+    osm_id: 191628781
+    type: modern_glass_box
+    parameters: {height_m: 16}
+  - name: "O'Brien Field"
+    osm_type: way
+    osm_id: 190537864
+    type: stadium_bowl
+    parameters: {capacity: 10000}

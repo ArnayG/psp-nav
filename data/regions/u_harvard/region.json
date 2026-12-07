@@ -1,0 +1,20 @@
+{
+  "id": "u_harvard",
+  "name": "Harvard University",
+  "format": 1,
+  "bbox": [
+    -71.14102055239535,
+    42.35891256534086,
+    -71.09237944760464,
+    42.395087434659146
+  ],
+  "data_zooms": [
+    12,
+    14,
+    16
+  ],
+  "min_view_zoom": 11,
+  "max_view_zoom": 19,
+  "pak": "tiles.pak",
+  "attribution": "© OpenStreetMap contributors"
+}

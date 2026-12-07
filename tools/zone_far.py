@@ -64,7 +64,7 @@ def far_building(rec, tol=1.5, box_it=False):
         q = _simplify(p, tol, box_it)
         if q is None:
             continue
-        m.extend(_extrude(q, rec["base_y"], max(top, rec["base_y"] + 2.5), wall, rec["roof_col"]))
+        m.extend(_extrude(q, rec["base_y"], max(rec.get("crown_top", top), rec["base_y"] + 2.5), wall, rec["roof_col"]))
     return m.bake()
 
 
@@ -180,8 +180,9 @@ def tree_blobs(pts, cell):
     return np.concatenate(Ps), np.concatenate(Cs)
 
 
-def fit_far(recs, fixed, tree_pts, cap):
-    """Choose stand-ins for one chunk under `cap` triangles.
+def fit_far(recs, fixed, tree_pts, cap, min_cell=0.0):
+    """Choose stand-ins for one chunk under `cap` triangles. min_cell: smallest tree-blob cell (m)
+    to try (zone `far_tree_cell_m`, a pak-size lever).
     recs: building records; fixed: [(P, C)] that must stay (landmark stand-ins).
     -> (building (P, C) list, tree (P, C), steps)"""
     nfix = sum(len(P) for P, _ in fixed)
@@ -198,7 +199,7 @@ def fit_far(recs, fixed, tree_pts, cap):
     n = nfix + sum(len(P) for _, (P, _) in parts)
     if n > cap:
         # drop the smallest buildings from the far set (never the home)
-        order = sorted(range(len(parts)), key=lambda i: sum(p.area for p in parts[i][0]["parts"]))
+        order = sorted(range(len(parts)), key=lambda i: (bool(parts[i][0].get("landmark")), sum(p.area for p in parts[i][0]["parts"])))
         keep = set(range(len(parts)))
         for i in order:
             if n <= cap:
@@ -213,7 +214,7 @@ def fit_far(recs, fixed, tree_pts, cap):
     budget = cap - n
     tp = (np.zeros((0, 3, 3)), np.zeros((0, 3), np.uint32))
     if tree_pts and budget >= BLOB_TRIS:
-        for cell in BLOB_CELLS:
+        for cell in [c for c in BLOB_CELLS if c >= min_cell] or BLOB_CELLS[-1:]:
             tp = tree_blobs(tree_pts, cell)
             if len(tp[0]) <= budget:
                 break

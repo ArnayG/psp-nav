@@ -1,0 +1,171 @@
+# Handling profiles for the drivable cars (generic public data: real published specs, rounded).
+#
+# One entry per runtime model (data/models/<id>.pnmd, built from tools/models/<id>.py). The vehicle
+# runtime (src/world3d/vehicle.c, vehicle-core) reads these numbers instead of its built-in 190D
+# constants. tools/tests/test_vehicle_handling.py integrates every profile with a simple longitudinal
+# model and checks that it reproduces the quoted 0-60 mph time and top speed, so the numbers stay
+# consistent if anyone tunes them.
+#
+# Units: kg, m, s, kW, N*m, rpm, km/h, deg. Fields:
+#   mass_kg                kerb weight plus a driver (75 kg)
+#   weight_front           static fraction of the weight on the front axle
+#   com_height_m           centre of mass height (load transfer, body roll)
+#   drive                  rwd | fwd | awd (awd_front_share = share of drive torque at the front)
+#   engine                 kind, peak power/torque and where, idle/redline; torque_curve = [[rpm, N*m], ...]
+#                          at the crank (engine) or motor shaft (electric), linear in between
+#   gears / final_drive    gearbox ratios (1st..top) and final drive; electric cars: one fixed ratio
+#   shift_s                time without drive per upshift (0 for a fixed ratio)
+#   driveline_eff          crank/motor to wheels
+#   top_speed_kmh          speed limiter / real top speed (the runtime clamps to it)
+#   zero_to_60_s           published 0-60 mph time (what the model is checked against)
+#   aero: cd, area_m2      drag coefficient and frontal area;  rolling_resistance (Crr)
+#   tyres: front/rear      size; grip_mu = peak friction (longitudinal and lateral)
+#   brakes                 decel_mps2 = full-brake deceleration on dry tarmac; bias_front
+#   handbrake              rear grip multiplier while held (lower = easier to slide the rear)
+#   steering               lock_deg (road wheels), turning_circle_m (kerb to kerb),
+#                          high_speed_lock_deg = lock left at 100 km/h (speed-dependent steer limit)
+#   body                   roll_deg_per_g, pitch_deg_per_g (visual body motion), suspension_hz
+#   handling               arcade knobs: power_oversteer (0..1, how readily throttle steps the rear out
+#                          on a RWD car), drift_grip (rear grip kept while sliding, fraction),
+#                          countersteer_assist (0..1), yaw_damping (0..1, higher = calmer)
+#   sound                  engine sound family for the audio code, idle/max volume (0..1)
+version: 1
+
+vehicles:
+  mercedes_190d:
+    name: "Mercedes-Benz 190D (W201) 2.0 diesel, 1985"
+    mass_kg: 1255                    # 1180 kg + driver
+    weight_front: 0.53
+    com_height_m: 0.53
+    drive: rwd
+    engine:
+      kind: diesel_i4                # OM601, 2.0 L, naturally aspirated
+      power_kw: 53
+      power_rpm: 4600
+      torque_nm: 123
+      torque_rpm: 2800
+      idle_rpm: 750
+      redline_rpm: 5000
+      torque_curve: [[750, 88], [1500, 108], [2000, 117], [2800, 123], [3500, 121], [4000, 116], [4600, 110], [5000, 96]]
+    gears: [3.91, 2.32, 1.42, 1.00]  # 4-speed manual
+    final_drive: 3.46
+    shift_s: 0.6
+    driveline_eff: 0.88
+    top_speed_kmh: 160
+    zero_to_60_s: 17.5
+    aero: {cd: 0.33, area_m2: 1.90}
+    rolling_resistance: 0.013
+    tyres:
+      front: {size: "195/65 R15", radius_m: 0.31, grip_mu: 0.85}
+      rear: {size: "195/65 R15", radius_m: 0.31, grip_mu: 0.85}
+    brakes: {decel_mps2: 7.5, bias_front: 0.68}
+    handbrake: {rear_grip: 0.45}
+    steering: {lock_deg: 35, turning_circle_m: 10.6, high_speed_lock_deg: 6}
+    body: {roll_deg_per_g: 5.5, pitch_deg_per_g: 3.0, suspension_hz: 1.2}
+    handling: {power_oversteer: 0.05, drift_grip: 0.70, countersteer_assist: 0.5, yaw_damping: 0.75}
+    sound: {kind: diesel4, idle_volume: 0.45, max_volume: 0.7}
+    feel: "Slow, honest old diesel: clatter at idle, long gears, soft and floaty, mild handbrake slides."
+
+  tesla_model_3:
+    name: "Tesla Model 3 Long Range AWD (2021)"
+    mass_kg: 1905                    # 1830 kg + driver
+    weight_front: 0.48
+    com_height_m: 0.46               # battery in the floor: very low
+    drive: awd
+    awd_front_share: 0.40
+    engine:
+      kind: electric                 # front induction + rear permanent-magnet motor, combined
+      power_kw: 324
+      power_rpm: 6500
+      torque_nm: 480                 # combined at the motor shafts
+      torque_rpm: 0
+      idle_rpm: 0
+      redline_rpm: 17500
+      torque_curve: [[0, 480], [6400, 480], [8000, 386], [10000, 309], [12000, 258], [14000, 221], [17500, 177]]
+    gears: [9.03]                    # single fixed reduction
+    final_drive: 1.0
+    shift_s: 0.0
+    driveline_eff: 0.92
+    top_speed_kmh: 233
+    zero_to_60_s: 4.2
+    aero: {cd: 0.23, area_m2: 2.22}
+    rolling_resistance: 0.010
+    tyres:
+      front: {size: "235/45 R18", radius_m: 0.334, grip_mu: 1.00}
+      rear: {size: "235/45 R18", radius_m: 0.334, grip_mu: 1.00}
+    brakes: {decel_mps2: 10.0, bias_front: 0.65}
+    handbrake: {rear_grip: 0.70}     # electronic parking brake: little slide
+    steering: {lock_deg: 34, turning_circle_m: 11.6, high_speed_lock_deg: 5}
+    body: {roll_deg_per_g: 2.5, pitch_deg_per_g: 1.5, suspension_hz: 1.6}
+    handling: {power_oversteer: 0.0, drift_grip: 0.85, countersteer_assist: 0.8, yaw_damping: 0.90}
+    sound: {kind: electric, idle_volume: 0.0, max_volume: 0.25}
+    feel: "Instant torque from standstill, eerily quiet whine, flat and very planted; traction control keeps it tidy."
+
+  tesla_model_x:
+    name: "Tesla Model X Long Range (2020)"
+    mass_kg: 2425                    # 2350 kg + driver
+    weight_front: 0.47
+    com_height_m: 0.60               # tall body (the battery keeps it lower than a normal SUV)
+    drive: awd
+    awd_front_share: 0.45
+    engine:
+      kind: electric
+      power_kw: 311
+      power_rpm: 5000
+      torque_nm: 640
+      torque_rpm: 0
+      idle_rpm: 0
+      redline_rpm: 16000
+      torque_curve: [[0, 640], [4600, 640], [6000, 495], [8000, 371], [10000, 297], [12000, 247], [16000, 186]]
+    gears: [9.33]
+    final_drive: 1.0
+    shift_s: 0.0
+    driveline_eff: 0.92
+    top_speed_kmh: 250
+    zero_to_60_s: 4.4
+    aero: {cd: 0.24, area_m2: 2.59}
+    rolling_resistance: 0.011
+    tyres:
+      front: {size: "255/45 R20", radius_m: 0.369, grip_mu: 0.95}
+      rear: {size: "275/45 R20", radius_m: 0.378, grip_mu: 0.95}
+    brakes: {decel_mps2: 9.0, bias_front: 0.62}
+    handbrake: {rear_grip: 0.75}
+    steering: {lock_deg: 33, turning_circle_m: 12.4, high_speed_lock_deg: 4.5}
+    body: {roll_deg_per_g: 5.0, pitch_deg_per_g: 2.8, suspension_hz: 1.3}
+    handling: {power_oversteer: 0.0, drift_grip: 0.85, countersteer_assist: 0.8, yaw_damping: 0.85}
+    sound: {kind: electric, idle_volume: 0.0, max_volume: 0.25}
+    feel: "Heavy and startlingly quick in a straight line; leans in corners, understeers when pushed, wafts over bumps."
+
+  corvette_c6:
+    name: "Chevrolet Corvette C6 coupe, 6.2 L LS3, 6-speed manual (2008-2013)"
+    mass_kg: 1535                    # 1460 kg + driver
+    weight_front: 0.51
+    com_height_m: 0.45
+    drive: rwd
+    engine:
+      kind: v8                       # LS3 6.2 L small-block, naturally aspirated
+      power_kw: 321                  # 430 hp
+      power_rpm: 5900
+      torque_nm: 575                 # 424 lb-ft
+      torque_rpm: 4600
+      idle_rpm: 650
+      redline_rpm: 6600
+      torque_curve: [[650, 400], [1500, 470], [2500, 520], [3500, 555], [4600, 575], [5200, 560], [5900, 520], [6600, 455]]
+    gears: [2.66, 1.78, 1.30, 1.00, 0.74, 0.50]   # Tremec TR6060
+    final_drive: 3.42
+    shift_s: 0.25
+    driveline_eff: 0.85
+    top_speed_kmh: 306               # 190 mph
+    zero_to_60_s: 4.2
+    aero: {cd: 0.28, area_m2: 1.95}
+    rolling_resistance: 0.012
+    tyres:
+      front: {size: "245/40 ZR18", radius_m: 0.327, grip_mu: 1.15}
+      rear: {size: "285/35 ZR19", radius_m: 0.341, grip_mu: 1.12}   # sticky Goodyear F1 run-flats; the arcade layer trims this mid-corner (drift_grip)
+    brakes: {decel_mps2: 10.5, bias_front: 0.64}
+    handbrake: {rear_grip: 0.30}     # yank it and the tail swings
+    steering: {lock_deg: 32, turning_circle_m: 12.0, high_speed_lock_deg: 7}
+    body: {roll_deg_per_g: 2.0, pitch_deg_per_g: 1.5, suspension_hz: 1.9}
+    handling: {power_oversteer: 0.75, drift_grip: 0.62, countersteer_assist: 0.55, yaw_damping: 0.55}
+    sound: {kind: v8, idle_volume: 0.7, max_volume: 1.0}
+    feel: "The fun one: a loud, lumpy V8 that pulls from idle to 6600 rpm, quick sharp steering, and a rear end that steps out on throttle or the handbrake and holds a long, controllable drift."

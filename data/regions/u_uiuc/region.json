@@ -1,0 +1,20 @@
+{
+  "id": "u_uiuc",
+  "name": "University of Illinois Urbana-Champaign",
+  "format": 1,
+  "bbox": [
+    -88.25069022763974,
+    40.089312565340855,
+    -88.20370977236026,
+    40.12548743465914
+  ],
+  "data_zooms": [
+    12,
+    14,
+    16
+  ],
+  "min_view_zoom": 11,
+  "max_view_zoom": 19,
+  "pak": "tiles.pak",
+  "attribution": "© OpenStreetMap contributors"
+}

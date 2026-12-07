@@ -1,0 +1,20 @@
+{
+  "id": "u_yale",
+  "name": "Yale University",
+  "format": 1,
+  "bbox": [
+    -72.94622063568028,
+    41.298212565340854,
+    -72.89837936431974,
+    41.33438743465914
+  ],
+  "data_zooms": [
+    12,
+    14,
+    16
+  ],
+  "min_view_zoom": 11,
+  "max_view_zoom": 19,
+  "pak": "tiles.pak",
+  "attribution": "© OpenStreetMap contributors"
+}

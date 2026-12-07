@@ -17,6 +17,7 @@
 #define BIKE_FRONT 0.55f      /* wheel contact points ahead of / behind the bike origin (avatar.c layout) */
 #define BIKE_REAR 0.52f
 #define BIKE_WHEEL_R 0.36f    /* collision circle round each wheel (tyre radius 0.34 + a little) */
+#define PHYS_BIKE_DEADZONE 0.1f  /* neutral pedal/brake input */
 
 typedef struct {
     const float *xz;          /* closed ring, interleaved x,z */
@@ -60,6 +61,7 @@ typedef struct {
     int on_ground;            /* standing on terrain or a roof */
     int on_roof;              /* standing on a roof */
     float floor_y;            /* floor height under the player at the last step */
+    float landing_speed;      /* downward speed at an airborne-to-grounded impact this step */
     /* bike */
     float bike_v;             /* signed speed along yaw */
     float lean;               /* degrees, + = leaning right */
@@ -68,6 +70,7 @@ typedef struct {
     /* grapple */
     int attached, zipping;
     float anchor[3], rope_len, rope_target, reel_rate, zip_time;   /* auto-reel to rope_target at reel_rate */
+    float rope_tension;       /* 0..1, from the rope constraint impulse during the last step */
     int wall_hit;             /* touched a wall during the last step */
 } Player;
 

@@ -1,5 +1,7 @@
-"""Cheap low-poly trees (<= 16 triangles each): broadleaf, conifer, palm, oak and the suburban
-kinds maple, live_oak, slash_pine, sabal, spruce (plus far_blob() cluster stand-ins).
+"""Cheap low-poly trees (<= 18 triangles each): broadleaf, conifer, palm, oak and the suburban
+kinds maple, live_oak, slash_pine, sabal, spruce, tall_spruce, arborvitae, plus the mature yard
+shade trees shade_maple / shade_oak (45 tris, two-lobed) and their lean stand-in shade_lean (19),
+and far_blob() cluster stand-ins.
 
 Templates are built once per yaw variant with lighting baked, then instanced by scaling and
 translating vertices (instancing keeps the pipeline fast with thousands of trees)."""
@@ -220,6 +222,116 @@ def spruce():
     return m
 
 
+
+# ---------------------------------------------------------------- mature yard trees (established lots)
+# Established Midwest lots have big shade trees (10-16 m tall, 10-14 m wide) with rounded, multi-lobed
+# crowns on a visible trunk, plus tall spruces and arborvitae columns. Each template is a few
+# low-poly lobes; colour variation comes from per-variant tints (templates()).
+SHADE = hexrgb("#52803A")
+SHADE2 = hexrgb("#659342")
+SHADE_OAK = hexrgb("#42662D")
+SHADE_OAK2 = hexrgb("#517636")
+BARK = hexrgb("#5E5045")
+TALL_SPRUCE = hexrgb("#2E4A30")
+ARBORVITAE = hexrgb("#3E5F32")
+
+
+def _limb(m, base, tip, r, col):
+    """Branch: 3-sided spike from a small ring around base to tip (3 tris)."""
+    ring = [(base[0] + r * math.cos(a), base[1], base[2] + r * math.sin(a)) for a in (0.5 + k * 2 * math.pi / 3 for k in range(3))]
+    for k in range(3):
+        a, b = ring[k], ring[(k + 1) % 3]
+        o = ((a[0] + b[0]) / 2 - base[0], 0.0, (a[2] + b[2]) / 2 - base[2])
+        m.tri(a, b, tip, col, out=o)
+
+
+def _dome(m, cx, cz, cy, r, h, n, cols, c_bot, c_cap, under=0.3, phase=0.0, lumps=0.06, seed=1.3):
+    """Rounded crown lobe: a flat underside cone (n tris, 'under' * r below the ring), the widest
+    ring at cy, a band up to a narrower half-step-rotated shoulder ring (2n) and a low cap (n) = 4n.
+    Two rings make it read as a round cushion instead of a diamond."""
+    ring, sh = [], []
+    for k in range(n):
+        a = phase + 2 * math.pi * k / n
+        rr = r * (1.0 + lumps * math.sin(2.7 * k + seed))
+        ring.append((cx + rr * math.cos(a), cy + lumps * 0.6 * r * math.sin(1.9 * k + seed), cz + rr * math.sin(a)))
+        a2 = a + math.pi / n
+        r2 = 0.74 * r * (1.0 + lumps * math.cos(2.1 * k + seed))
+        sh.append((cx + r2 * math.cos(a2), cy + 0.62 * h, cz + r2 * math.sin(a2)))
+    apex = (cx, cy + h, cz)
+    bot = (cx, cy - under * r, cz)
+    for k in range(n):
+        a, b = ring[k], ring[(k + 1) % n]
+        s0, s1 = sh[k - 1], sh[k]
+        o = ((a[0] + b[0]) / 2 - cx, 0.0, (a[2] + b[2]) / 2 - cz)
+        m.tri(a, b, bot, c_bot, out=(o[0], -1.0, o[2]))
+        m.tri(a, b, s1, cols[k % len(cols)], out=(o[0], 0.2, o[2]))
+        so = ((s0[0] + s1[0]) / 2 - cx, 0.0, (s0[2] + s1[2]) / 2 - cz)
+        m.tri(s0, s1, a, cols[(k + 1) % len(cols)] * 0.97, out=(so[0], 0.35, so[2]))
+        m.tri(s0, s1, apex, c_cap, out=(so[0], 0.8, so[2]))
+
+
+def shade_maple():
+    """Unit mature shade tree (sugar/red maple, ash, linden; use width_scale ~1.0 at 10-16 m): a
+    tapered 3-sided trunk (6) with a forked limb (3) into two overlapping rounded domes, 5-sided
+    (20) and a lower 4-sided one (16): a round, two-lobed crown from ~0.3 up = 45 tris."""
+    m = Mesh()
+    _trunk(m, 0.024, 0.50, BARK)
+    _limb(m, (0.0, 0.30, 0.0), (0.15, 0.50, 0.06), 0.013, BARK * 0.95)
+    _dome(m, -0.07, -0.03, 0.60, 0.31, 0.40, 5, [SHADE, SHADE2, SHADE * 1.05], SHADE * 0.84, SHADE2 * 1.06, under=0.6,
+          seed=0.7)
+    _dome(m, 0.17, 0.08, 0.50, 0.25, 0.33, 4, [SHADE2, SHADE * 1.03], SHADE * 0.82, SHADE2 * 1.02, under=0.65,
+          phase=0.4, lumps=0.08, seed=2.2)
+    return m
+
+
+def shade_oak():
+    """Unit mature oak / elm / sycamore (width_scale ~1.15): heavier trunk (6) and limb (3), a broad
+    flatter 5-sided dome (20) and a wide 4-sided side dome (16), darker green = 45."""
+    m = Mesh()
+    _trunk(m, 0.030, 0.48, BARK * 0.92)
+    _limb(m, (0.0, 0.28, 0.0), (-0.16, 0.47, -0.05), 0.016, BARK * 0.9)
+    _dome(m, 0.07, 0.02, 0.60, 0.32, 0.36, 5, [SHADE_OAK, SHADE_OAK2], SHADE_OAK * 0.82, SHADE_OAK2 * 1.05, under=0.55,
+          phase=0.4, seed=0.3)
+    _dome(m, -0.18, -0.07, 0.50, 0.26, 0.30, 4, [SHADE_OAK2, SHADE_OAK * 1.05], SHADE_OAK * 0.8, SHADE_OAK2,
+          under=0.6, phase=0.1, lumps=0.08, seed=1.7)
+    return m
+
+
+def shade_lean():
+    """Unit mature shade tree for lots far from home (pak budget): spike trunk (3) + one rounded
+    4-sided dome low on the trunk (16) = 19. Same size and silhouette scale as shade_maple."""
+    m = Mesh()
+    _spike_trunk(m, 0.03, 0.62, BARK)
+    _dome(m, 0.0, 0.0, 0.56, 0.40, 0.42, 4, [SHADE, SHADE2, SHADE_OAK2], SHADE * 0.84, SHADE2 * 1.04, under=0.6,
+          phase=0.3, lumps=0.1, seed=0.9)
+    return m
+
+
+def tall_spruce():
+    """Unit tall Colorado/Norway spruce (width_scale ~0.8 at 11-17 m): spike trunk (3) + three
+    stacked cones, 6-, 5- and 4-sided (6 + 5 + 4), skirts touching the lawn = 18."""
+    m = Mesh()
+    _spike_trunk(m, 0.02, 0.3, BARK * 0.85)
+    _bicone(m, 0.05, 0.24, 0.62, None, 6, [TALL_SPRUCE, TALL_SPRUCE * 1.08], None, wobble=0.05)
+    _bicone(m, 0.36, 0.17, 0.84, None, 5, [TALL_SPRUCE * 1.04, TALL_SPRUCE * 0.96], None, phase=0.3, wobble=0.05)
+    _bicone(m, 0.62, 0.10, 1.0, None, 4, TALL_SPRUCE * 1.06, None, phase=0.7)
+    return m
+
+
+def arborvitae():
+    """Unit arborvitae / juniper column (width_scale ~0.32 at 4-7 m): 5-sided column bulging at 0.45
+    (10) to a rounded point (5) = 15; no trunk (foliage to the ground)."""
+    m = Mesh()
+    lo = [(0.36 * math.cos(a), 0.0, 0.36 * math.sin(a)) for a in np.arange(5) * 2 * math.pi / 5]
+    mid = [(0.5 * math.cos(a + 0.3), 0.45, 0.5 * math.sin(a + 0.3)) for a in np.arange(5) * 2 * math.pi / 5]
+    for k in range(5):
+        a, b, c, d = lo[k], lo[(k + 1) % 5], mid[(k + 1) % 5], mid[k]
+        o = ((a[0] + b[0]) / 2, 0.0, (a[2] + b[2]) / 2)
+        m.quad(a, b, c, d, ARBORVITAE * (0.92 if k % 2 else 0.86), out=o)
+        m.tri(d, c, (0.0, 1.0, 0.0), ARBORVITAE * (1.05 if k % 2 else 1.0), out=(o[0], 0.4, o[2]))
+    return m
+
+
 # average canopy colour per kind (far cluster blobs, minimaps)
 FAR_COLOURS = {
     "broadleaf": (PAL["leaf"] + PAL["leaf2"]) / 2 * 0.95,
@@ -232,10 +344,16 @@ FAR_COLOURS = {
     "slash_pine": PINE_CROWN * 0.8 + PINE_TRUNK * 0.2,
     "sabal": SABAL_FROND * 0.85 + SABAL_TRUNK * 0.15,
     "spruce": SPRUCE,
+    "shade_maple": (SHADE + SHADE2) / 2 * 0.95,
+    "shade_oak": (SHADE_OAK + SHADE_OAK2) / 2 * 0.95,
+    "shade_lean": (SHADE + SHADE2) / 2 * 0.95,
+    "tall_spruce": TALL_SPRUCE,
+    "arborvitae": ARBORVITAE,
 }
 # recommended width_scale for instance() per kind
 WIDTH_SCALE = {"broadleaf": 1.0, "conifer": 1.0, "palm": 1.0, "oak": 1.6, "maple": 1.0, "live_oak": 1.75,
-               "slash_pine": 1.0, "sabal": 1.0, "spruce": 0.9, "midwest_oak": 1.25}
+               "slash_pine": 1.0, "sabal": 1.0, "spruce": 0.9, "midwest_oak": 1.25,
+               "shade_maple": 1.0, "shade_oak": 1.15, "shade_lean": 1.0, "tall_spruce": 0.8, "arborvitae": 0.32}
 
 
 def blob_colour(kind_or_colour):
@@ -265,13 +383,25 @@ def far_blob(x, y, z, radius, height, rgb, yaw_deg=0.0, rz=None):
 
 _TEMPLATES = {}
 _KINDS = {"broadleaf": broadleaf, "conifer": conifer, "palm": palm, "oak": oak, "maple": maple,
-          "live_oak": live_oak, "slash_pine": slash_pine, "sabal": sabal, "spruce": spruce, "midwest_oak": midwest_oak}
+          "live_oak": live_oak, "slash_pine": slash_pine, "sabal": sabal, "spruce": spruce, "midwest_oak": midwest_oak,
+          "shade_maple": shade_maple, "shade_oak": shade_oak, "shade_lean": shade_lean, "tall_spruce": tall_spruce,
+          "arborvitae": arborvitae}
+# per-variant colour tints (rgb multipliers) for kinds whose instances should differ in colour; the
+# older kinds stay untinted so existing zones (Stanford near content) are unchanged
+TINTS = {k: [(1.0, 1.0, 1.0), (0.92, 0.95, 0.9), (1.05, 1.06, 0.98), (0.97, 0.92, 0.86), (1.03, 1.0, 1.06),
+             (0.9, 0.93, 0.95)] for k in ("shade_maple", "shade_oak", "shade_lean", "tall_spruce", "arborvitae")}
 
 
 def templates(kind):
     if kind not in _TEMPLATES:
         base = _KINDS[kind]()
-        _TEMPLATES[kind] = [base.transformed(yaw_deg=360.0 * k / N_YAW).bake() for k in range(N_YAW)]
+        out = []
+        for k in range(N_YAW):
+            t = base.transformed(yaw_deg=360.0 * k / N_YAW)
+            if kind in TINTS:
+                t._C = [c * np.asarray(TINTS[kind][k % len(TINTS[kind])]) for c in t._C]
+            out.append(t.bake())
+        _TEMPLATES[kind] = out
     return _TEMPLATES[kind]
 
 

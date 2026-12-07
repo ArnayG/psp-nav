@@ -1,0 +1,20 @@
+{
+  "id": "u_vanderbilt",
+  "name": "Vanderbilt University",
+  "format": 1,
+  "bbox": [
+    -86.82494836746865,
+    36.12661256534086,
+    -86.78045163253135,
+    36.162787434659144
+  ],
+  "data_zooms": [
+    12,
+    14,
+    16
+  ],
+  "min_view_zoom": 11,
+  "max_view_zoom": 19,
+  "pak": "tiles.pak",
+  "attribution": "© OpenStreetMap contributors"
+}

@@ -1,0 +1,20 @@
+{
+  "id": "u_uw-madison",
+  "name": "University of Wisconsin–Madison",
+  "format": 1,
+  "bbox": [
+    -89.43709639706707,
+    43.058512565340855,
+    -89.38790360293292,
+    43.09468743465914
+  ],
+  "data_zooms": [
+    12,
+    14,
+    16
+  ],
+  "min_view_zoom": 11,
+  "max_view_zoom": 19,
+  "pak": "tiles.pak",
+  "attribution": "© OpenStreetMap contributors"
+}

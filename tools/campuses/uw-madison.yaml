@@ -1,0 +1,31 @@
+# University of Wisconsin–Madison (Wisconsin): campus look + landmark picks. Public; schema in docs/UNIVERSITIES.md,
+# style profiles in tools/style_profiles/ (docs/CAMPUS_STYLES.md). Facts only: OSM ids from the cached
+# Overpass extract, heights/columns from public descriptions. No simulator code or assets.
+# Bascom Hill with Bascom Hall's dome and portico; Memorial Union on Lake Mendota.
+style_profile: campus_big_ten_brick_limestone
+centre: {lat: 43.0755, lon: -89.402}
+radius_m: 900
+landmarks:
+  - name: "Bascom Hall"
+    osm_type: relation
+    osm_id: 17672451
+    type: dome
+    parameters: {height_m: 30, width_m: 14, portico_columns: 6}
+  - name: "Carillon Tower"
+    osm_type: way
+    osm_id: 158973590
+    type: bell_tower
+    parameters: {height_m: 26, cap: flat_parapet}
+  - name: "Science Hall"
+    osm_type: way
+    osm_id: 37723611
+    type: gothic_tower
+    parameters: {height_m: 30, cap: pyramid, romanesque: true}
+    note: "red brick Romanesque"
+  - name: "Camp Randall Stadium"
+    osm_type: way
+    osm_id: 1542809955
+    type: stadium_bowl
+    parameters: {capacity: 76057}
+extra_detail_areas:
+  - {name: "Bascom Hill", centre: {lat: 43.0753, lon: -89.4022}, radius_m: 120}

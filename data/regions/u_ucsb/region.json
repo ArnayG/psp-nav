@@ -1,0 +1,20 @@
+{
+  "id": "u_ucsb",
+  "name": "UC Santa Barbara",
+  "format": 1,
+  "bbox": [
+    -119.87067788929217,
+    34.39591256534086,
+    -119.82712211070783,
+    34.432087434659145
+  ],
+  "data_zooms": [
+    12,
+    14,
+    16
+  ],
+  "min_view_zoom": 11,
+  "max_view_zoom": 19,
+  "pak": "tiles.pak",
+  "attribution": "© OpenStreetMap contributors"
+}

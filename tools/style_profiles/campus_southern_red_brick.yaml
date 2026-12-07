@@ -1,0 +1,67 @@
+# Campus style: Southern red-brick Neoclassical / Georgian (Georgia, Alabama, South Carolina, LSU's
+# brick parts, Georgia Tech, Vanderbilt, UF, Virginia Tech's non-Hokie-stone halls, ECU). Public, generic
+# profile (schema: docs/CAMPUS_STYLES.md). Observed traits: warm orange-red brick, white Greek Revival
+# porticos with tall Doric/Ionic columns, white cornices and pediments, slate or dark shingle hipped
+# roofs with white cupolas, antebellum mansions, magnolias, live oaks with moss, crape myrtles, longleaf
+# pines, lush green lawns, brick walks.
+id: campus_southern_red_brick
+kind: campus
+examples: [vanderbilt, alabama, ecu, gatech, south-carolina, uf, uga]
+walls:
+  - {material: brick_red, colour: "#9A4834", weight: 0.55}
+  - {material: brick_red, colour: "#A85A40", weight: 0.15}
+  - {material: stucco,    colour: "#EDE6D6", weight: 0.10}    # whitewashed / painted brick
+  - {material: limestone, colour: "#CFC6B3", weight: 0.08}
+  - {material: concrete,  colour: "#B4AFA6", weight: 0.12}
+trim: {material: painted_wood, colour: "#F3F1EA"}
+roofs:
+  - {material: slate,          colour: "#4C4F54", weight: 0.30}
+  - {material: shingle_arch,   colour: "#57534D", weight: 0.20}
+  - {material: standing_seam_metal, colour: "#6A7177", weight: 0.10}
+  - {material: clay_tile_roof, colour: "#9A4C38", weight: 0.10}
+  - {material: membrane_flat,  colour: "#85837E", weight: 0.30}
+roof_shapes: {hipped: 0.40, gabled: 0.25, flat: 0.30, dome: 0.02, mansard: 0.03}
+roof_pitch_deg: [28, 40]
+cupola_share: 0.08
+portico: {share: 0.12, columns: [4, 8], order: ionic, colour: "#F3F1EA"}
+windows:
+  pattern: colonial_sash
+  width_m: 1.1
+  height_m: 2.2
+  spacing_m: 2.8
+  wall_ratio: 0.24
+  arched_share: 0.10
+  frame: "#F3F1EA"
+  glass: "#2F3A40"
+  shutters: {share: 0.20, colour: "#1F2A24"}
+heights:
+  storey_m: 3.8
+  levels: [[2, 0.20], [3, 0.40], [4, 0.25], [6, 0.15]]
+  default_m: 13
+  tower_m: [30, 55]
+landmark_defaults: {tower: bell_tower, tower_cap: cupola, portico_columns: 6, dome_colour: "#6E9D8A"}
+ground:
+  path: {material: brick_red, colour: "#9A5342"}
+  plaza: {material: concrete, colour: "#C7C1B5"}
+  lawn: "#5A8A3A"
+vegetation:
+  density_per_ha: 24
+  tree_mix: {live_oak: 0.35, shade_oak: 0.20, broadleaf: 0.20, slash_pine: 0.15, sabal: 0.05, shade_maple: 0.05}
+  species_note: southern live oak (moss in LA/FL), southern magnolia, willow oak, crape myrtle, longleaf pine
+atmosphere: {sky_rgb: [145, 190, 236], fog_rgb: [214, 222, 228], fog_start: 105, fog_end: 210}
+
+# --- builder block: the campus-fidelity schema (docs/UNIVERSITIES.md "campus" mapping), the dominant values of
+# the mixes above. Regenerate rather than hand-edit when the mixes change.
+campus:
+  default_height_m: 13
+  building_heights_m: {university: 13, college: 13, school: 10.4, dormitory: 15.2, residential: 11.4, library: 14.3, church: 15.6,
+    chapel: 13.0, stadium: 17, grandstand: 8, garage: 3.5, garages: 3.5, shed: 3, parking: 11.4}
+  wall_material: brick_red
+  wall_colour: '#9A4834'
+  roof_material: slate_roof
+  roof_colour: '#4C4F54'
+  window_material: window_colonial
+  roof_shape: hipped
+  roof_angle: 34
+  palette: {lawn: '#5A8A3A', park: '#5A8A3A', oval_lawn: '#5A8A3A', footway: '#9A5342', path: '#9A5342', plaza: '#C7C1B5',
+    flat_roof: '#85837E', tile_roof: '#9A4C38'}

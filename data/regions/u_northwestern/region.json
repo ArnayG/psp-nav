@@ -1,0 +1,20 @@
+{
+  "id": "u_northwestern",
+  "name": "Northwestern University",
+  "format": 1,
+  "bbox": [
+    -87.69949743499305,
+    42.038412565340856,
+    -87.65110256500694,
+    42.07458743465914
+  ],
+  "data_zooms": [
+    12,
+    14,
+    16
+  ],
+  "min_view_zoom": 11,
+  "max_view_zoom": 19,
+  "pak": "tiles.pak",
+  "attribution": "© OpenStreetMap contributors"
+}

@@ -1,0 +1,23 @@
+# Georgia Tech (Georgia): campus look + landmark picks. Public; schema in docs/UNIVERSITIES.md,
+# style profiles in tools/style_profiles/ (docs/CAMPUS_STYLES.md). Facts only: OSM ids from the cached
+# Overpass extract, heights/columns from public descriptions. No simulator code or assets.
+# Tech Tower and the historic district; Bobby Dodd Stadium.
+style_profile: campus_southern_red_brick
+centre: {lat: 33.7735, lon: -84.3955}
+radius_m: 900
+landmarks:
+  - name: "Tech Tower (Lettie Pate Whitehead Evans Administration Building)"
+    osm_type: way
+    osm_id: 28951319
+    type: clock_tower
+    parameters: {height_m: 32, cap: pyramid, sign: TECH}
+  - name: "Bobby Dodd Stadium"
+    osm_type: way
+    osm_id: 618966004
+    type: stadium_bowl
+    parameters: {capacity: 51913}
+  - name: "Clough Undergraduate Learning Commons"
+    osm_type: relation
+    osm_id: 3178622
+    type: modern_glass_box
+    parameters: {height_m: 22}

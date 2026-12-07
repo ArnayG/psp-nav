@@ -1,5 +1,5 @@
 /* Corrupt-data robustness test: every reader of Memory Stick data (pack index, tile validation and
- * iteration, chunk validation plus the real chunk streamer, heightfield, JSON, config.ini) is fed many
+ * iteration, chunk validation plus the real chunk streamer, heightfield, textures, JSON, config.ini) is fed many
  * thousands of systematically damaged variants of valid files. A variant may be rejected or accepted;
  * it must never crash, read out of bounds or perform an unaligned 16/32-bit load. Built with
  * -fsanitize=address,undefined (tests/corrupt.mk), so any such access aborts the run.
@@ -11,6 +11,8 @@
 #include "../src/core/config.h"
 #include "../src/core/json.h"
 #include "../src/data/pak.h"
+#include "../src/data/textures.h"
+#include "../src/data/model.h"
 #include "../src/world3d/chunks.h"
 #include <float.h>
 #include <math.h>
@@ -160,7 +162,7 @@ static Exact exact(const uint8_t *d, size_t n, size_t misalign) {
     e.base = plat_alloc_aligned(n + misalign);
     e.p = (uint8_t *)e.base + misalign;
 #else
-    e.p = guard_alloc(n, 4, misalign);           /* readers need at most 4-byte alignment */
+    e.p = guard_alloc(n, 16, misalign);
     e.base = e.p;
 #endif
     if (n) memcpy(e.p, d, n);
@@ -213,11 +215,16 @@ static void fields_chunk(const uint8_t *b, size_t n, uint32_t base, Fields *fs) 
     ns = g16(b + 6); nc = g16(b + 12);
     for (i = 0; i < ns; i++) {
         uint32_t vc = g32(b + off + 4);
+        unsigned stride = chunk_vertex_size(b[off + 1]), uv = stride == sizeof(TVertexDisk) ? 4 : 0;
         fadd(fs, base + off, 1, 0); fadd(fs, base + off + 1, 1, 0); fadd(fs, base + off + 2, 2, 0); fadd(fs, base + off + 4, 4, 0);
         off += 8;
-        for (k = 0; k < vc && k < 6; k++) { fadd(fs, base + off + 16 * k + 4, 4, 1); fadd(fs, base + off + 16 * k + 12, 4, 1); }
-        if (vc) fadd(fs, base + off + 16 * (vc - 1) + 8, 4, 1);
-        off += 16 * vc;
+        for (k = 0; k < vc && k < 6; k++) {
+            uint32_t v = base + off + stride * k;
+            fadd(fs, v + uv + 4, 4, 1); fadd(fs, v + uv + 12, 4, 1);
+            if (uv) { fadd(fs, v, 2, 0); fadd(fs, v + 2, 2, 0); }
+        }
+        if (vc) fadd(fs, base + off + stride * (vc - 1) + uv + 8, 4, 1);
+        off += stride * vc;
     }
     for (i = 0; i < nc; i++) {
         uint32_t np = g16(b + off);
@@ -378,13 +385,17 @@ static int run_chunk(const uint8_t *d, size_t n, size_t misalign) {
         uint32_t k;
         for (i = 0; i < h->submesh_count; i++) {
             const SubMesh *s = (const SubMesh *)p;
-            const Vertex *v = (const Vertex *)(p + sizeof(SubMesh));
-            CHECK(s->prim == 3 && s->vertex_count % 3 == 0, "submesh prim/count");
-            for (k = 0; k < s->vertex_count; k++) {
-                CHECK(fabsf(v[k].x) <= 1048576.0f && fabsf(v[k].y) <= 1048576.0f && fabsf(v[k].z) <= 1048576.0f, "out-of-range vertex accepted");
-                acc += v[k].abgr;
+            unsigned stride = chunk_vertex_size(s->prim);
+            int textured = s->prim == PNCK_TEX_TRI;
+            CHECK((s->prim == PNCK_TRI || (textured && h->version == PNCK_VERSION)) &&
+                  s->vertex_count % 3 == 0, "submesh prim/count");
+            p += sizeof(SubMesh);
+            for (k = 0; k < s->vertex_count; k++, p += stride) {
+                Vertex v;
+                memcpy(&v, p + (textured ? 4 : 0), sizeof(v));   /* int16 UVs: always in range */
+                CHECK(fabsf(v.x) <= 1048576.0f && fabsf(v.y) <= 1048576.0f && fabsf(v.z) <= 1048576.0f, "out-of-range vertex accepted");
+                acc += v.abgr;
             }
-            p += sizeof(SubMesh) + (size_t)s->vertex_count * sizeof(Vertex);
         }
         for (i = 0; i < h->collider_count; i++) {
             uint16_t np = *(const uint16_t *)p;
@@ -546,20 +557,24 @@ static void tiny_tile(Buf *b) {
     buf_u16(b, 1); buf_u8(b, 0); buf_u8(b, 2); buf_put(b, "Hi", 2); buf_u16(b, 2); buf_u16(b, 1); buf_u16(b, 7); buf_u16(b, 8); buf_u16(b, 0);
     { uint32_t sz = (uint32_t)(b->n - l0 - 8); memcpy(b->d + l0 + 4, &sz, 4); }
 }
-static void tiny_chunk(Buf *b) {
+static void tiny_chunk_version(Buf *b, int textured) {
     int i;
     b->n = 0;
-    buf_put(b, "PNCK", 4); buf_u16(b, 1); buf_u16(b, 2); buf_u16(b, 0); buf_u16(b, 0); buf_u16(b, 2); buf_u16(b, 0);
+    buf_put(b, "PNCK", 4); buf_u16(b, textured ? PNCK_VERSION : 1); buf_u16(b, 2); buf_u16(b, 0); buf_u16(b, 0); buf_u16(b, 2); buf_u16(b, 0);
     buf_f(b, 0); buf_f(b, 0); buf_f(b, 0); buf_f(b, 10); buf_f(b, 5); buf_f(b, 10);
     buf_u8(b, 1); buf_u8(b, 3); buf_u16(b, 0); buf_u32(b, 3);
     for (i = 0; i < 3; i++) { buf_u32(b, 0xff808080u); buf_f(b, (float)i); buf_f(b, 0); buf_f(b, (float)(i * 2)); }
-    buf_u8(b, 2); buf_u8(b, 3); buf_u16(b, 1); buf_u32(b, 6);
-    for (i = 0; i < 6; i++) { buf_u32(b, 0xff4040ffu); buf_f(b, (float)i); buf_f(b, 5); buf_f(b, 1); }
+    buf_u8(b, 2); buf_u8(b, textured ? PNCK_TEX_TRI : PNCK_TRI); buf_u16(b, 1); buf_u32(b, 6);
+    for (i = 0; i < 6; i++) {
+        if (textured) { buf_u16(b, (uint16_t)(int16_t)(i * 64)); buf_u16(b, (uint16_t)(int16_t)(-i * 32)); }
+        buf_u32(b, 0xff4040ffu); buf_f(b, (float)i); buf_f(b, 5); buf_f(b, 1);
+    }
     buf_u16(b, 4); buf_u16(b, 50);
     buf_f(b, 1); buf_f(b, 1); buf_f(b, 4); buf_f(b, 1); buf_f(b, 4); buf_f(b, 4); buf_f(b, 1); buf_f(b, 4);
     buf_u16(b, 3); buf_u16(b, 0);
     buf_f(b, 6); buf_f(b, 6); buf_f(b, 8); buf_f(b, 6); buf_f(b, 7); buf_f(b, 9);
 }
+static void tiny_chunk(Buf *b) { tiny_chunk_version(b, 0); }
 static void tiny_hf(Buf *b, uint32_t nx, uint32_t nz, float cell) {
     uint32_t i;
     b->n = 0;
@@ -585,6 +600,40 @@ static void make_pak(Buf *b, int kind, const uint8_t *const *blobs, const size_t
 typedef void (*Runner)(const uint8_t *, size_t);
 static void r_tile(const uint8_t *d, size_t n) { run_tile(d, n, 0); if (rndn(8) == 0) run_tile(d, n, 1); }
 static void r_chunk(const uint8_t *d, size_t n) { run_chunk(d, n, 0); if (rndn(8) == 0) run_chunk(d, n, 2); }
+static void run_ptx(const uint8_t *d, size_t n) {
+    PntxSet set;
+    void *blob;
+    unsigned id;
+    g_vf = d;
+    g_vf_n = n;
+    blob = ptx_load(&set, "mem.ptx");
+    if (blob) {
+        for (id = 1; id <= PN_MATERIALS; id++) {
+            const PntxMaterial *m = &set.material[id];
+            unsigned l;
+            for (l = 0; l < m->levels; l++) {
+                const PntxLevel *v = &m->mip[l];
+                uint32_t rgba[128 * 64];
+                size_t off = v->pixels - (const uint8_t *)blob;
+                CHECK((off & 15) == 0 && off <= n && v->bytes <= n - off, "invalid mip buffer");
+                ptx_expand(m, l, rgba);
+            }
+        }
+        plat_free_aligned(blob);
+        g_acc++;
+    } else g_rej++;
+    CHECK(g_open_files == 0, "texture reader leaked a file handle");
+}
+
+static void r_model(const uint8_t *d, size_t n) {
+    RuntimeModel m;
+    Exact x = exact(d, n, 0);
+    int ok = model_parse(&m, x.p, n, NULL) == 0;
+    g_acc += ok;
+    g_rej += !ok;
+    model_close(&m);
+    plat_free_aligned(x.base);
+}
 static void r_pak_tiles(const uint8_t *d, size_t n) { run_pak(d, n, PAK_KIND_TILES, 0); }
 static void r_pak_chunks(const uint8_t *d, size_t n) { run_pak(d, n, PAK_KIND_CHUNKS, 0); }
 static void r_pak_chunks_stream(const uint8_t *d, size_t n) { run_pak(d, n, PAK_KIND_CHUNKS, 1); }
@@ -656,6 +705,47 @@ static void regress_tiles(void) {
     free(b.d);
 }
 
+static void regress_textures(const uint8_t *data, size_t size) {
+    PntxSet set;
+    Buf b = {0};
+    void *blob;
+    static const unsigned bad[] = {4, 6, 8, 12, 16, 18, 20, 22, 23, 24};
+    unsigned i;
+    g_fmt = "regress-textures";
+    g_vf = data;
+    g_vf_n = size;
+    blob = ptx_load(&set, "mem.ptx");
+    CHECK(blob != NULL, "shipped PNTX parses");
+    if (blob) {
+        uint32_t rgba[128 * 64];
+        const PntxMaterial *brick = &set.material[1], *windows = &set.material[4];
+        CHECK(brick->bits == 4 && brick->levels == 4 && windows->bits == 8 && windows->levels == 5,
+              "T4 and T8 materials with mips");
+        ptx_expand(brick, 0, rgba);
+        CHECK((rgba[0] >> 24) == 255 && rgba[0] != rgba[33], "T4 palette expansion with differing texels");
+        ptx_expand(windows, 0, rgba);
+        CHECK((rgba[0] >> 24) == 255 && rgba[0] != rgba[130], "T8 palette expansion with differing texels");
+        plat_free_aligned(blob);
+    }
+    buf_put(&b, data, size);
+    for (i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+        memcpy(b.d, data, size);
+        b.d[bad[i]] = 0xff;
+        g_vf = b.d;
+        g_vf_n = size;
+        blob = ptx_load(&set, "mem.ptx");
+        CHECK(!blob, "texture header corruption accepted at byte %u", bad[i]);
+        if (blob) plat_free_aligned(blob);
+    }
+    {
+        void *p = plat_alloc_aligned(size + 1);
+        memcpy((uint8_t *)p + 1, data, size);
+        CHECK(ptx_parse(&set, (uint8_t *)p + 1, size) != 0, "misaligned PNTX accepted");
+        plat_free_aligned(p);
+    }
+    free(b.d);
+}
+
 static void regress_chunks(void) {
     Buf b = {0};
     g_fmt = "regress-chunk";
@@ -679,6 +769,12 @@ static void regress_chunks(void) {
     tiny_chunk(&b); buf_u32(&b, 0); CHECK(!chunk_ok(&b), "trailing bytes");
     { size_t col = 40 + 8 + 48 + 8 + 96; tiny_chunk(&b); set16(&b, col, 0xFFFF); CHECK(!chunk_ok(&b), "huge collider point count"); }
     { Exact x; const char *e; tiny_chunk(&b); x = exact(b.d, b.n, 2); CHECK(chunk_validate(x.p, (uint32_t)b.n, &e) != 0, "misaligned chunk"); plat_free_aligned(x.base); }
+    tiny_chunk_version(&b, 1); CHECK(chunk_ok(&b), "mixed v2 chunk valid");
+    set16(&b, 4, 1); CHECK(!chunk_ok(&b), "v1 must reject textured primitive");
+    tiny_chunk_version(&b, 1); set16(&b, 98, 0); CHECK(!chunk_ok(&b), "material 0 rejected");
+    tiny_chunk_version(&b, 1); set16(&b, 98, 65); CHECK(!chunk_ok(&b), "material 65 rejected");
+    tiny_chunk_version(&b, 1); setf(&b, 112, NAN); CHECK(!chunk_ok(&b), "NaN textured vertex x rejected (int16 UVs are always finite)");
+    tiny_chunk_version(&b, 1); set16(&b, 6, 257); CHECK(!chunk_ok(&b), "v2 submesh limit");
     /* the streamer survives a pack whose only chunk wraps its vertex count */
     {
         Buf p = {0};
@@ -756,7 +852,8 @@ static void regress_ini(void) {
     static const char *bad[] = {
         "[game]\nzip_speed = inf\ngravity = nan\nbike_speed = -5\nair_control = 1e999\njump_speed = 1e-999\n",
         "[gps]\nsmoothing = nan\nsim_start = inf\nfixed_lat = 1e300\nfixed_lon = nan\n[ui]\nstart_zoom = 1e999\n",
-        "[gfx]\nnear_dist = -inf\nfar_dist = nan\nadaptive = 99999999999999999999999\n[debug]\nperf = -99999999999999999999\n",
+        "[gfx]\nnear_dist = -inf\nfar_dist = nan\nadaptive = 99999999999999999999999\n"
+        "textures = maybe\ntexture_set = ../bad\n[debug]\nperf = -99999999999999999999\n",
         "[game\nwalk_speed = 0\nsprint_speed = inf\n[ ]\n=\n==\n[]]\n;\n#\n\r\n\r[game]\r\nwalk_speed\r\n",
     };
     Buf b = {0};
@@ -800,6 +897,14 @@ static void regress_ini(void) {
         config_defaults(&c);
         config_load(&c, "mem.ini");
         CHECK(c.near_dist == 90 && c.far_dist == 0 && c.adaptive == 1, "bad gfx values keep defaults");
+        CHECK(c.textures && !strcmp(c.texture_set, "default"), "bad texture config keeps defaults");
+    }
+    {
+        static const char s[] = "[gfx]\ntextures = off\ntexture_set = test-2\n";
+        g_vf = (const uint8_t *)s; g_vf_n = sizeof(s) - 1;
+        config_defaults(&c);
+        config_load(&c, "mem.ini");
+        CHECK(!c.textures && !strcmp(c.texture_set, "test-2"), "texture switch and set name parsed");
     }
     free(b.d);
 }
@@ -843,6 +948,28 @@ static void regress_pak(const uint8_t *tile, size_t tn) {
     free(p.d);
 }
 
+static void regress_model(const uint8_t *data, size_t size) {
+    RuntimeModel m;
+    Exact x = exact(data, size, 0);
+    float nan = NAN;
+    uint32_t count = UINT32_MAX;
+    size_t header = sizeof(ModelHeader);
+    g_fmt = "regress-model";
+    CHECK(model_parse(&m, x.p, size, NULL) == 0, "generic model accepted");
+    model_close(&m);
+    CHECK(model_parse(&m, x.p + 1, size - 1, NULL) != 0, "misaligned PNMD");
+    CHECK(model_parse(&m, x.p, size - 1, NULL) != 0, "truncated PNMD vertex");
+    memcpy(x.p + header + 16 + 4, &nan, sizeof(nan));
+    CHECK(model_parse(&m, x.p, size, NULL) != 0, "non-finite vertex");
+    memcpy(x.p + header + 16 + 4, data + header + 16 + 4, sizeof(nan));
+    memcpy(x.p + offsetof(ModelHeader, wheels) + offsetof(ModelWheel, radius), &nan, sizeof(nan));
+    CHECK(model_parse(&m, x.p, size, NULL) != 0, "non-finite radius");
+    memcpy(x.p, data, size);
+    memcpy(x.p + header + 4, &count, sizeof(count));
+    CHECK(model_parse(&m, x.p, size, NULL) != 0, "oversized vertex count");
+    plat_free_aligned(x.base);
+}
+
 /* ================= main ================= */
 static uint8_t *load_req(const char *dir, const char *rel, size_t *n) {
     char path[600];
@@ -868,17 +995,19 @@ static int pak_blobs(const uint8_t *d, size_t n, Blob *out, int max) {
 
 int main(int argc, char **argv) {
     const char *dir = argc > 1 ? argv[1] : "build/testdata";
-    size_t tpak_n, cpak_n, hf_n, js_n[4], ini_n;
+    size_t tpak_n, cpak_n, hf_n, js_n[4], ini_n, tex_n, model_n;
     uint8_t *tpak = load_req(dir, "regions/testregion/tiles.pak", &tpak_n);
     uint8_t *cpak = load_req(dir, "zones/testzone/chunks.pak", &cpak_n);
     uint8_t *hfd = load_req(dir, "zones/testzone/height.bin", &hf_n);
+    uint8_t *tex = load_req(dir, "textures/default.ptx", &tex_n);
     uint8_t *ini = load_req(dir, "config.ini", &ini_n);
+    uint8_t *model = load_req("data", "models/mercedes_190d.pnmd", &model_n);
     static const char *jsn[4] = {"manifest.json", "regions/testregion/region.json", "zones/testzone/zone.json", "landmarks.json"};
     uint8_t *js[4];
     Blob tiles[512], chunks[512];
     int ntiles, nchunks, i;
     long total = 0, per[16] = {0};
-    Buf tt = {0}, tc = {0}, th = {0}, mp = {0};
+    Buf tt = {0}, tc = {0}, tc2 = {0}, th = {0}, mp = {0};
     Fields fs = {0};
     double t0 = plat_time();
     g_t_last = t0;
@@ -892,10 +1021,12 @@ int main(int argc, char **argv) {
         printf("regressions...\n"); fflush(stdout);
         regress_tiles();
         regress_chunks();
+        regress_textures(tex, tex_n);
         regress_hf();
         regress_json();
         regress_ini();
         regress_pak(tt.d, tt.n);
+        regress_model(model, model_n);
     }
 
     /* ---- tiles: tiny tile, the 3 smallest, a median and the largest test tile ---- */
@@ -923,6 +1054,10 @@ int main(int argc, char **argv) {
                                k == 0 ? 15000 : k < 3 ? 5000 : 800);
         }
     }
+    tiny_chunk_version(&tc2, 1);
+    fs.n = 0;
+    fields_chunk(tc2.d, tc2.n, 0, &fs);
+    per[1] += campaign("chunk-textured", r_chunk, tc2.d, tc2.n, &fs, 4096, 0, 6000);
     /* ---- tile packs: a mini pack (exhaustive truncation) and the full test pack ---- */
     {
         const uint8_t *bl[4] = {tt.d, tiles[0].p, tiles[1].p, tiles[2].p};
@@ -935,8 +1070,8 @@ int main(int argc, char **argv) {
     }
     /* ---- chunk packs: mini pack through pak + the real streamer (chunks.c), and the full test pack ---- */
     {
-        const uint8_t *bl[3] = {tc.d, chunks[0].p, chunks[1].p};
-        size_t sz[3] = {tc.n, chunks[0].n, chunks[1].n};
+        const uint8_t *bl[3] = {tc2.d, chunks[0].p, chunks[1].p};
+        size_t sz[3] = {tc2.n, chunks[0].n, chunks[1].n};
         make_pak(&mp, PAK_KIND_CHUNKS, bl, sz, 3, 32768);
         fs.n = 0; fields_pak(mp.d, mp.n, PAK_KIND_CHUNKS, &fs);
         per[3] += campaign("pak-chunks-mini", r_pak_chunks_stream, mp.d, mp.n, &fs, 2048, 600, 6000);
@@ -966,10 +1101,32 @@ int main(int argc, char **argv) {
     for (i = 0; i < 4; i++) per[5] += campaign(jsn[i], run_json, js[i], js_n[i], NULL, 1u << 20, 0, 6000);
     /* ---- config.ini ---- */
     per[6] += campaign("config.ini", run_ini, ini, ini_n, NULL, 1u << 20, 0, 12000);
+    /* ---- PNMD runtime model ---- */
+    fs.n = 0;
+    fadd(&fs, 4, 2, 0);
+    fadd(&fs, 6, 2, 0);
+    for (i = 8; i < 120; i += 4) fadd(&fs, (uint32_t)i, 4, 1);
+    {
+        size_t off;
+        for (off = sizeof(ModelHeader); off <= model_n && model_n - off >= 16; ) {
+            uint32_t vertices = g32(model + off + 4);
+            fadd(&fs, (uint32_t)off, 1, 0);
+            fadd(&fs, (uint32_t)off + 2, 2, 0);
+            fadd(&fs, (uint32_t)off + 4, 4, 0);
+            off += 16;
+            if (vertices > (model_n - off) / sizeof(Vertex)) break;
+            off += vertices * sizeof(Vertex);
+        }
+    }
+    per[7] += campaign("model", r_model, model, model_n, &fs, 1024, 1000, 8000);
 
-    for (i = 0; i < 7; i++) total += per[i];
-    printf("corrupt-data: %ld variants (tile %ld, chunk %ld, tile pak %ld, chunk pak %ld, heightfield %ld, json %ld, ini %ld)\n",
-           total, per[0], per[1], per[2], per[3], per[4], per[5], per[6]);
+    fs.n = 0;
+    for (i = 4; i < 32; i++) fadd(&fs, i, 1, 0);
+    per[8] += campaign("pntx", run_ptx, tex, tex_n, &fs, 1u << 20, 0, 5000);
+
+    for (i = 0; i < 9; i++) total += per[i];
+    printf("corrupt-data: %ld variants (tile %ld, chunk %ld, tile pak %ld, chunk pak %ld, heightfield %ld, json %ld, ini %ld, model %ld, pntx %ld)\n",
+           total, per[0], per[1], per[2], per[3], per[4], per[5], per[6], per[7], per[8]);
 #ifdef HAVE_ASAN
     printf("corrupt-data: AddressSanitizer + UBSan\n");
 #else
@@ -977,8 +1134,8 @@ int main(int argc, char **argv) {
 #endif
     printf("corrupt-data: %ld accepted, %ld rejected, %.1f s\n", g_acc, g_rej, plat_time() - t0);
     printf("%d passed, %d failed\n", g_pass, g_fail);
-    free(tpak); free(cpak); free(hfd); free(ini);
+    free(tpak); free(cpak); free(hfd); free(ini); free(tex); free(model);
     for (i = 0; i < 4; i++) free(js[i]);
-    free(tt.d); free(tc.d); free(th.d); free(mp.d); free(fs.f); free(g_out);
+    free(tt.d); free(tc.d); free(tc2.d); free(th.d); free(mp.d); free(fs.f); free(g_out);
     return g_fail ? 1 : 0;
 }

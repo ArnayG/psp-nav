@@ -2,8 +2,12 @@
 #include "map.h"
 #include "tilecache.h"
 #include "../app.h"
+#include "../audio/audio_out.h"
 #include "../core/mat.h"
 #include "../ui/ui.h"
+#include "../ui/favorites.h"
+#include "../ui/settings.h"
+#include "../ui/appearance.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -19,21 +23,28 @@
 #define MAX_VIEW_ZOOM 19.0f
 #endif
 #define TP_HOLD_S 0.7f
+#define MAP_OPEN_PAKS 6        /* region tile paks kept open at once (PSP file handles are limited) */
 #define MAP_CY (SCR_H / 2 + 7)
+
+/* landmark list tabs: ★ Favorites, then the CAT_* groups (Homes / Universities / Landmarks) */
+enum { LT_FAV, LT_COUNT = CAT_COUNT + 1 };
 
 typedef struct {
     Pak paks[MAX_REGIONS];
-    int pak_ok[MAX_REGIONS];
+    int pak_ok[MAX_REGIONS];              /* 1 open, -1 failed, 0 not opened yet (opened on first view) */
+    unsigned pak_used[MAX_REGIONS];       /* frame stamp, for closing the least recently used pak */
+    unsigned frame;
+    int npak_open;
     TileCache cache;
     double cx, cy;            /* view centre, Web Mercator at z0 (0..1) */
     float zoom;
-    int follow;
+    int follow, arrival_view;
     int list_open;
     ListNav nav;                          /* landmark list: tab = CAT_*, sel/first within the tab */
-    int order[CAT_COUNT][MAX_LANDMARKS], count[CAT_COUNT];
+    int order[LT_COUNT][MAX_LANDMARKS], count[LT_COUNT];   /* LT_FAV, then CAT_* + 1 */
     int tri_down; float tri_time; int tri_consumed;
     int tp_zone;
-    Menu menu;
+    OptMenu menu;             /* START: Resume / Travel / Display / GPS / Controls / Audio / Quit */
     double scale;             /* px per world unit */
 } MapState;
 
@@ -69,13 +80,7 @@ int map_init(void) {
     double lat = 37.4419, lon = -122.1430;
     memset(&M, 0, sizeof(M));
     tc_init(&M.cache, TILE_BUDGET, LOADS_PER_FRAME);
-    for (i = 0; i < g_app.nregions; i++) {
-        RegionInfo *r = &g_app.regions[i];
-        char rel[256];
-        snprintf(rel, sizeof(rel), "%s%s", r->dir, r->pak);
-        if (pak_open(&M.paks[i], app_path(rel), PAK_KIND_TILES) == 0) M.pak_ok[i] = 1;
-        else if (!g_app.error[0]) snprintf(g_app.error, sizeof(g_app.error), "%s", M.paks[i].error);
-    }
+    (void)i;   /* region paks open lazily (region_pak): 50+ university regions would exhaust PSP file handles */
     if (g_app.nregions) {   /* start over the region holding the GPS fix, else the first one */
         int ri = g_app.fix.valid ? app_region_near(g_app.fix.lat, g_app.fix.lon) : 0;
         const RegionInfo *r = &g_app.regions[ri < 0 ? 0 : ri];
@@ -83,7 +88,7 @@ int map_init(void) {
         lon = (r->bbox[0] + r->bbox[2]) / 2;
     }
     M.zoom = g_app.cfg.start_zoom;
-    M.follow = 1;
+    map_follow(1);
     M.tp_zone = -1;
     world_of(lat, lon, &M.cx, &M.cy);
     M.menu.title = "PSP Nav";
@@ -93,19 +98,52 @@ int map_init(void) {
 void map_shutdown(void) {
     int i;
     tc_clear(&M.cache);
-    for (i = 0; i < MAX_REGIONS; i++) if (M.pak_ok[i]) pak_close(&M.paks[i]);
+    for (i = 0; i < MAX_REGIONS; i++) if (M.pak_ok[i] == 1) pak_close(&M.paks[i]);
+    M.npak_open = 0;
 }
 
+/* The tile pak of region ri, opened on first use; at most MAP_OPEN_PAKS stay open (LRU). NULL if bad. */
+static Pak *region_pak(int ri) {
+    if (M.pak_ok[ri] == 0) {
+        const RegionInfo *r = &g_app.regions[ri];
+        char rel[256];
+        if (M.npak_open >= MAP_OPEN_PAKS) {
+            int i, lru = -1;
+            for (i = 0; i < g_app.nregions; i++)
+                if (M.pak_ok[i] == 1 && M.pak_used[i] != M.frame && (lru < 0 || M.pak_used[i] < M.pak_used[lru])) lru = i;
+            if (lru >= 0) { pak_close(&M.paks[lru]); M.pak_ok[lru] = 0; M.npak_open--; }
+        }
+        snprintf(rel, sizeof(rel), "%s%s", r->dir, r->pak);
+        if (pak_open(&M.paks[ri], app_path(rel), PAK_KIND_TILES) == 0) { M.pak_ok[ri] = 1; M.npak_open++; }
+        else { M.pak_ok[ri] = -1; plat_log("map: %s", M.paks[ri].error); }
+    }
+    if (M.pak_ok[ri] != 1) return NULL;
+    M.pak_used[ri] = M.frame;
+    return &M.paks[ri];
+}
+
+Pak *map_region_pak(int ri) { return ri >= 0 && ri < g_app.nregions ? region_pak(ri) : NULL; }
+
 void map_set_view(double lat, double lon, float zoom) {
+    M.arrival_view = 0;
     if (lat < 900) world_of(lat, lon, &M.cx, &M.cy);
     if (zoom > 0) M.zoom = zoom;
 }
-void map_follow(int on) { M.follow = on; }
+void map_set_arrival_view(double lat, double lon, float zoom) {
+    map_set_view(lat, lon, zoom);
+    M.arrival_view = 1;
+    map_follow(0);
+}
+
+void map_follow(int on) {
+    M.follow = on;
+    if (on) M.arrival_view = 0;
+}
 void map_view_center(double *lat, double *lon) { geo_from_tile(M.cx, M.cy, 0, lat, lon); }
 int map_view_region(void) {
     double la, lo;
     map_view_center(&la, &lo);
-    return app_region_near(la, lo);
+    return M.arrival_view ? app_region_at(la, lo) : app_region_near(la, lo);
 }
 int map_tp_zone(void) { return M.tp_zone; }
 
@@ -113,12 +151,13 @@ int map_tp_zone(void) { return M.tp_zone; }
 static double ref_lat(void) { double la, lo; if (g_app.fix.valid) return g_app.fix.lat; geo_from_tile(M.cx, M.cy, 0, &la, &lo); return la; }
 static double ref_lon(void) { double la, lo; if (g_app.fix.valid) return g_app.fix.lon; geo_from_tile(M.cx, M.cy, 0, &la, &lo); return lo; }
 
-/* Landmark list rows per group (Homes / Universities / Landmarks), each sorted by distance. Row 0 of
- * every tab is "Clear go-to target" while a target is set. */
+/* Landmark list rows per tab (★ Favorites / Homes / Universities / Landmarks), each sorted by distance.
+ * A favourite is listed in Favorites and in its own group. Row 0 of every tab is "Clear go-to target"
+ * while a target is set. */
 #define LIST_VIS 8
 #define LIST_ROW_H 24
 static int list_rows(int tab) { return M.count[tab] ? M.count[tab] + (g_app.target >= 0) : 0; }
-static int list_counts(int *c) { int t; for (t = 0; t < CAT_COUNT; t++) c[t] = list_rows(t); return CAT_COUNT; }
+static int list_counts(int *c) { int t; for (t = 0; t < LT_COUNT; t++) c[t] = list_rows(t); return LT_COUNT; }
 
 static void sort_list(void) {
     int i, j, t;
@@ -126,11 +165,12 @@ static void sort_list(void) {
     static double dist[MAX_LANDMARKS];
     memset(M.count, 0, sizeof(M.count));
     for (i = 0; i < g_app.nlm; i++) {
-        t = app_lm_group(&g_app.lm[i]);
+        t = app_lm_group(&g_app.lm[i]) + 1;
         dist[i] = geo_distance_m(la, lo, g_app.lm[i].lat, g_app.lm[i].lon);
         M.order[t][M.count[t]++] = i;
+        if (fav_lm(i)) M.order[LT_FAV][M.count[LT_FAV]++] = i;
     }
-    for (t = 0; t < CAT_COUNT; t++)
+    for (t = 0; t < LT_COUNT; t++)
         for (i = 1; i < M.count[t]; i++) {   /* insertion sort by distance */
             int k = M.order[t][i];
             for (j = i - 1; j >= 0 && dist[M.order[t][j]] > dist[k]; j--) M.order[t][j + 1] = M.order[t][j];
@@ -139,18 +179,18 @@ static void sort_list(void) {
 }
 
 static void open_list(void) {
-    int c[CAT_COUNT], t, best = -1;
+    int c[LT_COUNT], t, best = -1;
     double bd = 1e30, la = ref_lat(), lo = ref_lon();
     sort_list();
     list_counts(c);
-    /* open on the group of the nearest landmark (Landmarks around campus, Homes at home ...) */
-    for (t = 0; t < CAT_COUNT; t++)
+    /* open on Favorites; with none, on the group of the nearest landmark (Landmarks around campus ...) */
+    for (t = 1; t < LT_COUNT; t++)
         if (M.count[t]) {
             const Landmark *l = &g_app.lm[M.order[t][0]];
             double d = geo_distance_m(la, lo, l->lat, l->lon);
             if (d < bd) { bd = d; best = t; }
         }
-    M.nav.tab = best >= 0 ? best : ui_first_tab(c, CAT_COUNT, CAT_OTHER);
+    M.nav.tab = M.count[LT_FAV] ? LT_FAV : best >= 0 ? best : ui_first_tab(c, LT_COUNT, CAT_OTHER + 1);
     M.nav.sel = M.nav.first = 0;
     M.list_open = 1;
 }
@@ -216,6 +256,7 @@ static void drop_pin(void) {
     l->icon = ICON_PIN;
     l->color = RGB(200, 40, 40);
     l->show3d = 1;
+    snd_play(SFX_MAP_PIN, 1.0f, 0.0f, 0.0f);
     if (app_save_landmarks() == 0) {
         char msg[80];
         snprintf(msg, sizeof(msg), "Dropped %s (saved)", name);
@@ -223,13 +264,26 @@ static void drop_pin(void) {
     } else app_toast("Pin added, but landmarks.json not saved");
 }
 
+/* START menu: actions around the shared settings sections (src/ui/settings.c). */
+enum { MI_RESUME, MI_TRAVEL, MI_QUIT };
+
 static void update_menu_items(void) {
-    M.menu.n = 5;
-    snprintf(M.menu.items[0], sizeof(M.menu.items[0]), "Resume");
-    snprintf(M.menu.items[1], sizeof(M.menu.items[1]), "Travel...");
-    snprintf(M.menu.items[2], sizeof(M.menu.items[2]), "GPS source: %s", gps_backend_label(gps_backend()));
-    snprintf(M.menu.items[3], sizeof(M.menu.items[3]), "Units: %s", g_app.cfg.metric ? "metric" : "imperial");
-    snprintf(M.menu.items[4], sizeof(M.menu.items[4]), "Quit");
+    OptMenu *m = &M.menu;
+    opt_clear(m);
+    opt_action(m, MI_RESUME, "Resume");
+    opt_action(m, MI_TRAVEL, "Travel...");
+    settings_add(m, ref_lat(), ref_lon(), g_app.cfg.camera_first);
+    opt_header(m, "");
+    opt_action(m, MI_QUIT, "Quit");
+}
+
+/* Apply one START-menu pick; returns a MAP_* result (MAP_NONE to stay on the map). */
+static int menu_pick(int id, int dir) {
+    if (id == MI_RESUME) M.menu.open = 0;
+    else if (id == MI_TRAVEL) { M.menu.open = 0; return MAP_TRAVEL; }
+    else if (id == MI_QUIT) return MAP_QUIT;
+    else settings_apply(id, dir, &g_app.cfg.camera_first);
+    return MAP_NONE;
 }
 
 static int g_had_fix;
@@ -249,31 +303,39 @@ int map_update(const Input *in, double dt) {
     double ozoom = M.zoom;
 
     if (M.menu.open) {
-        int r = menu_update(&M.menu, in);
-        if (r == 0) M.menu.open = 0;
-        else if (r == 1) { M.menu.open = 0; return MAP_TRAVEL; }
-        else if (r == 2) {
-            int b = (gps_backend() + 1) % GPS_BACKEND_COUNT;
-            app_switch_gps(b);
-            update_menu_items();
-        } else if (r == 3) {
-            g_app.cfg.metric = !g_app.cfg.metric;
-            config_save_value(g_app.config_path, "ui", "units", g_app.cfg.metric ? "metric" : "imperial");
-            update_menu_items();
-        } else if (r == 4) return MAP_QUIT;
+        int dir, r;
+        if (appearance_update(in)) return MAP_NONE;   /* START > Appearance panel open */
+        r = opt_update(&M.menu, in, &dir);
+        if (r >= 0) {
+            int res = menu_pick(r, dir);
+            if (res != MAP_NONE) return res;
+        }
+        if (M.menu.open) update_menu_items();   /* every frame: the Auto clock ticks */
         do_follow(dt);
         return MAP_NONE;
     }
-    if (in->pressed & BTN_START) { update_menu_items(); menu_open(&M.menu); M.tri_down = 0; return MAP_NONE; }
+    if (in->pressed & BTN_START) { update_menu_items(); opt_open(&M.menu); M.tri_down = 0; return MAP_NONE; }
 
     /* TP / list on triangle */
     zone = g_app.fix.valid && g_app.fix_fresh ? app_zone_at(g_app.fix.lat, g_app.fix.lon) : -1;   /* no TP on a stale fix */
     M.tp_zone = zone;
     if (M.list_open) {
-        int c[CAT_COUNT], off = g_app.target >= 0;   /* row 0 = clear target while one is set */
+        int c[LT_COUNT], off = g_app.target >= 0;   /* row 0 = clear target while one is set */
         list_counts(c);
-        ui_list_nav(&M.nav, in, c, CAT_COUNT, LIST_VIS, (float)dt);
+        ui_list_nav(&M.nav, in, c, LT_COUNT, LIST_VIS, (float)dt);
+        if ((in->pressed & BTN_SQUARE) && c[M.nav.tab] > 0 && !(off && M.nav.sel == 0)) {   /* star / unstar */
+            int li = M.order[M.nav.tab][M.nav.sel - off], on;
+            char key[FAV_KEY];
+            fav_lm_key(li, key, sizeof(key));
+            on = fav_toggle_save(key, fav_lm_default(li), g_app.lm[li].name);
+            snd_play(on ? SFX_UI_CONFIRM : SFX_UI_BACK, 1.0f, 0.0f, 0.0f);
+            sort_list();
+            list_counts(c);
+            if (M.nav.sel >= c[M.nav.tab]) M.nav.sel = c[M.nav.tab] ? c[M.nav.tab] - 1 : 0;
+            ui_scroll_to(M.nav.sel, LIST_VIS, c[M.nav.tab], &M.nav.first);
+        }
         if ((in->pressed & BTN_CROSS) && c[M.nav.tab] > 0) {
+            snd_play(SFX_UI_CONFIRM, 1.0f, 0.0f, 0.0f);
             if (off && M.nav.sel == 0) { g_app.target = -1; app_toast("Go-to cleared"); }
             else {
                 int li = M.order[M.nav.tab][M.nav.sel - off];
@@ -282,7 +344,10 @@ int map_update(const Input *in, double dt) {
             }
             M.list_open = 0;
         }
-        if (in->pressed & (BTN_CIRCLE | BTN_TRIANGLE)) M.list_open = 0;
+        if (M.list_open && (in->pressed & (BTN_CIRCLE | BTN_TRIANGLE))) {
+            snd_play(SFX_UI_BACK, 1.0f, 0.0f, 0.0f);
+            M.list_open = 0;
+        }
         M.tri_down = 0;
         do_follow(dt);
         return MAP_NONE;
@@ -301,7 +366,7 @@ int map_update(const Input *in, double dt) {
 
     if (in->pressed & BTN_SQUARE) drop_pin();
     if (in->pressed & BTN_CROSS) {
-        M.follow = 1;
+        map_follow(1);
         if (!g_app.fix.valid) app_toast("Waiting for GPS fix");
     }
     if (in->held & BTN_L) M.zoom -= 1.6f * (float)dt;
@@ -354,11 +419,13 @@ static void tile_model(float sx, float sy, float px) {
 static void collect_tiles(void) {
     int ri;
     g_nvis = 0;
+    M.frame++;
     for (ri = 0; ri < g_app.nregions; ri++) {
         const RegionInfo *r = &g_app.regions[ri];
         int dz, x0, x1, y0, y1, x, y, n;
         double tpx, wx0, wy0, wx1, wy1;
-        if (!M.pak_ok[ri]) continue;
+        Pak *pak;
+        if (M.pak_ok[ri] < 0) continue;
         dz = data_zoom_for(r, M.zoom);
         n = 1 << dz;
         tpx = M.scale / n;
@@ -380,11 +447,12 @@ static void collect_tiles(void) {
             if (y1 > n - 1) y1 = n - 1;
             if (x1 - x0 > 24 || y1 - y0 > 24) continue;   /* far zoomed out vs the data zoom: skip, never scan */
         }
+        if (x0 > x1 || y0 > y1 || !(pak = region_pak(ri))) continue;   /* not in view: don't open its pak */
         for (y = y0; y <= y1; y++)
             for (x = x0; x <= x1; x++) {
                 int absent;
                 float sx, sy;
-                TileMesh *m = tc_get(&M.cache, &M.paks[ri], ri, dz, x, y, &absent);
+                TileMesh *m = tc_get(&M.cache, pak, ri, dz, x, y, &absent);
                 to_screen((double)x / n, (double)y / n, &sx, &sy);
                 if (!m && !absent) {
                     /* not loaded yet: fall back to a cached ancestor at a lower data zoom */
@@ -602,29 +670,33 @@ static void draw_scale_bar(void) {
 }
 
 static void draw_list(void) {
-    static const char *const tabs[CAT_COUNT] = {"Homes", "Universities", "Landmarks"};
-    int c[CAT_COUNT], i, x = SCR_W - 286, y = 17, w = 282, tab = M.nav.tab, off = g_app.target >= 0, n;
+    static const char *const tabs[LT_COUNT] = {GLYPH_STAR " Favorites|" GLYPH_STAR, "Homes", "Universities|Unis", "Landmarks"};
+    int c[LT_COUNT], i, x = SCR_W - 300, y = 17, w = 296, tab = M.nav.tab, off = g_app.target >= 0, n;
     int ly = y + 18 + 16 + 2, h = 18 + 16 + 2 + LIST_VIS * LIST_ROW_H + 18;
     double la = ref_lat(), lo = ref_lon();
     char buf[64];
+    float k = ui_open_k(&M.nav, M.list_open);   /* 120 ms slide in, 80 ms out */
+    uint32_t acc = ui_accent();
+    if (k <= 0.0f) return;
+    y -= (int)((1.0f - k) * 10);
+    ly = y + 18 + 16 + 2;
     list_counts(c);
     n = c[tab];
-    d2_rect(x - 1, y - 1, w + 2, h + 2, RGBA(0, 0, 0, 50));
-    d2_rect(x, y, w, h, COL_PANEL);
-    d2_rect(x, y, w, 18, COL_CARDINAL);
-    d2_text(x + 8, y + 5, "Landmarks", COL_TEXT_LIGHT, 1);
-    d2_text(x + w - 8 - d2_text_width(g_app.fix.valid ? "from GPS" : "from map", 1), y + 5,
-            g_app.fix.valid ? "from GPS" : "from map", RGB(240, 200, 200), 1);
+    ui_panel(x, y, w, h, acc, UI_BAR_TOP | UI_SHADOW, (int)(255 * (0.4f + 0.6f * k)));
+    ui_panel_title(x, y, w, "Landmarks", g_app.fix.valid ? "from GPS" : "from map", acc, 255);
     {
-        int shown[CAT_COUNT], t;
-        for (t = 0; t < CAT_COUNT; t++) shown[t] = M.count[t];
-        ui_tabs(x, y + 18, w, tabs, shown, CAT_COUNT, tab);
+        int shown[LT_COUNT], t;
+        for (t = 0; t < LT_COUNT; t++) shown[t] = M.count[t];
+        ui_tabs(x, y + 18, w, tabs, shown, LT_COUNT, tab);
     }
-    if (n == 0) d2_text_center(x + w / 2, ly + LIST_VIS * LIST_ROW_H / 2 - 4, "Nothing here yet", COL_TEXT_DIM, 1);
+    if (n == 0 && tab == LT_FAV) {
+        d2_text_center(x + w / 2, ly + LIST_VIS * LIST_ROW_H / 2 - 8, "No favorites yet", COL_TEXT_DIM, 1);
+        d2_text_center(x + w / 2, ly + LIST_VIS * LIST_ROW_H / 2 + 6, GLYPH_SQUARE " on a landmark stars it", COL_TEXT_DIM, 1);
+    } else if (n == 0) d2_text_center(x + w / 2, ly + LIST_VIS * LIST_ROW_H / 2 - 4, "Nothing here yet", COL_TEXT_DIM, 1);
     for (i = 0; i < LIST_VIS && M.nav.first + i < n; i++) {
         int row = M.nav.first + i, iy = ly + i * LIST_ROW_H, sel = row == M.nav.sel;
-        uint32_t tc = sel ? COL_CARDINAL : COL_TEXT;
-        if (sel) { d2_rect(x + 4, iy, w - 14, LIST_ROW_H - 2, RGBA(140, 21, 21, 34)); d2_rect(x + 4, iy, 3, LIST_ROW_H - 2, COL_CARDINAL); }
+        uint32_t tc = sel ? acc : COL_TEXT;
+        if (sel) ui_row_sel(x + 4, iy, w - 14, LIST_ROW_H - 2, acc, 255);
         else if (row & 1) d2_rect(x + 4, iy, w - 14, LIST_ROW_H - 2, RGB(245, 241, 236));
         if (off && row == 0) {
             d2_text(x + 30, iy + 8, "Clear go-to target", tc, 1);
@@ -634,12 +706,15 @@ static void draw_list(void) {
             const Landmark *l = &g_app.lm[li];
             char nm[48], dist[16];
             const char *sub = l->where[0] ? l->where : l->note[0] ? l->note : l->category;
+            int fav = fav_lm(li), nx;
             ui_icon(x + 17, iy + 11, l->icon, l->color, l->color2, 7);
             app_format_dist(geo_distance_m(la, lo, l->lat, l->lon), dist, sizeof(dist));
-            ui_fit(nm, sizeof(nm), l->name, w - 30 - 12 - d2_text_width(dist, 1) - 8 - (li == g_app.target ? 12 : 0));
+            ui_fit(nm, sizeof(nm), l->name, w - 30 - 12 - d2_text_width(dist, 1) - 8 - (li == g_app.target ? 12 : 0) - (fav ? 12 : 0));
             d2_text(x + 30, iy + 3, nm, tc, 1);
-            d2_text(x + w - 12 - d2_text_width(dist, 1), iy + 3, dist, sel ? COL_CARDINAL : COL_TEXT_DIM, 1);
-            if (li == g_app.target) d2_text(x + 30 + d2_text_width(nm, 1) + 4, iy + 3, GLYPH_ARROW_UP, COL_CARDINAL, 1);
+            d2_text(x + w - 12 - d2_text_width(dist, 1), iy + 3, dist, sel ? acc : COL_TEXT_DIM, 1);
+            nx = x + 30 + d2_text_width(nm, 1) + 4;
+            if (fav) { d2_text(nx, iy + 3, GLYPH_STAR, COL_FAV, 1); nx += 12; }
+            if (li == g_app.target) d2_text(nx, iy + 3, GLYPH_ARROW_UP, acc, 1);
             if (sub[0]) {
                 ui_fit(buf, sizeof(buf), sub, w - 30 - 12);
                 d2_text(x + 30, iy + 13, buf, COL_TEXT_DIM, 1);
@@ -649,8 +724,8 @@ static void draw_list(void) {
     ui_scrollbar(x + w - 7, ly, LIST_VIS * LIST_ROW_H - 2, M.nav.first, LIST_VIS, n);
     {
         int fy = y + h - 16;
-        d2_rect(x, fy - 2, w, 1, RGB(226, 218, 210));
-        d2_text(x + 8, fy + 3, GLYPH_CROSS " go to  " GLYPH_CIRCLE " close  L/R group", COL_TEXT_DIM, 1);
+        d2_rect(x + 6, fy - 2, w - 12, 1, RGB(226, 214, 204));
+        d2_text(x + 8, fy + 3, GLYPH_CROSS " go to  " GLYPH_SQUARE " " GLYPH_STAR " favorite  " GLYPH_CIRCLE " close", COL_TEXT_DIM, 1);
         if (n > LIST_VIS) {
             snprintf(buf, sizeof(buf), "%d/%d", M.nav.sel + 1, n);
             d2_text(x + w - 10 - d2_text_width(buf, 1), fy + 3, buf, COL_TEXT_DIM, 1);
@@ -730,7 +805,7 @@ void map_draw(void) {
     }
     if (M.tp_zone >= 0 && !M.list_open && !M.menu.open) {
         snprintf(buf, sizeof(buf), "Hold " GLYPH_TRIANGLE " to TP into %s", g_app.zones[M.tp_zone].name);
-        hud_prompt(buf, COL_CARDINAL);
+        hud_prompt(buf, ui_accent());
         if (M.tri_down && M.tri_time > 0.05f) {
             float f = M.tri_time / TP_HOLD_S;
             d2_circle(SCR_W / 2, SCR_H / 2 - 10, 24, RGBA(255, 255, 255, 170));
@@ -738,8 +813,9 @@ void map_draw(void) {
             d2_text_center(SCR_W / 2, SCR_H / 2 - 14, "TP", COL_CARDINAL, 1);
         }
     }
-    if (M.list_open) draw_list();
-    menu_draw(&M.menu);
+    draw_list();   /* draws nothing once its close easing is done */
+    if (!appearance_active()) opt_draw(&M.menu);
+    appearance_draw();
     hud_overlays();
     d2_flush();
 }

@@ -1,0 +1,20 @@
+{
+  "id": "u_wellesley",
+  "name": "Wellesley College",
+  "format": 1,
+  "bbox": [
+    -71.33038832133977,
+    42.275512565340854,
+    -71.28181167866023,
+    42.31168743465914
+  ],
+  "data_zooms": [
+    12,
+    14,
+    16
+  ],
+  "min_view_zoom": 11,
+  "max_view_zoom": 19,
+  "pak": "tiles.pak",
+  "attribution": "© OpenStreetMap contributors"
+}

@@ -1,16 +1,21 @@
 /* PSP backend: sceGu/sceGum rendering, sceCtrl input, sceIo files.
  *
  * VRAM layout (2 MB): two 480x272 8888 framebuffers with stride 512 (2 x 544 KB) + one 16-bit depth
- * buffer (272 KB) = 1.36 MB. Textures (the 8 KB-ish font) live in main RAM. */
+ * buffer (272 KB) + the 128x128 8888 minimap render target (64 KB) = 1424 KiB. World material textures
+ * use the remaining eDRAM (624 KiB) when they fit. */
 #include "../plat.h"
 #include "../../core/prof.h"
+#include "../../data/textures.h"
 #include "../../world3d/mesh.h"
 #include <pspkernel.h>
+#include <psprtc.h>
 #include <pspdisplay.h>
+#include <pspge.h>
 #include <pspctrl.h>
 #include <pspgu.h>
 #include <pspgum.h>
 #include <psputils.h>
+#include <psprtc.h>
 #include <pspiofilemgr.h>
 #include <malloc.h>
 #include <stdarg.h>
@@ -25,6 +30,8 @@ PSP_HEAP_SIZE_KB(-1024);
 #define BUF_W 512
 #define FB_SIZE (BUF_W * SCR_H * 4)
 #define ZB_SIZE (BUF_W * SCR_H * 2)
+#define TGT_OFF (2 * FB_SIZE + ZB_SIZE)                 /* minimap render target (r_target_begin) */
+#define TGT_SIZE (R_TARGET_SIZE * R_TARGET_SIZE * 4)
 #define LIST_BYTES (1536 * 1024)
 #define LIST_RESERVE (96 * 1024)   /* headroom for GE commands that sceGuGetMemory doesn't see */
 #define MAX_DRAW 65535             /* GE vertex count per draw call is 16-bit */
@@ -32,6 +39,8 @@ PSP_HEAP_SIZE_KB(-1024);
 static unsigned int __attribute__((aligned(64))) g_list[LIST_BYTES / 4];
 static uint32_t __attribute__((aligned(16))) g_font[128 * 64];
 static int g_font_ok, g_running = 1, g_frame, g_list_used;
+static PntxSet g_materials;
+static int g_material_active, g_uv_scaled;
 static uint32_t g_prev_held;
 static void auto_load(void);
 static uint32_t auto_buttons(void);
@@ -102,6 +111,8 @@ int plat_init(const PlatOpts *o) {
     sceGuDisable(GU_CULL_FACE);
     sceGuFrontFace(GU_CW);               /* GU flips Y in the viewport, so GL-CCW faces arrive CW */
     sceGuShadeModel(GU_SMOOTH);
+    sceGuColorMaterial(GU_AMBIENT);      /* vertex colour supplies material ambient */
+    sceGuModelColor(0, 0, 0, 0);         /* no emission or per-light terms */
     sceGuDisable(GU_LIGHTING);
     sceGuDisable(GU_TEXTURE_2D);
     sceGuBlendFunc(GU_ADD, GU_SRC_ALPHA, GU_ONE_MINUS_SRC_ALPHA, 0, 0);
@@ -129,6 +140,19 @@ void plat_shutdown(void) {
 
 int plat_running(void) { return g_running; }
 void plat_request_quit(void) { g_running = 0; }
+int64_t plat_utc_time(void) {
+    const uint64_t unix_epoch = UINT64_C(62135596800000000);
+    u64 tick;
+    if (sceRtcGetCurrentTick(&tick) < 0 || tick < unix_epoch) return -1;
+    return (int64_t)((tick - unix_epoch) / UINT64_C(1000000));
+}
+int plat_local_time(int *hour, int *minute) {
+    ScePspDateTime t;
+    if (sceRtcGetCurrentClockLocalTime(&t) < 0) return -1;
+    *hour = t.hour;
+    *minute = t.minute;
+    return 0;
+}
 double plat_time(void) { return (double)sceKernelGetSystemTimeWide() / 1000000.0; }
 void plat_inject_buttons(uint32_t held) { (void)held; }
 static int g_stick_on;
@@ -194,6 +218,12 @@ void *plat_load_file(const char *path, size_t *size_out) {
     sceIoClose(fd);
     if (size_out) *size_out = (size_t)n;
     return buf;
+}
+
+int plat_mkdir(const char *path) {
+    SceUID d = sceIoDopen(path);
+    if (d >= 0) { sceIoDclose(d); return 0; }
+    return sceIoMkdir(path, 0777) < 0 ? -1 : 0;
 }
 
 int plat_write_file(const char *path, const void *data, size_t size) {
@@ -412,6 +442,16 @@ void r_depth(int on) {
     if (on) { sceGuEnable(GU_DEPTH_TEST); sceGuDepthMask(GU_FALSE); }   /* mask FALSE = writes on */
     else { sceGuDisable(GU_DEPTH_TEST); sceGuDepthMask(GU_TRUE); }
 }
+void r_world_light(uint32_t abgr) {
+    static uint32_t current = UINT32_MAX;
+    if (current == abgr) return;
+    if (abgr == UINT32_MAX) sceGuDisable(GU_LIGHTING);
+    else {
+        sceGuAmbient(abgr);
+        if (current == UINT32_MAX) sceGuEnable(GU_LIGHTING);
+    }
+    current = abgr;
+}
 void r_fog(int on, float start, float end, uint32_t c) {
     if (on) { sceGuFog(start, end, c); sceGuEnable(GU_FOG); }
     else sceGuDisable(GU_FOG);
@@ -461,8 +501,7 @@ void r_draw_lines(const Vertex *v, int n, int flags) {
 }
 
 int r_mesh_format(void) { return MESH_S16; }
-void r_draw_mesh(const void *v, int n, int fmt, const float o[3], const float s[3]) {
-    if (fmt != MESH_S16) { r_draw_tris(v, n, R_PERSIST); return; }
+static void mesh_model(const float o[3], const float s[3]) {
     if (!g_mesh_mat || memcmp(o, g_mesh_o, sizeof(g_mesh_o)) || memcmp(s, g_mesh_s, sizeof(g_mesh_s))) {
         float m[16];
         mesh_matrix(m, o, s);
@@ -471,7 +510,94 @@ void r_draw_mesh(const void *v, int n, int fmt, const float o[3], const float s[
         memcpy(g_mesh_s, s, sizeof(g_mesh_s));
         g_mesh_mat = 1;
     }
+}
+void r_draw_mesh(const void *v, int n, int fmt, const float o[3], const float s[3]) {
+    if (fmt != MESH_S16) { r_draw_tris(v, n, R_PERSIST); return; }
+    mesh_model(o, s);
     draw(GU_TRIANGLES, GU_COLOR_5650 | GU_VERTEX_16BIT, v, sizeof(MeshV16), n, R_PERSIST, 3);
+}
+
+uint64_t r_materials_upload(const PntxSet *set) {
+    unsigned used = TGT_OFF + TGT_SIZE, capacity = sceGeEdramGetSize();
+    unsigned id, vram = 0, ram = 0;
+    uint8_t *edram = (uint8_t *)sceGeEdramGetAddr();
+    uint64_t available = 0;
+    g_materials = *set;
+    for (id = 1; id <= PN_MATERIALS; id++) {
+        PntxMaterial *m = &g_materials.material[id];
+        unsigned l, bytes = 0;
+        if (!m->levels) continue;
+        available |= UINT64_C(1) << (id - 1);
+        plat_cache_flush(m->palette, 4u << m->bits);
+        for (l = 0; l < m->levels; l++) bytes += m->mip[l].bytes;
+        if (edram && used <= capacity && bytes <= capacity - used) {
+            uint8_t *dst = edram + used;
+            memcpy(dst, m->mip[0].pixels, bytes);
+            plat_cache_flush(dst, bytes);
+            for (l = 0; l < m->levels; l++) {
+                m->mip[l].pixels = dst;
+                dst += m->mip[l].bytes;
+            }
+            used += bytes;
+            vram += bytes;
+        } else {
+            plat_cache_flush(m->mip[0].pixels, bytes);
+            ram += bytes;
+        }
+    }
+    plat_log("gfx: material texels %u bytes VRAM, %u bytes RAM", vram, ram);
+    return available;
+}
+
+void r_material_bind(unsigned id) {
+    const PntxMaterial *m;
+    unsigned l;
+    if (!id) {
+        sceGuDisable(GU_TEXTURE_2D);
+        g_material_active = 0;
+        return;
+    }
+    m = &g_materials.material[id];
+    if (!g_material_active) sceGuEnable(GU_TEXTURE_2D);
+    g_material_active = 1;
+    g_uv_scaled = -1;
+    sceGuTexMode(m->bits == 4 ? GU_PSM_T4 : GU_PSM_T8, m->levels - 1, 0, GU_TRUE);
+    sceGuClutMode(GU_PSM_8888, 0, (1 << m->bits) - 1, 0);
+    sceGuClutLoad((1 << m->bits) / 8, m->palette);
+    for (l = 0; l < m->levels; l++) {
+        const PntxLevel *v = &m->mip[l];
+        sceGuTexImage(l, v->width, v->height, v->stride, v->pixels);
+    }
+    sceGuTexFunc(GU_TFX_MODULATE, GU_TCC_RGB);
+    sceGuTexWrap(GU_REPEAT, GU_REPEAT);
+    sceGuTexMapMode(GU_TEXTURE_COORDS, 0, 0);
+    sceGuTexOffset(0.0f, 0.0f);
+    sceGuTexLevelMode(GU_TEXTURE_AUTO, 0.0f);
+    sceGuTexFilter(m->levels > 1 ? GU_LINEAR_MIPMAP_NEAREST : GU_LINEAR, GU_LINEAR);
+}
+
+static void material_uv_scale(int compact) {
+    if (g_material_active && g_uv_scaled != compact) {
+        float scale = compact ? 32768.0f / MESH_UV_STEPS : 1.0f;
+        sceGuTexScale(scale, scale);
+        g_uv_scaled = compact;
+    }
+}
+
+void r_draw_material_mesh(const void *v, int n, int fmt, const float o[3], const float s[3]) {
+    int flags = fmt == MESH_T16 ? GU_TEXTURE_16BIT : GU_TEXTURE_32BITF;
+    if (fmt == MESH_TF32) flags |= GU_COLOR_8888 | GU_VERTEX_32BITF;
+    else {
+        mesh_model(o, s);
+        flags |= GU_COLOR_5650 | GU_VERTEX_16BIT;
+    }
+    material_uv_scale(fmt == MESH_T16);
+    draw(GU_TRIANGLES, flags, v, mesh_tvsize(fmt), n, R_PERSIST, 3);
+}
+
+void r_draw_material_tris(const TVertex *v, int n) {
+    material_uv_scale(0);
+    draw(GU_TRIANGLES, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF, v, sizeof(TVertex), n, 0, 3);
 }
 void r_font_texture(const uint32_t *rgba) {
     memcpy(g_font, rgba, sizeof(g_font));
@@ -486,9 +612,55 @@ void r_draw_text_tris(const TVertex *v, int n) {
     sceGuTexImage(0, 128, 64, 128, g_font);
     sceGuTexFunc(GU_TFX_MODULATE, GU_TCC_RGBA);
     sceGuTexFilter(GU_NEAREST, GU_NEAREST);
+    sceGuTexWrap(GU_CLAMP, GU_CLAMP);
     sceGuTexScale(1.0f, 1.0f);
     sceGuTexOffset(0.0f, 0.0f);
     sceGuTexFlush();
     draw(GU_TRIANGLES, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF, v, sizeof(TVertex), n, 0, 3);
     sceGuDisable(GU_TEXTURE_2D);
+}
+
+/* ---- offscreen render target (minimap) ---- */
+int r_target_begin(void) {
+    static const float o[16] = {2.0f / R_TARGET_SIZE, 0, 0, 0, 0, -2.0f / R_TARGET_SIZE, 0, 0, 0, 0, -1, 0, -1, 1, 0, 1};
+    if (!list_room(1024)) return 0;
+    sceGuDrawBufferList(GU_PSM_8888, (void *)TGT_OFF, R_TARGET_SIZE);
+    sceGuOffset(2048 - (R_TARGET_SIZE / 2), 2048 - (R_TARGET_SIZE / 2));
+    sceGuViewport(2048, 2048, R_TARGET_SIZE, R_TARGET_SIZE);
+    sceGuScissor(0, 0, R_TARGET_SIZE, R_TARGET_SIZE);
+    load(GU_PROJECTION, o);
+    load(GU_VIEW, NULL);
+    r_set_model(NULL);
+    r_depth(0);
+    r_fog(0, 0, 0, 0);
+    r_blend(0);
+    r_cull(0);
+    sceGuDisable(GU_TEXTURE_2D);
+    g_material_active = 0;
+    return 1;
+}
+
+void r_target_end(void) {
+    sceGuDrawBufferList(GU_PSM_8888, (void *)g_draw_off, BUF_W);
+    sceGuOffset(2048 - (SCR_W / 2), 2048 - (SCR_H / 2));
+    sceGuViewport(2048, 2048, SCR_W, SCR_H);
+    sceGuScissor(0, 0, SCR_W, SCR_H);
+    sceGuTexFlush();   /* the texture cache may hold the target's previous contents */
+}
+
+void r_draw_target_tris(const TVertex *v, int n) {
+    if (n < 3) return;
+    sceGuEnable(GU_TEXTURE_2D);
+    sceGuTexMode(GU_PSM_8888, 0, 0, 0);
+    sceGuTexImage(0, R_TARGET_SIZE, R_TARGET_SIZE, R_TARGET_SIZE, (uint8_t *)sceGeEdramGetAddr() + TGT_OFF);
+    sceGuTexFunc(GU_TFX_MODULATE, GU_TCC_RGB);
+    sceGuTexFilter(GU_LINEAR, GU_LINEAR);
+    sceGuTexWrap(GU_CLAMP, GU_CLAMP);
+    sceGuTexScale(1.0f, 1.0f);
+    sceGuTexOffset(0.0f, 0.0f);
+    sceGuTexFlush();
+    g_uv_scaled = -1;
+    draw(GU_TRIANGLES, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF, v, sizeof(TVertex), n, 0, 3);
+    sceGuDisable(GU_TEXTURE_2D);
+    g_material_active = 0;
 }

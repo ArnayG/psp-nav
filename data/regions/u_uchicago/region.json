@@ -1,0 +1,20 @@
+{
+  "id": "u_uchicago",
+  "name": "University of Chicago",
+  "format": 1,
+  "bbox": [
+    -87.62279605176434,
+    41.77051256534086,
+    -87.57460394823565,
+    41.806687434659146
+  ],
+  "data_zooms": [
+    12,
+    14,
+    16
+  ],
+  "min_view_zoom": 11,
+  "max_view_zoom": 19,
+  "pak": "tiles.pak",
+  "attribution": "© OpenStreetMap contributors"
+}

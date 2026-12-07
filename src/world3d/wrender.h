@@ -4,7 +4,9 @@
  * controller; wr_draw() (from world_draw, with depth + fog set up) draws the visible chunks.
  *   cull     chunk bbox vs far distance and frustum, then each 32 m cell's bbox; LOD per chunk with
  *            hysteresis (lod.h); chunks sorted front to back, cells front to back inside each chunk
- *   submit   one draw per visible cell straight from the cached vertex buffer (near: lod 0+1, far: lod 0+2)
+ *   submit   one plain range per visible cell (near: lod 0+1, far: lod 0+2), followed by the active
+ *            material runs in material order. Missing or disabled materials draw with vertex colour.
+ *            Emissive ranges use the night-only pass.
  *   clip     only cells that come within 1 m of the near plane, or are close (< 40 m) and cross a side
  *            plane, go through the CPU clipper (the PSP GE neither clips at the near plane nor keeps
  *            triangles past its +-2048 px guard band); everything else is drawn untouched
@@ -15,10 +17,14 @@
 #include "chunks.h"
 #include "../app.h"
 
+void wr_daylight_sync(const ZoneInfo *z, int frame);
+void wr_draw_sky(const ZoneInfo *z, const float clip[16], float yaw, float pitch);
+uint32_t wr_fog_color(const ZoneInfo *z);
 float wr_far_m(const ZoneInfo *z);          /* current view/far-plane distance */
 float wr_near_m(void);                      /* current near-detail distance */
 float wr_fog_start(const ZoneInfo *z);
 float wr_fog_end(const ZoneInfo *z);
 void  wr_update(ChunkCache *cc, const ZoneInfo *z, float px, float pz, int frame);
+void  wr_set_materials(uint64_t available);
 void  wr_draw(ChunkCache *cc, const float eye[3], const float planes[6][4], int frame);
 #endif

@@ -36,7 +36,14 @@ static const Example examples[] = {
     {"ui_back", SFX_UI_BACK, 145, 0},
     {"map_pin", SFX_MAP_PIN, 270, 0},
     {"jet_engine", SFX_JET_ENGINE, 0, 0.26f},
-    {"airport_chime", SFX_AIRPORT_CHIME, 1250, 0}
+    {"airport_chime", SFX_AIRPORT_CHIME, 1250, 0},
+    {"engine_v8", SFX_ENGINE_V8, 0, 0.26f},
+    {"engine_diesel", SFX_ENGINE_DIESEL, 0, 0.26f},
+    {"engine_electric", SFX_ENGINE_ELECTRIC, 0, 0.26f},
+    {"tyre_screech", SFX_TYRE_SCREECH, 0, 0.26f},
+    {"ball_bounce", SFX_BALL_BOUNCE, 230, 0},
+    {"rim_clank", SFX_RIM_CLANK, 460, 0},
+    {"swish", SFX_SWISH, 380, 0}
 };
 
 static void check(int condition, const char *name, const char *message)

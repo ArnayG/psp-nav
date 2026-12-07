@@ -1,0 +1,63 @@
+# Campus style: Pacific Northwest (University of Washington, UBC). Public, generic profile (schema:
+# docs/CAMPUS_STYLES.md). Observed traits: UW's Collegiate Gothic in warm tan/red-brown brick with cast
+# stone (Suzzallo, the Quad) and red-brick Red Square; UBC's mix of 1920s granite Gothic, glass-and-
+# concrete West Coast modern, and timber; grey/green slate or metal roofs, big glazing, Douglas fir,
+# western red cedar, cherry trees, rhododendrons, wet green lawns, soft overcast light.
+id: campus_pacific_nw
+kind: campus
+examples: [uw, ubc]
+walls:
+  - {material: brick_buff,    colour: "#A87E5E", weight: 0.30}   # tan/brown brick
+  - {material: brick_red,     colour: "#874A38", weight: 0.15}
+  - {material: limestone,     colour: "#C3B9A6", weight: 0.15}   # cast stone / granite
+  - {material: concrete,      colour: "#ABA8A1", weight: 0.20}
+  - {material: glass_curtain, colour: "#6C808C", weight: 0.12}
+  - {material: timber_cladding, colour: "#8A6A4C", weight: 0.08}
+trim: {material: cast_stone, colour: "#CFC6B4"}
+roofs:
+  - {material: slate,               colour: "#4E5459", weight: 0.30}
+  - {material: standing_seam_metal, colour: "#5E6B66", weight: 0.15}
+  - {material: copper_patina,       colour: "#6C9686", weight: 0.05}
+  - {material: membrane_flat,       colour: "#7A7975", weight: 0.50}
+roof_shapes: {gabled: 0.35, flat: 0.50, hipped: 0.10, skillion: 0.05}
+roof_pitch_deg: [38, 50]
+windows:
+  pattern: gothic_casement
+  width_m: 1.2
+  height_m: 2.2
+  spacing_m: 3.0
+  wall_ratio: 0.30
+  arched_share: 0.20
+  frame: "#D7CFBF"
+  glass: "#3C4B55"
+heights:
+  storey_m: 3.9
+  levels: [[2, 0.15], [3, 0.30], [4, 0.30], [6, 0.20], [10, 0.05]]
+  default_m: 15
+  tower_m: [30, 50]
+landmark_defaults: {tower: gothic_tower, tower_cap: pinnacles}
+ground:
+  path: {material: brick_red, colour: "#8C5040"}
+  plaza: {material: brick_red, colour: "#8A4C3E"}      # Red Square
+  lawn: "#4E8240"
+vegetation:
+  density_per_ha: 28
+  tree_mix: {tall_spruce: 0.35, conifer: 0.20, shade_maple: 0.20, broadleaf: 0.20, arborvitae: 0.05}
+  species_note: Douglas fir, western red cedar, bigleaf maple, Yoshino cherry (UW Quad), Pacific dogwood
+atmosphere: {sky_rgb: [168, 186, 204], fog_rgb: [196, 204, 212], fog_start: 95, fog_end: 200}
+
+# --- builder block: the campus-fidelity schema (docs/UNIVERSITIES.md "campus" mapping), the dominant values of
+# the mixes above. Regenerate rather than hand-edit when the mixes change.
+campus:
+  default_height_m: 15
+  building_heights_m: {university: 15, college: 15, school: 12.0, dormitory: 15.6, residential: 11.7, library: 16.5, church: 18.0,
+    chapel: 15.0, stadium: 17, grandstand: 8, garage: 3.5, garages: 3.5, shed: 3, parking: 11.7}
+  wall_material: brick_buff
+  wall_colour: '#A87E5E'
+  roof_material: slate_roof
+  roof_colour: '#4E5459'
+  window_material: window_casement
+  roof_shape: flat
+  roof_angle: 44
+  palette: {lawn: '#4E8240', park: '#4E8240', oval_lawn: '#4E8240', footway: '#8C5040', path: '#8C5040', plaza: '#8A4C3E',
+    flat_roof: '#7A7975'}

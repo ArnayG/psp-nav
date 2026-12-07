@@ -6,7 +6,7 @@ UNAME   := $(shell uname -s)
 
 COMMON_SRC := $(wildcard src/*.c src/core/*.c src/data/*.c src/gps/*.c src/ui/*.c src/map2d/*.c src/world3d/*.c src/travel/*.c)
 COMMON_SRC := $(filter-out src/gps/gps_usb_psp.c,$(COMMON_SRC))
-SRC     := $(COMMON_SRC) $(wildcard src/platform/desktop/*.c)
+SRC     := $(COMMON_SRC) $(wildcard src/platform/desktop/*.c) src/audio/sfx.c src/audio/audio_out_sdl.c
 OBJ     := $(patsubst src/%.c,$(BUILD)/obj/%.o,$(SRC))
 
 CFLAGS  ?= -O2 -g
@@ -31,23 +31,42 @@ $(BUILD)/obj/%.o: src/%.c
 -include $(OBJ:.o=.d)
 
 # ---- unit tests: geo / pak / tile / chunk / heightfield / json parsing / free-roam physics ----
-TEST_SRC := tests/test_main.c tests/test_phys.c tests/test_travel.c src/travel/tmath.c src/gps/gps_sim.c src/core/config.c src/core/geo.c src/core/json.c src/core/smooth.c src/data/pak.c \
-            src/world3d/phys.c src/world3d/chunks.c tests/plat_stub.c
+TEST_SRC := tests/test_main.c tests/test_phys.c tests/test_travel.c src/app.c src/travel/destinations.c src/travel/tmath.c src/gps/gps.c src/gps/gps_usb_stub.c src/gps/gps_sim.c src/core/config.c src/core/geo.c src/core/json.c src/core/smooth.c src/data/pak.c \
+            src/world3d/phys.c src/world3d/chunks.c src/world3d/grade.c tests/plat_stub.c
+TEST_SRC += tests/test_daylight.c src/world3d/daylight.c
 TEST_SRC += tests/test_lod.c src/core/prof.c src/world3d/lod.c src/world3d/mesh.c   # render path (LOD, codec, cache)
-TEST_SRC += tests/test_overlay.c src/app.c src/ui/dest.c src/gps/gps.c src/gps/gps_usb_stub.c   # private overlay, categories
-$(BUILD)/test_pspnav: $(TEST_SRC) $(wildcard src/*/*.h tests/*.h)
+TEST_SRC += tests/test_overlay.c src/ui/dest.c src/ui/favorites.c   # private overlay, categories, favourites
+TEST_SRC += tests/test_vehicle.c src/data/model.c src/core/mat.c src/world3d/vehicle.c src/world3d/vehicle_draw.c src/world3d/vprofile.c src/world3d/drive.c
+TEST_SRC += tests/test_hoops.c src/world3d/hoops.c   # hoops minigame ball physics
+TEST_SRC += tests/test_minimap.c src/ui/minimap_math.c   # minimap transform, edge arrows, zoom
+$(BUILD)/test_pspnav: $(TEST_SRC) $(wildcard src/*.h src/*/*.h tests/*.h)
 	@mkdir -p $(BUILD)
 	$(CC) -std=c99 -O1 -g -Wall -Wextra -Wno-unused-parameter -D_POSIX_C_SOURCE=200809L -o $@ $(TEST_SRC) -lm
 
-test: $(BUILD)/test_pspnav
-	tools/.venv/bin/python tools/make_testdata.py --out $(BUILD)/testdata >/dev/null
+COVERAGE_SRC := tests/test_recent_modules.c tests/plat_stub.c $(filter-out tests/% src/world3d/drive.c src/world3d/vehicle_draw.c,$(TEST_SRC)) src/data/textures.c src/world3d/wrender.c
+$(BUILD)/test_recent_modules: $(COVERAGE_SRC) $(wildcard src/*.h src/*/*.h)
+	@mkdir -p $(BUILD)
+	$(CC) -std=c99 -O1 -g -Wall -Wextra -Wno-unused-parameter -D_POSIX_C_SOURCE=200809L -o $@ $(COVERAGE_SRC) -lm
+
+test: $(BUILD)/test_pspnav $(BUILD)/test_recent_modules
+	PN_MUTE=1 tools/.venv/bin/python tools/make_testdata.py --out $(BUILD)/testdata >/dev/null
 	rm -rf $(BUILD)/testdata_public && cp -R $(BUILD)/testdata $(BUILD)/testdata_public && rm -rf $(BUILD)/testdata_public/private
-	$(BUILD)/test_pspnav $(BUILD)/testdata data
+	PN_MUTE=1 $(BUILD)/test_pspnav $(BUILD)/testdata data
+	tools/.venv/bin/python tests/make_coverage_fixtures.py $(BUILD)/coverage-fixtures
+	PN_MUTE=1 $(BUILD)/test_recent_modules $(BUILD)/coverage-fixtures
+
+autotest: $(TARGET)
+	PN_MUTE=1 tools/.venv/bin/python tools/make_testdata.py --out $(BUILD)/autotest-data >/dev/null
+	PN_MUTE=1 SDL_AUDIODRIVER=dummy $(TARGET) --headless --data $(BUILD)/autotest-data --gps fixed \
+		--hold start:1:2 --hold down:3:4 --hold circle:5:6 --hold triangle:10:55 \
+		--hold square:56:57 --stick 0,-1:58:90 --hold start:110:111 --hold circle:115:116 --frames 140
+	PN_MUTE=1 SDL_AUDIODRIVER=dummy $(TARGET) --headless --data $(BUILD)/autotest-data --gps fixed \
+		--travel testhome --hold cross:25:26 --frames 70
 
 # Physics stress test on a built zone (tests/phys_stress.c): bots walk/ride/grapple into buildings and props.
 #   make -f Makefile.desktop phys-stress ZONE=data/private/zones/<zone>
 ZONE ?= data/zones/stanford
-STRESS_SRC := tests/phys_stress.c src/world3d/phys.c src/world3d/chunks.c src/world3d/lod.c src/world3d/mesh.c src/core/prof.c \
+STRESS_SRC := tests/phys_stress.c src/world3d/phys.c src/world3d/chunks.c src/world3d/grade.c src/world3d/lod.c src/world3d/mesh.c src/core/prof.c \
               src/data/pak.c src/core/json.c tests/plat_stub.c
 $(BUILD)/phys_stress: $(STRESS_SRC) $(wildcard src/*/*.h)
 	@mkdir -p $(BUILD)
@@ -59,15 +78,19 @@ phys-stress: $(BUILD)/phys_stress
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: all test clean
+.PHONY: all test autotest clean
 
 # ---- render-path bench: old vs new triangles, GE estimate, memory, streaming at speed ----
-BENCH_SRC := tests/bench_render.c src/world3d/wrender.c src/world3d/chunks.c src/world3d/lod.c src/world3d/mesh.c \
-             src/core/mat.c src/core/prof.c src/data/pak.c
+BENCH_SRC := tests/bench_render.c src/world3d/daylight.c src/world3d/sky.c src/ui/draw2d.c src/world3d/wrender.c src/world3d/chunks.c src/world3d/grade.c src/world3d/lod.c src/world3d/mesh.c \
+             src/core/mat.c src/core/prof.c src/data/pak.c src/data/textures.c
 $(BUILD)/bench_render: $(BENCH_SRC) $(wildcard src/*/*.h)
 	@mkdir -p $(BUILD)
 	$(CC) -std=c99 -O2 -g -Wall -Wextra -Wno-unused-parameter -D_POSIX_C_SOURCE=200809L -o $@ $(BENCH_SRC) -lm
 bench: $(BUILD)/bench_render
 	$(BUILD)/bench_render data/zones/stanford
 
-.PHONY: bench
+bench-textures: $(BUILD)/bench_render
+	tools/.venv/bin/python tools/tests/make_textured_fixture.py $(BUILD)/texture-bench
+	$(BUILD)/bench_render --textures $(BUILD)/texture-bench
+
+.PHONY: bench bench-textures

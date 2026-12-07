@@ -1,0 +1,17 @@
+id: midwest_postwar_ranch
+base_style: midwest_suburb
+region: midwest
+era: 1960
+footprint_m2: 145
+house_types:
+  - {type: ranch, weight: 0.80, floors: 1, roof: gable, garage: front_load_1, porch: stoop}
+  - {type: split_level, weight: 0.20, floors: 2, roof: hip, garage: front_load_1, porch: covered_small}
+materials:
+  front_brick_share: 0.45
+  brick: [["#995b47", 0.60], ["#b07853", 0.40]]
+  siding: [["#d5c8a9", 0.40], ["#dce1d6", 0.35], ["#a3acb1", 0.25]]
+  roof: [["#4d4944", 0.70], ["#665a50", 0.30]]
+  trim: "#ece6d5"
+  shutters: [["#31423d", 0.30], ["none", 0.70]]
+features: {dormer_share: 0, chimney_share: 0.35, window_grids: false, coach_lights: false}
+lot: {driveway_width_m: 3.5, mailbox: post_black, street_tree_spacing_m: 21, sidewalk: both, curb: raised, fences_share: 0.35}

@@ -1,12 +1,13 @@
 #include "chunks.h"
 #include "mesh.h"
+#include "grade.h"
 #include "../core/prof.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-#define MAX_PSUBS 64
+#define V1_MAX_PSUBS 64
 #define UNLOAD_MARGIN 96.0f     /* unload chunks this far beyond the streaming radius */
 #define STRIP_MARGIN 60.0f      /* drop lod 1 from chunks this far beyond near_load */
 #define UPGRADE_PENALTY 30.0f   /* a missing chunk at d beats an upgrade at d - 30 m */
@@ -16,8 +17,15 @@
 #define CHUNK_MAX_BYTES (4u << 20)   /* larger pack entries are treated as corrupt (v1 chunks are < 1 MB) */
 
 /* Submeshes of a blob being loaded (vertices still inside the blob, float format). */
-typedef struct { const Vertex *v; uint32_t n; int kind, lod; } PSub;
-typedef struct { PSub s[MAX_PSUBS]; int n; } PSubs;
+typedef struct { const uint8_t *v; uint32_t n; int kind, lod, material; } PSub;
+typedef struct { PSub s[PNCK_MAX_SUBS]; int n; } PSubs;
+
+static Vertex sub_vertex(const PSub *s, uint32_t i) {
+    Vertex v;
+    if (s->material) memcpy(&v, s->v + i * sizeof(TVertexDisk) + 4, sizeof(v));
+    else memcpy(&v, s->v + i * sizeof(Vertex), sizeof(v));
+    return v;
+}
 
 int cc_open(ChunkCache *c, const char *path, int chunk_size, const int range[4], uint32_t budget, char *err, int errn) {
     uint32_t i;
@@ -91,6 +99,66 @@ WChunk *cc_get(ChunkCache *c, int cx, int cz) {
     return NULL;
 }
 
+int cc_is_paved(ChunkCache *c, float x, float z) {
+    float scale = (float)WC_SURFACE_GRID / c->chunk_size;
+    int gx = (int)floorf(x * scale), gz = (int)floorf(z * scale);
+    int x0 = (int)floorf((float)(gx - WC_SURFACE_BORDER) / WC_SURFACE_GRID);
+    int z0 = (int)floorf((float)(gz - WC_SURFACE_BORDER) / WC_SURFACE_GRID);
+    int x1 = (int)floorf((float)(gx + WC_SURFACE_BORDER) / WC_SURFACE_GRID);
+    int z1 = (int)floorf((float)(gz + WC_SURFACE_BORDER) / WC_SURFACE_GRID);
+    int cx, cz;
+    for (cz = z0; cz <= z1; cz++)
+        for (cx = x0; cx <= x1; cx++) {
+            const WChunk *w = cc_get(c, cx, cz);
+            int ix = gx - cx * WC_SURFACE_GRID + WC_SURFACE_BORDER;
+            int iz = gz - cz * WC_SURFACE_GRID + WC_SURFACE_BORDER;
+            int bit = iz * WC_SURFACE_SIDE + ix;
+            if (w && (w->pavement[bit / 8] & (1u << (bit % 8)))) return 1;
+        }
+    return 0;
+}
+
+/* Ground paint stores vertex colors, with no material IDs. Grass paint is green;
+ * roads and paths are neutral or warm. Sample the paved triangles into a bit mask. */
+static void sample_pavement(WChunk *w, const PSubs *ps, int cs) {
+    float scale = (float)WC_SURFACE_GRID / cs;
+    int s;
+    for (s = 0; s < ps->n; s++) {
+        uint32_t i;
+        if (ps->s[s].kind != SUB_GROUND || ps->s[s].lod == LOD_FAR) continue;
+        for (i = 0; i + 2 < ps->s[s].n; i += 3) {
+            /* plain or textured (PNCK v2) layout; textured ground uses its colour modulation */
+            const Vertex v[3] = {sub_vertex(&ps->s[s], i), sub_vertex(&ps->s[s], i + 1), sub_vertex(&ps->s[s], i + 2)};
+            unsigned r = v[0].abgr & 255, g = (v[0].abgr >> 8) & 255, b = (v[0].abgr >> 16) & 255;
+            float ax, az, bx, bz, cx, cz, area;
+            int x0, x1, z0, z1, x, z;
+            if (g * 10 > r * 11 && g * 10 > b * 11) continue;
+            ax = (v[0].x - w->cx * cs) * scale + WC_SURFACE_BORDER;
+            az = (v[0].z - w->cz * cs) * scale + WC_SURFACE_BORDER;
+            bx = (v[1].x - w->cx * cs) * scale + WC_SURFACE_BORDER;
+            bz = (v[1].z - w->cz * cs) * scale + WC_SURFACE_BORDER;
+            cx = (v[2].x - w->cx * cs) * scale + WC_SURFACE_BORDER;
+            cz = (v[2].z - w->cz * cs) * scale + WC_SURFACE_BORDER;
+            area = (bx - ax) * (cz - az) - (bz - az) * (cx - ax);
+            if (!isfinite(area) || fabsf(area) < 1e-6f) continue;
+            x0 = (int)fminf(WC_SURFACE_SIDE, fmaxf(0.0f, ceilf(fminf(ax, fminf(bx, cx)) - 0.5f)));
+            z0 = (int)fminf(WC_SURFACE_SIDE, fmaxf(0.0f, ceilf(fminf(az, fminf(bz, cz)) - 0.5f)));
+            x1 = (int)fmaxf(-1.0f, fminf(WC_SURFACE_SIDE - 1, floorf(fmaxf(ax, fmaxf(bx, cx)) - 0.5f)));
+            z1 = (int)fmaxf(-1.0f, fminf(WC_SURFACE_SIDE - 1, floorf(fmaxf(az, fmaxf(bz, cz)) - 0.5f)));
+            for (z = z0; z <= z1; z++)
+                for (x = x0; x <= x1; x++) {
+                    float px = x + 0.5f, pz = z + 0.5f;
+                    float ab = (bx - ax) * (pz - az) - (bz - az) * (px - ax);
+                    float bc = (cx - bx) * (pz - bz) - (cz - bz) * (px - bx);
+                    float ca = (ax - cx) * (pz - cz) - (az - cz) * (px - cx);
+                    int bit = z * WC_SURFACE_SIDE + x;
+                    if (area < 0 ? (ab <= 0 && bc <= 0 && ca <= 0) : (ab >= 0 && bc >= 0 && ca >= 0))
+                        w->pavement[bit / 8] |= 1u << (bit % 8);
+                }
+        }
+    }
+}
+
 /* Roof height for a collider whose top_dm is 0 (unknown): look at the chunk's building vertices that sit
  * on the footprint corners. Each corner's highest vertex is its wall top; the lower median over the
  * corners ignores a taller neighbour that shares a wall, and gable ridges (between corners). */
@@ -99,15 +167,15 @@ static void fallback_top(WCol *col, const PSubs *ps) {
     int k, s, nc = col->n < 64 ? col->n : 64, found = 0;
     for (k = 0; k < nc; k++) cmax[k] = -1e30f;
     for (s = 0; s < ps->n; s++) {
-        const Vertex *v = ps->s[s].v;
         uint32_t i, n = ps->s[s].n;
         if (ps->s[s].kind != 2 || ps->s[s].lod == LOD_FAR) continue;
         for (i = 0; i < n; i++) {
-            float x = v[i].x, z = v[i].z;
+            Vertex v = sub_vertex(&ps->s[s], i);
+            float x = v.x, z = v.z;
             if (x < col->x0 - 0.2f || x > col->x1 + 0.2f || z < col->z0 - 0.2f || z > col->z1 + 0.2f) continue;
             for (k = 0; k < nc; k++) {
                 float dx = x - col->xz[2 * k], dz = z - col->xz[2 * k + 1];
-                if (dx * dx + dz * dz < 0.15f * 0.15f && v[i].y > cmax[k]) cmax[k] = v[i].y;
+                if (dx * dx + dz * dz < 0.15f * 0.15f && v.y > cmax[k]) cmax[k] = v.y;
             }
         }
     }
@@ -134,15 +202,15 @@ static void find_anchors(WChunk *w, const PSubs *ps, int cs, int kind, float cel
     if (g > G) g = G;
     for (i = 0; i < g * g; i++) { hmax[i] = -1e30f; hmin[i] = 1e30f; }
     for (s = 0; s < ps->n; s++) {
-        const Vertex *v = ps->s[s].v;
         uint32_t k, n = ps->s[s].n;
         if (ps->s[s].kind != kind || ps->s[s].lod == LOD_FAR) continue;
         for (k = 0; k < n; k++) {
-            int gx = (int)((v[k].x - ox) / cell), gz = (int)((v[k].z - oz) / cell), c;
+            Vertex v = sub_vertex(&ps->s[s], k);
+            int gx = (int)((v.x - ox) / cell), gz = (int)((v.z - oz) / cell), c;
             if (gx < 0 || gz < 0 || gx >= g || gz >= g) continue;
             c = gz * g + gx;
-            if (v[k].y > hmax[c]) { hmax[c] = v[k].y; ax[c] = v[k].x; az[c] = v[k].z; }
-            if (v[k].y < hmin[c]) hmin[c] = v[k].y;
+            if (v.y > hmax[c]) { hmax[c] = v.y; ax[c] = v.x; az[c] = v.z; }
+            if (v.y < hmin[c]) hmin[c] = v.y;
         }
     }
     while (added < max_out && w->nanchors < WC_MAX_ANCHORS) {   /* highest cells first */
@@ -161,27 +229,23 @@ static void find_anchors(WChunk *w, const PSubs *ps, int cs, int kind, float cel
 }
 
 /* Submesh table of a validated blob. Returns a pointer just past the last submesh (the colliders). */
-static const uint8_t *parse_subs(const void *blob, uint32_t size, ChunkHeader *h, PSubs *ps) {
-    const uint8_t *p = blob, *end = (const uint8_t *)blob + size;
+static const uint8_t *parse_subs(const void *blob, ChunkHeader *h, PSubs *ps) {
+    const uint8_t *p = blob;
     int i;
     memcpy(h, p, sizeof(*h));
     p += sizeof(ChunkHeader);
     ps->n = 0;
     for (i = 0; i < h->submesh_count; i++) {
         SubMesh s;
-        if ((size_t)(end - p) < sizeof(SubMesh)) break;
+        int material;
         memcpy(&s, p, sizeof(s));
         p += sizeof(SubMesh);
-        /* never trust the count beyond the bytes actually present (vertex_count * 16 wraps on PSP) */
-        if (s.vertex_count > (size_t)(end - p) / sizeof(Vertex)) s.vertex_count = (uint32_t)((size_t)(end - p) / sizeof(Vertex));
-        if (ps->n < MAX_PSUBS && s.prim == 3 && s.vertex_count >= 3) {
-            ps->s[ps->n].v = (const Vertex *)p;
-            ps->s[ps->n].n = s.vertex_count - s.vertex_count % 3;
-            ps->s[ps->n].kind = s.kind;
-            ps->s[ps->n].lod = s.lod;
-            ps->n++;
+        material = s.prim == PNCK_TEX_TRI ? s.lod : 0;
+        if (s.vertex_count && (h->version != 1 || ps->n < V1_MAX_PSUBS)) {
+            PSub sub = {p, s.vertex_count, s.kind, material ? LOD_NEAR : s.lod, material};
+            ps->s[ps->n++] = sub;
         }
-        p += (size_t)s.vertex_count * sizeof(Vertex);
+        p += (size_t)s.vertex_count * chunk_vertex_size(s.prim);
     }
     return p;
 }
@@ -273,91 +337,177 @@ static int make_room(ChunkCache *c, uint32_t need, int frame, const WChunk *keep
 
 static int lod_class(int lod) { return lod == LOD_NEAR ? 0 : lod == LOD_FAR ? 2 : 1; }
 
-/* Build the chunk's render buffer from the blob's submeshes: bucket triangles into cells by centroid,
- * order [lod1][lod0][lod2] within each cell, encode in the cache's vertex format. keep_near = 0 drops lod 1. */
+static const Vertex *sub_triangle(const PSub *sub, uint32_t i, TVertex tv[3], Vertex xyz[3]) {
+    int j;
+    if (!sub->material) return (const Vertex *)sub->v + i;
+    for (j = 0; j < 3; j++) {
+        TVertexDisk d;
+        Vertex p;
+        memcpy(&d, sub->v + (i + j) * sizeof(TVertexDisk), sizeof(d));
+        tv[j].u = d.u * (1.0f / PNCK_UV_SCALE);
+        tv[j].v = d.v * (1.0f / PNCK_UV_SCALE);
+        tv[j].abgr = d.abgr; tv[j].x = d.x; tv[j].y = d.y; tv[j].z = d.z;
+        p.abgr = d.abgr; p.x = d.x; p.y = d.y; p.z = d.z;
+        xyz[j] = p;
+    }
+    return xyz;
+}
+
+static int triangle_cell(const Vertex *v, float ox, float oz, float cell) {
+    float mx = (v[0].x + v[1].x + v[2].x) * (1.0f / 3);
+    float mz = (v[0].z + v[1].z + v[2].z) * (1.0f / 3);
+    int gx = (int)floorf((mx - ox) / cell), gz = (int)floorf((mz - oz) / cell);
+    gx = gx < 0 ? 0 : gx >= WC_GRID ? WC_GRID - 1 : gx;
+    gz = gz < 0 ? 0 : gz >= WC_GRID ? WC_GRID - 1 : gz;
+    return gz * WC_GRID + gx;
+}
+
+static void grow_bounds(WCell *ce, const Vertex *v, float bmin[3], float bmax[3]) {
+    const float a[3] = {v[0].x, v[0].y, v[0].z};
+    const float b[3] = {v[1].x, v[1].y, v[1].z};
+    const float d[3] = {v[2].x, v[2].y, v[2].z};
+    int k;
+    for (k = 0; k < 3; k++) {
+        float lo = a[k] < b[k] ? a[k] : b[k], hi = a[k] > b[k] ? a[k] : b[k];
+        if (d[k] < lo) lo = d[k];
+        if (d[k] > hi) hi = d[k];
+        if (lo < bmin[k]) bmin[k] = lo;
+        if (hi > bmax[k]) bmax[k] = hi;
+        if (lo < ce->bmin[k]) ce->bmin[k] = lo;
+        if (hi > ce->bmax[k]) ce->bmax[k] = hi;
+        if (hi - lo > ce->max_ext) ce->max_ext = hi - lo;
+    }
+}
+
+static int bucket(const PSub *sub) {
+    return sub->material ? 5 + sub->material
+                         : lod_class(sub->lod) + (sub->kind == SUB_EMISSIVE ? 3 : 0);
+}
+
+/* Cells have [near, always, far] ranges for ordinary and emissive triangles.
+ * Textured vertices and their sparse run table follow the plain vertex buffer. */
 static int build_vbuf(ChunkCache *c, WChunk *w, const PSubs *ps, int keep_near, int frame) {
-    uint32_t cnt[WC_CELLS][3], cur[WC_CELLS][3], total = 0, near_file = 0;
+    static uint32_t cursor[WC_CELLS][6 + PN_MATERIALS];  /* streamer runs on the main thread */
+    WCell cells[WC_CELLS];
+    uint32_t plain = 0, textured = 0, near_file = 0, nruns = 0, bytes;
     float bmin[3] = {1e30f, 1e30f, 1e30f}, bmax[3] = {-1e30f, -1e30f, -1e30f};
     float cs = (float)c->chunk_size, cell = cs / WC_GRID, ox = w->cx * cs, oz = w->cz * cs;
-    int s, k, j, vs = mesh_vsize(c->fmt);
-    uint32_t i;
-    void *buf = NULL;
-    memset(cnt, 0, sizeof(cnt));
-    for (s = 0; s < ps->n; s++) {
-        int cls = lod_class(ps->s[s].lod);
-        const Vertex *v = ps->s[s].v;
-        if (cls == 0) near_file += ps->s[s].n;
-        if (cls == 0 && !keep_near) continue;
-        for (i = 0; i + 2 < ps->s[s].n; i += 3) {
-            float mx = (v[i].x + v[i + 1].x + v[i + 2].x) * (1.0f / 3), mz = (v[i].z + v[i + 1].z + v[i + 2].z) * (1.0f / 3);
-            int gx = (int)floorf((mx - ox) / cell), gz = (int)floorf((mz - oz) / cell);
-            gx = gx < 0 ? 0 : gx >= WC_GRID ? WC_GRID - 1 : gx;
-            gz = gz < 0 ? 0 : gz >= WC_GRID ? WC_GRID - 1 : gz;
-            cnt[gz * WC_GRID + gx][cls] += 3;
-            for (j = 0; j < 3; j++) {
-                const float *p = &v[i + j].x;
-                for (k = 0; k < 3; k++) { if (p[k] < bmin[k]) bmin[k] = p[k]; if (p[k] > bmax[k]) bmax[k] = p[k]; }
-            }
+    int vs = mesh_vsize(c->fmt), tvs, tex_fmt = c->fmt == MESH_S16 ? MESH_T16 : MESH_TF32;
+    int k, s, m, max_material = 0;
+    char *buf = NULL;
+
+    memset(cursor, 0, sizeof(cursor));
+    memset(cells, 0, sizeof(cells));
+    for (k = 0; k < WC_CELLS; k++) {
+        for (m = 0; m < 3; m++) {
+            cells[k].bmin[m] = 1e30f;
+            cells[k].bmax[m] = -1e30f;
         }
     }
-    for (k = 0; k < WC_CELLS; k++) total += cnt[k][0] + cnt[k][1] + cnt[k][2];
-    if (total) {
-        if (make_room(c, total * vs, frame, w) != 0) return -1;
-        buf = plat_alloc_aligned((size_t)total * vs);
+    for (s = 0; s < ps->n; s++) {
+        const PSub *sub = &ps->s[s];
+        int mat = sub->material, cls = bucket(sub);
+        uint32_t i;
+        if (sub->lod == LOD_NEAR) {
+            near_file += sub->n;
+            if (!keep_near) continue;
+        }
+        if (mat > max_material) max_material = mat;
+        for (i = 0; i < sub->n; i += 3) {
+            TVertex tv[3];
+            Vertex xyz[3];
+            const Vertex *v = sub_triangle(sub, i, tv, xyz);
+            int ci = triangle_cell(v, ox, oz, cell);
+            cursor[ci][cls] += 3;
+            grow_bounds(&cells[ci], v, bmin, bmax);
+            if (mat && tex_fmt == MESH_T16 && !mesh_uv_fits(tv)) tex_fmt = MESH_TWIDE;
+        }
+    }
+    for (k = 0; k < WC_CELLS; k++) {
+        for (m = 0; m < 6; m++) plain += cursor[k][m];
+        for (m = 6; m < 6 + max_material; m++) {
+            textured += cursor[k][m];
+            nruns += cursor[k][m] != 0;
+        }
+    }
+    tvs = mesh_tvsize(tex_fmt);
+    bytes = plain * vs + textured * tvs + nruns * sizeof(WTexRun);
+    if (bytes) {
+        if (make_room(c, bytes, frame, w) != 0) return -1;
+        buf = plat_alloc_aligned(bytes);
         if (!buf) return -1;
     }
-    if (w->vbuf) { plat_free_aligned(w->vbuf); c->bytes -= w->vbytes; w->size -= w->vbytes; }
+    if (w->vbuf) {
+        plat_free_aligned(w->vbuf);
+        c->bytes -= w->vbytes;
+        w->size -= w->vbytes;
+    }
     w->vbuf = buf;
-    w->vbytes = total * vs;
     w->fmt = c->fmt;
+    w->tex_fmt = tex_fmt;
+    w->tex_offset = plain * vs;
+    w->runs = nruns ? (WTexRun *)(buf + w->tex_offset + textured * tvs) : NULL;
+    w->vbytes = bytes;
     w->has_near = keep_near;
     w->file_near_verts = near_file;
-    c->bytes += w->vbytes;
-    w->size += w->vbytes;
-    if (!total) { memset(w->cell, 0, sizeof(w->cell)); return 0; }
+    c->bytes += bytes;
+    w->size += bytes;
+    if (!bytes) { memset(w->cell, 0, sizeof(w->cell)); return 0; }
     mesh_frame(bmin, bmax, w->mo, w->ms);
-    total = 0;
+
+    plain = textured = nruns = 0;
     for (k = 0; k < WC_CELLS; k++) {
-        WCell *ce = &w->cell[k];
-        ce->start = total;
-        ce->n_near = cnt[k][0]; ce->n_always = cnt[k][1]; ce->n_far = cnt[k][2];
-        cur[k][0] = total; cur[k][1] = total + cnt[k][0]; cur[k][2] = total + cnt[k][0] + cnt[k][1];
-        total += cnt[k][0] + cnt[k][1] + cnt[k][2];
-        for (j = 0; j < 3; j++) { ce->bmin[j] = 1e30f; ce->bmax[j] = -1e30f; }
-        ce->max_ext = 0;
-    }
-    for (s = 0; s < ps->n; s++) {
-        int cls = lod_class(ps->s[s].lod);
-        const Vertex *v = ps->s[s].v;
-        if (cls == 0 && !keep_near) continue;
-        for (i = 0; i + 2 < ps->s[s].n; i += 3) {
-            float mx = (v[i].x + v[i + 1].x + v[i + 2].x) * (1.0f / 3), mz = (v[i].z + v[i + 1].z + v[i + 2].z) * (1.0f / 3);
-            int gx = (int)floorf((mx - ox) / cell), gz = (int)floorf((mz - oz) / cell), ci;
-            WCell *ce;
-            gx = gx < 0 ? 0 : gx >= WC_GRID ? WC_GRID - 1 : gx;
-            gz = gz < 0 ? 0 : gz >= WC_GRID ? WC_GRID - 1 : gz;
-            ci = gz * WC_GRID + gx;
-            ce = &w->cell[ci];
-            mesh_encode(c->fmt, (char *)buf + (size_t)cur[ci][cls] * vs, &v[i], 3, w->mo, w->ms);
-            cur[ci][cls] += 3;
-            {
-                float tmin[3], tmax[3];
-                for (k = 0; k < 3; k++) { tmin[k] = tmax[k] = (&v[i].x)[k]; }
-                for (j = 1; j < 3; j++)
-                    for (k = 0; k < 3; k++) {
-                        float q = (&v[i + j].x)[k];
-                        if (q < tmin[k]) tmin[k] = q;
-                        if (q > tmax[k]) tmax[k] = q;
-                    }
-                for (k = 0; k < 3; k++) {
-                    if (tmin[k] < ce->bmin[k]) ce->bmin[k] = tmin[k];
-                    if (tmax[k] > ce->bmax[k]) ce->bmax[k] = tmax[k];
-                    if (tmax[k] - tmin[k] > ce->max_ext) ce->max_ext = tmax[k] - tmin[k];
-                }
+        WCell *ce = &cells[k];
+        ce->start = plain;
+        ce->n_near = cursor[k][0];
+        ce->n_always = cursor[k][1];
+        ce->n_far = cursor[k][2];
+        ce->light_near = cursor[k][3];
+        ce->light_always = cursor[k][4];
+        ce->light_far = cursor[k][5];
+        for (m = 0; m < 6; m++) {
+            uint32_t count = cursor[k][m];
+            cursor[k][m] = plain;
+            plain += count;
+        }
+        ce->tex_first = nruns;
+        for (m = 6; m < 6 + max_material; m++) {
+            uint32_t n = cursor[k][m];
+            if (n) {
+                WTexRun run = {textured, n, m - 5};
+                w->runs[nruns++] = run;
+                cursor[k][m] = textured;
+                textured += n;
             }
         }
+        ce->tex_count = nruns - ce->tex_first;
     }
-    plat_cache_flush(buf, (size_t)total * vs);   /* the GE reads the vertices straight from this buffer */
+    memcpy(w->cell, cells, sizeof(cells));
+
+    for (s = 0; s < ps->n; s++) {
+        const PSub *sub = &ps->s[s];
+        int mat = sub->material, cls = bucket(sub);
+        uint32_t i;
+        if (!keep_near && sub->lod == LOD_NEAR) continue;
+        for (i = 0; i < sub->n; i += 3) {
+            TVertex tv[3];
+            Vertex xyz[3];
+            const Vertex *v = sub_triangle(sub, i, tv, xyz);
+            int ci = triangle_cell(v, ox, oz, cell);
+            uint32_t at = cursor[ci][cls];
+            Vertex g[3];   /* graded copy (docs/ART.md 2.2): once per load, never per frame */
+            int j;
+            for (j = 0; j < 3; j++) {
+                g[j] = v[j];
+                g[j].abgr = grade_abgr(v[j].abgr);
+                tv[j].abgr = g[j].abgr;
+            }
+            if (mat) mesh_encode_tex(tex_fmt, buf + w->tex_offset + (size_t)at * tvs, tv, w->mo, w->ms);
+            else mesh_encode(c->fmt, buf + (size_t)at * vs, g, 3, w->mo, w->ms);
+            cursor[ci][cls] = at + 3;
+        }
+    }
+    plat_cache_flush(buf, w->tex_offset + (size_t)textured * tvs);
     return 0;
 }
 
@@ -367,16 +517,24 @@ static void strip_near(ChunkCache *c, WChunk *w) {
     int k, vs = mesh_vsize(w->fmt);
     char *buf;
     if (!w->has_near) return;
-    for (k = 0; k < WC_CELLS; k++) total += w->cell[k].n_always + w->cell[k].n_far;
+    for (k = 0; k < WC_CELLS; k++) {
+        const WCell *ce = &w->cell[k];
+        total += ce->n_always + ce->n_far + ce->light_always + ce->light_far;
+    }
     buf = total ? plat_alloc_aligned((size_t)total * vs) : NULL;
     if (total && !buf) return;
     for (k = 0; k < WC_CELLS; k++) {
         WCell *ce = &w->cell[k];
         uint32_t n = ce->n_always + ce->n_far;
         if (n) memcpy(buf + (size_t)o * vs, (char *)w->vbuf + (size_t)(ce->start + ce->n_near) * vs, (size_t)n * vs);
+        if (ce->light_always + ce->light_far) {
+            const char *src = (char *)w->vbuf + (size_t)(ce->start + ce->n_near + n + ce->light_near) * vs;
+            memcpy(buf + (size_t)(o + n) * vs, src, (size_t)(ce->light_always + ce->light_far) * vs);
+        }
         ce->start = o;
-        ce->n_near = 0;
-        o += n;
+        ce->n_near = ce->light_near = 0;
+        ce->tex_first = ce->tex_count = 0;
+        o += n + ce->light_always + ce->light_far;
     }
     if (buf) plat_cache_flush(buf, (size_t)total * vs);
     plat_free_aligned(w->vbuf);
@@ -384,6 +542,8 @@ static void strip_near(ChunkCache *c, WChunk *w) {
     w->size -= w->vbytes;
     w->vbuf = buf;
     w->vbytes = total * vs;
+    w->tex_offset = w->vbytes;
+    w->runs = NULL;
     c->bytes += w->vbytes;
     w->size += w->vbytes;
     w->has_near = 0;
@@ -419,7 +579,7 @@ static int finish(ChunkCache *c, int cx, int cz, uint32_t size, int want_near, i
         c->failures++;
         return -1;
     }
-    colp = parse_subs(c->stage, size, &h, &ps);
+    colp = parse_subs(c->stage, &h, &ps);
     if (w) {                                     /* upgrade: rebuild the vertex buffer only */
         if (w->has_near || !want_near) return 0;
         if (build_vbuf(c, w, &ps, 1, frame) != 0) return -2;
@@ -441,6 +601,7 @@ static int finish(ChunkCache *c, int cx, int cz, uint32_t size, int want_near, i
     c->bytes += w->size;
     find_anchors(w, &ps, c->chunk_size, 6, 8.0f, 8.0f, 16, ANCHOR_LANDMARK);
     find_anchors(w, &ps, c->chunk_size, 4, 4.0f, 5.0f, 24, ANCHOR_TREE);
+    sample_pavement(w, &ps, c->chunk_size);
     resolve_neighbours(c, w, &ps);
     if (build_vbuf(c, w, &ps, want_near, frame) != 0) { free_slot(c, w); return -2; }
     c->loads++;

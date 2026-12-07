@@ -19,6 +19,13 @@ typedef enum {
     SFX_MAP_PIN,
     SFX_JET_ENGINE,
     SFX_AIRPORT_CHIME,
+    SFX_ENGINE_V8,        /* loop, param = rpm (0 idle .. 1 redline) */
+    SFX_ENGINE_DIESEL,    /* loop, param = rpm */
+    SFX_ENGINE_ELECTRIC,  /* loop, param = motor speed */
+    SFX_TYRE_SCREECH,     /* loop, param = slide amount (0 silent) */
+    SFX_BALL_BOUNCE,      /* one-shot: basketball on a hard court */
+    SFX_RIM_CLANK,        /* one-shot: ball off a steel rim */
+    SFX_SWISH,            /* one-shot: ball through the net */
     SFX_COUNT
 } SfxId;
 

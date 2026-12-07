@@ -476,41 +476,54 @@ def _rear(m, rear_text=REAR_TEXT):
     _plate(m, 0.0, 0.66, z0, 1, rear_text)
 
 
-def _wheels(m):
+def build_wheel(m, side, zc, *, detail=True):
     n = 12
     ang = [i * math.tau / n + math.pi / n for i in range(n)]
     rv = R_TYRE / math.cos(math.pi / n)      # vertex radius: the flats (and the contact patch) sit at R_TYRE
-    for side in (-1, 1):
-        xo, xi = side * (TRACK + TYRE_W / 2), side * (TRACK - TYRE_W / 2)
-        for zc in (ZF, ZR):
-            ring = [(R_TYRE + rv * math.cos(a), zc + rv * math.sin(a)) for a in ang]
-            for i in range(n):
-                (ya, za), (yb, zb) = ring[i], ring[(i + 1) % n]
-                mid = (0, (ya + yb) / 2 - R_TYRE, (za + zb) / 2 - zc)
-                m.quad((xi, ya, za), (xi, yb, zb), (xo, yb, zb), (xo, ya, za), RUBBER, out=mid)
-            for i in range(1, n - 1):
-                m.tri((xo, *ring[0]), (xo, *ring[i]), (xo, *ring[i + 1]), RUBBER * 1.05, out=(side, 0, 0))
-            # hubcap: silver dish, 15 slots near the rim, star in the middle
-            xh = xo + side * 0.003
-            hub = [(R_TYRE + 0.19 * math.cos(a), zc + 0.19 * math.sin(a)) for a in ang]
-            for i in range(1, n - 1):
-                m.tri((xh, *hub[0]), (xh, *hub[i]), (xh, *hub[i + 1]), SILVER, out=(side, 0, 0))
-            xs = xh + side * 0.003
-            for k in range(15):
-                a = k * math.tau / 15
-                slot = [(xs, R_TYRE + r * math.cos(a + da), zc + r * math.sin(a + da))
-                        for r, da in ((0.132, -0.09), (0.176, -0.075), (0.176, 0.075), (0.132, 0.09))]
-                m.quad(*slot, PLASTIC, out=(side, 0, 0))
-            for k in range(5):                  # five small holes round the star
-                a = k * math.tau / 5 + 0.3
-                pc = (R_TYRE + 0.072 * math.cos(a), zc + 0.072 * math.sin(a))
-                m.tri((xs, pc[0] + 0.011, pc[1]), (xs, pc[0] - 0.007, pc[1] + 0.01), (xs, pc[0] - 0.007, pc[1] - 0.01),
-                      PLASTIC, out=(side, 0, 0))
-            for k in range(3):
-                a = k * math.tau / 3
-                m.tri((xs, R_TYRE + 0.036 * math.cos(a), zc + 0.036 * math.sin(a)),
-                      (xs, R_TYRE + 0.008 * math.cos(a + 2.0), zc + 0.008 * math.sin(a + 2.0)),
-                      (xs, R_TYRE + 0.008 * math.cos(a - 2.0), zc + 0.008 * math.sin(a - 2.0)), PLASTIC, out=(side, 0, 0))
+    xo, xi = side * (TRACK + TYRE_W / 2), side * (TRACK - TYRE_W / 2)
+    ring = [(R_TYRE + rv * math.cos(a), zc + rv * math.sin(a)) for a in ang]
+    for i in range(n):
+        (ya, za), (yb, zb) = ring[i], ring[(i + 1) % n]
+        mid = (0, (ya + yb) / 2 - R_TYRE, (za + zb) / 2 - zc)
+        m.quad((xi, ya, za), (xi, yb, zb), (xo, yb, zb), (xo, ya, za), RUBBER, out=mid)
+    for i in range(1, n - 1):
+        m.tri((xo, *ring[0]), (xo, *ring[i]), (xo, *ring[i + 1]), RUBBER * 1.05, out=(side, 0, 0))
+    if not detail:
+        _rect_x(m, zc - 0.11, zc + 0.11, R_TYRE - 0.11, R_TYRE + 0.11, xo + side * 0.004,
+                SILVER * 0.8, side)
+        for i in range(1, n - 1):
+            m.tri((xi, *ring[0]), (xi, *ring[i]), (xi, *ring[i + 1]), RUBBER, out=(-side, 0, 0))
+        return
+    # hubcap: silver dish, 15 slots near the rim, star in the middle
+    xh = xo + side * 0.003
+    hub = [(R_TYRE + 0.19 * math.cos(a), zc + 0.19 * math.sin(a)) for a in ang]
+    for i in range(1, n - 1):
+        m.tri((xh, *hub[0]), (xh, *hub[i]), (xh, *hub[i + 1]), SILVER, out=(side, 0, 0))
+    xs = xh + side * 0.003
+    for k in range(15):
+        a = k * math.tau / 15
+        slot = [(xs, R_TYRE + r * math.cos(a + da), zc + r * math.sin(a + da))
+                for r, da in ((0.132, -0.09), (0.176, -0.075), (0.176, 0.075), (0.132, 0.09))]
+        m.quad(*slot, PLASTIC, out=(side, 0, 0))
+    for k in range(5):                  # five small holes round the star
+        a = k * math.tau / 5 + 0.3
+        pc = (R_TYRE + 0.072 * math.cos(a), zc + 0.072 * math.sin(a))
+        m.tri((xs, pc[0] + 0.011, pc[1]), (xs, pc[0] - 0.007, pc[1] + 0.01), (xs, pc[0] - 0.007, pc[1] - 0.01),
+              PLASTIC, out=(side, 0, 0))
+    for k in range(3):
+        a = k * math.tau / 3
+        m.tri((xs, R_TYRE + 0.036 * math.cos(a), zc + 0.036 * math.sin(a)),
+              (xs, R_TYRE + 0.008 * math.cos(a + 2.0), zc + 0.008 * math.sin(a + 2.0)),
+              (xs, R_TYRE + 0.008 * math.cos(a - 2.0), zc + 0.008 * math.sin(a - 2.0)), PLASTIC, out=(side, 0, 0))
+
+
+def _far_static_wheel(m, side, zc):
+    x0 = side * HW
+    hexs = [(x0 + side * 0.008, R_TYRE + R_TYRE * math.cos(a), zc + R_TYRE * math.sin(a))
+            for a in np.arange(6) * math.tau / 6]
+    for i in range(1, 5):
+        m.tri(hexs[0], hexs[i], hexs[i + 1], RUBBER, out=(side, 0, 0))
+    _rect_x(m, zc - 0.11, zc + 0.11, R_TYRE - 0.11, R_TYRE + 0.11, x0 + side * 0.012, SILVER * 0.8, side)
 
 
 def _shadow(m, ground, inner=(0.82, 2.12), outer=(1.04, 2.40), far=False):
@@ -531,7 +544,7 @@ def _shadow(m, ground, inner=(0.82, 2.12), outer=(1.04, 2.40), far=False):
 
 
 # ---------------------------------------------------------------- builders
-def build_near(x, y, z, yaw_deg=0.0, *, shadow=True, ground_rgb=DRIVEWAY, plates=None):
+def build_near(x, y, z, yaw_deg=0.0, *, shadow=True, ground_rgb=DRIVEWAY, plates=None, wheels=True):
     """Full-detail hero mesh (emit as lod 1). Front of the car faces compass bearing yaw_deg.
     plates = {"rear": TEXT, "front": TEXT} overrides the generic default plate text."""
     plates = plates or {}
@@ -540,7 +553,10 @@ def build_near(x, y, z, yaw_deg=0.0, *, shadow=True, ground_rgb=DRIVEWAY, plates
     m = Mesh()
     if shadow:
         _shadow(m, np.asarray(ground_rgb, float))
-    _wheels(m)
+    if wheels:
+        for side in (-1, 1):
+            for zc in (ZF, ZR):
+                build_wheel(m, side, zc)
     _body(m)
     _greenhouse(m)
     _front(m, front_text)
@@ -548,7 +564,7 @@ def build_near(x, y, z, yaw_deg=0.0, *, shadow=True, ground_rgb=DRIVEWAY, plates
     return _finish(m, x, y, z, yaw_deg)
 
 
-def build_far(x, y, z, yaw_deg=0.0, *, shadow=True, ground_rgb=DRIVEWAY):
+def build_far(x, y, z, yaw_deg=0.0, *, shadow=True, ground_rgb=DRIVEWAY, wheels=True):
     """<= 60-triangle stand-in (emit as lod 2): wedge body, dark glasshouse, wheels, lamps."""
     m = Mesh()
     if shadow:
@@ -559,12 +575,9 @@ def build_far(x, y, z, yaw_deg=0.0, *, shadow=True, ground_rgb=DRIVEWAY):
         m.quad((x0, yb, -HL), (x0, yb, HL), (x0, yr, HL), (x0, yf, -HL), PAINT, out=(side, 0, 0))
         gh = [(WS_Z, top(WS_Z)), (C_Z, top(C_Z)), (ROOF_R, ROOF_EDGE_Y), (ROOF_F, ROOF_EDGE_Y)]
         m.quad(*[_gh_point(zz, yy, side) for zz, yy in gh], GLASS, out=(side, 0.45, 0))
-        for zc in (ZF, ZR):        # hexagonal wheel with a silver hub square
-            hexs = [(x0 + side * 0.008, R_TYRE + R_TYRE * math.cos(a), zc + R_TYRE * math.sin(a))
-                    for a in np.arange(6) * math.tau / 6]
-            for i in range(1, 5):
-                m.tri(hexs[0], hexs[i], hexs[i + 1], RUBBER, out=(side, 0, 0))
-            _rect_x(m, zc - 0.11, zc + 0.11, R_TYRE - 0.11, R_TYRE + 0.11, x0 + side * 0.012, SILVER * 0.8, side)
+        if wheels:
+            for zc in (ZF, ZR):
+                _far_static_wheel(m, side, zc)
     bx = HW - IN
     m.quad((-HW, yf, -HL), (HW, yf, -HL), (bx, top(WS_Z), WS_Z), (-bx, top(WS_Z), WS_Z), _sheen(PAINT, 0.2), out=(0, 1, 0))
     m.quad((-bx, top(C_Z), C_Z), (bx, top(C_Z), C_Z), (HW, yr, HL), (-HW, yr, HL), _sheen(PAINT, 0.2), out=(0, 1, 0))

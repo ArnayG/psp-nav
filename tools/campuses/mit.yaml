@@ -1,0 +1,40 @@
+# MIT (Massachusetts): campus look + landmark picks. Public; schema in docs/UNIVERSITIES.md,
+# style profiles in tools/style_profiles/ (docs/CAMPUS_STYLES.md). Facts only: OSM ids from the cached
+# Overpass extract, heights/columns from public descriptions. No simulator code or assets.
+# Neoclassical limestone Maclaurin buildings around Killian Court; modern edges (Stata, Green).
+style_profile: campus_u_mit
+centre: {lat: 42.3594, lon: -71.0925}
+radius_m: 900
+landmarks:
+  - name: "Great Dome"
+    osm_type: way
+    osm_id: 479313188
+    type: dome
+    parameters: {height_m: 46, width_m: 34, colonnade: false, drum_height_m: 6, colour: "#8F9091"}
+    note: "limestone-grey dome on Building 10"
+  - name: "Building 10 (Maclaurin)"
+    osm_type: way
+    osm_id: 32517642
+    type: classical_portico
+    parameters: {columns: 10, height_m: 30, order: ionic, faces: "Killian Court"}
+    note: "Killian Court portico"
+  - name: "Building 7 (Rogers)"
+    osm_type: way
+    osm_id: 32517230
+    type: classical_portico
+    parameters: {columns: 6, height_m: 35, order: ionic, faces: "Massachusetts Avenue"}
+    note: "Mass Ave entrance + small dome (Lobby 7)"
+  - name: "Stata Center (32)"
+    osm_type: way
+    osm_id: 27078002
+    type: modern_glass_box
+    parameters: {height_m: 43, cladding: metal_brick_mix, deconstructivist: true}
+  - name: "Green Building (54)"
+    osm_type: way
+    osm_id: 24493983
+    type: modern_glass_box
+    parameters: {height_m: 90, cladding: concrete, storeys: 21}
+    note: "tallest building in Cambridge"
+extra_detail_areas:
+  - {name: "Killian Court", centre: {lat: 42.3592, lon: -71.0917}, radius_m: 90}
+  - {name: "Kresge Oval", centre: {lat: 42.3582, lon: -71.0944}, radius_m: 90}

@@ -1,0 +1,32 @@
+# Peking University (Beijing, China): campus look + landmark picks. Public; schema in docs/UNIVERSITIES.md,
+# style profiles in tools/style_profiles/ (docs/CAMPUS_STYLES.md). Facts only: OSM ids from the cached
+# Overpass extract, heights/columns from public descriptions. No simulator code or assets.
+# Yan Yuan: West Gate, Weiming Lake and the Boya Pagoda, the Library.
+style_profile: campus_chinese_campus
+centre: {lat: 39.9925, lon: 116.302}
+radius_m: 900
+landmarks:
+  - name: "Boya Pagoda"
+    osm_type: way
+    osm_id: 240825562
+    type: pagoda
+    parameters: {height_m: 37, tiers: 13, width_m: 8}
+  - name: "West Gate (Ximen)"
+    osm_type: way
+    osm_id: 226703926
+    type: pagoda
+    parameters: {height_m: 10, tiers: 1, gate: true}
+    note: "hip-and-gable roof gate"
+  - name: "Peking University Library"
+    osm_type: relation
+    osm_id: 3249649
+    type: pagoda
+    parameters: {height_m: 26, tiers: 2, hall: true}
+    note: "Chinese-revival roof on a modern block"
+  - name: "Administration Building (Bei Gong Lou)"
+    osm_type: way
+    osm_id: 240832216
+    type: pagoda
+    parameters: {height_m: 14, tiers: 1, hall: true}
+extra_detail_areas:
+  - {name: "Weiming Lake", centre: {lat: 39.9935, lon: 116.307}, radius_m: 120}

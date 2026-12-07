@@ -1,0 +1,18 @@
+# Purdue University: campus-specific look from the Street View/3D reference pass
+# (tools/cache/ref/campus_sv/purdue/observations.yaml, colours sampled from imagery; facts only).
+# Inherits campus_big_ten_brick_limestone; the `campus` block overrides the builder defaults with sampled values.
+# Signature trees: mature oaks, maples, honey locust; dense deciduous canopy
+# Distinctive: Near-uniform orange-red brick with RED CLAY TILE HIPPED ROOFS - from above campus reads as a sea of red roofs; grey flat roofs everywhere would look wrong.
+# Distinctive: Purdue Bell Tower: tall thin brick campanile at the heart of Memorial Mall.
+# Distinctive: Two perpendicular malls (Memorial Mall E-W with diagonal walks, Purdue Mall N-S with Engineering Fountain).
+# Distinctive: Memorial Union's Collegiate Gothic brick + limestone tower on State St.
+id: campus_u_purdue
+kind: campus_site
+parent: campus_big_ten_brick_limestone
+campus:
+  wall_material: brick_red
+  wall_colour: '#9C4A35'
+  roof_shape: hipped
+  roof_material: clay_tile_roof
+  roof_colour: '#B5473A'
+  palette: {footway: '#D6D2C8', path: '#D6D2C8', plaza: '#A0563F', flat_roof: '#D3D1CB'}

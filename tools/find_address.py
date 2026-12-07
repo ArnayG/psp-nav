@@ -210,17 +210,19 @@ def _read_shp_lines(b):
     return out
 
 
-def tiger_locate(zip_path, number, street):
+def tiger_locate(zip_path, number, street, *, zip_code=None):
     import zipfile
-    z = zipfile.ZipFile(zip_path)
-    shp = [n for n in z.namelist() if n.endswith(".shp")][0]
-    recs = _read_dbf(z.read(shp[:-4] + ".dbf"))
-    lines = _read_shp_lines(z.read(shp))
+    with zipfile.ZipFile(zip_path) as z:
+        shp = [n for n in z.namelist() if n.endswith(".shp")][0]
+        recs = _read_dbf(z.read(shp[:-4] + ".dbf"))
+        lines = _read_shp_lines(z.read(shp))
     want = norm_street(street)
     for r, pts in zip(recs, lines):
         if norm_street(r.get("FULLNAME")) != want or len(pts) < 2:
             continue
         for side in ("L", "R"):
+            if zip_code and r.get("ZIP" + side) != zip_code:
+                continue
             a, b = house_int(r.get(side + "FROMHN")), house_int(r.get(side + "TOHN"))
             if a is None or b is None or not (min(a, b) <= number <= max(a, b)) or (a % 2) != (number % 2):
                 continue
@@ -230,8 +232,8 @@ def tiger_locate(zip_path, number, street):
             xy = [(p[1] * kx, p[0] * 110574) for p in pts]
             segs = [math.hypot(q[0] - p[0], q[1] - p[1]) for p, q in zip(xy[:-1], xy[1:])]
             target, acc = t * sum(segs), 0.0
-            for (p, q), L in zip(zip(xy[:-1], xy[1:]), segs):
-                if acc + L >= target or L == segs[-1]:
+            for i, ((p, q), L) in enumerate(zip(zip(xy[:-1], xy[1:]), segs)):
+                if acc + L >= target or i == len(segs) - 1:
                     u = 0.0 if L == 0 else min(1.0, (target - acc) / L)
                     x, y = p[0] + u * (q[0] - p[0]), p[1] + u * (q[1] - p[1])
                     dx, dy = (q[0] - p[0]) / max(L, 1e-9), (q[1] - p[1]) / max(L, 1e-9)
@@ -267,8 +269,9 @@ def snap_to_building(region_pbf, r, max_d=45.0):
             best = (dd, f)
     if best is not None:
         c = best[1].geom.centroid
+        from shapely.geometry import mapping
         r = dict(r, lat=c.y, lon=c.x, method=r["method"] + f", snapped {best[0]:.0f} m to building {best[1].osm_type}/{best[1].osm_id}",
-                 building=True, osm=f"{best[1].osm_type}/{best[1].osm_id}")
+                 building=True, osm=f"{best[1].osm_type}/{best[1].osm_id}", footprint=mapping(best[1].geom))
     return r
 
 

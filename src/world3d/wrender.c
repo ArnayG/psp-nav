@@ -1,4 +1,5 @@
 #include "wrender.h"
+#include "daylight.h"
 #include "lod.h"
 #include "mesh.h"
 #include "../core/mat.h"
@@ -17,7 +18,33 @@ static struct {
     const ZoneInfo *zone;
     Adapt ad;
     int last_frame, warm;
+    uint64_t materials;
+    const ZoneInfo *light_zone;
+    DaylightMode light_mode;
+    int light_frame;
+    double next_light_sample;
 } R;
+
+void wr_daylight_sync(const ZoneInfo *z, int frame) {
+    DaylightMode mode = daylight_mode_get();
+    int changed = R.light_zone != z;
+    double now;
+    if (!changed && R.light_frame == frame && R.light_mode == mode) return;
+    now = plat_time();
+    if (changed || R.light_mode != mode || now >= R.next_light_sample) {
+        int64_t utc = plat_utc_time();
+        if (utc >= 0) daylight_update(utc, z->origin_lat, z->origin_lon);
+        R.next_light_sample = now + 4.0;
+    }
+    R.light_zone = z;
+    R.light_mode = mode;
+    R.light_frame = frame;
+}
+
+void wr_set_materials(uint64_t available) {
+    R.materials = available;
+    R.ad.textures_visible = R.ad.textures = g_app.cfg.textures && available;
+}
 
 static float base_far(const ZoneInfo *z) {
     float f = g_app.cfg.far_dist > 0 ? g_app.cfg.far_dist : z->fog_end + FOG_MARGIN;
@@ -29,42 +56,53 @@ static void ensure(const ZoneInfo *z) {
     R.zone = z;
     R.warm = 0;
     adapt_init(&R.ad, g_app.cfg.near_dist >= 0 ? g_app.cfg.near_dist : 90.0f, base_far(z), 1000.0f / 30.0f);
+    R.ad.textures_visible = R.ad.textures = g_app.cfg.textures && R.materials;
 }
 
 float wr_far_m(const ZoneInfo *z) {
     if (!z) return 280.0f;
     ensure(z);
-    return R.ad.far_m;
+    return FOG_MARGIN + (R.ad.far_m - FOG_MARGIN) * (daylight_state()->fog_end / 260.0f);
 }
 float wr_near_m(void) { return R.zone ? R.ad.near_m : g_app.cfg.near_dist; }
 
-/* The fog range scales with the far distance so the loaded edge always sits in full fog. */
-static float fog_ratio(const ZoneInfo *z) {
-    return z->fog_end > 1.0f ? (wr_far_m(z) - FOG_MARGIN) / z->fog_end : 1.0f;
+/* Scale the reference palette's fog against the zone's authored daytime range. */
+float wr_fog_start(const ZoneInfo *z) {
+    float end = wr_fog_end(z);
+    const DaylightState *d = daylight_state();
+    float day_ratio = z->fog_end > 1.0f ? z->fog_start / z->fog_end : 120.0f / 260.0f;
+    return end * day_ratio * (d->fog_start / d->fog_end) * (260.0f / 120.0f);
 }
-float wr_fog_start(const ZoneInfo *z) { return z->fog_start * fog_ratio(z); }
-float wr_fog_end(const ZoneInfo *z) { return z->fog_end * fog_ratio(z); }
+float wr_fog_end(const ZoneInfo *z) { return wr_far_m(z) - FOG_MARGIN; }
 
 void wr_update(ChunkCache *cc, const ZoneInfo *z, float px, float pz, int frame) {
     int i, n = 0;
+    wr_daylight_sync(z, frame);
     ensure(z);
     if (frame != R.last_frame + 1) R.warm = 0;       /* (re)entered: the first frames include the big load */
     R.last_frame = frame;
     if (R.warm < WARMUP_FRAMES) R.warm++;
     else if (g_app.cfg.adaptive && adapt_step(&R.ad, prof_busy_ms()) != 0)
-        plat_log("gfx: adaptive near %.0f m far %.0f m (busy %.1f ms)", R.ad.near_m, R.ad.far_m, prof_busy_ms());
+        plat_log("gfx: adaptive near %.0f m far %.0f m textures %s (busy %.1f ms)",
+                 R.ad.near_m, R.ad.far_m, R.ad.textures ? "on" : "off", prof_busy_ms());
     cc->near_load = R.ad.near_m + NEAR_PREFETCH;
-    cc_update(cc, px, pz, R.ad.far_m + LOAD_MARGIN, frame);
+    cc_update(cc, px, pz, wr_far_m(z) + LOAD_MARGIN, frame);
     for (i = 0; i < WC_SLOTS; i++) n += cc->slot[i].used;
     prof_set(PC_CHUNKS_LOADED, n);
     prof_set(PC_CACHE_KB, (int)(cc->bytes / 1024));
     prof_set(PC_NEAR_DIST, (int)R.ad.near_m);
-    prof_set(PC_FAR_DIST, (int)R.ad.far_m);
+    prof_set(PC_FAR_DIST, (int)wr_far_m(z));
 }
 
 /* ---- culling ---- */
 typedef struct { WChunk *w; float d; } VisChunk;
-typedef struct { const WChunk *w; uint32_t first, count; int clip; float side_depth; } DrawItem;
+typedef struct {
+    const WChunk *w;
+    const WCell *cell;
+    uint16_t tex_next, tex_end;
+    int near_view, clip;
+    float side_depth;
+} DrawItem;
 static VisChunk g_vis[WC_SLOTS];
 static DrawItem g_items[WC_SLOTS * WC_CELLS];
 
@@ -97,22 +135,28 @@ static int cell_needs_clip(const float planes[6][4], const WCell *c, float sd) {
 /* ---- CPU clipping (only for the few cells that straddle the camera) ---- */
 #define DEC_BATCH 1536
 static Vertex g_dec[DEC_BATCH];
-static Vertex g_clip[3072];
+static TVertex g_tdec[DEC_BATCH];
+#define CLIP_VERTS 3072
+static union { Vertex plain[CLIP_VERTS]; TVertex tex[CLIP_VERTS]; } g_clip;
 static int g_nclip;
 static const float (*g_planes)[4];
 
-static void clip_flush(void) {
+static void clip_flush(int textured, int sampled) {
     if (!g_nclip) return;
     r_set_model(NULL);                 /* clipped output is in zone metres */
-    r_draw_tris(g_clip, g_nclip, 0);
+    if (textured) r_draw_material_tris(g_clip.tex, g_nclip);
+    else r_draw_tris(g_clip.plain, g_nclip, 0);
+    if (sampled) prof_add(PC_TEX_TRIS, g_nclip / 3);
     prof_add(PC_TRIS, g_nclip / 3);
     prof_add(PC_DRAWS, 1);
     g_nclip = 0;
 }
-static void clip_lerp(Vertex *o, const Vertex *a, const Vertex *b, float da, float db) {
+static void clip_lerp(TVertex *o, const TVertex *a, const TVertex *b, float da, float db) {
     float t = da / (da - db);
     int k;
     o->x = a->x + (b->x - a->x) * t; o->y = a->y + (b->y - a->y) * t; o->z = a->z + (b->z - a->z) * t;
+    o->u = a->u + (b->u - a->u) * t;
+    o->v = a->v + (b->v - a->v) * t;
     o->abgr = 0;
     for (k = 0; k < 32; k += 8) {   /* per-channel colour lerp */
         float ca = (float)((a->abgr >> k) & 0xff), cb = (float)((b->abgr >> k) & 0xff);
@@ -120,79 +164,122 @@ static void clip_lerp(Vertex *o, const Vertex *a, const Vertex *b, float da, flo
     }
 }
 /* k = 0: near plane (offset NEARCLIP_D); k = 1..4: the side planes. */
-static float plane_d(int k, const Vertex *p) {
+static float plane_d(int k, float x, float y, float z) {
     const float *pl = g_planes[k == 0 ? 4 : k - 1];
-    return pl[0] * p->x + pl[1] * p->y + pl[2] * p->z + pl[3] - (k == 0 ? NEARCLIP_D : 0);
+    return pl[0] * x + pl[1] * y + pl[2] * z + pl[3] - (k == 0 ? NEARCLIP_D : 0);
 }
-static void draw_run(const WChunk *w, const char *src, uint32_t n) {
+
+static void draw_run(const WChunk *w, const char *src, uint32_t n, int textured, int sampled) {
     if (n < 3) return;
-    r_draw_mesh(src, (int)n, w->fmt, w->mo, w->ms);
+    if (textured) r_draw_material_mesh(src, (int)n, w->tex_fmt, w->mo, w->ms);
+    else r_draw_mesh(src, (int)n, w->fmt, w->mo, w->ms);
+    if (sampled) prof_add(PC_TEX_TRIS, (int)(n / 3));
     prof_add(PC_TRIS, (int)(n / 3));
     prof_add(PC_DRAWS, 1);
 }
+
+static void clip_push(const TVertex *v, int textured) {
+    if (textured) g_clip.tex[g_nclip++] = *v;
+    else {
+        Vertex p = {v->abgr, v->x, v->y, v->z};
+        g_clip.plain[g_nclip++] = p;
+    }
+}
+
 /* Triangles fully inside are drawn straight from the cached buffer in runs; triangles crossing a plane
  * are clipped (Sutherland-Hodgman) into a transient buffer; triangles fully outside one are skipped. */
-static void draw_clipped(const WChunk *w, uint32_t first, uint32_t count, float sdepth) {
-    int vs = mesh_vsize(w->fmt);
+static void draw_clipped(const WChunk *w, const char *base, uint32_t count, int vs, float sdepth,
+                         int textured, int sampled) {
     uint32_t off;
     prof_begin(PROF_CLIP);
     prof_add(PC_CLIP_TRIS, (int)(count / 3));
     for (off = 0; off < count; off += DEC_BATCH) {
         uint32_t n = count - off < DEC_BATCH ? count - off : DEC_BATCH, i, run = 0;
-        const char *src = (const char *)w->vbuf + (size_t)(first + off) * vs;
-        const Vertex *v = w->fmt == MESH_F32 ? (const Vertex *)src : g_dec;
-        if (w->fmt != MESH_F32) mesh_decode(w->fmt, g_dec, src, n, w->mo, w->ms);
+        const char *src = base + (size_t)off * vs;
+        const Vertex *v = NULL;
+        const TVertex *tv = NULL;
+        if (textured) {
+            tv = w->tex_fmt == MESH_TF32 ? (const TVertex *)src : g_tdec;
+            if (w->tex_fmt != MESH_TF32) mesh_decode_tex(w->tex_fmt, g_tdec, src, n, w->mo, w->ms);
+        } else {
+            v = w->fmt == MESH_F32 ? (const Vertex *)src : g_dec;
+            if (w->fmt != MESH_F32) mesh_decode(w->fmt, g_dec, src, n, w->mo, w->ms);
+        }
         for (i = 0; i + 2 < n; i += 3) {
             float d[5][3];
             int k, j, mask = 0, culled = 0, close = 0;
             for (j = 0; j < 3; j++) {
-                d[0][j] = plane_d(0, &v[i + j]);
+                d[0][j] = textured ? plane_d(0, tv[i + j].x, tv[i + j].y, tv[i + j].z)
+                                   : plane_d(0, v[i + j].x, v[i + j].y, v[i + j].z);
                 if (d[0][j] < sdepth) close = 1;
             }
             for (k = 0; k < (close ? 5 : 1); k++) {
                 int in = 0;
-                if (k) for (j = 0; j < 3; j++) d[k][j] = plane_d(k, &v[i + j]);
+                if (k) for (j = 0; j < 3; j++)
+                    d[k][j] = textured ? plane_d(k, tv[i + j].x, tv[i + j].y, tv[i + j].z)
+                                       : plane_d(k, v[i + j].x, v[i + j].y, v[i + j].z);
                 for (j = 0; j < 3; j++) in += d[k][j] >= 0;
                 if (in == 0) { culled = 1; break; }
                 if (in < 3) mask |= 1 << k;
             }
             if (!culled && !mask) continue;             /* stays in the current run */
-            draw_run(w, src + (size_t)run * vs, i - run);
+            draw_run(w, src + (size_t)run * vs, i - run, textured, sampled);
             run = i + 3;
             if (culled) continue;
             {
-                Vertex pa[9], pb[9], *a = pa, *b = pb;
+                TVertex pa[9], pb[9], *a = pa, *b = pb;
                 int np = 3;
-                pa[0] = v[i]; pa[1] = v[i + 1]; pa[2] = v[i + 2];
+                if (textured) memcpy(pa, tv + i, 3 * sizeof(*pa));
+                else for (j = 0; j < 3; j++) {
+                    const Vertex *p = v + i + j;
+                    TVertex t = {0, 0, p->abgr, p->x, p->y, p->z};
+                    pa[j] = t;
+                }
                 for (k = 0; k < 5 && np >= 3; k++) {
                     int no = 0;
                     float dd[9];
                     if (!(mask & (1 << k))) continue;
-                    for (j = 0; j < np; j++) dd[j] = plane_d(k, &a[j]);
-                    for (j = 0; j < np; j++) {
+                    for (j = 0; j < np; j++) dd[j] = plane_d(k, a[j].x, a[j].y, a[j].z);
+                    for (j = 0; j < np && no < 9; j++) {
                         int q = (j + 1) % np;
                         if (dd[j] >= 0) b[no++] = a[j];
-                        if ((dd[j] >= 0) != (dd[q] >= 0) && no < 9) clip_lerp(&b[no++], &a[j], &a[q], dd[j], dd[q]);
+                        if (no < 9 && ((dd[j] < 0 && dd[q] > 0) || (dd[j] > 0 && dd[q] < 0)))
+                            clip_lerp(&b[no++], &a[j], &a[q], dd[j], dd[q]);
                     }
                     np = no;
-                    { Vertex *t = a; a = b; b = t; }
+                    { TVertex *t = a; a = b; b = t; }
                 }
                 if (np < 3) continue;
-                if (g_nclip + 3 * (np - 2) > (int)(sizeof(g_clip) / sizeof(g_clip[0]))) clip_flush();
+                if (g_nclip + 3 * (np - 2) > CLIP_VERTS) clip_flush(textured, sampled);
                 for (k = 1; k + 1 < np; k++) {
-                    g_clip[g_nclip++] = a[0]; g_clip[g_nclip++] = a[k]; g_clip[g_nclip++] = a[k + 1];
+                    clip_push(&a[0], textured); clip_push(&a[k], textured); clip_push(&a[k + 1], textured);
                 }
             }
         }
-        draw_run(w, src + (size_t)run * vs, n - n % 3 - run);
+        draw_run(w, src + (size_t)run * vs, n - n % 3 - run, textured, sampled);
     }
-    clip_flush();
+    clip_flush(textured, sampled);
     prof_end(PROF_CLIP);
 }
 
+static uint64_t material_bit(unsigned id) { return UINT64_C(1) << (id - 1); }
+
+static void submit(const DrawItem *it, uint32_t first, uint32_t count, int textured, int sampled) {
+    const WChunk *w = it->w;
+    int vs = textured ? mesh_tvsize(w->tex_fmt) : mesh_vsize(w->fmt);
+    const char *src;
+    if (!count) return;
+    src = (const char *)w->vbuf + (textured ? w->tex_offset : 0) + (size_t)first * vs;
+    if (it->clip) draw_clipped(w, src, count, vs, it->side_depth, textured, sampled);
+    else draw_run(w, src, count, textured, sampled);
+}
+
 void wr_draw(ChunkCache *cc, const float eye[3], const float planes[6][4], int frame) {
-    int i, k, nvis = 0, nitems = 0, nnear = 0;
-    float far_m = R.zone ? R.ad.far_m : 280.0f, near_m = wr_near_m();
+    const DaylightState *light = daylight_state();
+    int i, k, nvis = 0, nitems = 0, nnear = 0, have_lights = 0;
+    uint64_t available = g_app.cfg.textures ? R.materials : 0, visible = 0;
+    uint64_t enabled = R.ad.textures ? available : 0;
+    float far_m = wr_far_m(R.zone), near_m = wr_near_m();
     prof_begin(PROF_CULL);
     for (i = 0; i < WC_SLOTS; i++) {
         WChunk *w = &cc->slot[i];
@@ -216,9 +303,11 @@ void wr_draw(ChunkCache *cc, const float eye[3], const float planes[6][4], int f
             const WCell *c = &w->cell[k];
             float d;
             int j;
-            if (!wc_count(c, near_view)) continue;
+            int emissive = light->lights_on && (c->light_always + (near_view ? c->light_near : c->light_far));
+            if (!wc_count(c, near_view) && !(near_view && c->tex_count) && !emissive) continue;
             if (lod_box_dist_xz(eye, c->bmin, c->bmax) > far_m) continue;
             if (!mat_aabb_visible(planes, c->bmin, c->bmax)) continue;
+            have_lights |= emissive;
             d = lod_box_dist(eye, c->bmin, c->bmax);
             for (j = no; j > 0 && cd[j - 1] > d; j--) { cd[j] = cd[j - 1]; order[j] = order[j - 1]; }
             cd[j] = d;
@@ -229,8 +318,10 @@ void wr_draw(ChunkCache *cc, const float eye[3], const float planes[6][4], int f
             const WCell *c = &w->cell[order[k]];
             DrawItem *it = &g_items[nitems++];
             it->w = w;
-            it->first = wc_first(c, near_view);
-            it->count = wc_count(c, near_view);
+            it->cell = c;
+            it->near_view = near_view;
+            it->tex_next = c->tex_first;
+            it->tex_end = c->tex_first + (near_view ? c->tex_count : 0);
             it->side_depth = side_depth(c);
             it->clip = cell_needs_clip(planes, c, it->side_depth);
         }
@@ -243,8 +334,44 @@ void wr_draw(ChunkCache *cc, const float eye[3], const float planes[6][4], int f
     g_planes = planes;
     for (i = 0; i < nitems; i++) {
         const DrawItem *it = &g_items[i];
-        if (it->clip) draw_clipped(it->w, it->first, it->count, it->side_depth);
-        else draw_run(it->w, (const char *)it->w->vbuf + (size_t)it->first * mesh_vsize(it->w->fmt), it->count);
+        unsigned run;
+        submit(it, wc_first(it->cell, it->near_view), wc_count(it->cell, it->near_view), 0, 0);
+        for (run = it->tex_next; run < it->tex_end; run++) {
+            const WTexRun *r = &it->w->runs[run];
+            uint64_t bit = material_bit(r->material);
+            visible |= bit;
+            if (!(enabled & bit)) submit(it, r->first, r->count, 1, 0);
+        }
+    }
+    R.ad.textures_visible = (visible & available) != 0;
+    if (visible & enabled) {
+        unsigned id;
+        for (id = 1; id <= PN_MATERIALS; id++) {
+            if (!(visible & enabled & material_bit(id))) continue;
+            r_material_bind(id);
+            prof_add(PC_TEX_BINDS, 1);
+            for (i = 0; i < nitems; i++) {
+                DrawItem *it = &g_items[i];
+                while (it->tex_next < it->tex_end) {
+                    const WTexRun *r = &it->w->runs[it->tex_next];
+                    if (r->material > id) break;
+                    it->tex_next++;
+                    if (r->material == id) submit(it, r->first, r->count, 1, 1);
+                }
+            }
+        }
+        r_material_bind(0);
+    }
+    if (have_lights) {
+        r_world_light(UINT32_MAX);
+        for (i = 0; i < nitems; i++) {
+            const DrawItem *it = &g_items[i];
+            const WCell *c = it->cell;
+            uint32_t first = c->start + c->n_near + c->n_always + c->n_far;
+            uint32_t count = c->light_always + (it->near_view ? c->light_near : c->light_far);
+            submit(it, first + (it->near_view ? 0 : c->light_near), count, 0, 0);
+        }
+        r_world_light(light->world_light);
     }
     r_set_model(NULL);
 }

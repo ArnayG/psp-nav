@@ -146,7 +146,7 @@ Look). `--out DIR` writes elsewhere (e.g. before/after sets) and `--only-views` 
 | ground decals (3) | double-yellow centre lines on two-way major campus roads (Campus Drive, Palm Drive, Serra, Galvez, ...), white lane dashes on one-way multi-lane roads, zebra stripes on `footway=crossing` ways (clipped to the road), parking stall lines in surface lots (17 m stall/aisle/stall modules on the lot's long axis) | draped 6 cm above the paint instead of cut into it (cutting thin lines would shatter lots/roads into slivers); dropped first when a chunk is over budget |
 | water (5) | OSM water, fountains, outdoor pools | same draping as paint |
 | buildings (2) | OSM footprints (multipolygons and holes) | `simplify(0.5)` (0.9 for houses); facade detail tessellated into the wall plane (see below); hip roof with a 0.55 m eave overhang and fascia for campus buildings and houses, flat (with a rooftop plant box on big campus roofs) otherwise; whole building in its centroid's chunk |
-| colliders | building and landmark footprints | hole-free rings (holes are cut open so courtyards stay walkable); solid = union of rings; duplicated into every chunk the ring overlaps; each carries `top_dm` (below) |
+| colliders | building and landmark footprints | hole-free rings (holes are cut open so courtyards stay walkable); solid = union of rings; duplicated into every chunk the ring overlaps; each carries `top_dm` (below); passages and arcades cut out ("Walkability" below), arcade piers as 1.1 m posts; `building=roof` / `carport` are open canopies (slab on posts, no collider) |
 | trees (4) | OSM `natural=tree`, `tree_row` (every 8 m), woods (jittered 15 m grid), oak savanna clumps on the foothills, sparse campus groves | broadleaf 14 tris, conifer 16, palm 16 (`leaf_type=palm` / *Phoenix*), oak 16 (dark, broad; *Quercus*, foothill woods, savanna); gaps on Palm Drive filled with palms; trees inside buildings dropped; procedural trees avoid paths, roads, buildings (2.5 m), the Oval and the Inner Quad |
 | props (7) | OSM nodes: `highway=street_lamp`, `amenity=bench`, `leisure=picnic_table`, `amenity=bicycle_parking` (nodes and areas), `amenity=waste_basket`/`recycling`, `amenity=fountain`, `amenity=drinking_water`, `man_made=flagpole`, `tourism=artwork`; procedural lamps (26 m, alternating sides), benches facing the path (+ bins), box hedges along campus footways; foundation bushes around buildings | `tools/models/props.py` (lamp 12 tris, bench 10, picnic table 12, rack 4, bike 10, bin 10, bush 8, hedge 10); racks get rows of parked bikes in 8 frame colours at ~75% occupancy; procedural density follows `zone_detail.walk_density` (1.0 at the hotspots: Main Quad, Memorial Court, White Plaza, the Oval and Palm Drive, Eng Quad, Meyer/Green, Tresidder, the stadium, Cantor/Rodin, Hoover; 0.45 elsewhere on campus; 0.12 off campus); indoor nodes (inside a footprint) skipped |
 | landmarks (6) | `tools/models/` | per-triangle chunk assignment by centroid |
@@ -181,26 +181,43 @@ heights from 3DEP LiDAR (first-return DSM minus DTM) is future work: there is no
 endpoint like the DEM `exportImage` one, and it would mean processing point-cloud tiles.
 
 Landmarks (original procedural models, `tools/models/`; nothing is taken from other projects):
-- `hoover.py`: Hoover Tower, 87 m: shaft with window strips, cornices, belfry with dark arched openings,
-  corner pinnacles, drum, red-orange dome and finial. Placed at the OSM tower footprint centre, aligned
+- `hoover.py`: Hoover Tower, 87 m: shaft with window channels and a cornice ledge at 64.5 m, an open
+  belfry (dark core behind corner piers and slim piers, three arched bays a side) from 64.5 to 75 m, so the
+  carillon / observation level sits high under the crown as on the real tower, corner pinnacles, drum,
+  red-orange dome and finial. Placed at the OSM tower footprint centre, aligned
   to its rotated bounding box, with the footprint itself extruded as a 12 m tiled base. Replaces OSM way
   232805688. Collider: shaft ring at the cornice ledge plus the base wings.
-- `memchu.py`: Memorial Church: gabled facade with side turrets, three dark portals and a mosaic of
-  coloured triangles, nave, transept, octagonal crossing drum, apse. Fitted to the OSM church outline
-  (long axis = nave, facade towards the Inner Quad). Buildings overlapping it are removed or cut.
-- `quad.py`: Main Quad arcades: piers, arch spandrels and red tile lean-to roofs along every side of the
-  Inner Quad courtyard and the two smaller courts (holes of the OSM Main Quad building > 2000 m²), and
-  outward along the Quad front on Memorial Court. The Main Quad building itself is a landmark (split
-  across chunks by triangle, never downgraded by the budget): 10.5 m eave, hip roof, two tall storeys of
-  windows on the court walls and the front, ribbons on the back and sides, plain light wells (~5.3k tris).
+- `memchu.py`: Memorial Church: gabled facade with side turrets, a mosaic of coloured triangles over the
+  whole wall between the porch and the gable, a 5 m deep porch of three round arches with the portals
+  recessed at its back, nave, transept, octagonal crossing drum, apse. Fitted to the OSM church outline
+  (long axis = nave, facade towards the Inner Quad). Buildings overlapping it are removed or cut. OSM's
+  outline includes the porch and the Inner Quad arcade walk runs through it, so the collider is the
+  outline minus a 4.7 m strip across the front, plus the porch piers.
+- `quad.py`: Main Quad arcades (`arcade_runs`): piers on the footprint edge, arch spandrels, a red tile
+  lean-to roof back to the set-back wall and a dark underside, wherever `plan_openings` finds an arcade
+  (OSM maps the Quad's arcades inside its building outline; the Inner Quad gets a virtual arcade walk
+  3.5 m inside its ring because OSM maps only part of it). Pier colliders are 1.1 m posts (dropped within
+  1.6 m of a wall, where they would only snag a bike). The Main Quad building is a landmark (split across
+  chunks by triangle, never downgraded by the budget): 10.5 m eave, hip roof, windows on the court walls
+  and the front, ribbons on the back and sides, plain light wells; its ranges are the OSM outline minus
+  the arcade strips, with the 30 mapped crossings cut as passages (the north, west and east arches of the
+  Inner Quad among them; the Memorial Church side has none). About 8.4k building + 6.9k arcade
+  triangles. `planter_rim`: low sandstone rims (0.45 m, a collider you can hop onto) around the Inner
+  Quad's eight OSM planting circles; trees still grow in them.
+- `cantor.py`: also the Rodin garden figures at their OSM `tourism=artwork` positions (the Gates of Hell
+  node orients the slab), and `build_burghers` for The Burghers of Calais at their OSM node in Memorial
+  Court (the generic artwork prop there is skipped).
+- `clocktower.py`: the Clock Tower by White Plaza at the OSM `amenity=clock` + `support=tower` node
+  (`zone_osm` fetches `amenity=clock` nodes with the street furniture): four open piers, bell stage,
+  clock faces, pyramid cap, 19 m.
 - `zone_landmarks.py` with `facade.py`, `stadium.py`, `cantor.py`, `fountain.py` (each placed from its
   OSM footprint/position and replacing that footprint's plain extrusion):
   Green Library (Bing Wing with arched windows and a west arcade, East Wing), the Engineering Quad
   buildings (Gates, Huang, Packard, Spilker, Allen, Hewlett, Shriram: window grids, ground-floor arcades
   facing the quad), Tresidder Union (flat-roofed, window bands, terrace canopy towards White Plaza),
   Stanford Stadium (stepped red/grey bowl, rim walkway, press box, light towers, yard lines), Cantor Arts
-  Center (arched bays, portico), the Rodin Sculpture Garden (Gates of Hell slab, the Burghers, bronze
-  figures on plinths), The Claw in White Plaza and Tanner Fountain (their water paint is suppressed;
+  Center (arched bays, portico), the Rodin Sculpture Garden (Gates of Hell slab and bronze figures on
+  plinths, all at their OSM artwork positions), the Burghers of Calais in Memorial Court, the Clock Tower, The Claw in White Plaza and Tanner Fountain (their water paint is suppressed;
   the models have their own water). Every one is under 3k triangles. Other mapped fountains get a
   generic basin.
 - `oval.py`: the Oval lawn and red "S" bed (OSM, with procedural fallbacks) and Palm Drive palm fill.
@@ -208,14 +225,44 @@ Landmarks (original procedural models, `tools/models/`; nothing is taken from ot
 Each builder returns a `zone_common.Mesh` in local metres (front = local -z); `build_zone.py` places it
 by real lat/lon and orientation with `Mesh.transformed(yaw, ...)` and bakes lighting afterwards.
 
+### Walkability (passages, arcades, `tools/walkability.py`)
+OSM maps covered passages and arcades as paths through building outlines, so a plain extrusion walls them
+off (the Main Quad used to enclose the spawn). `zone_buildings.plan_openings(poly, PathIndex)` runs on
+every OSM building, the Main Quad and (passages <= 12 m only, collider-only) the other landmark colliders:
+- walkable paths (`walk_path`): footway, cycleway, path, pedestrian, steps, bridleway, living_street,
+  track, plus service roads tagged `tunnel=building_passage` / `covered=yes`; not `indoor`, `area=yes`,
+  other layers or upper levels (unless `tunnel=building_passage`);
+- arcade: a path running at least 14 m inside the outline, 0.8-6.5 m from its edge for 70% of its
+  length. The strip between path and edge (depth = distance + 1.2 m, 3.5-5.5 m) leaves the solid; wings
+  thinner than the strip + 2.5 m become open loggias; nothing happens if the strips would remove 65% of
+  the building. The arcade model (`quad.arcade_runs`, scaled down for low buildings) stands on the edge;
+- passage: a path crossing what is left from one side to the other (both ends of the crossing on the
+  outline, not a path ending inside, which is an entrance), up to 60 m (90 m if tagged). A 4.5 m cut
+  (the path buffered, extended 1.5 m past both faces) goes through the collider; the mesh keeps the
+  walls above a soffit at 4.2 m (windows kept), adds arch haunches and plain passage walls, and keeps
+  the roof whole. Buildings too low to bridge get the cut open to the sky.
+Stanford: 51 passages and 34 arcade runs on ordinary buildings, 30 passages and 62 arcade runs on the
+Main Quad, 1 landmark corner cut (Cantor).
+
+`tools/walkability.py --zone stanford [--png out.png] [--json out.json]` checks the built zone: it
+rasterises every blocking collider (top more than a step above the ground; terrain never blocks, the
+physics has no slope limit) at 1 m, flood-fills from `default_spawn`, and reports unreachable pockets
+of 50 m² or more (split into pockets an OSM path runs into, which are bugs, and enclosed courtyards no
+path reaches) and every OSM path that crosses a collider of 4 m² or more without a passage. It takes
+about 2 s. `tools/tests/test_walkability.py` asserts the spawn reaches the zone edge, no path pockets
+and no blocked paths. Current Stanford report: 0 blocked paths, 0 path pockets, 31 enclosed pockets
+(no mapped path in): the stadium field (8,755 m², no OSM path through its tunnels), and courtyards and
+light wells of 50-1,700 m² (largest near (479, 37), the Engineering/medical blocks around (-450, -800),
+(-400, -1600) and (-400, -600)).
+
 ### Budgets
 - At most 3000 triangles per chunk on average, hard cap 6000. Over the cap, `build_zone.py`
   (`enforce_budget`) thins that chunk in this order: half the procedural props, procedural trees, ground
   decals, facade windows to ribbons (largest buildings first), the remaining procedural props, ribbons to
   plain walls, mapped trees, OSM furniture. The build fails if it still doesn't fit. Terrain, area paint
   and landmarks are never thinned.
-- Landmarks at most 6000 triangles each (Hoover ~300 + base, MemChu ~200, Main Quad ~5.3k, arcades
-  ~4.4k, new models 130-2900 each).
+- Landmarks at most 6000 triangles each, except the Main Quad, which is split across chunks by
+  triangle (Hoover ~400 + base, MemChu ~250, Main Quad ~8.4k + arcades ~6.9k, new models 130-2900 each).
 - Current Stanford build: 812 chunks, about 2.2 M triangles (average about 2700, max 5994, about 148
   chunks over 4000), `chunks.pak` about 121 MB with the lod2 layer (105 MB before LOD), `height.bin` 1.7 MB. Per chunk on average: terrain 512,
   buildings ~990, ground ~530, trees ~350, props ~285, landmarks ~33.
@@ -233,7 +280,7 @@ outside. Palette (`tools/zone_style.py`):
 | lawn / park / woods | `#6E9E45` / `#76A24C` / `#557A3A` |
 | default ground / dry hills | `#A3A46C` / `#C4A75E` (value-noise mottled) |
 | roads / minor roads / parking | `#5B5D61` / `#6B6D70` / `#727477` |
-| footways / granite paths / plazas | `#D9CFBC` / `#CBB990` / `#D9C9A6` |
+| footways / granite paths / plazas / bike paths | `#D9CFBC` / `#CBB990` / `#D9C9A6` / `#76787B` (3 m asphalt, white 1.5 m dashes every 7.5 m within 800 m of the origin) |
 | water / pools / dry Lake Lagunita | `#4C86B8` / `#4FA6D0` / `#C8AC5C` (golden grass) |
 | windows / sandstone trim / white trim | `#434A53` or `#4A4440` / `#ECE0C6` / `#EEEAE2` |
 | tile roof variants / copper / flat roofs | `#B5523B` `#A9493A` `#BE5F42` `#9F4532` `#B25A3E` / `#5E9A84` / `#9C9890`... |
@@ -251,8 +298,8 @@ outside. Palette (`tools/zone_style.py`):
    Campus styling uses `amenity=university|college` areas; adjust `zone_style.py` for another look.
 4. Add the zone id to `data/manifest.json` (2D pipeline's `pack.py`).
 5. The spawn is checked against the colliders. If it is inside a building the build falls back to the
-   Quad courtyard / origin and prints a note (the Stanford config's `[0, 30]` lands in the south range
-   of the Main Quad, so the build uses the courtyard centre `[-5.5, -9.5]`).
+   Quad courtyard / origin and prints a note. Stanford spawns at the Inner Quad centre `[-5.5, -9.5]`
+   facing Memorial Church (yaw 196).
 
 ### Zone styles (`zone_style.STYLES`)
 `style:` in a zone's `regions.yaml` entry picks the palette, sky/fog, tree mix, wall/roof sets and the
@@ -279,7 +326,10 @@ and positions):
   street gables (42–49°; garage-forward wings turn their gable to the street), a 2-storey entry window
   behind a gabled portico, shutters on the street windows, front- or side-load garages (a side-load
   garage puts its door on the side wall and the driveway beside the house), black post mailboxes and
-  young maples in the tree lawn. Profile budgets: 140 near (2-storey) / 96 (1-storey) on mapped lots,
+  young maples in the tree lawn, and on established lots (`lot.mature_trees_per_lot`, default 1–2 on 85%
+  of lots) mature yard trees: multi-lobed `shade_maple`/`shade_oak` (45 tris, 11–16 m, per-variant colour
+  tints), `tall_spruce` (18) and `arborvitae` columns (15), in front and back yards; beyond
+  `detail_radius_m` the shade trees use the 19-triangle `shade_lean`. Profile budgets: 140 near (2-storey) / 96 (1-storey) on mapped lots,
   70 / 64 on procedural lots, capped at 56 on procedural lots more than 2.4 km from the zone origin;
 - per lot: driveway, mailbox, car (about 40%), bins, basketball hoop, street and front-yard trees,
   foundation bushes, back-yard trees; Florida lots add pools, decks and screened lanais;
@@ -320,11 +370,13 @@ Current builds (near = lod 0+1 per chunk, far = lod2 stand-ins, far ground = lod
 
 | zone | chunks | near avg / max | far avg / max | far ground avg / max | `chunks.pak` |
 |---|---|---|---|---|---|
-| stanford | 812 | 2705 / 5994 | 196 / 678 | 136 / 453 | 119 MB |
+| stanford | 812 | 2726 / 5982 | 196 / 678 | 136 / 453 | 120.5 MB |
 | home zone A (private) | 2704 | 944 / 3973 | 118 / 489 | 101 / 306 | 152 MB |
 | home zone B (private) | 2704 | 958 / 3905 | 175 / 473 | 93 / 636 | 160 MB |
 
 Keep each `chunks.pak` at or below about 160 MB (home zone B is at that limit).
+Home zone A sets `detail_radius_m: 2000` for its mature yard trees (157.8 MB with them; 10.4 MB
+over the limit without the lean far trees and thinner far lots).
 On the suburbs, house near budgets (`house.budget`) and the coarsest tree-blob cells are the levers. The biggest levers
 are `terrain_mesh_m` (16 m on flat suburbs), wood spacing, far variants for repeated props, and fewer
 per-lot extras.
@@ -408,3 +460,91 @@ a subtle tint.
 - Landmark models are original procedural code in this repo. The project is inspired by
   stanfordsimulator.com, but none of its code, data or models are used (that repo has no licence).
 
+
+## Repeating world materials
+
+Put the PNG for each tile at `tools/textures/<set>/<name>.png` and describe the
+set in `tools/textures/<set>/materials.yaml`.
+
+```yaml
+materials:
+  - {id: 1, name: brick, size: 32, palette_size: 16, mip_levels: 4}
+  - {id: 2, name: cladding, size: [128, 64], palette_size: 256}
+```
+
+An integer size means a square tile. IDs must be unique and stable for every
+chunk that uses the set. Palette size is 16 or 256. Optional `mip_levels` includes
+the original level and defaults to 1. The writer quantizes the source PNG once
+and uses the same palette for the box-filtered smaller levels.
+
+```sh
+tools/.venv/bin/python tools/build_textures.py <set>
+tools/.venv/bin/python tools/build_textures.py default --procedural
+```
+
+Both commands output `data/textures/<set>.ptx` unless you pass `--out`.
+The shipped procedural set has brick (1), siding (2), shingles (3) and windows (4).
+Select a set in `data/config.ini` with `[gfx] texture_set = <set>`.
+
+### Authoring a textured chunk
+
+`pnfmt.encode_chunk(cx, cz, submeshes, colliders=())` accepts three forms.
+
+| Submesh tuple | Vertex tuple |
+|---|---|
+| `(kind, vertices)` | `(abgr, x, y, z)` |
+| `(kind, vertices, lod)` | `(abgr, x, y, z)` |
+| `(kind, vertices, 1, material_id)` | `(u, v, abgr, x, y, z)` |
+
+For a wall, use `u = metres_along_wall / tile_m` and
+`v = metres_down_wall / tile_m`. Keep the UVs continuous within each triangle
+and let the sampler repeat them. Use baked light × tint for the near vertex
+colour and include the approximate tile colour in the far stand-in's vertex
+colour. Use triangle lists wound CCW when viewed from outside. The renderer
+draws near geometry with colour alone if sampling is disabled.
+
+```python
+from pnfmt import encode_chunk
+from models.textured_example import submeshes
+
+blob = encode_chunk(0, 0, submeshes(width=4, height=3, tile_m=0.5, material=1))
+```
+
+The example in `tools/models/textured_example.py` emits a near textured wall and
+its plain lod 2 counterpart. `decode_chunk(..., with_lod=True)` returns both those
+tuple forms with their LODs. Textured tuples always include their material ID and
+implicit LOD. Existing untextured tuples keep their prior shape.
+`encode_chunk_np(cx, cz, submeshes, colliders, textured=[(kind, P, C, UV, material_id)])` writes the
+same bytes from NumPy arrays (v2 when `textured` is non-empty).
+
+### Texture materials in the zone builders
+- **Material set.** `tools/textures/world/` is the union of the suburb and campus art sets
+  (`tools/textures/make_world_set.py`, then `build_textures.py world` -> `data/textures/world.ptx`;
+  `[gfx] texture_set = world`). Material ids are global. Repeating tiles are rewritten as neutral
+  detail tiles (mean grey 0.8) and all tint: the colour lives in the vertex (light × colour / 0.8), so
+  when adaptive quality sheds sampling a surface keeps its hue and is only ~25% brighter.
+- **Meshes.** `zone_common.Mesh` carries a material id per triangle (`with m.material("brick_red"):`)
+  and a group id per quad. `Mesh.bake_tex()` returns `(P, abgr, UV, M)`: planar world-aligned UVs
+  (u along the face's horizontal tangent, v down the face; flat faces x/z) in tile repeats, per-quad
+  materials (windows, shutters, garage doors) spanning their quad. `build_zone.split_tex()` splits a
+  mesh into plain and textured parts.
+- **Houses.** `models/texmap.assign()` tags a finished model by its colours: `house.house()` /
+  `footprint_house()` tag brick (red or buff) / ledgestone, siding or stucco, shingles or clay tile,
+  colonial windows, shutters, raised-panel garage doors and the stoop (`house.TEXTURES`). A garage
+  door colour on the wall colour's shade ray is nudged ~2 % off it (`house._apart`), or the whole
+  wall would match as garage panels. The hero house adds ledgestone courses and keeps its modelled
+  garage door.
+- **Ground.** On suburb zones `PAINT_MAT` textures roads/parking (asphalt), driveways, sidewalks and
+  footways (concrete), pavers, mulch and lawn/golf paint; the bare terrain gets the grass tile. Paint
+  tuples carry the material in their lod field (`lod + 256 * id`).
+- **Campus.** `build_zone.campus_tex()` gives the Main Quad buildings, arcades, Memorial Church and
+  Hoover Tower sandstone ashlar walls, clay tile roofs and casement windows (landmark textured parts are
+  near-only, so those chunks always use the far stand-in). Other campus buildings and the campus paint
+  stay plain (Stanford pak budget).
+- **Zone keys.** `textures: false` builds the plain v1 look. `texture_radius_m` (with `home`) textures
+  only within that distance of home; `far_tree_cell_m` sets the smallest far tree-blob cell. Both are
+  pak-size levers: a textured vertex is 20 B instead of 16 B. The home zones use 2000 m and 48-64 m
+  to stay under ~160 MB; Stanford's campus textures add ~0.2 MB (120.7 MB).
+- **Preview.** `tools/preview_textured.py house` renders profile houses at PSP resolution with the
+  tiles (nearest texel, per-triangle mip level), textured and plain; its `render()` /
+  `load_zone_tris()` decode v1/v2 zone chunks for eye-level checks.

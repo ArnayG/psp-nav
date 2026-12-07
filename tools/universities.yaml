@@ -9,6 +9,9 @@ universities:
     lat: 37.4275
     lon: -122.1697
     colors: ["#8C1515", "#FFFFFF"]
+    # the full Stanford campus zone (tools/regions.yaml) stands in for a lite one
+    region: paloalto
+    zone: stanford
   - id: mit
     name: "MIT"
     where: "Massachusetts"
@@ -61,6 +64,7 @@ universities:
   - id: uoft
     name: "University of Toronto"
     where: "Ontario, Canada"
+    country: CA
     abbr: "UofT"
     lat: 43.6629
     lon: -79.3957
@@ -180,6 +184,7 @@ universities:
   - id: waterloo
     name: "University of Waterloo"
     where: "Ontario, Canada"
+    country: CA
     abbr: "UW"
     lat: 43.4723
     lon: -80.5449
@@ -208,6 +213,7 @@ universities:
   - id: manipal
     name: "Manipal Institute of Technology"
     where: "Karnataka, India"
+    country: IN
     abbr: "MNP"
     lat: 13.3525
     lon: 74.7928
@@ -222,6 +228,7 @@ universities:
   - id: imperial
     name: "Imperial College London"
     where: "London, UK"
+    country: GB
     abbr: "ICL"
     lat: 51.4988
     lon: -0.1749
@@ -250,6 +257,7 @@ universities:
   - id: bits-pilani
     name: "BITS Pilani"
     where: "Rajasthan, India"
+    country: IN
     abbr: "BITS"
     lat: 28.364
     lon: 75.587
@@ -299,6 +307,7 @@ universities:
   - id: jadavpur
     name: "Jadavpur University"
     where: "West Bengal, India"
+    country: IN
     abbr: "JU"
     lat: 22.4989
     lon: 88.3714
@@ -348,6 +357,7 @@ universities:
   - id: ubc
     name: "University of British Columbia"
     where: "British Columbia, Canada"
+    country: CA
     abbr: ""
     lat: 49.2606
     lon: -123.246
@@ -355,6 +365,7 @@ universities:
   - id: pku
     name: "Peking University"
     where: "Beijing, China"
+    country: CN
     abbr: ""
     lat: 39.9928
     lon: 116.3055

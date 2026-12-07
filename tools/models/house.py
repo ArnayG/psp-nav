@@ -123,11 +123,15 @@ def _tri(m, a, b, c, col, out):
     m.tri(a, b, c, col, out=out)
 
 
+class _WindowGlass(np.ndarray):
+    """Facade colour array tagged as glass for the night overlay exporter."""
+
+
 def _glass(window):
     """Per-corner glass colour (bottom darker, top catches the sky)."""
     lo = window * 0.82
     hi = np.minimum(window * 1.18 + np.array([0.05, 0.07, 0.10]), 1.0)
-    return np.stack([lo, hi])
+    return np.stack([lo, hi]).view(_WindowGlass)
 
 
 def _facade(m, A, B, y0, y1, cols, wall, out, split=None):
@@ -145,6 +149,12 @@ def _facade(m, A, B, y0, y1, cols, wall, out, split=None):
         return (A[0] + u[0] * s, y, A[1] + u[1] * s)
 
     def strip(s0, s1, ya, yb, col):
+        if isinstance(col, _WindowGlass) and s1 - s0 > .12:
+            a, b = P(s0, ya), P(s1, ya)
+            c, d = P(s1, yb), P(s0, yb)
+            if u[1] * out[0] - u[0] * out[2] < 0:
+                a, b, c, d = b, a, d, c
+            m.window_quads.append(np.asarray((a, b, c, d)))
         col = np.asarray(col, np.float64)
         if col.ndim == 2:
             col = np.stack([col[0], col[0], col[1], col[1]])
@@ -420,6 +430,49 @@ def _far_box(x0, x1, z0, z1, eave, ridge, t, ov, wall, roof_col, window):
     return m
 
 
+# ------------------------------------------------------------------ texture materials (PNCK v2)
+TEXTURES = True        # tag near meshes with texture materials (tools/textures); False = plain colours
+
+
+def _apart(col, other):
+    """Nudge a garage door colour off the wall colour's shade ray. Materials are assigned by colour
+    (texmap.assign matches shade variants), so a door the same hue as a pale wall would take the whole
+    wall as raised garage panels. The nudge (~2 %) is not visible."""
+    col = np.asarray(col, np.float64)
+    if not TEXTURES or other is None:
+        return col
+    from models import texmap
+    o = np.asarray(other, np.float64)
+    ray = np.stack([o * s for s in texmap.SHADES])
+    for step in (0.0, 1.0, -1.0, 2.0, -2.0):
+        c = np.clip(col + step * np.array([0.025, 0.0, -0.025]), 0.0, 1.0)
+        if all(np.abs(ray - c * k).max(axis=1).min() > 0.015 for k in (1.0, 0.98, 0.96)):
+            return c
+    return col
+
+
+def _texture(m, wall, brick, roof_col, glass, shutter, gd_col, trim, style="midwest", tile=False, stone=False,
+             stoop=None):
+    """Tag the near mesh's surfaces with materials by colour (models/texmap.py): brick / ledgestone,
+    siding or stucco, shingles or clay tile, colonial windows, shutters, raised-panel garage doors and
+    the concrete stoop. Trim stays plain white. Returns the mesh."""
+    if not TEXTURES:
+        return m
+    from models import texmap
+    glass = np.asarray(glass, np.float64)
+    gl = [glass[0], glass[1]] if glass.ndim == 2 else [glass]
+    table = [(gd_col, "garage_raised_panel", (1.0, 0.98, 0.96)),
+             (trim, "", (1.0, 0.98, 0.96)),
+             (gl, "window_colonial", texmap.SHADES + (1.18,)),
+             (shutter, "shutter"),
+             (brick, ("ledgestone" if stone else texmap.brick_material(brick)) if brick is not None else None),
+             (wall, "stucco" if style == "florida" else "siding_lap"),
+             (roof_col, "clay_tile_roof" if tile else "shingle_arch"),
+             (stoop, "concrete")]
+    texmap.assign(m, table)
+    return m
+
+
 # ------------------------------------------------------------------ house()
 def _rng(seed, style):
     return np.random.default_rng([abs(int(seed)) % (2 ** 31), zlib.crc32(style.encode())])
@@ -491,6 +544,7 @@ def house(w, d, storeys=1, roof="gable", wall=None, roof_col=None, trim=None, wi
         window = WINDOW_SKY if spec.get("window") is None else np.asarray(spec["window"], np.float64)
     glass = _glass(window)
     gd_col = GARAGE_DOOR if spec is None or spec.get("garage_door") is None else np.asarray(spec["garage_door"], np.float64)
+    gd_col = _apart(gd_col, wall)
     near_max = NEAR_MAX if near_max is None else int(near_max)
     if spec is not None and spec.get("near_cap"):
         near_max = min(near_max, int(spec["near_cap"]))
@@ -780,6 +834,8 @@ def house(w, d, storeys=1, roof="gable", wall=None, roof_col=None, trim=None, wi
     sl = bool(side_load and gside)
     if sl:
         gx = (x1 + 2.2) if gside == "right" else (x0 - 2.2)     # driveway beside the garage wall
+    _texture(near, wall, brick, roof_col, glass, shutter, gd_col, trim, style=style, tile=bool(tile and style == "florida"),
+             stone=bool(spec is not None and spec.get("build") == "craftsman"), stoop=stoop)
     return dict(near=near, far=far, eave=float(eave), ridge=float(ridge), walk_top=float(walk),
                 garage_door_x=None if gx is None else float(gx), side_load=sl)
 
@@ -1345,6 +1401,7 @@ def footprint_house(poly, storeys=1, roof="gable", wall=None, roof_col=None, tri
         window = WINDOW_SKY if spec.get("window") is None else np.asarray(spec["window"], np.float64)
     glass = _glass(window)
     gd_col = GARAGE_DOOR if spec is None or spec.get("garage_door") is None else np.asarray(spec["garage_door"], np.float64)
+    gd_col = _apart(gd_col, wall)
     shutter = None if spec is None or spec.get("shutters") is None else np.asarray(spec["shutters"], np.float64)
     full_brick = brick is not None and spec is not None and spec.get("brick_mode") == "full"
     layout = layout or poly_layout(poly, front, seed)
@@ -1545,5 +1602,6 @@ def footprint_house(poly, storeys=1, roof="gable", wall=None, roof_col=None, tri
     a0, a1, b0, b1 = A_.min(), A_.max(), B_.min(), B_.max()
     far = _far_box(a0, a1, b0, b1, eave, max(ridge, eave + 0.5), t, ov, wall * 0.5 + lo_col * 0.5, roof_col, window)
     _xf_mesh(far, lambda A, B: (A * ua[0] + B * vb[0], A * ua[1] + B * vb[1]))
+    _texture(near, wall, brick, roof_col, glass, shutter, gd_col, trim, style=style, tile=bool(tile), stoop=stoop)
     return dict(near=near, far=far, eave=float(eave), ridge=float(ridge), walk_top=float(walk), garage_door_x=None,
                 garage_pt=layout["garage_pt"])

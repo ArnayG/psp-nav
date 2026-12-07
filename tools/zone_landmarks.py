@@ -18,10 +18,10 @@ Missing OSM features are skipped with a note; this never raises for absent data.
 """
 import math
 
-from shapely.geometry import Polygon
+from shapely.geometry import Point, Polygon
 
 from zone_common import Mesh, hexrgb, stable_rand
-from models import cantor, facade, fountain, stadium
+from models import cantor, clocktower, facade, fountain, stadium
 
 # key: (osm id, name used as a fallback lookup)
 LANDMARK_OSM = {
@@ -138,8 +138,14 @@ def _tresidder(f, T, proj, plaza_xz):
             "report": _report(proj, c.x, c.y, mesh, f["id"], eave)}
 
 
-def build_extra_landmarks(polys, T, proj):
+def build_extra_landmarks(polys, T, proj, nodes=None):
     out = []
+    arts = []
+    for nd in nodes or []:
+        t = nd.get("tags", {})
+        if t.get("tourism") == "artwork" and t.get("name"):
+            x, z = proj.fwd(nd["lat"], nd["lon"])
+            arts.append((float(x), float(z), t["name"]))
     feats = {}
     for key, (oid, name) in LANDMARK_OSM.items():
         f = _find(polys, oid, name)
@@ -188,10 +194,35 @@ def build_extra_landmarks(polys, T, proj):
         f = feats["rodin_garden"]
         g = _main_poly(f["xz"])
         cc = feats["cantor_arts_center"]["xz"].centroid if "cantor_arts_center" in feats else g.centroid
-        mesh, cols = cantor.build_rodin(g, T.y_at, (cc.x, cc.y))
+        inside = [a for a in arts if g.buffer(1.0).contains(Point(a[0], a[1]))]
+        mesh, cols = cantor.build_rodin(g, T.y_at, (cc.x, cc.y), inside)
         c = g.centroid
         out.append({"key": "rodin_garden", "remove_ids": set(), "mesh": mesh, "colliders": cols,
                     "report": _report(proj, c.x, c.y, mesh, f["id"], max(t for _, t in cols) if cols else 0.0)})
+    burghers = [a for a in arts if a[2] == "The Burghers of Calais"]
+    if burghers:
+        x, z, _ = burghers[0]
+        mq = _find(polys, 35820, "Main Quad")
+        yaw = 0.0
+        if mq is not None:              # square to the Quad (its long axis)
+            r = list(_main_poly(mq["xz"]).minimum_rotated_rectangle.exterior.coords)
+            e = max(((r[i], r[i + 1]) for i in range(4)), key=lambda ab: math.dist(ab[0], ab[1]))
+            yaw = math.atan2(e[1][1] - e[0][1], e[1][0] - e[0][0])
+        mesh, col = cantor.build_burghers(x, z, T.y_at, yaw)
+        out.append({"key": "burghers_of_calais", "remove_ids": set(), "mesh": mesh, "colliders": [col],
+                    "report": _report(proj, x, z, mesh, 5648594207, col[1])})
+    for nd in nodes or []:
+        t = nd.get("tags", {})
+        if t.get("amenity") == "clock" and t.get("support") == "tower":
+            x, z = (float(v) for v in proj.fwd(nd["lat"], nd["lon"]))
+            gy = float(T.y_at(x, z))
+            mesh = clocktower.build().transformed(yaw_deg=8.0, tx=x, ty=gy, tz=z)
+            h = clocktower.W / 2 + 0.2
+            ring = Polygon([(x - h, z - h), (x + h, z - h), (x + h, z + h), (x - h, z + h)])
+            out.append({"key": "clock_tower", "remove_ids": set(), "mesh": mesh,
+                        "colliders": [(ring, gy + clocktower.HEIGHT - 2.2)],
+                        "report": _report(proj, x, z, mesh, nd["id"], gy + clocktower.HEIGHT)})
+            break
     for key, kind in (("the_claw", "claw"), ("tanner_fountain", "tanner")):
         if key in feats:
             f = feats[key]

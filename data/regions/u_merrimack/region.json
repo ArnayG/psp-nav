@@ -1,0 +1,20 @@
+{
+  "id": "u_merrimack",
+  "name": "Merrimack College",
+  "format": 1,
+  "bbox": [
+    -71.14693409324654,
+    42.649912565340856,
+    -71.09806590675346,
+    42.68608743465914
+  ],
+  "data_zooms": [
+    12,
+    14,
+    16
+  ],
+  "min_view_zoom": 11,
+  "max_view_zoom": 19,
+  "pak": "tiles.pak",
+  "attribution": "© OpenStreetMap contributors"
+}

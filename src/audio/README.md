@@ -31,6 +31,13 @@ Pass 0 for parameters marked with a dash. Loop controls are normalized to 0–1.
 | `SFX_MAP_PIN` | 270 ms | — | A fast downward pitch sweep lands on a low tone, with a delayed high glint. |
 | `SFX_JET_ENGINE` | Loop | Throttle | Filtered noise supplies rumble and airflow. A fluttering fan and a higher turbine tone rise in pitch and level with throttle. The engine keeps an audible idle at zero. |
 | `SFX_AIRPORT_CHIME` | 1,250 ms | — | Three overlapping sine notes descend through G5, E5, and C5 with soft attacks and long tails. |
+| `SFX_ENGINE_V8` | Loop | Engine speed | Cross-plane V8: firing tone and a half-rate sub with uneven pairs (the burble), plus a filtered exhaust rasp on each firing. Pitch runs from about 43 Hz (idle) to 440 Hz (redline); level and brightness rise with it. |
+| `SFX_ENGINE_DIESEL` | Loop | Engine speed | Four-cylinder diesel: a low drone plus a sharp high-passed clatter on each firing, which thins out at high revs. |
+| `SFX_ENGINE_ELECTRIC` | Loop | Motor speed | Electric drive: a rising motor whine and a faint inverter tone over filtered road noise. Nearly silent at rest. |
+| `SFX_TYRE_SCREECH` | Loop | Slide amount | A wavering ~1 kHz squeal over band-passed noise, louder with the slide. Silent at zero. |
+| `SFX_BALL_BOUNCE` | 230 ms | — | Basketball on a hard court: a falling hollow thump with a short body ring. |
+| `SFX_RIM_CLANK` | 460 ms | — | Ball off a steel rim: inharmonic partials over a noise strike. |
+| `SFX_SWISH` | 380 ms | — | Ball through the net: band-limited air that swells and fades. |
 
 ## Platform integration
 
@@ -50,4 +57,4 @@ cc -std=c99 -O2 -Wall -Wextra -o build/sfx_test src/audio/sfx.c src/audio/sfx_te
 ./build/sfx_test
 ```
 
-The test creates `build/sfx/` and writes 14 WAV files, including both footsteps and low-to-high parameter changes for each loop. It checks duration and silence after release, pan and voice capacity, PCM peak limits, floating-point exceptions, and bounds during 30 seconds of simultaneous loops.
+The test creates `build/sfx/` and writes 21 WAV files, including both footsteps and low-to-high parameter changes for each loop. It checks duration and silence after release, pan and voice capacity, PCM peak limits, floating-point exceptions, and bounds during 30 seconds of simultaneous loops.

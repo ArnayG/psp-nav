@@ -15,6 +15,7 @@
 #      PN_PUBLIC=1 copies data/ without the private overlay (data/private/), to test public-only mode.
 # Buttons: up down left right cross circle square triangle l r start select
 set -euo pipefail
+export PN_MUTE=1
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="$1"; SCRIPT="$2"; shift 2
 GPS=fixed

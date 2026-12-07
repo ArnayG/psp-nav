@@ -1,0 +1,37 @@
+# University of Toronto (Ontario, Canada): campus look + landmark picks. Public; schema in docs/UNIVERSITIES.md,
+# style profiles in tools/style_profiles/ (docs/CAMPUS_STYLES.md). Facts only: OSM ids from the cached
+# Overpass extract, heights/columns from public descriptions. No simulator code or assets.
+# King's College Circle: Romanesque University College, Gothic Hart House, Soldiers' Tower; brownstone/greystone.
+style_profile: campus_collegiate_gothic
+centre: {lat: 43.6625, lon: -79.3955}
+radius_m: 700
+landmarks:
+  - name: "University College"
+    osm_type: way
+    osm_id: 8032167
+    type: gothic_tower
+    parameters: {height_m: 36, cap: flat_parapet, romanesque: true}
+    note: "Norman Romanesque tower"
+  - name: "Soldiers' Tower"
+    osm_type: way
+    osm_id: 28822997
+    type: gothic_tower
+    parameters: {height_m: 43.6, width_m: 10, cap: pinnacles}
+  - name: "Convocation Hall"
+    osm_type: way
+    osm_id: 1013942077
+    type: dome
+    parameters: {height_m: 32, width_m: 32, colonnade: true}
+    note: "copper dome over a round hall with a columned porch"
+  - name: "Hart House"
+    osm_type: relation
+    osm_id: 1989
+    type: collegiate_gothic_quad
+    parameters: {height_m: 16}
+  - name: "Robarts Library"
+    osm_type: way
+    osm_id: 7991747
+    type: modern_glass_box
+    parameters: {height_m: 63, cladding: concrete, brutalist: true}
+extra_detail_areas:
+  - {name: "King's College Circle", centre: {lat: 43.66178, lon: -79.39519}, radius_m: 110}

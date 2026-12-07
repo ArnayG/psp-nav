@@ -1,0 +1,64 @@
+# Campus style: Mission Revival / Richardsonian Romanesque / Spanish Colonial (Stanford, UCLA, UCSB's
+# older core, USC-like campuses). Public, generic profile (schema: docs/CAMPUS_STYLES.md). Observed traits:
+# buff sandstone (Stanford) or red-orange brick with cast-stone trim (UCLA Romanesque), cream/ochre
+# stucco, red clay barrel-tile roofs at low pitch with deep eaves, round-arched arcades and loggias,
+# deep-set windows, terracotta and Spanish-tile accents, palms, coast live oaks, eucalyptus, dry golden
+# lawns in summer, decomposed-granite and concrete paths.
+id: campus_spanish_colonial
+kind: campus
+examples: [stanford, berkeley, ucla]
+walls:
+  - {material: sandstone_ashlar, colour: "#CDB48C", weight: 0.30}
+  - {material: stucco,           colour: "#E3D6BC", weight: 0.30}
+  - {material: brick_red,        colour: "#A3523A", weight: 0.20}   # UCLA Romanesque brick
+  - {material: stucco,           colour: "#D9C29A", weight: 0.10}
+  - {material: concrete,         colour: "#C2BBAC", weight: 0.10}
+trim: {material: cast_stone, colour: "#DCCDAE"}
+roofs:
+  - {material: clay_tile_roof, colour: "#B0553A", weight: 0.65}
+  - {material: clay_tile_roof, colour: "#9C4A34", weight: 0.10}
+  - {material: membrane_flat,  colour: "#B4AFA4", weight: 0.25}
+roof_shapes: {hipped: 0.45, gabled: 0.25, flat: 0.30}
+roof_pitch_deg: [20, 28]
+eave_overhang_m: 0.9
+arcade: {share: 0.30, arch: round, bay_m: 4.0, depth_m: 3.0}
+windows:
+  pattern: arched_deep              # deep-set, round-headed on ground floor, rectangular above
+  width_m: 1.2
+  height_m: 2.2
+  spacing_m: 3.4
+  wall_ratio: 0.18
+  arched_share: 0.45
+  frame: "#4E3B2C"
+  glass: "#354047"
+heights:
+  storey_m: 4.0
+  levels: [[1, 0.10], [2, 0.40], [3, 0.35], [4, 0.15]]
+  default_m: 11
+  tower_m: [30, 87]
+landmark_defaults: {tower: bell_tower, tower_cap: tile_pyramid, arcade_arches: round}
+ground:
+  path: {material: concrete, colour: "#CFC6B4"}
+  plaza: {material: pavers, colour: "#C8A884"}       # terracotta / tan paving
+  lawn: "#8F9A55"                                      # dry Californian lawn
+vegetation:
+  density_per_ha: 16
+  tree_mix: {live_oak: 0.30, palm: 0.25, sabal: 0.05, broadleaf: 0.20, conifer: 0.20}
+  species_note: coast live oak, Canary Island and Mexican fan palm, eucalyptus, Italian stone pine
+atmosphere: {sky_rgb: [140, 196, 242], fog_rgb: [214, 224, 232], fog_start: 120, fog_end: 230}
+
+# --- builder block: the campus-fidelity schema (docs/UNIVERSITIES.md "campus" mapping), the dominant values of
+# the mixes above. Regenerate rather than hand-edit when the mixes change.
+campus:
+  default_height_m: 11
+  building_heights_m: {university: 11, college: 11, school: 8.8, dormitory: 12.0, residential: 12.0, library: 12.1, church: 13.2,
+    chapel: 11.0, stadium: 17, grandstand: 8, garage: 3.5, garages: 3.5, shed: 3, parking: 12.0}
+  wall_material: sandstone_ashlar
+  wall_colour: '#CDB48C'
+  roof_material: clay_tile_roof
+  roof_colour: '#B0553A'
+  window_material: window_casement
+  roof_shape: hipped
+  roof_angle: 24
+  palette: {lawn: '#8F9A55', park: '#8F9A55', oval_lawn: '#8F9A55', footway: '#CFC6B4', path: '#CFC6B4', plaza: '#C8A884',
+    flat_roof: '#B4AFA4', tile_roof: '#B0553A'}

@@ -1,0 +1,27 @@
+# Purdue University (Indiana): campus look + landmark picks. Public; schema in docs/UNIVERSITIES.md,
+# style profiles in tools/style_profiles/ (docs/CAMPUS_STYLES.md). Facts only: OSM ids from the cached
+# Overpass extract, heights/columns from public descriptions. No simulator code or assets.
+# Memorial Mall and the Purdue Mall: red brick with limestone, the Bell Tower and Engineering Fountain.
+style_profile: campus_u_purdue
+centre: {lat: 40.4265, lon: -86.9145}
+radius_m: 900
+landmarks:
+  - name: "Purdue Bell Tower"
+    osm_type: way
+    osm_id: 301837711
+    type: bell_tower
+    parameters: {height_m: 49, width_m: 8, cap: pyramid, clock: true}
+  - name: "Hovde Hall"
+    osm_type: way
+    osm_id: 75498146
+    type: bell_tower
+    parameters: {height_m: 26, body_height_m: 18, cap: cupola}
+    note: "administration, white cupola"
+  - name: "Purdue Memorial Union"
+    osm_type: way
+    osm_id: 117146490
+    type: gothic_tower
+    parameters: {height_m: 30, cap: flat_parapet}
+extra_detail_areas:
+  - {name: "Memorial Mall", centre: {lat: 40.42551, lon: -86.91434}, radius_m: 100}
+  - {name: "Purdue Mall", centre: {lat: 40.42847, lon: -86.91405}, radius_m: 100}

@@ -1,0 +1,20 @@
+{
+  "id": "u_michigan",
+  "name": "University of Michigan",
+  "format": 1,
+  "bbox": [
+    -83.7624823076995,
+    42.259912565340855,
+    -83.71391769230051,
+    42.29608743465914
+  ],
+  "data_zooms": [
+    12,
+    14,
+    16
+  ],
+  "min_view_zoom": 11,
+  "max_view_zoom": 19,
+  "pak": "tiles.pak",
+  "attribution": "© OpenStreetMap contributors"
+}

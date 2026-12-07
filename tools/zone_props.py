@@ -15,6 +15,7 @@ from shapely.geometry import LineString, Point
 import pnfmt as F
 from models import fountain, props
 from zone_detail import walk_density
+from zone_lights import lamp_overlay
 
 PATH_KINDS = ("footway", "pedestrian", "path", "cycleway")
 LAMP_SPACING = 26.0
@@ -57,15 +58,17 @@ class _Paths:
         return dx / n, dz / n, q.x, q.y, d
 
 
-def _add(chunks, Z, x, z, P, C, prio):
+def _add(chunks, Z, x, z, P, C, prio, lamp=False):
     ck = Z.chunk_of(x, z)
     if ck in chunks and len(P):
         chunks[ck].props.append((P, C, prio))
+        if lamp:
+            chunks[ck].prop_lights[id(P)] = lamp_overlay(P[6:12])  # lens follows the six pole triangles
         return True
     return False
 
 
-def place_all(chunks, Z, T, ways, polys, nodes, free, campus_xy, hard_u, road_free, bld_u, buildings, univ_u):
+def place_all(chunks, Z, T, ways, polys, nodes, free, campus_xy, hard_u, road_free, bld_u, buildings, univ_u, *, procedural=True):
     cnt = collections.Counter()
     proj = Z.proj
     rng = np.random.default_rng(4242)
@@ -103,7 +106,7 @@ def place_all(chunks, Z, T, ways, polys, nodes, free, campus_xy, hard_u, road_fr
         near = paths.nearest(x, z)
         if t.get("highway") == "street_lamp":
             P, C = props.instance("lamp", x, y, z, 0.0)
-            if _add(chunks, Z, x, z, P, C, 0):
+            if _add(chunks, Z, x, z, P, C, 0, lamp=True):
                 cnt["lamp_osm"] += 1
                 lamp_pts.append((x, z))
         elif t.get("amenity") == "bench" or t.get("leisure") == "picnic_table":
@@ -143,6 +146,8 @@ def place_all(chunks, Z, T, ways, polys, nodes, free, campus_xy, hard_u, road_fr
         elif t.get("tourism") == "artwork":
             if rodin_u is not None and rodin_u.contains(Point(x, z)):
                 continue
+            if t.get("name") == "The Burghers of Calais":
+                continue                                       # a landmark model (zone_landmarks)
             P, C = props.instance("artwork", x, y, z, 360 * r)
             if _add(chunks, Z, x, z, P, C, 0):
                 cnt["artwork"] += 1
@@ -173,6 +178,16 @@ def place_all(chunks, Z, T, ways, polys, nodes, free, campus_xy, hard_u, road_fr
                 cnt["bikes"] += _rack_row(chunks, Z, x, z, y_at(x, z), yaw, 8, f["id"] * 31 + i * 7 + j, rng)
                 cnt["rack_area"] += 1
 
+    if not procedural:
+        for f in polys:
+            if f["tags"].get("amenity") != "fountain" or f["xz"].area < 5:
+                continue
+            mesh, (x, z), _ = fountain.from_footprint("basin", f["xz"], lambda x, z: y_at(x, z) + 0.1)
+            P, C = mesh.bake()
+            if _add(chunks, Z, x, z, P, C, 0):
+                cnt["fountain_area"] += 1
+        return cnt
+
     # ------------------------------------------------------------ procedural, along campus footways
     lamp_tree = shapely.STRtree(shapely.points(lamp_pts)) if lamp_pts else None
     for li, (ln, w) in enumerate(zip(path_lines, path_w)):
@@ -201,7 +216,7 @@ def place_all(chunks, Z, T, ways, polys, nodes, free, campus_xy, hard_u, road_fr
                 if free(np.array([x]), np.array([z]), margin_bld=False)[0] and \
                         (lamp_tree is None or len(lamp_tree.query(Point(x, z), predicate="dwithin", distance=12.0)) == 0):
                     P, C = props.instance("lamp", x, y_at(x, z), z, 0.0)
-                    if _add(chunks, Z, x, z, P, C, 1):
+                    if _add(chunks, Z, x, z, P, C, 1, lamp=True):
                         cnt["lamp"] += 1
             # benches facing the path, some with a bin
             if k % 3 == 1 and u[1] < dens * 0.75:

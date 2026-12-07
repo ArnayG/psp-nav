@@ -252,8 +252,11 @@ def build_route(graph, via):
     for p in via:
         n, d = graph.snap(p, comp)
         if d > 60:
-            log(f"  warning: via point {p} is {d:.0f} m from the nearest walkable way")
+            log(f"  warning: a via point is {d:.0f} m from the nearest walkable way")
         ids.append(n)
+    if len(set(ids)) == 1:
+        start = ids[0]
+        ids = [start, graph.adj[start][0][0], start]
     if ids[-1] != ids[0]:
         ids.append(ids[0])                 # close the loop
     path = []
@@ -372,8 +375,10 @@ def find_osm(zone, meta):
     return None
 
 
-def make(zone, osm=None, via=None, out=None):
-    meta = zone_meta(zone)
+def make(zone, osm=None, via=None, out=None, *, meta=None, radius=320):
+    generated = meta is not None
+    if meta is None:
+        meta = zone_meta(zone)
     src = Path(osm) if osm else find_osm(zone, meta)
     if not src:
         log(f"{zone}: no cached OSM in tools/cache, skipping")
@@ -381,20 +386,23 @@ def make(zone, osm=None, via=None, out=None):
     log(f"{zone}: loading {src.name}")
     nodes, ways = load_osm_graph_source(src)
     g = Graph(nodes, ways)
+    if not g.adj:
+        raise ValueError("OSM extract has no walkable roads or paths")
     log(f"  graph: {len(g.adj)} nodes, main component {len(g.main)}")
-    name = ROUTES.get(zone, {}).get("name", f"{meta.get('name', zone)} neighbourhood loop")
+    route = {} if generated else ROUTES.get(zone, {})
+    name = route.get("name", f"{meta.get('name', zone)} neighbourhood loop")
     if via:
         pts_via = via
-    elif zone in ROUTES:
-        pts_via = ROUTES[zone]["via"]
+    elif route:
+        pts_via = route["via"]
     elif meta.get("home"):
-        pts_via = auto_loop_via(g, tuple(meta["home"]))
+        pts_via = auto_loop_via(g, tuple(meta["home"]), radius)
     else:
         o = meta.get("origin")
         if not o:
             log(f"{zone}: no via points, no home and no origin")
             return None
-        pts_via = auto_loop_via(g, tuple(o))
+        pts_via = auto_loop_via(g, tuple(o), radius)
     pts = build_route(g, pts_via)
     out = Path(out) if out else (PRIVATE_SIM if zone_is_private(zone) else SIM) / f"{zone}.gpx"
     out.parent.mkdir(parents=True, exist_ok=True)

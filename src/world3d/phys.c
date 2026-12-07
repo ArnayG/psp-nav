@@ -45,6 +45,7 @@ void phys_set_gear(Player *p, int gear) {
     float sp = sqrtf(p->vel[0] * p->vel[0] + p->vel[2] * p->vel[2]);
     p->gear = gear;
     p->attached = p->zipping = 0;
+    p->rope_tension = 0;
     p->bike_v = gear == GEAR_BIKE ? sp : 0;
     p->lean = 0;
 }
@@ -199,11 +200,11 @@ static void face_velocity(Player *p, float rate, float dt) {
 static void bike_controls(Player *p, const PInput *in, const Tunables *t, const PEnv *e, float dt) {
     float top = in->sprint ? t->bike_sprint : t->bike_speed, v = p->bike_v, a = p->yaw * DEG2RAD;
     float fx = sinf(a), fz = -cosf(a), rate, lean_t, spd = fabsf(v);
-    if (in->ay < -0.1f) {                                    /* pedal */
+    if (in->ay < -PHYS_BIKE_DEADZONE) {                       /* pedal */
         float thr = -in->ay;
         if (v < 0) v += t->bike_brake * thr * dt;
         else if (v < top) { v += t->bike_accel * thr * (1.0f - 0.5f * v / top) * dt; if (v > top) v = top; }
-    } else if (in->ay > 0.1f) {                              /* brake, then slowly reverse */
+    } else if (in->ay > PHYS_BIKE_DEADZONE) {                 /* brake, then slowly reverse */
         if (v > 0) { v -= t->bike_brake * in->ay * dt; if (v < 0) v = 0; }
         else { v -= 1.5f * in->ay * dt; if (v < -2.5f) v = -2.5f; }
     } else {                                                 /* coast */
@@ -284,6 +285,8 @@ void phys_step(Player *p, const PInput *in, const Tunables *t, const PEnv *e, fl
     float wl = sqrtf(wx * wx + wz * wz);
     if (wl > 1) { wx /= wl; wz /= wl; }
     p->wall_hit = 0;
+    p->landing_speed = 0;
+    p->rope_tension = 0;
 
     /* ---- actions ---- */
     if (p->gear == GEAR_GRAPPLE) {
@@ -339,6 +342,7 @@ void phys_step(Player *p, const PInput *in, const Tunables *t, const PEnv *e, fl
             p->vel[0] = tx / d * t->zip_speed;
             p->vel[1] = ty / d * t->zip_speed;
             p->vel[2] = tz / d * t->zip_speed;
+            p->rope_tension = 1.0f;
         }
     } else if (p->attached) {
         p->vel[0] += wx * t->swing_force * dt;               /* pump / steer */
@@ -431,7 +435,13 @@ void phys_step(Player *p, const PInput *in, const Tunables *t, const PEnv *e, fl
                 /* the full reel speed goes into velocity, so the body moves by its velocity rather than
                  * being dragged by position corrections (which looked like teleports) */
                 float pull = in->reel ? t->reel_speed : p->rope_len > p->rope_target + 1e-3f ? p->reel_rate : 0;
-                if (vr > -pull) { float dv = vr + pull; p->vel[0] -= dv * ux; p->vel[1] -= dv * uy; p->vel[2] -= dv * uz; }
+                if (vr > -pull) {
+                    float dv = vr + pull;
+                    /* Full creak at three times the impulse needed to support the player's weight. */
+                    float full_tension = 3.0f * t->gravity * dt;
+                    p->rope_tension = dv < full_tension ? dv / full_tension : 1.0f;
+                    p->vel[0] -= dv * ux; p->vel[1] -= dv * uy; p->vel[2] -= dv * uz;
+                }
             }
             /* move to the rope sphere in short steps so the correction never pushes us through a wall */
             for (k = 0; k < n; k++) {
@@ -453,6 +463,7 @@ void phys_step(Player *p, const PInput *in, const Tunables *t, const PEnv *e, fl
         p->floor_y = fl;
         if (p->pos[1] <= fl) {
             p->pos[1] = fl;
+            if (!p->on_ground && p->vel[1] < 0) p->landing_speed = -p->vel[1];
             if (p->vel[1] < 0) p->vel[1] = 0;
             if (!p->on_ground && p->gear != GEAR_BIKE && !p->attached) {   /* landing: lose some slide */
                 p->vel[0] *= 0.6f; p->vel[2] *= 0.6f;

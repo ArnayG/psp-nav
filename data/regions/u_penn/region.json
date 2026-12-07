@@ -1,0 +1,20 @@
+{
+  "id": "u_penn",
+  "name": "University of Pennsylvania",
+  "format": 1,
+  "bbox": [
+    -75.21663684070387,
+    39.934112565340854,
+    -75.16976315929614,
+    39.97028743465914
+  ],
+  "data_zooms": [
+    12,
+    14,
+    16
+  ],
+  "min_view_zoom": 11,
+  "max_view_zoom": 19,
+  "pak": "tiles.pak",
+  "attribution": "© OpenStreetMap contributors"
+}

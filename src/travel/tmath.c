@@ -4,17 +4,32 @@
 
 #define D2R (3.14159265358979323846 / 180.0)
 
+double lon_near(double lon, double reference) {
+    double delta = remainder(lon - reference, 360.0);
+    return reference + (delta == -180.0 ? 180.0 : delta);
+}
+
 void gc_interp(double lat1, double lon1, double lat2, double lon2, double f, double *lat, double *lon) {
     double p1 = lat1 * D2R, l1 = lon1 * D2R, p2 = lat2 * D2R, l2 = lon2 * D2R;
     double a[3] = {cos(p1) * cos(l1), cos(p1) * sin(l1), sin(p1)};
     double b[3] = {cos(p2) * cos(l2), cos(p2) * sin(l2), sin(p2)};
-    double d = a[0] * b[0] + a[1] * b[1] + a[2] * b[2], w = acos(d > 1 ? 1 : d < -1 ? -1 : d), ka, kb, v[3];
-    if (w < 1e-12) { *lat = lat1 + (lat2 - lat1) * f; *lon = lon1 + (lon2 - lon1) * f; return; }
-    ka = sin((1 - f) * w) / sin(w);
-    kb = sin(f * w) / sin(w);
-    v[0] = ka * a[0] + kb * b[0];
-    v[1] = ka * a[1] + kb * b[1];
-    v[2] = ka * a[2] + kb * b[2];
+    double d = a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    double t[3], v[3], n, w;
+    int i;
+    if (f <= 0) { *lat = lat1; *lon = lon1; return; }
+    if (f >= 1) { *lat = lat2; *lon = lon2; return; }
+    for (i = 0; i < 3; i++) t[i] = b[i] - d * a[i];
+    n = sqrt(t[0] * t[0] + t[1] * t[1] + t[2] * t[2]);
+    w = atan2(n, d) * f;
+    if (n < 1e-12) {
+        if (d > 0) { *lat = lat1; *lon = lon1; return; }
+        /* Exact antipodes have infinitely many routes. Choose the eastward tangent. */
+        t[0] = -sin(l1); t[1] = cos(l1); t[2] = 0;
+        n = 1;
+    }
+    d = cos(w);
+    w = sin(w) / n;
+    for (i = 0; i < 3; i++) v[i] = d * a[i] + w * t[i];
     *lat = atan2(v[2], sqrt(v[0] * v[0] + v[1] * v[1])) / D2R;
     *lon = atan2(v[1], v[0]) / D2R;
 }
@@ -45,16 +60,19 @@ int region_nearest(const double (*bbox)[4], int n, double lat, double lon) {
     return best;
 }
 
-int airport_lookup(const char *code, double *lat, double *lon) {
+int airport_lookup(const char *code, const double ll[2], double *lat, double *lon) {
     static const struct { const char *c; double la, lo; } T[] = {
         {"SFO", 37.6189, -122.3750}, {"SJC", 37.3626, -121.9291}, {"OAK", 37.7126, -122.2197},
         {"ORD", 41.9742, -87.9073},  {"BOS", 42.3656, -71.0096},
         {"ATL", 33.6407, -84.4277},  {"JFK", 40.6413, -73.7781},  {"LAX", 33.9416, -118.4085},
         {"SEA", 47.4502, -122.3088}, {"DEN", 39.8561, -104.6737}, {"MCO", 28.4312, -81.3081}};
     unsigned i;
-    if (!code) return 0;
-    for (i = 0; i < sizeof(T) / sizeof(T[0]); i++)
+    for (i = 0; code && i < sizeof(T) / sizeof(T[0]); i++)
         if (!strcmp(code, T[i].c)) { *lat = T[i].la; *lon = T[i].lo; return 1; }
+    if (ll && ll[0] >= -90 && ll[0] <= 90 && ll[1] >= -180 && ll[1] <= 180) {
+        *lat = ll[0]; *lon = ll[1];
+        return 1;
+    }
     return 0;
 }
 

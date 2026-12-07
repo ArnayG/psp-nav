@@ -1,0 +1,20 @@
+{
+  "id": "u_babson",
+  "name": "Babson College",
+  "format": 1,
+  "bbox": [
+    -71.2892900183589,
+    42.27991256534086,
+    -71.2407099816411,
+    42.316087434659146
+  ],
+  "data_zooms": [
+    12,
+    14,
+    16
+  ],
+  "min_view_zoom": 11,
+  "max_view_zoom": 19,
+  "pak": "tiles.pak",
+  "attribution": "© OpenStreetMap contributors"
+}

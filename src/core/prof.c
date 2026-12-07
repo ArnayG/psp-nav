@@ -9,7 +9,7 @@ static double g_start[PROF_NT];
 static double g_cur[PROF_NT], g_last[PROF_NT];
 static int g_ccur[PC_COUNT], g_clast[PC_COUNT];
 /* window */
-static double g_wsum[PROF_NT], g_wmax_frame, g_wmax_busy;
+static double g_wsum[PROF_NT], g_wmax_frame, g_wmax_busy, g_wmax_mmap;
 static long g_wcsum[PC_COUNT];
 static int g_wcmax[PC_COUNT], g_wn;
 
@@ -38,6 +38,7 @@ void prof_frame(void) {
     busy = g_last[PROF_FRAME] - g_last[PROF_VBLANK];
     if (g_last[PROF_FRAME] > g_wmax_frame) g_wmax_frame = g_last[PROF_FRAME];
     if (busy > g_wmax_busy) g_wmax_busy = busy;
+    if (g_last[PROF_MMAP] > g_wmax_mmap) g_wmax_mmap = g_last[PROF_MMAP];
     g_wn++;
 }
 
@@ -55,19 +56,21 @@ int prof_window_line(char *buf, int n) {
     r = snprintf(buf, n,
                  "perf f=%d n=%d ms: frame %.1f (max %.1f) busy %.1f (max %.1f) upd %.1f draw %.1f gpu %.1f vbl %.1f "
                  "cull %.2f clip %.2f stream %.2f tiles %.2f | vis %d near %d cells %d draws %d tris %d (max %d) clip %d "
-                 "list %dKB (max %d) cache %dKB tiles %dKB loaded %d loads %d near_m %d far_m %d",
+                 "list %dKB (max %d) cache %dKB tiles %dKB loaded %d loads %d near_m %d far_m %d tex_tris %d tex_binds %d "
+                 "mmap %.2f (max %.2f)",
                  plat_frame_index(), g_wn, A(PROF_FRAME), g_wmax_frame * 1000, A(PROF_FRAME) - A(PROF_VBLANK),
                  g_wmax_busy * 1000, A(PROF_UPDATE), A(PROF_DRAW), A(PROF_GPU), A(PROF_VBLANK), A(PROF_CULL),
                  A(PROF_CLIP), A(PROF_STREAM), A(PROF_TILES), C(PC_CHUNKS_VIS), C(PC_NEAR_CHUNKS), C(PC_CELLS),
                  C(PC_DRAWS), C(PC_TRIS), g_wcmax[PC_TRIS], C(PC_CLIP_TRIS), C(PC_LIST_BYTES) / 1024,
                  g_wcmax[PC_LIST_BYTES] / 1024, g_clast[PC_CACHE_KB], g_clast[PC_TILE_KB], g_clast[PC_CHUNKS_LOADED],
-                 (int)g_wcsum[PC_LOADS], g_clast[PC_NEAR_DIST], g_clast[PC_FAR_DIST]);   /* states: last value */
+                 (int)g_wcsum[PC_LOADS], g_clast[PC_NEAR_DIST], g_clast[PC_FAR_DIST], C(PC_TEX_TRIS), C(PC_TEX_BINDS),
+                 A(PROF_MMAP), g_wmax_mmap * 1000);
 #undef A
 #undef C
     memset(g_wsum, 0, sizeof(g_wsum));
     memset(g_wcsum, 0, sizeof(g_wcsum));
     memset(g_wcmax, 0, sizeof(g_wcmax));
-    g_wmax_frame = g_wmax_busy = 0;
+    g_wmax_frame = g_wmax_busy = g_wmax_mmap = 0;
     g_wn = 0;
     return r;
 }

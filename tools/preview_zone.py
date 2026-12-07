@@ -48,21 +48,28 @@ def load_zone(zone_id, data_dir=None):
     return d, zj, blobs
 
 
-def decode_np(blob, with_lod=False):
+def decode_np(blob, with_lod=False, with_texture=False):
     """Fast numpy decode of a PNCK blob -> (cx, cz, [(kind, P (n,3,3), rgb (n,3))], colliders)."""
-    magic, ver, ns, cx, cz, nc, _ = struct.unpack_from("<4sHHhhHH", blob, 0)
-    assert magic == b"PNCK" and ver == 1
-    off, subs = 40, []
-    dt = np.dtype([("c", "<u4"), ("p", "<f4", 3)])
-    for _ in range(ns):
-        kind, prim, lod, n = struct.unpack_from("<BBHI", blob, off)
-        off += 8
-        v = np.frombuffer(blob, dtype=dt, count=n, offset=off)
-        off += 16 * n
+    (cx, cz), records, nc, off = F._chunk_subs(blob)
+    subs = []
+    for kind, prim, field, start, end, vertex in records:
+        textured = prim == F.TEX_TRI
+        lod = 1 if textured else field
+        layout = [("c", "<u4"), ("p", "<f4", 3)]
+        if textured:
+            layout.insert(0, ("uv", "<i2", 2))
+        v = np.frombuffer(blob, dtype=np.dtype(layout), count=(end - start) // vertex.size, offset=start)
         P = v["p"].astype(np.float64).reshape(-1, 3, 3)
         c = v["c"].reshape(-1, 3)
-        rgb = np.stack([(c >> s) & 255 for s in (0, 8, 16)], -1).mean(axis=1) / 255.0
-        subs.append((kind, P, rgb) if not with_lod else (kind, P, rgb, lod))
+        rgb = np.stack([(c >> shift) & 255 for shift in (0, 8, 16)], -1).mean(axis=1) / 255.0
+        if with_texture:
+            uv = v["uv"].reshape(-1, 3, 2) / F.UV_SCALE if textured else np.zeros((len(P), 3, 2))
+            subs.append((kind, P, rgb, lod, field if textured else 0, uv))
+        else:
+            if textured:   # untextured preview: vertex colour times the tile's average colour
+                from zone_common import materials
+                rgb = np.clip(rgb * materials()[int(field)]["mean_rgb"], 0, 1)
+            subs.append((kind, P, rgb, lod) if with_lod else (kind, P, rgb))
     cols = []
     for _ in range(nc):
         n, _ = struct.unpack_from("<HH", blob, off)
@@ -75,12 +82,12 @@ def decode_np(blob, with_lod=False):
 NEAR_M = 90.0      # the app's default near distance (FORMATS.md SubMesh.lod)
 
 
-def gather(blobs, rect=None, kinds=None, eye=None, cs=128.0):
+def gather(blobs, rect=None, kinds=None, eye=None, cs=128.0, *, textured=False):
     """Triangles of every chunk (optionally only centroids inside rect). LOD like the app: with an
     eye position, chunks nearer than NEAR_M draw lod 0+1, the rest lod 0+2; without one, lod 0+1."""
-    Ps, Cs, Ks = [], [], []
+    Ps, Cs, Ks, Ms, UVs = [], [], [], [], []
     for blob in blobs.values():
-        cx, cz, subs, _ = decode_np(blob, with_lod=True)
+        cx, cz, subs, _ = decode_np(blob, with_lod=True, with_texture=textured)
         if rect is not None and ((cx + 1) * cs < rect[0] or cx * cs > rect[2] or (cz + 1) * cs < rect[1] or cz * cs > rect[3]):
             continue
         near = True
@@ -88,7 +95,7 @@ def gather(blobs, rect=None, kinds=None, eye=None, cs=128.0):
             dx = max(cx * cs - eye[0], 0, eye[0] - (cx + 1) * cs)
             dz = max(cz * cs - eye[2], 0, eye[2] - (cz + 1) * cs)
             near = math.hypot(dx, dz) < NEAR_M
-        for kind, P, rgb, lod in subs:
+        for kind, P, rgb, lod, *tex in subs:
             if (lod == 2 and near) or (lod == 1 and not near):
                 continue
             if kinds and kind not in kinds:
@@ -97,9 +104,20 @@ def gather(blobs, rect=None, kinds=None, eye=None, cs=128.0):
                 c = P.mean(axis=1)
                 m = (c[:, 0] >= rect[0]) & (c[:, 0] <= rect[2]) & (c[:, 2] >= rect[1]) & (c[:, 2] <= rect[3])
                 P, rgb = P[m], rgb[m]
+                if textured:
+                    tex[1] = tex[1][m]
             if len(P):
-                Ps.append(P); Cs.append(rgb); Ks.append(np.full(len(P), kind))
-    return np.concatenate(Ps), np.concatenate(Cs), np.concatenate(Ks)
+                Ps.append(P)
+                Cs.append(rgb)
+                Ks.append(np.full(len(P), kind))
+                if textured:
+                    Ms.append(np.full(len(P), tex[0], dtype=int))
+                    UVs.append(tex[1])
+    result = ((np.concatenate(Ps), np.concatenate(Cs), np.concatenate(Ks)) if Ps else
+              (np.empty((0, 3, 3)), np.empty((0, 3)), np.empty(0, dtype=int)))
+    if textured:
+        result += (np.concatenate(Ms), np.concatenate(UVs)) if Ps else (np.empty(0, dtype=int), np.empty((0, 3, 2)))
+    return result
 
 
 def top_down(P, C, path, rect, proj, title, dpi=110, size=12, marks=True):
@@ -136,7 +154,7 @@ def oblique(P, C, K, path, eye, target, zj, fov=60.0, w=1280, h=760, far=900.0, 
     # near-plane clip (Sutherland-Hodgman) for triangles crossing it, so the ground under the
     # eye-level camera is not dropped
     for i in np.nonzero(~full)[0]:
-        pts = list(zip(cx[i], cy[i], cz[i]))
+        pts = cam[i]
         outp = []
         for k in range(3):
             a, b = pts[k], pts[(k + 1) % 3]
@@ -145,7 +163,7 @@ def oblique(P, C, K, path, eye, target, zj, fov=60.0, w=1280, h=760, far=900.0, 
                 outp.append(a)
             if ina != inb:
                 t = (near - a[2]) / (b[2] - a[2])
-                outp.append(tuple(a[j] + t * (b[j] - a[j]) for j in range(3)))
+                outp.append(a + t * (b - a))
         if len(outp) < 3:
             continue
         q = np.array(outp)
@@ -169,7 +187,23 @@ def oblique(P, C, K, path, eye, target, zj, fov=60.0, w=1280, h=760, far=900.0, 
     fig.savefig(path, dpi=100, facecolor=np.array(zj["sky_rgb"]) / 255.0); plt.close(fig)
 
 
-def zbuffer(P, C, path, eye, target, zj, fov=60.0, w=960, h=544, far=None, fog_scale=1.0):
+def load_preview_textures():
+    """Source tiles corresponding to the packed campus and suburb material IDs."""
+    from pathlib import Path
+    from PIL import Image
+    import yaml
+
+    tiles = {}
+    for texture_set in ("suburb", "campus"):
+        directory = Path(HERE) / "textures" / texture_set
+        for material in yaml.safe_load((directory / "materials.yaml").read_text())["materials"]:
+            with Image.open(directory / material["file"]) as source:
+                tiles[material["id"]] = np.asarray(source.convert("RGB"), dtype=float) / 255
+    return tiles
+
+
+def zbuffer(P, C, path, eye, target, zj, fov=60.0, w=960, h=544, far=None, fog_scale=1.0, *,
+            material_ids=None, texcoords=None, textures=None):
     """Eye-level verification render with a real per-pixel depth buffer (like the app, but in
     float precision), near-plane clipped, with the app's linear fog. Slower than oblique()."""
     far = far or zj["fog_end"] * fog_scale + 20
@@ -186,11 +220,19 @@ def zbuffer(P, C, path, eye, target, zj, fov=60.0, w=960, h=544, far=None, fog_s
     lim = (np.abs(cx) - cz * (w / 2 / f) * 1.05 > 0) & (cx * np.sign(cx[:, :1]) > 0)
     keep &= ~lim.all(axis=1)
     cx, cy, cz, Ck = cx[keep], cy[keep], cz[keep], C[keep]
-    tris, cols = [], []
+    triangles, cols, mats = [], [], []
+    use_textures = material_ids is not None and texcoords is not None and textures
+    cam = np.stack([cx, cy, cz], axis=-1)
+    if use_textures:
+        cam = np.concatenate([cam, texcoords[keep]], axis=-1)
+        material_ids = material_ids[keep]
     for i in range(len(cz)):
-        pts = list(zip(cx[i], cy[i], cz[i]))
+        pts = cam[i]
         if min(p[2] for p in pts) > near:
-            tris.append(pts); cols.append(Ck[i]); continue
+            triangles.append(pts)
+            cols.append(Ck[i])
+            mats.append(material_ids[i] if use_textures else 0)
+            continue
         outp = []
         for k in range(3):
             a, b = pts[k], pts[(k + 1) % 3]
@@ -198,12 +240,16 @@ def zbuffer(P, C, path, eye, target, zj, fov=60.0, w=960, h=544, far=None, fog_s
                 outp.append(a)
             if (a[2] > near) != (b[2] > near):
                 t = (near - a[2]) / (b[2] - a[2])
-                outp.append(tuple(a[j] + t * (b[j] - a[j]) for j in range(3)))
+                outp.append(a + t * (b - a))
         for k in range(1, len(outp) - 1):
-            tris.append([outp[0], outp[k], outp[k + 1]]); cols.append(Ck[i])
-    if not tris:
+            triangles.append([outp[0], outp[k], outp[k + 1]])
+            cols.append(Ck[i])
+            mats.append(material_ids[i] if use_textures else 0)
+    if not triangles:
+        sky = np.array(zj["sky_rgb"]) / 255.0
+        plt.imsave(path, np.broadcast_to(sky, (h, w, 3)))
         return
-    Tq = np.asarray(tris)
+    Tq = np.asarray(triangles)
     cols = np.asarray(cols)
     sx = w / 2 + f * Tq[..., 0] / Tq[..., 2]
     sy = h / 2 - f * Tq[..., 1] / Tq[..., 2]
@@ -236,7 +282,15 @@ def zbuffer(P, C, path, eye, target, zj, fov=60.0, w=960, h=544, far=None, fog_s
         sub[upd] = z[upd]
         dist = 1.0 / z[upd]
         ft = np.clip((dist - fs) / (fe - fs), 0, 1)[:, None]
-        img[y0:y1 + 1, x0:x1 + 1][upd] = cols[t] * (1 - ft) + fog * ft
+        colour = cols[t]
+        if mats[t] and mats[t] in textures:
+            tile = textures[mats[t]]
+            barycentric = np.column_stack([l0[upd], l1[upd], l2[upd]]) * iz[t]
+            uv = (barycentric @ Tq[t, :, 3:]) / z[upd, None]
+            tx = np.floor(uv[:, 0] * tile.shape[1]).astype(int) % tile.shape[1]
+            ty = np.floor(uv[:, 1] * tile.shape[0]).astype(int) % tile.shape[0]
+            colour = colour * tile[ty, tx]
+        img[y0:y1 + 1, x0:x1 + 1][upd] = colour * (1 - ft) + fog * ft
     plt.imsave(path, np.clip(img, 0, 1))
 
 

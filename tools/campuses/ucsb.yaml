@@ -1,0 +1,31 @@
+# UC Santa Barbara (California): campus look + landmark picks. Public; schema in docs/UNIVERSITIES.md,
+# style profiles in tools/style_profiles/ (docs/CAMPUS_STYLES.md). Facts only: OSM ids from the cached
+# Overpass extract, heights/columns from public descriptions. No simulator code or assets.
+# Coastal mid-century campus by the lagoon; Storke Tower over Storke Plaza.
+style_profile: campus_midcentury_modern_concrete
+centre: {lat: 34.4127, lon: -119.8475}
+radius_m: 900
+landmarks:
+  - name: "Storke Tower"
+    osm_type: way
+    osm_id: 221236165
+    type: bell_tower
+    parameters: {height_m: 53, width_m: 7, cap: flat, material: concrete}
+  - name: "Davidson Library"
+    osm_type: way
+    osm_id: 355809608
+    type: modern_glass_box
+    parameters: {height_m: 28}
+  - name: "University Center"
+    osm_type: way
+    osm_id: 221234882
+    type: modern_glass_box
+    parameters: {height_m: 12}
+  - name: "Campbell Hall"
+    osm_type: way
+    osm_id: 221241233
+    type: dome
+    parameters: {height_m: 14, cone: true}
+    note: "conical roof"
+extra_detail_areas:
+  - {name: "Storke Plaza", centre: {lat: 34.4125, lon: -119.8479}, radius_m: 80}

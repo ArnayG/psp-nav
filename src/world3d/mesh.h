@@ -12,8 +12,18 @@
 
 enum { MESH_F32 = 0, MESH_S16 = 1 };
 typedef struct { uint16_t c; int16_t x, y, z; } MeshV16;   /* 8 B */
+enum { MESH_TF32, MESH_T16, MESH_TWIDE };
+#define MESH_UV_STEPS 1024.0f
+typedef struct { uint16_t u, v; MeshV16 p; } MeshTV16;   /* 12 B */
+typedef struct { float u, v; MeshV16 p; } MeshTVWide;     /* 16 B */
+PN_STATIC_ASSERT(sizeof(MeshTV16) == 12, mesh_tv16);
+PN_STATIC_ASSERT(sizeof(MeshTVWide) == 16, mesh_tvwide);
 
 int  mesh_vsize(int fmt);
+int  mesh_tvsize(int fmt);
+int  mesh_uv_fits(const TVertex *tri);
+void mesh_encode_tex(int fmt, void *dst, const TVertex *tri, const float o[3], const float s[3]);
+void mesh_decode_tex(int fmt, TVertex *dst, const void *src, uint32_t n, const float o[3], const float s[3]);
 /* Offset/scale covering [bmin, bmax] (scale never 0). */
 void mesh_frame(const float bmin[3], const float bmax[3], float o[3], float s[3]);
 void mesh_encode(int fmt, void *dst, const Vertex *src, uint32_t n, const float o[3], const float s[3]);

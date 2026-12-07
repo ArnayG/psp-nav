@@ -1,0 +1,20 @@
+{
+  "id": "u_uoft",
+  "name": "University of Toronto",
+  "format": 1,
+  "bbox": [
+    -79.42053531524783,
+    43.64481256534086,
+    -79.37086468475218,
+    43.680987434659144
+  ],
+  "data_zooms": [
+    12,
+    14,
+    16
+  ],
+  "min_view_zoom": 11,
+  "max_view_zoom": 19,
+  "pak": "tiles.pak",
+  "attribution": "© OpenStreetMap contributors"
+}

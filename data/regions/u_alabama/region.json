@@ -1,0 +1,20 @@
+{
+  "id": "u_alabama",
+  "name": "University of Alabama",
+  "format": 1,
+  "bbox": [
+    -87.56057450235012,
+    33.195912565340855,
+    -87.51762549764989,
+    33.23208743465914
+  ],
+  "data_zooms": [
+    12,
+    14,
+    16
+  ],
+  "min_view_zoom": 11,
+  "max_view_zoom": 19,
+  "pak": "tiles.pak",
+  "attribution": "© OpenStreetMap contributors"
+}

@@ -1,0 +1,28 @@
+# Stanford University (California): campus look + landmark picks. Public; schema in docs/UNIVERSITIES.md,
+# style profiles in tools/style_profiles/ (docs/CAMPUS_STYLES.md). Facts only: OSM ids from the cached
+# Overpass extract, heights/columns from public descriptions. No simulator code or assets.
+# Linked to the full stanford/paloalto zone; this file only documents picks.
+style_profile: campus_spanish_colonial
+centre: {lat: 37.4275, lon: -122.1697}
+radius_m: 1000
+landmarks:
+  - name: "Hoover Tower"
+    osm_type: way
+    osm_id: 232805688
+    type: bell_tower
+    parameters: {height_m: 87, width_m: 12, cap: dome_lantern}
+  - name: "Memorial Church"
+    osm_type: way
+    osm_id: 836474103
+    type: chapel
+    parameters: {height_m: 24, facade_mosaic: true}
+    note: "gilded mosaic facade, no spire (lost in 1906/1989)"
+  - name: "Main Quad"
+    osm_type: relation
+    osm_id: 35820
+    type: collegiate_gothic_quad
+    parameters: {height_m: 12, arcade: true, arch: round}
+    note: "Romanesque sandstone arcades, red tile"
+extra_detail_areas:
+  - {name: "Main Quad", centre: {lat: 37.42745, lon: -122.1702}, radius_m: 160}
+  - {name: "Oval", centre: {lat: 37.4297, lon: -122.16935}, radius_m: 120}

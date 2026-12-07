@@ -1,0 +1,35 @@
+# Harvard University (Massachusetts): campus look + landmark picks. Public; schema in docs/UNIVERSITIES.md,
+# style profiles in tools/style_profiles/ (docs/CAMPUS_STYLES.md). Facts only: OSM ids from the cached
+# Overpass extract, heights/columns from public descriptions. No simulator code or assets.
+# Harvard Yard: Georgian brick halls, white steeple of Memorial Church facing Widener's portico.
+style_profile: campus_georgian_red_brick
+centre: {lat: 42.3744, lon: -71.1167}
+radius_m: 800
+landmarks:
+  - name: "Memorial Church"
+    osm_type: way
+    osm_id: 29789985
+    type: chapel
+    parameters: {height_m: 60, spire: true, portico_columns: 6, colour: white_steeple}
+    note: "white steeple, Doric portico"
+  - name: "Widener Library"
+    osm_type: way
+    osm_id: 29725638
+    type: classical_portico
+    parameters: {columns: 12, height_m: 24, order: corinthian}
+    note: "steps + 12 columns facing Tercentenary Theatre"
+  - name: "Memorial Hall tower"
+    osm_type: way
+    osm_id: 1334154153
+    type: clock_tower
+    parameters: {height_m: 59.4, cap: pyramid, polychrome_slate: true}
+    note: "High Victorian Gothic"
+  - name: "Massachusetts Hall"
+    osm_type: way
+    osm_id: 29938509
+    type: chapel
+    parameters: {height_m: 14, spire: false}
+    note: "1720 brick, cupola"
+extra_detail_areas:
+  - {name: "Tercentenary Theatre", centre: {lat: 42.37425, lon: -71.1166}, radius_m: 90}
+  - {name: "Old Yard", centre: {lat: 42.3744, lon: -71.1177}, radius_m: 70}

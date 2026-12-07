@@ -84,3 +84,86 @@ def build(courtyard: Polygon, ground_y, skip=None, simplify=1.5, outward=False, 
             m.quad(P(s_a, d + 0.5, BAND_TOP - 0.2), P(s_b, d + 0.5, BAND_TOP - 0.2), P(s_b, 0, ROOF_BACK), P(s_a, 0, ROOF_BACK), ROOF,
                    out=(nx * 0.4, 1, nz * 0.4))
     return m
+
+
+ROOF_UNDER = hexrgb("#8E6B55")      # tile underside / rafters seen from the walkway
+POST_TOP = BAND_TOP                  # collider top of a pier (the arcade roof edge)
+
+
+def arcade_runs(segs, ground_y, roof_col=ROOF, stone=STONE, bay=BAY, wall_h=None):
+    """Arcades standing INSIDE a building footprint, from zone_buildings.plan_openings arcade_segs:
+    (a, b, n, depth) edge pieces of the footprint with n the unit normal to the open side. The piers
+    stand on the footprint edge, the lean-to tile roof runs back `depth` metres to the building's
+    set-back wall, with a dark underside so the walkway reads as covered.
+    -> (Mesh, posts) where posts are collider rings (1.1 m squares around every 0.9 m pier)."""
+    m, posts = Mesh(), []
+    k_h = 1.0 if wall_h is None else float(np.clip((wall_h - 0.4) / ROOF_BACK, 0.62, 1.0))
+    spring, crown, band_top, roof_back = SPRING * k_h, CROWN * k_h, BAND_TOP * k_h, ROOF_BACK * k_h
+    shade = stone * (STONE_SHADE / STONE)
+    for (ax, az), (bx, bz), (nx, nz), depth in segs:
+        L = math.hypot(bx - ax, bz - az)
+        if L < 2.5:
+            continue
+        ux, uz = (bx - ax) / L, (bz - az) / L
+        n_bays = max(1, int(round(L / bay)))
+        bw = L / n_bays
+        back = -float(depth)
+
+        for k in range(n_bays):
+            s_a, s_b = k * bw, (k + 1) * bw
+            mid = (s_a + s_b) / 2
+            y0 = float(ground_y(ax + ux * mid - nx * PIER / 2, az + uz * mid - nz * PIER / 2))
+
+            def P(s, d, y):
+                return (ax + ux * s + nx * d, y0 + y, az + uz * s + nz * d)
+            out = (nx, 0, nz)
+            for sp in ([s_a, s_b] if k == n_bays - 1 else [s_a]):
+                sp_c = min(max(sp, PIER / 2), L - PIER / 2)
+                d0, d1 = -PIER, 0.0
+                q = [(sp_c - PIER / 2, d1), (sp_c + PIER / 2, d1), (sp_c + PIER / 2, d0), (sp_c - PIER / 2, d0)]
+                for i in range(4):
+                    (s1, e1), (s2, e2) = q[i], q[(i + 1) % 4]
+                    mm = ((s1 + s2) / 2 - sp_c, (e1 + e2) / 2 - (d0 + d1) / 2)
+                    o = (ux * mm[0] + nx * mm[1], 0, uz * mm[0] + nz * mm[1])
+                    m.quad(P(s1, e1, -0.3), P(s2, e2, -0.3), P(s2, e2, spring), P(s1, e1, spring), stone, out=o)
+                cq = [(sp_c - 0.55, 0.1), (sp_c + 0.55, 0.1), (sp_c + 0.55, -1.0), (sp_c - 0.55, -1.0)]
+                posts.append([(P(s, e, 0)[0], P(s, e, 0)[2]) for s, e in cq])     # 1.1 m: colliders under 1 m2 are dropped
+            d = 0.0
+            m.quad(P(s_a, d, crown), P(s_b, d, crown), P(s_b, d, band_top), P(s_a, d, band_top), stone, out=out)
+            h = (s_b - s_a) * 0.36
+            m.tri(P(s_a, d, spring), P(s_a, d, crown), P(s_a + h, d, crown), shade, out=out)
+            m.tri(P(s_b, d, spring), P(s_b - h, d, crown), P(s_b, d, crown), shade, out=out)
+            m.quad(P(s_a, d, crown), P(s_b, d, crown), P(s_b, d - PIER, crown), P(s_a, d - PIER, crown), shade, out=(0, -1, 0))
+            # lean-to tile roof from the band up to the set-back wall, and its underside
+            m.quad(P(s_a, d + 0.5, band_top - 0.2), P(s_b, d + 0.5, band_top - 0.2), P(s_b, back, roof_back), P(s_a, back, roof_back),
+                   roof_col, out=(nx * 0.4, 1, nz * 0.4))
+            m.quad(P(s_a, d - PIER, crown + 0.05), P(s_b, d - PIER, crown + 0.05), P(s_b, back, roof_back - 0.35), P(s_a, back, roof_back - 0.35),
+                   ROOF_UNDER, out=(nx * 0.3, -1, nz * 0.3))
+    return m, posts
+
+
+RIM = hexrgb("#CDB48C")
+RIM_TOP = hexrgb("#E2D2B2")
+
+
+def planter_rim(poly, ground_y, h=0.45, w=0.45, segs=20):
+    """Low sandstone rim around an Inner Quad planting circle (OSM polygon, any shape: resampled
+    to `segs` points on its outline). -> Mesh."""
+    m = Mesh()
+    ring = poly.exterior
+    L = ring.length
+    pts = [ring.interpolate(L * k / segs) for k in range(segs)]
+    c = poly.centroid
+    gy = float(ground_y(c.x, c.y))
+    for k in range(segs):
+        a, b = pts[k], pts[(k + 1) % segs]
+        oa = np.array([a.x - c.x, a.y - c.y]); ob = np.array([b.x - c.x, b.y - c.y])
+        ra, rb = np.linalg.norm(oa) or 1.0, np.linalg.norm(ob) or 1.0
+        ia, ib = oa * (1 - w / ra), ob * (1 - w / rb)
+        A, B = (a.x, a.y), (b.x, b.y)
+        Ai, Bi = (c.x + ia[0], c.y + ia[1]), (c.x + ib[0], c.y + ib[1])
+        mo = ((oa + ob) / 2)
+        m.quad((A[0], gy - 0.2, A[1]), (B[0], gy - 0.2, B[1]), (B[0], gy + h, B[1]), (A[0], gy + h, A[1]), RIM, out=(mo[0], 0, mo[1]))
+        m.quad((Ai[0], gy + h, Ai[1]), (Bi[0], gy + h, Bi[1]), (B[0], gy + h, B[1]), (A[0], gy + h, A[1]), RIM_TOP, out=(0, 1, 0))
+        m.quad((Ai[0], gy, Ai[1]), (Bi[0], gy, Bi[1]), (Bi[0], gy + h, Bi[1]), (Ai[0], gy + h, Ai[1]), RIM * 0.85, out=(-mo[0], 0, -mo[1]))
+    return m, gy + h

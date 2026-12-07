@@ -1,0 +1,20 @@
+{
+  "id": "u_cornell",
+  "name": "Cornell University",
+  "format": 1,
+  "bbox": [
+    -76.49785019870768,
+    42.43531256534086,
+    -76.44914980129232,
+    42.471487434659146
+  ],
+  "data_zooms": [
+    12,
+    14,
+    16
+  ],
+  "min_view_zoom": 11,
+  "max_view_zoom": 19,
+  "pak": "tiles.pak",
+  "attribution": "© OpenStreetMap contributors"
+}

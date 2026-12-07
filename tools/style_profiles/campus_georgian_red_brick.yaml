@@ -1,0 +1,67 @@
+# Campus style: Georgian / Colonial Revival red brick (Harvard Yard, Penn, UVA, Northwestern's older
+# halls, New England colleges). Public, generic profile (schema: docs/CAMPUS_STYLES.md). Observed traits:
+# Flemish/English-bond red brick, white-painted wood trim and cornices, white or limestone quoins and
+# lintels, multi-pane double-hung sash (6/6, 12/12) with white frames, slate or copper hipped/gabled
+# roofs with dormers, white cupolas and steeples, granite steps, brick and bluestone walks, tall elms,
+# oaks and maples over open "yard" lawns.
+id: campus_georgian_red_brick
+kind: campus
+examples: [harvard, penn, uva, merrimack, babson]
+walls:
+  - {material: brick_red,  colour: "#8A3F2E", weight: 0.55}
+  - {material: brick_red,  colour: "#9B4A35", weight: 0.20}
+  - {material: brick_red,  colour: "#6F3A2E", weight: 0.10}   # dark clinker brick
+  - {material: limestone,  colour: "#C8C0AE", weight: 0.08}   # Beaux-Arts libraries / museums
+  - {material: concrete,   colour: "#A9A59C", weight: 0.07}
+trim: {material: painted_wood, colour: "#F1EFE8"}
+roofs:
+  - {material: slate,         colour: "#4A4D52", weight: 0.50}
+  - {material: copper_patina, colour: "#6F9E8B", weight: 0.10}
+  - {material: shingle_arch,  colour: "#55534F", weight: 0.10}
+  - {material: membrane_flat, colour: "#7F7E7A", weight: 0.30}
+roof_shapes: {hipped: 0.30, gabled: 0.35, flat: 0.25, gambrel: 0.05, mansard: 0.05}
+roof_pitch_deg: [30, 42]
+dormer_share: 0.35
+cupola_share: 0.06
+windows:
+  pattern: colonial_sash            # 6/6 or 12/12 double-hung, white frames, often black shutters
+  width_m: 1.0
+  height_m: 1.9
+  spacing_m: 2.6
+  wall_ratio: 0.24
+  arched_share: 0.08
+  frame: "#F1EFE8"
+  glass: "#2F3A42"
+  shutters: {share: 0.15, colour: "#1F2422"}
+heights:
+  storey_m: 3.6
+  levels: [[2, 0.15], [3, 0.40], [4, 0.30], [5, 0.15]]
+  default_m: 13
+  tower_m: [30, 60]
+landmark_defaults: {tower: bell_tower, tower_cap: steeple, dome_colour: "#F1EFE8", portico_columns: 6}
+ground:
+  path: {material: brick_red, colour: "#8E4B3B"}    # brick walks
+  plaza: {material: pavers, colour: "#9C9488"}       # bluestone / granite
+  lawn: "#5C8242"
+vegetation:
+  density_per_ha: 26
+  tree_mix: {shade_maple: 0.35, shade_oak: 0.30, broadleaf: 0.25, tall_spruce: 0.05, arborvitae: 0.05}
+  species_note: American elm, red oak, sugar maple, honey locust
+  ivy_share: 0.20
+atmosphere: {sky_rgb: [146, 186, 226], fog_rgb: [205, 214, 224], fog_start: 110, fog_end: 220}
+
+# --- builder block: the campus-fidelity schema (docs/UNIVERSITIES.md "campus" mapping), the dominant values of
+# the mixes above. Regenerate rather than hand-edit when the mixes change.
+campus:
+  default_height_m: 13
+  building_heights_m: {university: 13, college: 13, school: 10.4, dormitory: 10.8, residential: 10.8, library: 14.3, church: 15.6,
+    chapel: 13.0, stadium: 17, grandstand: 8, garage: 3.5, garages: 3.5, shed: 3, parking: 10.8}
+  wall_material: brick_red
+  wall_colour: '#8A3F2E'
+  roof_material: slate_roof
+  roof_colour: '#4A4D52'
+  window_material: window_colonial
+  roof_shape: gabled
+  roof_angle: 36
+  palette: {lawn: '#5C8242', park: '#5C8242', oval_lawn: '#5C8242', footway: '#8E4B3B', path: '#8E4B3B', plaza: '#9C9488',
+    flat_roof: '#7F7E7A'}

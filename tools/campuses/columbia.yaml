@@ -1,0 +1,33 @@
+# Columbia University (New York): campus look + landmark picks. Public; schema in docs/UNIVERSITIES.md,
+# style profiles in tools/style_profiles/ (docs/CAMPUS_STYLES.md). Facts only: OSM ids from the cached
+# Overpass extract, heights/columns from public descriptions. No simulator code or assets.
+# McKim, Mead & White Morningside campus: red brick, limestone, copper roofs.
+style_profile: campus_u_columbia
+centre: {lat: 40.8077, lon: -73.9621}
+radius_m: 700
+landmarks:
+  - name: "Low Memorial Library"
+    osm_type: way
+    osm_id: 274995757
+    type: dome
+    parameters: {height_m: 42, width_m: 30, colonnade: false, portico_columns: 10}
+    note: "granite dome over a 10-column Ionic portico on the steps"
+  - name: "Butler Library"
+    osm_type: way
+    osm_id: 274995721
+    type: classical_portico
+    parameters: {columns: 14, height_m: 31, order: ionic}
+  - name: "St. Paul's Chapel"
+    osm_type: way
+    osm_id: 274995768
+    type: chapel
+    parameters: {height_m: 35, dome: true, spire: false}
+    note: "brick + limestone, Guastavino dome"
+  - name: "Hamilton Hall"
+    osm_type: relation
+    osm_id: 10036618
+    type: classical_portico
+    parameters: {columns: 4, height_m: 30}
+extra_detail_areas:
+  - {name: "Low Plaza / Steps", centre: {lat: 40.80772, lon: -73.96234}, radius_m: 90}
+  - {name: "South Lawn", centre: {lat: 40.807, lon: -73.9624}, radius_m: 80}

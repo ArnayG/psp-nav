@@ -62,10 +62,11 @@ def tiles_for_bbox(bbox):
     return out
 
 
-def fetch_tile(name, force=False):
+def fetch_tile(name, force=False, *, tile_dir=None):
     """Download one whole 1x1 degree 3DEP tile (cached) -> local path."""
-    os.makedirs(TILE_DIR, exist_ok=True)
-    path = os.path.join(TILE_DIR, f"USGS_13_{name}.tif")
+    tile_dir = TILE_DIR if tile_dir is None else tile_dir
+    os.makedirs(tile_dir, exist_ok=True)
+    path = os.path.join(tile_dir, f"USGS_13_{name}.tif")
     if os.path.exists(path) and not force:
         return path
     url = TILE_URL.format(t=name)
@@ -94,15 +95,15 @@ def _read_tile(path):
     return a, float(tp[3]) - float(tp[0]) * sx, float(tp[4]) + float(tp[1]) * sy, float(sx), float(sy)
 
 
-def fetch_from_tiles(zone_id, bbox, force=False):
+def fetch_from_tiles(zone_id, bbox, force=False, *, paths=None, tile_dir=None):
     """Crop (and mosaic, if the bbox straddles a degree line) whole 3DEP 1/3" tiles to bbox."""
-    tif, meta = dem_paths(zone_id)
+    tif, meta = dem_paths(zone_id) if paths is None else paths
     lon0, lat0, lon1, lat1 = bbox
     names = tiles_for_bbox(bbox)
     res = None
     parts = []
     for nm in names:
-        a, left, top, sx, sy = _read_tile(fetch_tile(nm, force=False))
+        a, left, top, sx, sy = _read_tile(fetch_tile(nm, tile_dir=tile_dir))
         res = (sx, sy)
         parts.append((a, left, top))
     sx, sy = res
@@ -124,7 +125,7 @@ def fetch_from_tiles(zone_id, bbox, force=False):
         win[fill] = sub[fill]
     if np.isnan(out).all():
         raise RuntimeError("3DEP tiles have no data over the zone bbox")
-    os.makedirs(CACHE, exist_ok=True)
+    os.makedirs(os.path.dirname(tif) or ".", exist_ok=True)
     tifffile.imwrite(tif, out)
     w_, s_ = ref_left + c0 * sx, ref_top - r1 * sy
     e_, n_ = ref_left + c1 * sx, ref_top - r0 * sy
@@ -147,6 +148,20 @@ def fetch(zone_id, res_m=2.0, force=False):
         return fetch_from_tiles(zone_id, (lon0 - pad, lat0 - pad, lon1 + pad, lat1 + pad), force)
     lon0, lat0, lon1, lat1 = z["bbox"]
     lon0 -= PAD_DEG; lat0 -= PAD_DEG; lon1 += PAD_DEG; lat1 += PAD_DEG
+    os.makedirs(CACHE, exist_ok=True)
+    arr = fetch_export((lon0, lat0, lon1, lat1), res_m)
+    h, w = arr.shape
+    tifffile.imwrite(tif, arr)
+    with open(meta, "w") as f:
+        json.dump({"bbox": [lon0, lat0, lon1, lat1], "width": w, "height": h, "res_m": res_m,
+                   "source": "USGS 3DEP Bare Earth DEM (exportImage)", "url": URL}, f, indent=1)
+    print(f"  -> {tif}  elev {np.nanmin(arr):.1f}..{np.nanmax(arr):.1f} m")
+    return tif, meta
+
+
+def fetch_export(bbox, res_m, timeout=300):
+    """Fetch a WGS84 3DEP raster, with pixel centres inside the requested bounds."""
+    lon0, lat0, lon1, lat1 = bbox
     latc = 0.5 * (lat0 + lat1)
     w = int(math.ceil((lon1 - lon0) * 111320 * math.cos(math.radians(latc)) / res_m))
     h = int(math.ceil((lat1 - lat0) * 110574 / res_m))
@@ -156,40 +171,32 @@ def fetch(zone_id, res_m=2.0, force=False):
         "noDataInterpretation": "esriNoDataMatchAny", "interpolation": "RSP_BilinearInterpolation",
         "f": "image",
     }
-    print(f"fetching 3DEP DEM {w}x{h} px (~{res_m} m) for {zone_id} ...")
-    r = requests.get(URL, params=params, headers=UA, timeout=300)
+    print(f"fetching 3DEP DEM {w}x{h} px (~{res_m} m) ...")
+    r = requests.get(URL, params=params, headers=UA, timeout=timeout)
     r.raise_for_status()
     if not r.content.startswith((b"II", b"MM")):
         raise RuntimeError("3DEP did not return a TIFF: " + r.content[:300].decode("utf-8", "replace"))
-    os.makedirs(CACHE, exist_ok=True)
-    with open(tif, "wb") as f:
-        f.write(r.content)
-    arr = tifffile.imread(tif).astype(np.float32)
+    from io import BytesIO
+    arr = tifffile.imread(BytesIO(r.content)).astype(np.float32)
     if arr.shape != (h, w):
         raise RuntimeError(f"unexpected DEM shape {arr.shape}, wanted {(h, w)}")
-    with open(meta, "w") as f:
-        json.dump({"bbox": [lon0, lat0, lon1, lat1], "width": w, "height": h, "res_m": res_m,
-                   "source": "USGS 3DEP Bare Earth DEM (exportImage)", "url": URL}, f, indent=1)
-    print(f"  -> {tif}  elev {np.nanmin(arr):.1f}..{np.nanmax(arr):.1f} m")
-    return tif, meta
+    return arr
 
 
-class Dem:
+class DemGrid:
     """Bilinear sampler over the cached 4326 grid. Row 0 is the north edge; pixel centres."""
 
-    def __init__(self, zone_id):
-        tif, meta = dem_paths(zone_id)
-        if not os.path.exists(tif):
-            fetch(zone_id)
-        self.a = tifffile.imread(tif).astype(np.float64)
-        m = json.load(open(meta))
-        self.lon0, self.lat0, self.lon1, self.lat1 = m["bbox"]
+    def __init__(self, array, bbox, *, fill_nodata=True):
+        self.a = np.asarray(array, dtype=np.float32).copy()
+        self.lon0, self.lat0, self.lon1, self.lat1 = bbox
         self.h, self.w = self.a.shape
         bad = ~np.isfinite(self.a) | (self.a < -100) | (self.a > 9000)
+        if bad.all():
+            raise ValueError("DEM contains no valid elevations")
         if bad.any():
-            self.a[bad] = np.nanmedian(self.a[~bad])
+            self.a[bad] = np.nanmedian(self.a[~bad]) if fill_nodata else np.nan
 
-    def sample(self, lat, lon):
+    def sample(self, lat, lon, *, outside=None):
         lat = np.asarray(lat, dtype=np.float64)
         lon = np.asarray(lon, dtype=np.float64)
         fx = (lon - self.lon0) / (self.lon1 - self.lon0) * self.w - 0.5
@@ -199,8 +206,23 @@ class Dem:
         ix = np.floor(fx).astype(int); iy = np.floor(fy).astype(int)
         tx = fx - ix; ty = fy - iy
         a = self.a
-        return ((a[iy, ix] * (1 - tx) + a[iy, ix + 1] * tx) * (1 - ty)
+        sampled = ((a[iy, ix] * (1 - tx) + a[iy, ix + 1] * tx) * (1 - ty)
                 + (a[iy + 1, ix] * (1 - tx) + a[iy + 1, ix + 1] * tx) * ty)
+        if outside is not None:
+            sampled = np.where((lon < self.lon0) | (lon > self.lon1) | (lat < self.lat0) | (lat > self.lat1),
+                               outside, sampled)
+        return sampled
+
+
+class Dem(DemGrid):
+    def __init__(self, zone_id, *, paths=None):
+        """The zone's cached DEM (fetched on demand), or explicit (tif, meta) paths."""
+        tif, meta = dem_paths(zone_id) if paths is None else paths
+        if paths is None and not os.path.exists(tif):
+            fetch(zone_id)
+        with open(meta) as f:
+            bbox = json.load(f)["bbox"]
+        super().__init__(tifffile.imread(tif), bbox)
 
 
 def main():

@@ -4,8 +4,10 @@
  *   - triangles are bucketed by centroid into WC_GRID x WC_GRID cells (32 m for 128 m chunks), each with
  *     its own bounding box, so the renderer culls and clips per cell instead of per 128 m chunk;
  *   - inside a cell the vertices are ordered [lod 1][lod 0][lod 2], so the near view (lod 0+1) and the
- *     far view (lod 0+2) are each ONE contiguous draw;
- *   - vertices are stored in the backend's static mesh format (world3d/mesh.h: 8 B on the PSP);
+ *     far view (lod 0+2) each have one contiguous plain range. Emissive ranges repeat that layout,
+ *     and textured near vertices follow in
+ *     separate runs sorted by cell and material;
+ *   - PSP vertices use the static mesh codec (8 B plain, 12 B textured, 16 B with wide UVs);
  *   - chunks beyond near_load keep no lod 1 at all (dropped at load, or stripped later when the player
  *     moves away); coming back near re-reads the blob ("upgrade").
  * Colliders are copied out of the blob; grapple anchors and unknown roof heights are found at load.
@@ -18,6 +20,9 @@
 #define WC_GRID 4
 #define WC_CELLS (WC_GRID * WC_GRID)
 #define WC_SLOTS 128
+#define WC_SURFACE_GRID 128
+#define WC_SURFACE_BORDER 4  /* older ground paint can extend past the chunk edge */
+#define WC_SURFACE_SIDE (WC_SURFACE_GRID + 2 * WC_SURFACE_BORDER)
 
 /* Building collider ring with roof height: top_dm from the data, or (top_dm == 0, unknown) the highest
  * building vertex over the footprint; has_top = 0 when neither is available (wall of unlimited height). */
@@ -30,8 +35,12 @@ typedef struct {
     float bmin[3], bmax[3];
     uint32_t start;                      /* first vertex of the cell in the chunk's vertex buffer */
     uint32_t n_near, n_always, n_far;    /* vertex counts, laid out [lod 1][lod 0][lod 2] */
+    uint32_t light_near, light_always, light_far; /* same layout after the ordinary ranges */
+    uint16_t tex_first, tex_count;      /* material runs in the near view */
     float max_ext;                       /* largest triangle bbox extent in the cell, metres (clip test) */
 } WCell;
+
+typedef struct { uint32_t first, count; uint8_t material; } WTexRun;
 
 typedef struct {
     int used, cx, cz, last_used;
@@ -40,6 +49,9 @@ typedef struct {
     void *vbuf;
     uint32_t vbytes;
     int fmt;                    /* MESH_F32 / MESH_S16 */
+    int tex_fmt;                /* MESH_TF32 / MESH_T16 / MESH_TWIDE */
+    uint32_t tex_offset;        /* byte offset of the textured vertices in vbuf */
+    WTexRun *runs;              /* material runs at the tail of vbuf */
     float mo[3], ms[3];         /* S16 decode: p = mo + ms * q / 32768 */
     WCell cell[WC_CELLS];
     int has_near;               /* vbuf holds the lod 1 detail */
@@ -50,6 +62,7 @@ typedef struct {
     int ncols;
     WAnchor anchors[WC_MAX_ANCHORS];   /* landmark tops (kind 6) and treetops (kind 4), found at load */
     int nanchors;
+    uint8_t pavement[WC_SURFACE_SIDE * WC_SURFACE_SIDE / 8];
     uint32_t size;              /* resident bytes: vertex buffer + colliders */
 } WChunk;
 
@@ -82,6 +95,7 @@ typedef struct {
 int  cc_open(ChunkCache *c, const char *path, int chunk_size, const int range[4], uint32_t budget, char *err, int errn);
 void cc_close(ChunkCache *c);
 WChunk *cc_get(ChunkCache *c, int cx, int cz);           /* loaded chunk or NULL */
+int  cc_is_paved(ChunkCache *c, float x, float z);      /* from loaded ground paint */
 /* Synchronous: load up to max_loads missing chunks within `radius` of (x,z), nearest first (used when
  * entering a zone). Chunks within near_load get their lod 1 detail. Returns loads done. */
 int  cc_stream(ChunkCache *c, float x, float z, float radius, int max_loads, int frame);

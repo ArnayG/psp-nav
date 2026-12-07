@@ -1,0 +1,24 @@
+# Georgetown University (Washington, D.C.): campus look + landmark picks. Public; schema in docs/UNIVERSITIES.md,
+# style profiles in tools/style_profiles/ (docs/CAMPUS_STYLES.md). Facts only: OSM ids from the cached
+# Overpass extract, heights/columns from public descriptions. No simulator code or assets.
+# Healy Hall's Flemish Romanesque bluestone spire over Healy Lawn.
+style_profile: campus_collegiate_gothic
+centre: {lat: 38.9076, lon: -77.0727}
+radius_m: 700
+landmarks: []
+# not yet matched to an OSM id (extract still downloading); the builder ignores this list
+landmarks_pending:
+  - name: "Healy Hall"
+    type: gothic_tower
+    parameters: {height_m: 61, cap: spire, clock: true}
+  - name: "Dahlgren Chapel of the Sacred Heart"
+    type: chapel
+    parameters: {height_m: 22, spire: false}
+  - name: "Copley Hall"
+    type: collegiate_gothic_quad
+    parameters: {height_m: 18}
+  - name: "Lauinger Library"
+    type: modern_glass_box
+    parameters: {height_m: 20, cladding: concrete, brutalist: true}
+extra_detail_areas:
+  - {name: "Healy Lawn", centre: {lat: 38.9077, lon: -77.0722}, radius_m: 80}

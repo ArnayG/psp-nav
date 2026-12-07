@@ -1,8 +1,10 @@
 /* The travel picker's destination list (see picker.h). Kept apart from the drawing code so it can be
- * unit-tested and later fed from a destination API in src/travel/ without touching the picker UI. */
+ * unit-tested; the data comes from the destination API in src/travel/destinations.c. */
 #include "picker.h"
+#include "favorites.h"
 #include "palette.h"
 #include "../app.h"
+#include "../travel/destinations.h"
 #include <string.h>
 
 static void copy(char *d, size_t n, const char *s) {
@@ -11,52 +13,57 @@ static void copy(char *d, size_t n, const char *s) {
     d[n - 1] = 0;
 }
 
-/* The only place the picker reads destinations from. It is built from the loaded manifest zones (the
- * public data plus the data/private overlay) and data/universities.json. */
+/* The only place the picker reads destinations from: the destination API (src/travel/destinations.c),
+ * which is built from the loaded manifest zones (public + the data/private overlay) and
+ * data/universities.json. This adds the picker's presentation (short name, badge, colours). */
 int dest_list(Dest *out, int max) {
-    int n = 0, i, k;
-    for (i = 0; i < g_app.nzones && n < max; i++) {
-        const ZoneInfo *z = &g_app.zones[i];
-        Dest *d = &out[n];
+    int n = 0, i, count;
+    const Destination *src = travel_destinations(&count);
+    for (i = 0; i < count && n < max; i++) {
+        const Destination *s = &src[i];
+        Dest *d = &out[n++];
         char *c;
         size_t l;
-        int linked = 0;
-        for (k = 0; k < g_app.nuni; k++) if (g_app.uni[k].zone == i) linked = 1;
-        if (linked) continue;                       /* listed once, as its university */
         memset(d, 0, sizeof(*d));
-        copy(d->name, sizeof(d->name), z->name);
+        d->index = i;
+        copy(d->id, sizeof(d->id), s->id);
+        copy(d->name, sizeof(d->name), s->name);
+        copy(d->where, sizeof(d->where), s->where);
+        copy(d->airport, sizeof(d->airport), s->airport);
+        d->cat = s->category;
+        d->zone = s->zone;
+        d->lat = s->lat;
+        d->lon = s->lon;
+        if (s->uni >= 0) {
+            const University *u = &g_app.uni[s->uni];
+            copy(d->abbr, sizeof(d->abbr), u->abbr);
+            d->icon = ICON_UNI;
+            d->color = u->color;
+            d->color2 = u->color2;
+            continue;
+        }
         l = strlen(d->name);
         if (l > 7 && !strcmp(d->name + l - 7, " Campus")) d->name[l - 7] = 0;   /* "Stanford Campus" */
-        copy(d->where, sizeof(d->where), z->where);
         c = strstr(d->name, ", ");
         if (c) {                                    /* "Springfield, IL": the state goes to `where` */
             if (!d->where[0]) copy(d->where, sizeof(d->where), c + 2);
             *c = 0;
         }
-        copy(d->airport, sizeof(d->airport), z->airport);
-        d->cat = app_zone_group(i);
-        d->zone = i;
         d->icon = d->cat == CAT_HOME ? ICON_HOME : d->cat == CAT_UNI ? ICON_UNI : ICON_STAR;
         d->color = d->cat == CAT_HOME ? COL_CARDINAL : d->cat == CAT_UNI ? RGB(60, 90, 160) : RGB(200, 150, 20);
-        app_zone_home(i, &d->lat, &d->lon);
-        n++;
-    }
-    for (k = 0; k < g_app.nuni && n < max; k++) {
-        const University *u = &g_app.uni[k];
-        Dest *d = &out[n++];
-        memset(d, 0, sizeof(*d));
-        copy(d->name, sizeof(d->name), u->name);
-        copy(d->where, sizeof(d->where), u->where);
-        copy(d->airport, sizeof(d->airport), u->airport);
-        copy(d->abbr, sizeof(d->abbr), u->abbr);
-        d->cat = CAT_UNI;
-        d->zone = u->zone;
-        d->icon = ICON_UNI;
-        d->color = u->color;
-        d->color2 = u->color2;
-        if (u->zone >= 0) app_zone_home(u->zone, &d->lat, &d->lon);
-        else { d->lat = u->lat; d->lon = u->lon; }
     }
     return n;
 }
 
+int dest_fav_default(const Dest *d) { return d->cat == CAT_HOME || !strcmp(d->id, FAV_DEFAULT_ID); }
+int dest_is_fav(const Dest *d) { return fav_get(d->id, dest_fav_default(d)); }
+
+void dest_group(const Dest *d, int n, int order[GRP_COUNT][MAX_DESTS], int count[GRP_COUNT]) {
+    int i, g;
+    memset(count, 0, sizeof(int) * GRP_COUNT);
+    for (i = 0; i < n && i < MAX_DESTS; i++) {
+        g = d[i].cat == CAT_HOME ? GRP_HOME : d[i].cat == CAT_UNI ? GRP_UNI : GRP_OTHER;
+        order[g][count[g]++] = i;
+        if (dest_is_fav(&d[i])) order[GRP_FAV][count[GRP_FAV]++] = i;
+    }
+}

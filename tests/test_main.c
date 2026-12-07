@@ -1,6 +1,7 @@
 /* Desktop unit tests: geo math, JSON, pack/tile/chunk/heightfield parsing, GPS smoothing.
  * Usage: test_pspnav <testdata dir> [real data dir]   (testdata from tools/make_testdata.py) */
 #include "../src/core/geo.h"
+#include "../src/world3d/daylight.h"
 #include "../src/core/json.h"
 #include "../src/core/smooth.h"
 #include "../src/data/pak.h"
@@ -13,9 +14,13 @@ static int g_fail, g_pass;
 int g_tfail, g_tpass;                       /* counters for the other test files */
 void test_phys_all(const char *chunks_path);
 void test_chunk_tops(const char *chunks_path);
-void test_travel_all(const char *real_data);
+void test_travel_all(const char *test_data, const char *real_data);
+void test_daylight_all(const char *tmpdir);
 void test_lod_all(const char *tmpdir);
 void test_overlay_all(const char *testdata);
+void test_vehicle_all(void);
+void test_hoops_all(void);
+void test_minimap_all(void);
 #define CHECK(c, ...) do { if (c) g_pass++; else { g_fail++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
 #define NEAR(a, b, eps) (fabs((double)(a) - (double)(b)) <= (eps))
 
@@ -127,16 +132,20 @@ static void test_chunks(const char *path, int expect_hole) {
         q = blob + sizeof(ChunkHeader);
         for (s = 0; s < h.submesh_count; s++) {
             SubMesh sm;
-            uint32_t k;
+            uint32_t k, stride, uv;
             memcpy(&sm, q, sizeof(sm));
-            CHECK(sm.prim == 3 && sm.vertex_count % 3 == 0, "submesh prim/count");
+            CHECK((sm.prim == PNCK_TRI || (h.version == PNCK_VERSION && sm.prim == PNCK_TEX_TRI)) &&
+                  sm.vertex_count % 3 == 0, "submesh prim/count");
+            stride = chunk_vertex_size(sm.prim);
+            uv = sm.prim == PNCK_TEX_TRI ? 4 : 0;       /* TVertexDisk: int16 u, v then a Vertex */
             for (k = 0; k < sm.vertex_count; k += 97) {
-                const Vertex *v = (const Vertex *)(q + sizeof(SubMesh)) + k;
-                CHECK(v->x >= h.bmin[0] - 0.01f && v->x <= h.bmax[0] + 0.01f && v->y >= h.bmin[1] - 0.01f &&
-                      v->y <= h.bmax[1] + 0.01f, "vertex inside bbox");
+                Vertex v;
+                memcpy(&v, q + sizeof(SubMesh) + k * stride + uv, sizeof(v));
+                CHECK(v.x >= h.bmin[0] - 0.01f && v.x <= h.bmax[0] + 0.01f && v.y >= h.bmin[1] - 0.01f &&
+                      v.y <= h.bmax[1] + 0.01f, "vertex inside bbox");
             }
             verts += sm.vertex_count;
-            q += sizeof(SubMesh) + sm.vertex_count * sizeof(Vertex);
+            q += sizeof(SubMesh) + sm.vertex_count * stride;
         }
         cols += h.collider_count;
         plat_free_aligned(blob);
@@ -201,6 +210,7 @@ int main(int argc, char **argv) {
     snprintf(p, sizeof(p), "%s/zones/testzone/height.bin", td); test_height(p, 1);
     snprintf(p, sizeof(p), "%s/zones/testzone/chunks.pak", td); test_phys_all(p);
     test_lod_all(td);
+    test_daylight_all(td);
     if (argc > 2) {   /* optional: validate real pipeline output too */
         FILE *f;
         snprintf(p, sizeof(p), "%s/regions/paloalto/tiles.pak", argv[2]);
@@ -210,8 +220,11 @@ int main(int argc, char **argv) {
         snprintf(p, sizeof(p), "%s/zones/stanford/height.bin", argv[2]);
         if ((f = fopen(p, "rb"))) { fclose(f); test_height(p, 0); }
     }
-    test_travel_all(argc > 2 ? argv[2] : NULL);
+    test_travel_all(td, argc > 2 ? argv[2] : NULL);
     test_overlay_all(td);
+    test_vehicle_all();
+    test_hoops_all();
+    test_minimap_all();
     g_pass += g_tpass; g_fail += g_tfail;
     printf("%d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;

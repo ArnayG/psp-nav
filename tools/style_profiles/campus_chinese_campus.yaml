@@ -1,0 +1,65 @@
+# Campus style: Chinese university (Peking University). Public, generic profile (schema:
+# docs/CAMPUS_STYLES.md). Observed traits: the Yan Yuan core of 1920s Chinese-revival halls (red lacquer
+# columns, white/grey stone bases, ochre or red walls, grey glazed-tile hip-and-gable roofs with upturned
+# eaves and painted brackets), Boya Pagoda (13-storey brick pagoda) on Weiming Lake, courtyard compounds,
+# surrounded by 6-20 storey modern blocks in grey/beige tile and glass; willows, pines, cypress,
+# ginkgo, lotus ponds, grey brick paving, hazy pale sky.
+id: campus_chinese_campus
+kind: campus
+examples: [pku]
+walls:
+  - {material: stucco,        colour: "#A33A2C", weight: 0.15}   # red lacquer / red walls
+  - {material: brick_grey,    colour: "#8D8C88", weight: 0.20}   # grey brick
+  - {material: stucco,        colour: "#D9CDB2", weight: 0.15}   # beige
+  - {material: concrete,      colour: "#BDB9B0", weight: 0.25}
+  - {material: ceramic_tile,  colour: "#C9C2B2", weight: 0.15}   # tiled modern facades
+  - {material: glass_curtain, colour: "#6F828C", weight: 0.10}
+trim: {material: painted_wood, colour: "#2F5D4F"}                # green/blue painted brackets
+roofs:
+  - {material: glazed_tile,   colour: "#5B5F62", weight: 0.30}   # grey tile
+  - {material: glazed_tile,   colour: "#3F6B52", weight: 0.05}   # green glazed tile
+  - {material: glazed_tile,   colour: "#C79A3A", weight: 0.02}   # imperial yellow (rare)
+  - {material: membrane_flat, colour: "#8E8B85", weight: 0.63}
+roof_shapes: {flat: 0.60, hip_and_gable: 0.30, hipped: 0.10}
+roof_pitch_deg: [28, 36]
+eave_upturn: true
+windows:
+  pattern: lattice_grid              # red-framed lattice on revival halls; grid/ribbon on modern blocks
+  width_m: 1.4
+  height_m: 2.0
+  spacing_m: 3.0
+  wall_ratio: 0.28
+  arched_share: 0.0
+  frame: "#8E2E24"
+  glass: "#3A4448"
+heights:
+  storey_m: 3.6
+  levels: [[1, 0.10], [2, 0.20], [4, 0.20], [6, 0.25], [12, 0.15], [18, 0.10]]
+  default_m: 15
+  tower_m: [30, 40]
+landmark_defaults: {tower: pagoda, tower_cap: pagoda_finial, roof_upturn: true}
+ground:
+  path: {material: pavers, colour: "#8F8E8A"}         # grey brick
+  plaza: {material: pavers, colour: "#9C9A94"}
+  lawn: "#6E8A48"
+vegetation:
+  density_per_ha: 24
+  tree_mix: {broadleaf: 0.40, conifer: 0.30, shade_maple: 0.15, tall_spruce: 0.15}
+  species_note: weeping willow (lake), Chinese pine, arborvitae/cypress, ginkgo, pagoda tree (Sophora)
+atmosphere: {sky_rgb: [178, 192, 206], fog_rgb: [214, 214, 210], fog_start: 85, fog_end: 195}
+
+# --- builder block: the campus-fidelity schema (docs/UNIVERSITIES.md "campus" mapping), the dominant values of
+# the mixes above. Regenerate rather than hand-edit when the mixes change.
+campus:
+  default_height_m: 15
+  building_heights_m: {university: 15, college: 15, school: 12.0, dormitory: 21.6, residential: 10.8, library: 16.5, church: 18.0,
+    chapel: 15.0, stadium: 17, grandstand: 8, garage: 3.5, garages: 3.5, shed: 3, parking: 10.8}
+  wall_material: concrete
+  wall_colour: '#BDB9B0'
+  roof_material: clay_tile_roof
+  roof_colour: '#5B5F62'
+  window_material: window_casement
+  roof_shape: flat
+  roof_angle: 32
+  palette: {lawn: '#6E8A48', park: '#6E8A48', oval_lawn: '#6E8A48', footway: '#8F8E8A', path: '#8F8E8A', plaza: '#9C9A94',
+    flat_roof: '#8E8B85'}

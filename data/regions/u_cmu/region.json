@@ -1,0 +1,20 @@
+{
+  "id": "u_cmu",
+  "name": "Carnegie Mellon University",
+  "format": 1,
+  "bbox": [
+    -79.96720720572154,
+    40.42521256534086,
+    -79.91999279427847,
+    40.461387434659144
+  ],
+  "data_zooms": [
+    12,
+    14,
+    16
+  ],
+  "min_view_zoom": 11,
+  "max_view_zoom": 19,
+  "pak": "tiles.pak",
+  "attribution": "© OpenStreetMap contributors"
+}

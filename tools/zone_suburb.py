@@ -99,6 +99,9 @@ class Plan:
         self.home = None          # dict(x, z, front_x, front_z, spawn_x, spawn_z, spawn_yaw, osm_id)
         self.poi = collections.defaultdict(list)   # roundabout / pond centres etc. (previews, tests)
         self.home_driveway = None  # (x, z, yaw) driveway centre of the home, nose towards the house
+        self.hero_origin = None    # (x, z, yaw) hero house local frame (zone_hero), for `at: hero_local`
+        self.hero_roads = []       # roads near the hero lot (line, half_width, ...) for `snap: curb`
+        self.hero_keepout = []     # driveway/mailbox areas a parked car must stay clear of
         self.stats = collections.Counter()
         self.pond_banks = []      # retention pond polygons (terrain gets a lush bank colour around them)
 
@@ -391,8 +394,12 @@ def plan(Z, T, S, ways, polys, nodes, bld_feats, cfg, seed=20261205):
                     P.props.append(("car", kx, kz, (yaw + 180.0 + (r[3] - 0.5) * 6) % 360, int(r[4] * 8), 1, None))
                     P.stats["cars"] += 1
                 if r[5] < st["hoop"] and rec["garage"]:
+                    # pole beside the driveway at the garage end; the backboard faces the court: a spot on
+                    # the driveway centre line ~4.5 m towards the street (it used to face the house)
                     hx, hz = ax + ux * (hwid + 0.3), az + uz * (hwid + 0.3)
-                    P.props.append(("basketball_hoop", hx, hz, (yaw + 180) % 360, 0, 1, None))
+                    t = min(4.5, dist * 0.5) / max(dist, 1e-6)
+                    P.props.append(("basketball_hoop", hx, hz,
+                                    _yaw_towards(hx, hz, ax + (ex - ax) * t, az + (ez - az) * t), 0, 1, None))
                 if r[6] < st["bin"]:
                     P.props.append(("trash_bin", ax + ux * (hwid + 0.6) - fx * 1.5, az + uz * (hwid + 0.6) - fz * 1.5, yaw, 0, 1, None))
                 # street tree in the tree lawn between curb and sidewalk
@@ -407,7 +414,9 @@ def plan(Z, T, S, ways, polys, nodes, bld_feats, cfg, seed=20261205):
                         P.trees.append(_tree(_pick(S.trees, r[8]), tx, tz, 6.5 + 4 * r[9], key * 10 + 1))
         # front yard tree on the side opposite the driveway
         side = -1 if gx > 0 else 1
-        if r[10] < st["front_tree"]:
+        mature = _mature_yard_trees(P, rec, cx, cz, w, d, yaw, key, side,
+                                    lean=bool(detail_r and math.hypot(cx - detail_c[0], cz - detail_c[1]) > detail_r))
+        if not mature and r[10] < st["front_tree"]:
             tx, tz = _local_to_world(cx, cz, yaw, side * (w * 0.25 + 1.5 * r[11]), -d / 2 - 4.5 - 2 * r[12])
             P.trees.append(_tree(_pick(S.trees, r[13]), tx, tz, 7.0 + 5 * r[14], key * 10 + 2))
         # foundation shrubs along the front
@@ -419,7 +428,7 @@ def plan(Z, T, S, ways, polys, nodes, bld_feats, cfg, seed=20261205):
             P.props.append(("bush", bx, bz, 37.0 * k, k % 2, 1, (1.1, 0.9, 1.1)))
         # back yard: trees, pool + deck (+ lanai cage)
         rb = stable_rand(key + 991, 12)
-        nb = st["back_trees"][0] + int(rb[0] * (st["back_trees"][1] - st["back_trees"][0] + 1))
+        nb = 0 if mature else st["back_trees"][0] + int(rb[0] * (st["back_trees"][1] - st["back_trees"][0] + 1))
         for k in range(nb):
             tx, tz = _local_to_world(cx, cz, yaw, (rb[1 + k] - 0.5) * w, d / 2 + 7 + 6 * rb[4 + k])
             P.trees.append(_tree(_pick(S.trees, rb[7 + k % 3]), tx, tz, 7.5 + 6 * rb[10], key * 10 + 3 + k))
@@ -897,6 +906,53 @@ TREE_H = {"slash_pine": 1.85, "live_oak": 1.05, "sabal": 0.95, "palm": 1.0, "map
 def _tree(kind, x, z, h, key):
     """Yard / street tree record with a species-typical height (slash pines tower over the houses)."""
     return (kind, x, z, h * TREE_H.get(kind, 1.0), None, key)
+
+
+# mature yard trees (style profile `lot.mature_trees_per_lot`): height range per kind (m)
+MATURE_H = {"shade_maple": (11.0, 15.0), "shade_oak": (12.0, 16.0), "shade_lean": (11.0, 15.0),
+            "tall_spruce": (11.0, 16.0), "arborvitae": (4.5, 6.5)}
+MATURE_MIX = {"shade_maple": 0.45, "shade_oak": 0.30, "tall_spruce": 0.15, "arborvitae": 0.10}
+MATURE_LEAN = {"shade_maple": "shade_lean", "shade_oak": "shade_lean"}    # lots beyond detail_radius_m
+
+
+def _mature_yard_trees(P, rec, cx, cz, w, d, yaw, key, side, lean=False):
+    """Established lots (profile `lot.mature_trees_per_lot: [lo, hi]`, `lot.mature_tree_share`,
+    `lot.mature_tree_mix`): lo..hi big yard trees, the first in the front yard on the side away from
+    the driveway (most lots), the rest in the back yard; evergreens go to the back corners and side
+    lines. They replace the lot's young front/back yard trees (the street-lawn maples stay).
+    lean: far from home, shade trees use the cheaper shade_lean template. -> number placed."""
+    sp_ = rec.get("spec") or {}
+    mt = sp_.get("mature_trees")
+    if not mt:
+        return 0
+    rm = stable_rand(key + 4243, 16)
+    if rm[0] >= float(sp_.get("mature_share", 0.85)):
+        return 0
+    lo, hi = int(mt[0]), int(mt[1])
+    n = lo + min(int(rm[1] * (hi - lo + 1)), hi - lo)
+    mix = sp_.get("mature_mix") or MATURE_MIX
+    front_left = rm[2] < 0.8                     # most established lots have a big tree out front
+    placed = 0
+    for i in range(n):
+        kind = _pick(mix, rm[3 + i])
+        if lean:
+            kind = MATURE_LEAN.get(kind, kind)
+        h0, h1 = MATURE_H.get(kind, (10.0, 14.0))
+        h = h0 + (h1 - h0) * rm[8 + i]
+        ever = kind in ("tall_spruce", "arborvitae")
+        if front_left and not ever:
+            front_left = False
+            lx, lz = side * (w * 0.22 + 2.0 * rm[12]), -d / 2 - 6.0 - 3.0 * rm[13]
+        elif kind == "arborvitae":
+            # a column at a back corner of the house, near the lot line
+            sd = side if rm[14] < 0.6 else -side
+            lx, lz = sd * (w / 2 + 2.0 + 1.5 * rm[12]), d / 2 - 1.0 + 4.0 * rm[13]
+        else:
+            lx, lz = (rm[11 + i % 4] - 0.5) * (w + 2.0), d / 2 + 7.0 + 6.0 * rm[(5 + i) % 16]
+        tx, tz = _local_to_world(cx, cz, yaw, lx, lz)
+        P.trees.append(_tree(kind, tx, tz, h, key * 10 + 6 + i))
+        placed += 1
+    return placed
 
 
 def _pick(mix, u):

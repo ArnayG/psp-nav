@@ -1,0 +1,105 @@
+#include "textures.h"
+#include "../platform/plat.h"
+#include <string.h>
+
+typedef struct { char magic[4]; uint16_t version, count; uint32_t bytes, reserved; } PntxHeader;
+typedef struct {
+    uint16_t id, width, height;
+    uint8_t bits, levels;
+    uint32_t reserved[2];
+} PntxRecord;
+PN_STATIC_ASSERT(sizeof(PntxHeader) == 16, pntx_header);
+PN_STATIC_ASSERT(sizeof(PntxRecord) == 16, pntx_record);
+
+static int header_ok(const PntxHeader *h) {
+    return !memcmp(h->magic, "PNTX", 4) && h->version == PNTX_VERSION &&
+           h->count > 0 && h->count <= PN_MATERIALS && !h->reserved &&
+           h->bytes >= sizeof(*h) && h->bytes <= PNTX_MAX_BYTES;
+}
+
+int ptx_parse(PntxSet *set, const void *blob, size_t size) {
+    PntxHeader h;
+    const uint8_t *p = blob;
+    size_t rem;
+    unsigned i, last_id = 0;
+    memset(set, 0, sizeof(*set));
+    if (!blob || size < sizeof(h) || ((uintptr_t)blob & 15)) return -1;
+    memcpy(&h, p, sizeof(h));
+    if (!header_ok(&h) || h.bytes != size) return -1;
+    p += sizeof(h);
+    rem = size - sizeof(h);
+    for (i = 0; i < h.count; i++) {
+        PntxRecord r;
+        PntxMaterial *m;
+        unsigned l, w, ht, clut_bytes;
+        if (rem < sizeof(r)) return -1;
+        memcpy(&r, p, sizeof(r));
+        p += sizeof(r);
+        rem -= sizeof(r);
+        if (r.id <= last_id || r.id > PN_MATERIALS || r.reserved[0] || r.reserved[1] ||
+            !((r.width == 32 && r.height == 32) ||
+              ((r.width == 64 || r.width == 128) && r.height == 64)) ||
+            (r.bits != 4 && r.bits != 8) || r.levels == 0 || r.levels > PNTX_LEVELS) return -1;
+        m = &set->material[r.id];
+        last_id = r.id;
+        m->bits = r.bits;
+        m->levels = r.levels;
+        clut_bytes = 4u << r.bits;
+        if (rem < clut_bytes) return -1;
+        m->palette = (const uint32_t *)p;
+        p += clut_bytes;
+        rem -= clut_bytes;
+        w = r.width;
+        ht = r.height;
+        for (l = 0; l < r.levels; l++) {
+            PntxLevel *v = &m->mip[l];
+            unsigned row = ((w * r.bits + 127) / 128) * 16;
+            unsigned bytes = row * ((ht + 7) & ~7u);
+            if (rem < bytes) return -1;
+            v->width = w;
+            v->height = ht;
+            v->stride = row * 8 / r.bits;
+            v->bytes = bytes;
+            v->pixels = p;
+            p += bytes;
+            rem -= bytes;
+            if (w == 1 && ht == 1 && l + 1 < r.levels) return -1;
+            if (w > 1) w /= 2;
+            if (ht > 1) ht /= 2;
+        }
+    }
+    return rem ? -1 : 0;
+}
+
+void *ptx_load(PntxSet *set, const char *path) {
+    PlatFile *f = plat_fopen(path);
+    PntxHeader h;
+    void *blob = NULL;
+    memset(set, 0, sizeof(*set));
+    if (!f) return NULL;
+    if (plat_fread_at(f, 0, &h, sizeof(h)) == sizeof(h) && header_ok(&h)) {
+        blob = plat_alloc_aligned(h.bytes + 1);
+        if (blob && (plat_fread_at(f, 0, blob, h.bytes + 1) != (int)h.bytes ||
+                     ptx_parse(set, blob, h.bytes) != 0)) {
+            plat_free_aligned(blob);
+            blob = NULL;
+            memset(set, 0, sizeof(*set));
+        }
+    }
+    plat_fclose(f);
+    return blob;
+}
+
+void ptx_expand(const PntxMaterial *m, unsigned level, uint32_t *rgba) {
+    const PntxLevel *v = &m->mip[level];
+    unsigned row = v->stride * m->bits / 8, x, y;
+    for (y = 0; y < v->height; y++) {
+        for (x = 0; x < v->width; x++) {
+            unsigned b = x * m->bits / 8;
+            unsigned off = (y / 8 * row + b / 16 * 16) * 8 + (y % 8) * 16 + b % 16;
+            unsigned index = v->pixels[off];
+            if (m->bits == 4) index = (index >> (4 * (x & 1))) & 15;
+            *rgba++ = m->palette[index];
+        }
+    }
+}

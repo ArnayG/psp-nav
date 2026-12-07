@@ -1,0 +1,64 @@
+# Campus style: Big Ten / Midwest land-grant (Michigan, Wisconsin, Purdue, Ohio State, Illinois).
+# Public, generic profile (schema: docs/CAMPUS_STYLES.md). Observed traits: red/brown brick halls with
+# Indiana limestone bases, columns, lintels and cornices (Georgian and Beaux-Arts revival), some
+# all-limestone Neoclassical domed buildings, red or dark slate/tile hipped roofs, copper domes and
+# cupolas, large quads/malls ("Diag", "Oval", "Quad") crossed by diagonal concrete walks, mature oaks,
+# elms, maples, big stadiums at the edge.
+id: campus_big_ten_brick_limestone
+kind: campus
+examples: [uw-madison, michigan, umass, purdue, uiuc, eiu, ohio-state]
+walls:
+  - {material: brick_red,  colour: "#8C4532", weight: 0.45}
+  - {material: brick_red,  colour: "#7A4434", weight: 0.15}
+  - {material: limestone,  colour: "#C7BEA9", weight: 0.20}
+  - {material: brick_buff, colour: "#B09272", weight: 0.10}
+  - {material: concrete,   colour: "#A9A59D", weight: 0.10}
+trim: {material: limestone, colour: "#CFC6B2"}
+roofs:
+  - {material: membrane_flat,  colour: "#7E7C78", weight: 0.40}
+  - {material: slate,          colour: "#4D4F53", weight: 0.25}
+  - {material: clay_tile_roof, colour: "#8E4A35", weight: 0.20}   # red tile (Illinois, Purdue)
+  - {material: copper_patina,  colour: "#6E9D8A", weight: 0.05}
+  - {material: shingle_arch,   colour: "#57544F", weight: 0.10}
+roof_shapes: {flat: 0.40, hipped: 0.35, gabled: 0.20, dome: 0.02, mansard: 0.03}
+roof_pitch_deg: [25, 38]
+windows:
+  pattern: grid_sash                # tall paired sash windows in limestone surrounds
+  width_m: 1.2
+  height_m: 2.1
+  spacing_m: 3.0
+  wall_ratio: 0.25
+  arched_share: 0.12
+  frame: "#E8E4DA"
+  glass: "#33404A"
+heights:
+  storey_m: 3.8
+  levels: [[2, 0.15], [3, 0.35], [4, 0.30], [5, 0.15], [7, 0.05]]
+  default_m: 14
+  tower_m: [30, 65]
+landmark_defaults: {tower: clock_tower, tower_cap: pyramid, dome_colour: "#6E9D8A", portico_columns: 6}
+ground:
+  path: {material: concrete, colour: "#C3BFB6"}
+  plaza: {material: pavers, colour: "#A8968A"}
+  lawn: "#5E8A3E"
+vegetation:
+  density_per_ha: 20
+  tree_mix: {shade_oak: 0.30, midwest_oak: 0.10, shade_maple: 0.35, broadleaf: 0.15, tall_spruce: 0.10}
+  species_note: bur and red oak, sugar maple, American elm, honey locust, blue spruce
+atmosphere: {sky_rgb: [144, 190, 234], fog_rgb: [206, 216, 226], fog_start: 110, fog_end: 220}
+
+# --- builder block: the campus-fidelity schema (docs/UNIVERSITIES.md "campus" mapping), the dominant values of
+# the mixes above. Regenerate rather than hand-edit when the mixes change.
+campus:
+  default_height_m: 14
+  building_heights_m: {university: 14, college: 14, school: 11.2, dormitory: 15.2, residential: 11.4, library: 15.4, church: 16.8,
+    chapel: 14.0, stadium: 17, grandstand: 8, garage: 3.5, garages: 3.5, shed: 3, parking: 11.4}
+  wall_material: brick_red
+  wall_colour: '#8C4532'
+  roof_material: slate_roof
+  roof_colour: '#4D4F53'
+  window_material: window_colonial
+  roof_shape: flat
+  roof_angle: 32
+  palette: {lawn: '#5E8A3E', park: '#5E8A3E', oval_lawn: '#5E8A3E', footway: '#C3BFB6', path: '#C3BFB6', plaza: '#A8968A',
+    flat_roof: '#7E7C78', tile_roof: '#8E4A35'}

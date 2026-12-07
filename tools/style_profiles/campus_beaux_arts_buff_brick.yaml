@@ -1,0 +1,62 @@
+# Campus style: Beaux-Arts / Italian Renaissance revival in buff or red brick with limestone (Carnegie
+# Mellon's yellow brick Hornbostel campus; Columbia's McKim, Mead & White Morningside campus: red brick,
+# limestone, green copper roofs). Public, generic profile (schema: docs/CAMPUS_STYLES.md). Observed
+# traits: long symmetrical 4-8 storey ranges, rusticated limestone bases, arched ground-floor openings,
+# copper hipped roofs and domes, grand stairs onto terraced quads, London planes and lindens.
+id: campus_beaux_arts_buff_brick
+kind: campus
+examples: [columbia, cmu]
+walls:
+  - {material: brick_buff, colour: "#C7A877", weight: 0.35}   # CMU yellow brick
+  - {material: brick_red,  colour: "#8F4A36", weight: 0.25}   # Columbia red brick
+  - {material: limestone,  colour: "#CEC6B2", weight: 0.25}
+  - {material: concrete,   colour: "#ACA89F", weight: 0.10}
+  - {material: glass_curtain, colour: "#6F828E", weight: 0.05}
+trim: {material: limestone, colour: "#D6CEBB"}
+roofs:
+  - {material: copper_patina, colour: "#6F9E8A", weight: 0.30}
+  - {material: clay_tile_roof, colour: "#9C5038", weight: 0.10}
+  - {material: slate,         colour: "#4C5056", weight: 0.10}
+  - {material: membrane_flat, colour: "#7F7D79", weight: 0.50}
+roof_shapes: {flat: 0.45, hipped: 0.40, gabled: 0.10, dome: 0.05}
+roof_pitch_deg: [22, 32]
+windows:
+  pattern: grid_sash
+  width_m: 1.3
+  height_m: 2.3
+  spacing_m: 3.0
+  wall_ratio: 0.28
+  arched_share: 0.25
+  frame: "#E6E1D6"
+  glass: "#33404A"
+heights:
+  storey_m: 4.0
+  levels: [[3, 0.25], [4, 0.30], [6, 0.25], [8, 0.15], [12, 0.05]]
+  default_m: 18
+  tower_m: [40, 60]
+landmark_defaults: {dome_colour: "#C9C1AE", portico_columns: 10, tower: bell_tower, tower_cap: copper_pyramid}
+ground:
+  path: {material: brick_red, colour: "#8E5242"}
+  plaza: {material: pavers, colour: "#A39A8C"}
+  lawn: "#5C8842"
+vegetation:
+  density_per_ha: 18
+  tree_mix: {broadleaf: 0.50, shade_maple: 0.25, shade_oak: 0.20, arborvitae: 0.05}
+  species_note: London plane, linden, red oak, honey locust
+atmosphere: {sky_rgb: [146, 186, 226], fog_rgb: [205, 213, 222], fog_start: 110, fog_end: 220}
+
+# --- builder block: the campus-fidelity schema (docs/UNIVERSITIES.md "campus" mapping), the dominant values of
+# the mixes above. Regenerate rather than hand-edit when the mixes change.
+campus:
+  default_height_m: 18
+  building_heights_m: {university: 18, college: 18, school: 14.4, dormitory: 20.0, residential: 12.0, library: 19.8, church: 21.6,
+    chapel: 18.0, stadium: 17, grandstand: 8, garage: 3.5, garages: 3.5, shed: 3, parking: 12.0}
+  wall_material: brick_buff
+  wall_colour: '#C7A877'
+  roof_material: metal_roof
+  roof_colour: '#6F9E8A'
+  window_material: window_colonial
+  roof_shape: flat
+  roof_angle: 27
+  palette: {lawn: '#5C8842', park: '#5C8842', oval_lawn: '#5C8842', footway: '#8E5242', path: '#8E5242', plaza: '#A39A8C',
+    flat_roof: '#7F7D79', tile_roof: '#9C5038'}

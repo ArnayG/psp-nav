@@ -1,0 +1,18 @@
+# Yale University: campus-specific look from the Street View/3D reference pass
+# (tools/cache/ref/campus_sv/yale/observations.yaml, colours sampled from imagery; facts only).
+# Inherits campus_collegiate_gothic; the `campus` block overrides the builder defaults with sampled values.
+# Signature trees: American elms (New Haven 'Elm City'), large oaks and maples on Old Campus and New Haven Green
+# Distinctive: Collegiate gothic in warm grey-tan stone with slate roofs and towers, mixed block-by-block with red-brick Georgian colleges (white trim, cupolas).
+# Distinctive: Enclosed courtyards: buildings form closed perimeter blocks on a dense city grid, not free-standing buildings on lawns.
+# Distinctive: Harkness Tower is the skyline; Old Campus elm-lawn quad next to the New Haven Green with white church steeples.
+# Distinctive: Wrong if: flat roofs, isolated buildings on open lawns, limestone-white classical everywhere.
+id: campus_u_yale
+kind: campus_site
+parent: campus_collegiate_gothic
+campus:
+  wall_material: ledgestone
+  wall_colour: '#A8977E'
+  roof_shape: gabled
+  roof_material: slate_roof
+  roof_colour: '#5D6268'
+  palette: {footway: '#CCC8C9', path: '#CCC8C9'}

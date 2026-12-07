@@ -24,7 +24,7 @@ import numpy as np
 import shapely
 import shapely.affinity
 from shapely.geometry import LineString, Point, Polygon, box
-from shapely.ops import linemerge, unary_union
+from shapely.ops import linemerge, nearest_points, unary_union
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -33,13 +33,21 @@ import pnfmt as F                                   # noqa: E402
 import zone_osm                                     # noqa: E402
 from fetch_dem import Dem                           # noqa: E402
 import zone_detail                                  # noqa: E402
+import zone_lights                                   # noqa: E402
 import zone_landmarks                               # noqa: E402
 import zone_props                                   # noqa: E402
+import campus_buildings
+import campus_config
+import campus_ground
+import campus_landmarks
 import zone_suburb                                  # noqa: E402
 import zone_far                                     # noqa: E402
 from zone_style import get_style                    # noqa: E402
-from zone_buildings import collider_rings, detailed_building   # noqa: E402
+from zone_buildings import (PathIndex, building_mesh, collider_rings, detailed_building, plan_openings,   # noqa: E402
+                            solid_minus_passages)
 from zone_common import ROOT, Mesh, Proj, load_zone_cfg, pack_abgr, shade, stable_rand   # noqa: E402
+from zone_common import material_id, materials   # noqa: E402
+import zone_common   # noqa: E402
 from zone_style import (DECAL_KEYS, NEUTRAL_ROOFS, NEUTRAL_WALLS, PAINT_PRIORITY, PAL, HOUSEY,   # noqa: E402
                         area_paint, building_height, landcover, line_paint, parse_len, water_kind)
 from zone_terrain import Terrain                    # noqa: E402
@@ -70,9 +78,9 @@ def log(*a):
 
 
 class Zone:
-    def __init__(self, zone_id):
+    def __init__(self, zone_id, cfg=None, out_dir=None):
         self.id = zone_id
-        self.cfg = load_zone_cfg(zone_id)
+        self.cfg = load_zone_cfg(zone_id) if cfg is None else cfg
         lat0, lon0 = self.cfg["origin"]
         self.proj = Proj(lat0, lon0)
         self.cs = float(self.cfg["chunk_size"])
@@ -82,11 +90,15 @@ class Zone:
         self.bbox_xz = (float(x0), float(z0), float(x1), float(z1))
         self.chunk_range = (int(math.floor(x0 / self.cs)), int(math.floor(z0 / self.cs)),
                             int(math.floor(x1 / self.cs)), int(math.floor(z1 / self.cs)))
+        if "radius_m" in self.cfg:
+            edge = math.ceil(self.cfg["radius_m"] / self.cs)
+            self.chunk_range = (-edge, -edge, edge - 1, edge - 1)
         # private zones (private/regions.yaml) build into data/private/zones/<id>
-        self.out_dir = os.path.join(ROOT, "data", "private" if self.cfg.get("_private") else "", "zones", zone_id)
+        self.out_dir = out_dir if out_dir is not None else os.path.join(
+            ROOT, "data", "private" if self.cfg.get("_private") else "", "zones", zone_id)
         self.dev = False
         dev = os.environ.get("PSPNAV_DEV_CHUNKS")
-        if dev:
+        if dev and out_dir is None:
             # quick look-dev builds: only the chunks within N of the origin, written to tools/cache/dev_zones
             r = int(dev)
             c0, c1, c2, c3 = self.chunk_range
@@ -106,9 +118,11 @@ class Zone:
 
     def chunks(self):
         cx0, cz0, cx1, cz1 = self.chunk_range
+        radius = self.cfg.get("radius_m")
         for cz in range(cz0, cz1 + 1):
             for cx in range(cx0, cx1 + 1):
-                yield cx, cz
+                if radius is None or self.chunk_box(cx, cz).distance(Point(0, 0)) < radius:
+                    yield cx, cz
 
 
 class ChunkData:
@@ -124,9 +138,11 @@ class ChunkData:
         self.trees = []
         self.trees_proc = []
         self.props = []
+        self.prop_lights = {}                         # id of daytime triangle array -> night overlay
         self.colliders = []                           # (ring, top_m)
         self.tree_pts = []                            # (x, y, z, height, width, kind) for far blobs
         self.far_extra = []                           # [(P, C)] extra lod-2 props (hero props)
+        self.tex = []                                 # [(kind, P, C, UV, material)] textured near (landmarks)
 
     def add(self, kind, P, C):
         if len(P):
@@ -146,23 +162,80 @@ class ChunkData:
 
     def tri_count(self):
         return (sum(len(P) for v in self.parts.values() for P, _ in v) + sum(len(P) for _, P, _, _ in self.paint)
-                + sum(len(r["P"]) for r in self.bld) + sum(len(P) for P, _ in self.trees + self.trees_proc)
-                + sum(len(P) for P, _, _ in self.props))
+                + sum(len(r["P"]) + (len(r["T"][0]) if r.get("T") else 0) for r in self.bld)
+                + sum(len(P) for P, _ in self.trees + self.trees_proc)
+                + sum(len(P) for P, _, _ in self.props) + sum(len(t[1]) for t in self.tex))
+
+
+def flat_roof_slab(m, poly, y0, y1, col):
+    """Thin flat slab (top, underside, edge band) over poly."""
+    from zone_buildings import flat_roof, walls
+    p = shapely.geometry.polygon.orient(poly, 1.0)
+    flat_roof(m, p, y1, col)
+    n0 = len(m)
+    flat_roof(m, p, y0, col * 0.7)
+    P, C, T_ = m.arrays()
+    P[n0:] = P[n0:][:, [0, 2, 1]]
+    walls(m, p, y0, y1, col * 0.9)
 
 
 def make_building(rec):
     """Mesh a building record at rec['level'] -> (P, C baked, walk_top per part)."""
-    m, walks = Mesh(), []
+    m, walks, night = Mesh(), [], Mesh()
+    rec.pop("night", None)
+    finish = rec.get("finish")
+    roof_factory = None
+    if finish is not None:
+        base, top = rec["base_y"], rec["top_y"]
+        landmark = rec.get("landmark")
+
+        def roof_factory(poly):
+            if landmark and landmark["type"] == "stadium_bowl":
+                return campus_landmarks.StadiumRoof(poly, base, top, landmark.get("parameters", {}))
+            spec = finish
+            if landmark and landmark["type"] in campus_landmarks.BODY_FRACTION:
+                spec = {**finish, "shape": "flat"}
+            return campus_buildings.Roof(poly, base, top, spec)
+
+    if rec.get("canopy"):                      # building=roof / carport: slab on corner posts, no walls
+        from models.prims import box as _box
+        for p in rec["parts"]:
+            y1 = min(rec["top_y"], rec["base_y"] + 4.4)
+            flat_roof_slab(m, p, y1 - 0.35, y1, rec["roof_col"])
+            for x, z in list(p.minimum_rotated_rectangle.exterior.coords)[:4]:
+                c = p.centroid
+                k = 0.6 / max(1e-6, math.hypot(x - c.x, z - c.y))
+                _box(m, x + (c.x - x) * k, z + (c.y - z) * k, 0.3, 0.3, rec["base_y"], y1 - 0.35, rec["st"].wall)
+            walks.append(y1)
+        P, C = m.bake()
+        return P, C, walks
     for p in rec["parts"]:
         bm, walk, _ = detailed_building(p, rec["base_y"], rec["top_y"], rec["st"], rec["roof_col"], rec["roof"],
-                                        level=rec["level"], rooftop_box=rec["boxes"])
+                                        level=rec["level"], rooftop_box=rec["boxes"], passages=rec.get("passages"), night=night,
+                                        roof_factory=roof_factory)
         m.extend(bm)
         walks.append(walk)
-    P, C = m.bake()
+    if len(night):
+        rec["night"] = zone_lights.unlit(night)
+    if finish is not None:
+        _, colours, _ = m.arrays()
+        roof_faces = np.all(np.isclose(colours, rec["roof_col"]), axis=(1, 2))
+        spacing = rec["st"].spacing if rec["level"] == 1 else None
+        P, C, used, textured = campus_buildings.finish_mesh(m, finish, rec["st"].window, roof_faces,
+                                                            window_spacing=spacing)
+        rec["textured"], rec["textured_mask"] = textured, used
+    else:
+        P, C = m.bake()
+    if rec.get("decoration") is not None:
+        positions, colours = rec["decoration"]
+        P, C = np.concatenate([P, positions]), np.concatenate([C, colours])
+    if rec.get("arcade") is not None and len(rec["arcade"][0]):
+        P = np.concatenate([P.reshape(-1, 3, 3), rec["arcade"][0]])
+        C = np.concatenate([C, rec["arcade"][1]])
     return P, C, walks
 
 
-def enforce_budget(cd, cap, repaint):
+def enforce_budget(cd, cap, repaint, *, simplify_fixed=False):
     """Thin a chunk until it fits the hard triangle cap. Order: half the procedural props,
     procedural trees, ground decals, facade windows -> ribbons, remaining procedural props,
     facade ribbons -> plain, mapped trees, OSM furniture. Returns the steps taken."""
@@ -171,30 +244,34 @@ def enforce_budget(cd, cap, repaint):
 
     def halve(lst):
         return lst[::2] if len(lst) > 1 else []
-    if over():
+    if over() and any(p[2] > 0 for p in cd.props):
         proc = [p for p in cd.props if p[2] > 0]
         cd.props = [p for p in cd.props if p[2] == 0] + proc[::2]
         steps.append("props_half")
     while over() and cd.trees_proc:
         cd.trees_proc = halve(cd.trees_proc)
         steps.append("trees_proc")
-    if over():
+    if over() and repaint is not None:
         cd.paint = repaint()
         steps.append("decals")
     for target in (1, None, 0):
         if not over():
             break
         if target is None:
-            cd.props = [p for p in cd.props if p[2] == 0]
-            steps.append("props_proc_all")
+            if any(p[2] > 0 for p in cd.props):
+                cd.props = [p for p in cd.props if p[2] == 0]
+                steps.append("props_proc_all")
             continue
-        for rec in sorted(cd.bld, key=lambda r: -len(r["P"])):
-            if rec["level"] > target and not rec.get("fixed"):
+        changed = False
+        for rec in sorted(cd.bld, key=lambda r: (r.get("detail_priority", 0), -len(r["P"]))):
+            if rec["level"] > target and (simplify_fixed or not rec.get("fixed")):
+                changed = True
                 rec["level"] = target
                 rec["P"], rec["C"], _ = make_building(rec)
                 if not over():
                     break
-        steps.append(f"facade_{target}")
+        if changed:
+            steps.append(f"facade_{target}")
     while over() and cd.trees:
         cd.trees = halve(cd.trees)
         steps.append("trees")
@@ -202,6 +279,87 @@ def enforce_budget(cd, cap, repaint):
         cd.props = halve(cd.props)
         steps.append("props")
     return steps
+
+
+def fit_campus_near(cd, cap):
+    # Rebuild only the detail layers. Opening plans and collision rings stay with each record.
+    steps = enforce_budget(cd, cap, None, simplify_fixed=True)
+    for rec in sorted(cd.bld, key=lambda r: (bool(r.get("landmark")), -len(r["P"]))):
+        if cd.tri_count() <= cap:
+            return steps, []
+        if rec["level"] == -2:
+            continue
+        rec["level"] = -2
+        rec["P"], rec["C"], _ = make_building(rec)
+    while cd.tri_count() > cap and cd.paint:
+        cd.paint.pop()
+    dropped = []
+    if cd.tri_count() > cap:
+        cd.bld.sort(key=lambda r: (bool(r.get("fixed")), bool(r.get("landmark")), sum(p.area for p in r["parts"])),
+                    reverse=True)
+        while cd.bld and cd.tri_count() > cap and not cd.bld[-1].get("fixed"):
+            dropped.append(cd.bld.pop())
+    if cd.tri_count() > cap:
+        raise ValueError(f"Campus terrain and pinned landmarks exceed the {cap}-triangle near budget")
+    return steps + ["campus_trim"], dropped
+
+
+def campus_near_caps(chunks, hot_chunks, limit, byte_limit, far_counts):
+    if byte_limit is None:
+        return dict.fromkeys(chunks, limit)
+    # Each textured triangle is at most 60 bytes. Include the far view, collision records,
+    # submesh headers, index and alignment before allocating the remaining near triangles.
+    reserved = 32
+    for ck, cd in chunks.items():
+        fixed = sum(4 + 8 * len(ring) for ring, _ in cd.colliders)
+        prop_bytes = sum(4 + 8 * len(ring) for ring, *_ in cd.prop_cols)
+        reserved += 640 + 48 * far_counts[ck] + fixed + prop_bytes
+    available = (byte_limit - reserved) // 60
+    if available <= 0:
+        raise ValueError("Campus chunk allowance cannot hold the reserved far view and colliders")
+
+    # Water-fill by actual demand. Give detail areas a greater share of the byte budget.
+    demand = {ck: min(limit, max(128, cd.tri_count())) for ck, cd in chunks.items()}
+    lo, hi = 0, limit
+    while lo < hi:
+        mid = (lo + hi + 1) // 2
+        total = sum(min(want, mid * (1.35 if ck in hot_chunks else 1)) for ck, want in demand.items())
+        if total <= available:
+            lo = mid
+        else:
+            hi = mid - 1
+    return {ck: min(limit, int(lo * (1.35 if ck in hot_chunks else 1))) for ck in chunks}
+
+
+def university_spawn(Z, ways, building_union, water):
+    """Snap to the closest outdoor path, with a public local street as a fallback."""
+    paths = {"footway", "pedestrian", "path", "steps", "cycleway", "track", "bridleway"}
+    streets = {"residential", "living_street", "unclassified", "service", "tertiary", "secondary", "primary"}
+    origin = Point(0, 0)
+    area = origin.buffer(Z.cfg["radius_m"]).difference(building_union.buffer(1.5)).difference(water)
+    best = {}
+    for way in ways:
+        tags = way["tags"]
+        highway = tags.get("highway")
+        if (highway not in paths | streets or tags.get("area") == "yes" or tags.get("indoor") == "yes"
+                or tags.get("tunnel") not in (None, "no") or tags.get("layer", "0").startswith("-")
+                or tags.get("foot", tags.get("access")) in ("no", "private")):
+            continue
+        line = LineString([(lon, lat) for lat, lon in way["coords"]])
+        walkable = Z.to_xz(line).intersection(area)
+        if walkable.is_empty:
+            continue
+        point = nearest_points(origin, walkable)[1]
+        key = highway in paths
+        dist = point.distance(origin)
+        if key not in best or dist < best[key][0]:
+            best[key] = dist, point
+    if best:
+        return best[True if True in best else False][1]
+    if area.is_empty:
+        raise ValueError("University has no walkable arrival point")
+    log("NOTE: no mapped walkable path or local street; using the closest open ground")
+    return nearest_points(origin, area)[1]
 
 
 def skirts(TF, cx, cz, node_abgr, depth=2.0):
@@ -257,6 +415,51 @@ SUBURB_KIND = {("midwest", "broadleaf"): "midwest_oak", ("midwest", "oak"): "mid
                ("florida", "broadleaf"): "live_oak", ("florida", "oak"): "live_oak", ("florida", "conifer"): "slash_pine"}
 
 
+def split_tex(mesh):
+    """Bake a mesh with texture materials -> (P, C) of its plain triangles and (P, C, UV, M) of its
+    textured ones (None when it has none). Textured triangles become PNCK v2 near submeshes."""
+    P, C, UV, M = mesh.bake_tex()
+    t = M > 0
+    if not t.any():
+        return P, C, None
+    return P[~t], C[~t], (P[t], C[t], UV[t], M[t])
+
+
+# ground paint classes drawn with a texture material when near (PNCK v2); the paint colour still
+# tints it (vertex colour = light * colour / material mean). Keys missing here stay plain.
+PAINT_MAT = {"road": "asphalt", "road_minor": "asphalt", "parking": "asphalt", "driveway": "concrete",
+             "sidewalk": "concrete", "footway": "concrete", "pavers": "pavers", "plaza": "pavers",
+             "pool_deck": "concrete", "lawn_paint": "grass", "mulch": "mulch", "apron": "concrete",
+             "golf_fairway": "grass", "golf_rough": "grass", "golf_tee": "grass", "golf_green": "grass"}
+TEXTURED = True
+TEX_AREA = None              # (x, z, r): textures only within r of the home (zone `texture_radius_m`; pak size)
+
+
+def tex_here(x, z):
+    """True when near detail at (x, z) gets texture materials."""
+    if not TEXTURED:
+        return False
+    return TEX_AREA is None or math.hypot(x - TEX_AREA[0], z - TEX_AREA[1]) <= TEX_AREA[2]
+
+
+def campus_tex(mesh, wall, roof, window=None, walls=()):
+    """Campus materials by colour (Stanford Quad style): sandstone ashlar walls (and their shade /
+    plinth variants), red clay tile roofs, casement windows. wall may be a FacadeStyle."""
+    if not TEXTURED:
+        return mesh
+    from models import texmap
+    if hasattr(wall, "wall"):
+        window = wall.window if window is None else window
+        walls = tuple(walls) + (wall.plinth,)
+        wall = wall.wall
+    sh = tuple(np.round(np.arange(0.70, 1.13, 0.01), 2))
+    texmap.assign(mesh, [(window, "window_casement"), ([wall, *walls], "sandstone_ashlar", sh), (roof, "clay_tile_roof", sh)])
+    return mesh
+
+
+PAINT_TEX_LOD = 256          # cd.paint lod field: lod | material_id * 256 for textured paint
+
+
 def suburb_buildings(sub, S, T, Z, chunks, bfps, landmark_mesh, landmark_cols, churches, polys, report):
     """House models for every planned house (OSM footprints + procedural), plus the suburb props:
     mailboxes, cars, streetlights, stop signs, lanai cages, pond fountains, corn edges, steeples."""
@@ -297,13 +500,18 @@ def suburb_buildings(sub, S, T, Z, chunks, bfps, landmark_mesh, landmark_cols, c
                                                                                         h.get("spec") is not None))
             near = res["near"].transformed(tx=c.x, ty=ty, tz=c.y)
             far = res["far"].transformed(tx=c.x, ty=ty, tz=c.y)
-        P, C = near.bake()
+        if tex_here(fp.centroid.x, fp.centroid.y):
+            P, C, TX = split_tex(near)
+        else:
+            (P, C), TX = near.bake(), None
         FP, FC = far.bake()
         ck = Z.chunk_of(fp.centroid.x, fp.centroid.y)
         if ck not in chunks:
             continue
         rec = {"parts": [fp], "base_y": ty, "top_y": ty + res["ridge"], "walks": [ty + res["walk_top"]], "level": 0,
-               "fixed": True, "P": P, "C": C, "far": (FP, FC), "id": h["key"], "home": h["home"]}
+               "fixed": True, "P": P, "C": C, "T": TX, "far": (FP, FC), "id": h["key"], "home": h["home"]}
+        if near.window_quads:
+            rec["night"] = zone_lights.house_windows(near)
         chunks[ck].bld.append(rec)
         if h.get("hero") is not None:      # one collider per block, each at its own roof height
             import zone_hero
@@ -341,6 +549,8 @@ def suburb_buildings(sub, S, T, Z, chunks, bfps, landmark_mesh, landmark_cols, c
                                    far=scale == "lot"))
         elif kind == "basketball_hoop":
             pc = _pc(SP.basketball_hoop(x, y, z, yaw, r))
+            if Z.chunk_of(x, z) in chunks:          # zone.json "hoops": the app's hoops minigame
+                report.setdefault("hoops", []).append([round(x, 2), round(y + PAINT_LIFT, 2), round(z, 2), round(yaw, 1)])
         elif kind == "trash_bin":
             pc = _pc(SP.curbside_bins(x, y, z, yaw, r, far=True))
         elif kind == "streetlight":
@@ -352,6 +562,10 @@ def suburb_buildings(sub, S, T, Z, chunks, bfps, landmark_mesh, landmark_cols, c
         else:
             continue
         if put(x, z, pc, prio):
+            if kind == "streetlight":
+                # Cobra head is the last pair. Post-top lens is the three faces before the cap.
+                lens = pc[0][-2:] if var % 2 == 0 else pc[0][-4:-1]
+                chunks[Z.chunk_of(x, z)].prop_lights[id(pc[0])] = zone_lights.lamp_overlay(lens)
             cnt[kind] += 1
     for cx, cz, w, d, yaw in sub.lanais:
         y = float(T.y_at(cx, cz))
@@ -416,12 +630,32 @@ def hero_props(Z, T, sub, chunks, report):
     """regions.yaml `hero_props: [{model: NAME, at: home_driveway, plates: {...}}]`: a hand-made model from
     tools/models/NAME.py (build_near(x, y, z, yaw_deg) -> lod 1, build_far(...) -> lod 2) centred on the
     home's driveway, nose (local -z) towards the house along the driveway axis. Missing modules are
-    skipped with a warning so builds keep working."""
+    skipped with a warning so builds keep working. Drivable props return zone placements."""
     import importlib
     specs = Z.cfg.get("hero_props") or []
     out = []
+    vehicles = []
     for spec in specs:
         name = spec.get("model")
+        if spec.get("drivable") is True:
+            variant = spec.get("variant", "default")
+            if not F.model_token(name) or not F.model_token(variant):
+                log("WARNING: drivable hero prop has an invalid model or variant ID")
+                continue
+            if spec.get("at") == "hero_local":
+                import zone_vehicles
+                rec = zone_vehicles.hero_local(spec, sub, Z, chunks, log)
+                if rec is not None:
+                    vehicles.append(rec)
+                continue
+            if spec.get("at") != "home_driveway" or sub is None or sub.home_driveway is None:
+                log(f"WARNING: hero prop {name!r}: no home driveway in this zone; skipped")
+                continue
+            x, z, yaw = sub.home_driveway
+            if Z.chunk_of(x, z) in chunks:
+                vehicles.append({"model": name, "x": round(x, 2), "z": round(z, 2), "yaw_deg": round(yaw, 1),
+                                 "variant": variant})
+            continue
         try:
             mod = importlib.import_module(f"models.{name}")
         except ImportError as ex:
@@ -444,6 +678,7 @@ def hero_props(Z, T, sub, chunks, report):
                         "near_tris": int(len(near[0])), "far_tris": int(len(far[0])) if far is not None else 0})
             log(f"hero prop {name}: at ({x:.1f}, {z:.1f}) yaw {yaw:.0f}, {len(near[0])} / {0 if far is None else len(far[0])} tris")
     report["hero_props"] = out
+    return vehicles
 
 
 def find_feature(polys, spec):
@@ -457,7 +692,7 @@ def find_feature(polys, spec):
 
 
 # ---------------------------------------------------------------------------------------- build
-def colliders_for(chunks, Z, poly, top, owner=None):
+def colliders_for(chunks, Z, poly, top, owner=None, track=None):
     """Split poly into hole-free collider rings and add (ring, top_m) to every chunk it overlaps
     (and to `owner`, the chunk that holds the building's mesh)."""
     for p in zone_osm.iter_polygons(poly):
@@ -467,7 +702,11 @@ def colliders_for(chunks, Z, poly, top, owner=None):
             for kx in range(Z.chunk_of(min(xs), 0)[0], Z.chunk_of(max(xs), 0)[0] + 1):
                 for kz in range(Z.chunk_of(0, min(zs))[1], Z.chunk_of(0, max(zs))[1] + 1):
                     if (kx, kz) in chunks and ((kx, kz) == owner or rb.intersects(Z.chunk_box(kx, kz))):
-                        chunks[(kx, kz)].colliders.append((ring, top_value(top)))
+                        ck = (kx, kz)
+                        value = (ring, top_value(top))
+                        chunks[ck].colliders.append(value)
+                        if track is not None:
+                            track.append((ck, value))
 
 
 def top_value(top):
@@ -479,21 +718,48 @@ def top_value(top):
     return t
 
 
-def build(zone_id):
+def build(zone_id, *, cfg=None, osm=None, dem=None, out_dir=None, pak_limit=None, height_surface=None):
     t0 = time.time()
-    Z = Zone(zone_id)
+    Z = Zone(zone_id, cfg, out_dir)
+    university = Z.cfg.get("category") == "university"
+    global TEXTURED
+    # textured near detail (PNCK v2 materials, data/textures/world.ptx); `textures: false` in the zone
+    # config (or a university zone) keeps the plain v1 look
+    TEXTURED = bool(Z.cfg.get("textures", not university))
+    from models import house as _H, hero_house as _HH
+    _H.TEXTURES = _HH.TEXTURES = TEXTURED
+    global TEX_AREA
+    tr = float(Z.cfg.get("texture_radius_m") or 0.0)
+    TEX_AREA = None
+    if tr and Z.cfg.get("home"):
+        hx_, hz_ = Z.proj.fwd(*Z.cfg["home"])
+        TEX_AREA = (float(hx_), float(hz_), tr)
     os.makedirs(Z.out_dir, exist_ok=True)
     log(f"zone {zone_id}: chunks {Z.chunk_range} bbox_xz {[round(v, 1) for v in Z.bbox_xz]}")
 
     S = get_style(Z.cfg.get("style", "stanford"))
     PAL = S.pal
+    campus_style, lidar = None, None
+    if university:
+        from campus_lidar import ProjectedSurface
+        campus_style = campus_config.load_style(Z.cfg.get("style_profile"))
+        over = {k: campus_buildings.colour(v, "#BDB8AE") for k, v in
+                {**campus_ground.SURFACE_PALETTE, **campus_style["palette"]}.items()}
+        PAL = {**PAL, **over}
+        lidar = ProjectedSurface(height_surface, Z.proj) if height_surface is not None else None
     zone_detail.set_hotspots(zone_detail.STANFORD_HOTSPOTS if S.campus else [])
     cap = int(Z.cfg.get("tri_cap", S.tri_cap))
-    dem = Dem(zone_id)
+    far_limit = int(Z.cfg.get("far_cap", FAR_CAP))
+    if university:
+        cap = min(TRI_CAP, cap)
+    if dem is None:
+        dem = Dem(zone_id)
     T = Terrain(dem, Z.proj, Z.chunk_range, Z.cs, Z.cfg.get("terrain_cell_m", 4), Z.cfg.get("terrain_mesh_m", 8))
     log(f"terrain: y_ref {T.y_ref:.2f} m, hf {T.nx}x{T.nz}, rel {T.hf.min():.1f}..{T.hf.max():.1f} m, style {S.name}, cap {cap}")
 
-    if Z.cfg.get("osm_source", "overpass") == "region":
+    if osm is not None:
+        ways, polys, osm_trees, nodes = zone_osm.from_osm(osm, Z.cfg["bbox"])
+    elif Z.cfg.get("osm_source", "overpass") == "region":
         # private place: clip the zone out of the 2D region's local pbf (never Overpass)
         import osm_common as oc
         ways, polys, osm_trees, nodes = zone_osm.load_pbf(zone_id, Z.cfg["bbox"], oc.fetch_region(Z.cfg["region"]))
@@ -501,17 +767,27 @@ def build(zone_id):
         ways, polys, osm_trees = zone_osm.load(zone_id, Z.cfg["bbox"])
         nodes = zone_osm.load_nodes(zone_id, Z.cfg["bbox"])
     log(f"osm: {len(ways)} ways, {len(polys)} areas, {len(osm_trees)} trees, {len(nodes)} nodes")
+    paths = PathIndex(ways, Z.proj.fwd)       # walkable paths: passage / arcade cuts through buildings
+    building_paths = paths.with_joined_passages() if university else paths
     for f in polys:
         f["xz"] = Z.to_xz(f["geom"])
     bbox_poly = box(*Z.bbox_xz)
     grid_poly = box(Z.chunk_range[0] * Z.cs, Z.chunk_range[1] * Z.cs,
                     (Z.chunk_range[2] + 1) * Z.cs, (Z.chunk_range[3] + 1) * Z.cs)
     chunks = {c: ChunkData() for c in Z.chunks()}
+    detail_areas = []
+    for area in Z.cfg.get("extra_detail_areas", []):
+        x, z = Z.proj.fwd(*campus_config.coordinates(area["centre"]))
+        detail_areas.append(Point(float(x), float(z)).buffer(float(area["radius_m"])))
+    hot_chunks = {ck for ck in chunks if any(Z.chunk_box(*ck).intersects(g) for g in detail_areas)}
 
     # ------------------------------------------------------------ landmarks (first: they remove OSM buildings)
     removed_ids, footprint_cut, paint_suppress = set(), [], set()
     landmark_mesh = Mesh()
+    landmark_lights, landmark_windows = Mesh(), Mesh()
     landmark_cols = []                 # (polygon, top_m)
+    planter_polys = []                 # low planter rims: colliders, but trees still grow inside
+    open_fps = []                      # full footprints whose arcades/passages are walkable (prop exclusion)
     report = {"landmarks": {}}
 
     hv = find_feature(polys, HOOVER) if S.campus else None
@@ -524,7 +800,9 @@ def build(zone_id):
         yaw = math.degrees(math.atan2(e[0], -e[1])) % 90.0
         gy = T.min_under(fp)
         tower = hoover.build().transformed(yaw_deg=yaw, tx=c.x, ty=gy - 0.3, tz=c.y)
+        campus_tex(tower, hoover.STONE, hoover.DOME, walls=(hoover.STONE_LIGHT,))
         landmark_mesh.extend(tower)
+        landmark_lights.extend(hoover.floodlights().transformed(yaw_deg=yaw, tx=c.x, ty=gy - 0.3, tz=c.y))
         removed_ids.add(hv["id"])
         # shaft collider: the 17 m square, top = the cornice ledge at the shaft top
         th = math.radians(yaw)
@@ -535,7 +813,8 @@ def build(zone_id):
         landmark_cols.append((shaft, shaft_top))
         # low sandstone base wings around the shaft, from the real footprint
         st = zone_detail.facade_style("campus", PAL["sandstone"], hv["id"], levels=2)
-        base, base_walk, _ = detailed_building(fp.simplify(0.5), gy - 0.4, gy + 12.0, st, PAL["tile_roof"], roof="hip", level=2)
+        base, base_walk, _ = detailed_building(fp.simplify(0.5), gy - 0.4, gy + 12.0, st, PAL["tile_roof"], roof="hip", level=2, night=landmark_windows)
+        campus_tex(base, st, PAL["tile_roof"])
         landmark_mesh.extend(base)
         wings = fp.difference(shaft)
         if not wings.is_empty:
@@ -562,34 +841,31 @@ def build(zone_id):
         cx_, cz_, yaw, L, W = memchu.fit_from_footprint(memchu_fp, quad_center)
         gy = T.min_under(memchu_fp)
         church = memchu.build(L, W).transformed(yaw_deg=yaw, tx=cx_, ty=gy - 0.3, tz=cz_)
+        campus_tex(church, memchu.STONE, memchu.ROOF, walls=(memchu.STONE_LIGHT,))
         landmark_mesh.extend(church)
+        landmark_lights.extend(memchu.floodlights(L, W).transformed(yaw_deg=yaw, tx=cx_, ty=gy - 0.3, tz=cz_))
         footprint_cut.append(memchu_fp.buffer(0.5))
-        landmark_cols.append((memchu_fp, gy - 0.3 + memchu.WALK_TOP))
+        # collider: the outline minus the arched porch across the front (the arcade walk passes
+        # through it), plus the porch piers
+        th = math.radians(yaw)
+        cs_, sn_ = math.cos(th), math.sin(th)
+        to_z = lambda pts: Polygon([(cx_ + x * cs_ - z * sn_, cz_ + x * sn_ + z * cs_) for x, z in pts])
+        strip, piers = memchu.porch_layout(L, W)
+        for cp in zone_osm.iter_polygons(memchu_fp.difference(to_z(strip))):
+            if cp.area > 5.0:
+                landmark_cols.append((cp, gy - 0.3 + memchu.WALK_TOP))
+        for pr in piers:
+            landmark_cols.append((to_z(pr), gy - 0.3 + 7.4))
         lat, lon = Z.proj.inv(cx_, cz_)
         report["landmarks"]["memorial_church"] = {"x": round(cx_, 2), "z": round(cz_, 2), "yaw": round(yaw, 1),
                                                   "L": round(L, 1), "W": round(W, 1), "lat": float(lat), "lon": float(lon),
                                                   "tris": len(church)}
-    if court is not None:
-        skip = memchu_fp.buffer(3.0) if memchu_fp is not None else None
-        arc = quad.build(court, T.y_at, skip=skip)
-        # the smaller Outer Quad courts get arcades too, and so does the Quad front on Memorial Court
-        n_courts = 1
-        for ring in mq_poly.interiors:
-            cp = Polygon(ring)
-            if 2000 < cp.area < court.area * 0.9:
-                arc.extend(quad.build(cp, T.y_at, skip=skip))
-                n_courts += 1
-        qminz = mq_poly.bounds[1]
-        front_ok = lambda mx, mz, nx, nz: nz < -0.75 and mz < qminz + 25 and abs(mx - quad_center[0]) < 120
-        front = quad.build(Polygon(mq_poly.exterior), T.y_at, skip=skip, outward=True, edge_ok=front_ok)
-        arc.extend(front)
-        landmark_mesh.extend(arc)
-        report["landmarks"]["main_quad"] = {"courtyard_area_m2": round(court.area), "arcade_tris": len(arc),
-                                            "arcaded_courts": n_courts, "front_arcade_tris": len(front),
-                                            "x": round(court.centroid.x, 2), "z": round(court.centroid.y, 2)}
     if mq_poly is not None:
-        # the Quad buildings themselves: a landmark (split across chunks by triangle, never
-        # downgraded by the chunk budget) with two tall storeys of windows on every wall
+        # The Quad buildings: a landmark (split across chunks by triangle, never downgraded by the
+        # chunk budget). OSM's footprint includes the arcades and the arched passages; the paths
+        # mapped through it (zone_buildings.plan_openings) open them up: arcade strips with piers
+        # and lean-to roofs along the courts and the outside, and passages cut through the ground
+        # floor (the north, west and east arches of the Inner Quad; the Memorial Church side has none).
         g = mq["xz"]
         if memchu_fp is not None:
             g = g.difference(memchu_fp.buffer(0.5))
@@ -599,30 +875,75 @@ def build(zone_id):
         st.spacing, st.win_w, st.win_h = 4.6, 1.6, 2.1
         qminz = mq_poly.bounds[1]
         qcx = quad_center[0]
+        big_courts = [Polygon(r).buffer(6.5) for r in mq_poly.interiors if Polygon(r).area > 2000]
+        front_band = box(qcx - 140, qminz - 5, qcx + 140, qminz + 30)
 
-        def quad_edge_level(ri, a, b, qminz=qminz, qcx=qcx):
+        def quad_edge_level(ri, a, b):
             """windows on the courts and the Memorial Court front, ribbons on the back/sides,
             plain walls in the small light wells (keeps the Quad under 6k triangles)"""
-            if ri > 0:
-                return 2 if math.hypot(b[0] - a[0], b[1] - a[1]) > 0 and abs(a[0] - qcx) < 400 and court_big(a) else 0
-            mz = (a[1] + b[1]) / 2
-            return 2 if mz < qminz + 25 and abs((a[0] + b[0]) / 2 - qcx) < 120 else 1
-        big_courts = [Polygon(r).buffer(1.0) for r in mq_poly.interiors if Polygon(r).area > 2000]
-        court_big = lambda a: any(c_.contains(Point(a[0], a[1])) for c_ in big_courts)
-        n_q = 0
+            pt = Point((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+            if any(c_.contains(pt) for c_ in big_courts) or front_band.contains(pt):
+                return 2
+            return 0 if ri > 0 else 1
+        n_q, n_arc, n_pass, n_posts = 0, 0, 0, 0
+        arc_segs = []
+        # the Inner Quad is arcaded all the way round, but OSM maps the arcade walk on only part of
+        # it: add the walk 3.5 m inside the court ring (outside Memorial Church) as a virtual path
+        walks = []
+        if court is not None:
+            ring = LineString(court.buffer(3.5, join_style="mitre").exterior.coords)
+            if memchu_fp is not None:
+                ring = ring.difference(memchu_fp.buffer(6.0))
+            walks = [ln for ln in getattr(ring, "geoms", [ring]) if ln.length > 10.0]
+        qpaths = paths.with_extra(walks)
         for p in zone_osm.iter_polygons(g):
             if p.area < 6.0:
                 continue
-            qm, walk, _ = detailed_building(p, base_y, base_y + 0.4 + MAIN_QUAD_EAVE_M + 3.0, st, PAL["tile_roof"], roof="hip",
-                                            level=2, edge_level=quad_edge_level)
-            landmark_mesh.extend(qm)
-            landmark_cols.append((p, walk))
-            n_q += len(qm)
+            plan = plan_openings(p, qpaths)
+            for sp in plan["solid"]:
+                if sp.area < 20.0:
+                    continue
+                if memchu_fp is not None and sp.area < 400.0 and sp.distance(memchu_fp) < 1.5:
+                    continue          # sliver between the court and the church facade: its porch
+                qm, walk, _ = detailed_building(sp, base_y, base_y + 0.4 + MAIN_QUAD_EAVE_M + 3.0, st, PAL["tile_roof"], roof="hip",
+                                                level=2, edge_level=quad_edge_level, passages=plan["passages"], night=landmark_windows)
+                campus_tex(qm, st, PAL["tile_roof"])
+                landmark_mesh.extend(qm)
+                n_q += len(qm)
+                for cp in solid_minus_passages(sp, plan["passages"]):
+                    landmark_cols.append((cp, walk))
+            arc_segs += plan["arcade_segs"]
+            n_pass += len(plan["passages"])
+        arc, posts = quad.arcade_runs(arc_segs, T.y_at)
+        campus_tex(arc, quad.STONE, quad.ROOF, walls=(quad.STONE_SHADE,))
+        landmark_mesh.extend(arc)
+        solid_u = unary_union([pc for pc, _ in landmark_cols])
+        for ring in posts:
+            pp = Polygon(ring)
+            if pp.distance(solid_u) < 1.6:
+                continue      # a pier next to a wall: a slot narrower than a bike would only snag
+            landmark_cols.append((pp, float(T.y_at(*ring[0])) + quad.POST_TOP))
+        # the Inner Quad's eight planting circles (OSM natural=wood rings): low sandstone rims
+        n_pl = 0
+        if court is not None:
+            for f in polys:
+                if f["tags"].get("natural") in ("wood", "scrub") or f["tags"].get("leisure") == "garden" or f["tags"].get("landuse") == "grass":
+                    pg = f["xz"]
+                    if pg.geom_type == "Polygon" and 60 < pg.area < 900 and court.contains(pg.centroid):
+                        rim, top = quad.planter_rim(pg, T.y_at)
+                        landmark_mesh.extend(rim)
+                        landmark_cols.append((pg, top))
+                        planter_polys.append(pg)
+                        n_pl += 1
         removed_ids.add(mq["id"])
-        report["landmarks"].setdefault("main_quad", {})["building_tris"] = n_q
+        open_fps.append(g)                    # arcades and passages: no trees or props in them
+        report["landmarks"]["main_quad"] = {"building_tris": n_q, "arcade_tris": len(arc), "arcade_runs": len(arc_segs),
+                                            "passages": n_pass, "piers": len(posts), "planters": n_pl,
+                                            "courtyard_area_m2": round(court.area) if court is not None else 0,
+                                            "x": round(quad_center[0], 2), "z": round(quad_center[1], 2)}
 
     # new campus landmarks (tools/zone_landmarks.py)
-    for lm in (zone_landmarks.build_extra_landmarks(polys, T, Z.proj) if S.campus else []):
+    for lm in (zone_landmarks.build_extra_landmarks(polys, T, Z.proj, nodes) if S.campus else []):
         removed_ids |= set(lm["remove_ids"])
         landmark_mesh.extend(lm["mesh"])
         landmark_cols += list(lm["colliders"])
@@ -680,24 +1001,45 @@ def build(zone_id):
 
     # ------------------------------------------------------------ ground paint + water + decals
     paint = collections.defaultdict(list)
+    if university and osm is not None:
+        coast = osm.coastline_water(Z.cfg["bbox"])
+        if coast is not None:
+            paint["water"].append(Z.to_xz(coast))
     if sub is not None:
         for k, gs in sub.paint.items():
             paint[k] += [g for g in gs if not g.is_empty]
     for wy in ways:
         lp = line_paint(wy["tags"])
         if lp is None:
-            continue
+            stream_width = campus_ground.stream_width(wy["tags"]) if university else None
+            if stream_width is None:
+                continue
+            lp = ("water", stream_width)
         key, width = lp
+        if university:
+            key, width = campus_ground.path(wy["tags"], key, width)
         lat = [c[0] for c in wy["coords"]]; lon = [c[1] for c in wy["coords"]]
         x, z = Z.proj.fwd(lat, lon)
         if len(x) < 2:
             continue
-        paint[key].append(LineString(np.column_stack([x, z])).buffer(width / 2, quad_segs=2))
+        line = LineString(np.column_stack([x, z]))
+        if university:
+            line = line.simplify(0.5)
+        paint[key].append(line.buffer(width / 2, quad_segs=1 if university else 2))
     parking_polys = []
     for f in polys:
         if f["id"] in paint_suppress:
             continue
         k = area_paint(f["tags"])
+        if university:
+            tags = f["tags"]
+            if k == "plaza":
+                k = campus_ground.surface(tags, k)
+            if k is None and (tags.get("landuse") == "grass" or tags.get("landcover") == "grass"):
+                k = "lawn_paint"
+            if k == "pitch" and tags.get("indoor") != "yes":
+                for pitch in zone_osm.iter_polygons(f["xz"]):
+                    paint["pitch_line"] += campus_ground.field_markings(pitch, tags.get("sport", "").split(";")[0])
         wk = water_kind(f["tags"])
         if wk:
             k = wk
@@ -725,19 +1067,22 @@ def build(zone_id):
         geoms = [g if g.is_valid else g.buffer(0) for g in geoms]
         return unary_union(geoms).intersection(grid_poly)
 
-    road_u = clean_union(paint["road"] + paint["road_minor"]) if (paint["road"] or paint["road_minor"]) else None
-    yellow, white = zone_detail.centre_lines(ways, Z.proj, None if S.campus else S.centre_line_classes)
-    paint["road_line"] += yellow
-    paint["lane_line"] += white
-    paint["crosswalk"] += zone_detail.crosswalks(ways, nodes, Z.proj, road_u)
-    if S.curbs_everywhere:
-        # suburbs: curbs along collectors and arterials (residential streets get sidewalks instead)
-        major = clean_union(paint["road"]) if paint["road"] else None
-        paint["curb"] += zone_detail.curbs(major, grid_poly)
-    else:
-        hot = unary_union([Point(hx, hz).buffer(r * 0.8) for _, hx, hz, r in zone_detail.HOTSPOTS])
-        paint["curb"] += zone_detail.curbs(road_u, hot.intersection(univ_u) if univ_u is not None else hot)
-    paint["stall_line"] += zone_detail.stall_lines(parking_polys, road_u)
+    if not university:
+        road_u = clean_union(paint["road"] + paint["road_minor"]) if (paint["road"] or paint["road_minor"]) else None
+        yellow, white = zone_detail.centre_lines(ways, Z.proj, None if S.campus else S.centre_line_classes)
+        paint["road_line"] += yellow
+        paint["lane_line"] += white
+        if S.campus:
+            paint["lane_line"] += zone_detail.cycle_dashes(ways, Z.proj)
+        paint["crosswalk"] += zone_detail.crosswalks(ways, nodes, Z.proj, road_u)
+        if S.curbs_everywhere:
+            # suburbs: curbs along collectors and arterials (residential streets get sidewalks instead)
+            major = clean_union(paint["road"]) if paint["road"] else None
+            paint["curb"] += zone_detail.curbs(major, grid_poly)
+        else:
+            hot = unary_union([Point(hx, hz).buffer(r * 0.8) for _, hx, hz, r in zone_detail.HOTSPOTS])
+            paint["curb"] += zone_detail.curbs(road_u, hot.intersection(univ_u) if univ_u is not None else hot)
+        paint["stall_line"] += zone_detail.stall_lines(parking_polys, road_u)
 
     paint_trees = {}
     for key, geoms in paint.items():
@@ -750,15 +1095,18 @@ def build(zone_id):
             paint_trees[key] = (parts, shapely.STRtree(parts))
     log(f"paint classes: {sorted(paint_trees)}  ({time.time() - t0:.0f}s)")
     PAINT_AMP = {"pond_bank": 0.08, "oval_lawn": 0.08, "pitch": 0.06, "lakebed": 0.10, "lawn_paint": 0.08, "dirt": 0.06, "path": 0.05,
-                 "road": 0.035, "road_minor": 0.035, "parking": 0.04, "plaza": 0.06, "footway": 0.035,
+                 "road": 0.035, "road_minor": 0.035, "parking": 0.04, "plaza": 0.06, "footway": 0.035, "cycleway": 0.035,
                  "golf_fairway": 0.07, "golf_rough": 0.08, "golf_green": 0.04, "bunker": 0.05, "island": 0.08,
                  "mulch": 0.10, "driveway": 0.03, "pavers": 0.07, "sidewalk": 0.03, "apron": 0.08, "pool_deck": 0.03}
 
-    order_all = [k for k in reversed(PAINT_PRIORITY + ["pool", "water", "water_edge"]) if k in paint_trees]
+    priority = list(PAINT_PRIORITY)
+    if university:
+        priority[priority.index("footway"):priority.index("footway")] = ("campus_gravel", "campus_concrete", "campus_asphalt")
+    order_all = [k for k in reversed(priority + ["pool", "water", "water_edge"]) if k in paint_trees]
     order_all = sorted(order_all, key=lambda k: 0 if k in WATER_KINDS else 1)        # water on top of all
 
     PAINT_TRIS = collections.Counter()
-    OVERLAY_KEYS = ("stall_line", "lane_line", "road_line", "crosswalk") + (("curb",) if S.suburb else ())
+    OVERLAY_KEYS = ("stall_line", "lane_line", "road_line", "crosswalk") + (("curb",) if S.suburb else ()) + (("pitch_line",) if university else ())
 
     def paint_chunk(cx, cz, with_decals=True):
         """Drape every paint class over chunk (cx, cz); higher priority classes cut lower ones out,
@@ -777,6 +1125,12 @@ def build(zone_id):
                 amp = PAINT_AMP.get(key, 0.0)
                 if amp:
                     base = base * zone_detail.tint(P[..., 0], P[..., 2], amp, seed=5)[..., None]
+                mat = PAINT_MAT.get(key) if (S.suburb and tex_here((cx + 0.5) * Z.cs, (cz + 0.5) * Z.cs)) else None
+                if mat:
+                    # textured near paint: lod field carries the material (PAINT_TEX_LOD); the
+                    # colour is divided by the tile mean so the textured average keeps it
+                    base = np.clip(base / np.maximum(materials()[mat]["mean_rgb"], 0.05), 0.0, 1.0)
+                    lod = 1 + PAINT_TEX_LOD * material_id(mat)
                 out.append((F.SUB_WATER if key in WATER_KINDS else F.SUB_GROUND, P, pack_abgr(base), lod))
         for key in order_all:
             if key in OVERLAY_KEYS or (not with_decals and key in DECAL_KEYS):
@@ -791,7 +1145,9 @@ def build(zone_id):
             if g.is_empty:
                 continue
             taken = g if taken is None else unary_union([taken, g])
-            emit(key, g, PAINT_LIFT)
+            surfaces = sorted(zone_osm.iter_polygons(g), key=lambda p: -p.area) if university else [g]
+            for surface in surfaces:
+                emit(key, surface, PAINT_LIFT)
         if with_decals:
             for key in OVERLAY_KEYS:
                 if key not in paint_trees:
@@ -810,8 +1166,8 @@ def build(zone_id):
 
     # surfaces where nothing may stand (props, procedural trees, bushes)
     hard_keys = [k for k in ("road", "road_minor", "parking", "track", "pitch", "oval_lawn", "water", "pool",
-                             "footway", "path", "plaza", "flowers", "driveway", "pavers", "sidewalk", "pool_deck", "apron",
-                             "golf_green", "bunker", "golf_tee") if k in paint_trees]
+                             "footway", "cycleway", "path", "plaza", "flowers", "driveway", "pavers", "sidewalk", "pool_deck", "apron",
+                             "golf_green", "bunker", "golf_tee", "campus_gravel", "campus_concrete", "campus_asphalt", "pavers") if k in paint_trees]
     hard_u = unary_union([unary_union(paint_trees[k][0]) for k in hard_keys])
     shapely.prepare(hard_u)
     road_free = unary_union([unary_union(paint_trees[k][0]) for k in ("road", "road_minor", "parking", "water", "pool", "track")
@@ -821,6 +1177,7 @@ def build(zone_id):
     # ------------------------------------------------------------ buildings
     cut_u = unary_union(footprint_cut) if footprint_cut else None
     nb, hsrc, BTRIS = 0, collections.Counter(), collections.Counter()
+    N_OPEN = collections.Counter()           # passages / arcade runs cut into OSM buildings
     bfps = []                                # footprints (for tree/prop exclusion)
     ctx = {}
     if not S.campus:
@@ -832,9 +1189,27 @@ def build(zone_id):
             if ctx[name] is not None:
                 shapely.prepare(ctx[name])
     churches = []
-    for f in polys:
+    building_features = list(campus_buildings.collect_buildings(polys, getattr(osm, "building_relations", ()))) if university else polys
+    pins = {(p["osm_type"], int(p["osm_id"])): p for p in Z.cfg.get("landmarks", [])}
+    built_pins = set()
+    building_stats = []
+    for f in building_features:
         tg = f["tags"]
-        if "building" not in tg or f["id"] in removed_ids:
+        spec, measured, key, outline = None, None, None, f.get("outline", f["xz"])
+        if university:
+            key = campus_buildings.osm_key(f)
+            spec = next((pins[k] for k in [key, *f.get("aliases", [])] if k in pins), None)
+            landmark_tags = f.get("landmark_tags", tg)
+            if spec is None and ("parent" not in f or "landmark_tags" in f):
+                measured = lidar.building(outline) if lidar and "building" in tg else None
+                kind = campus_buildings.landmark_type(landmark_tags, measured)
+                if kind and kind not in ("classical_portico", "collegiate_gothic_quad") and outline.area < 16:
+                    kind = None
+                if kind:
+                    spec = {"type": kind}
+            if "building" not in tg and "building:part" not in tg and spec is None:
+                continue
+        elif "building" not in tg or f["id"] in removed_ids:
             continue
         if sub is not None and f["id"] in sub.osm_house_ids:
             continue
@@ -852,8 +1227,17 @@ def build(zone_id):
         g = g.simplify(0.9 if tg.get("building") in HOUSEY or (tg.get("building") == "yes" and g.area < 350) else 0.5, preserve_topology=True)
         if g.is_empty or g.area < 6.0:
             continue
-        total_h, src = building_height(tg)
-        hsrc[src] += 1
+        if university:
+            if lidar is not None and (measured is None or "outline" in f):
+                measured = lidar.building(g)
+            total_h, src = campus_buildings.height(tg, campus_style, measured)
+            if spec and spec.get("parameters", {}).get("height_m") is not None:
+                total_h = float(spec["parameters"]["height_m"])
+                if not math.isfinite(total_h) or not 0.5 <= total_h <= 600:
+                    raise ValueError(f"Invalid landmark height for {key}")
+                src = "landmark_override"
+        else:
+            total_h, src = building_height(tg)
         btype = tg.get("building")
         c = g.centroid
         campus = btype in ("university", "college") or (
@@ -863,7 +1247,16 @@ def build(zone_id):
         levels = parse_len(tg.get("building:levels"))
         levels = int(levels) if levels and 0 < levels < 40 else None
         thick = 2.0 * g.area / max(g.length, 1e-6)
-        if campus:
+        finish = None
+        if university:
+            kind = spec["type"] if spec else None
+            finish = campus_buildings.finish(tg, campus_style, kind)
+            st = zone_detail.facade_style("campus", finish["wall_col"], f["id"], levels)
+            st.floor_h = 3.2
+            roof, roof_col = finish["shape"], finish["roof_col"]
+            if kind == "stadium_bowl":
+                g = unary_union([campus_landmarks.stadium_outline(p) for p in zone_osm.iter_polygons(g)])
+        elif campus:
             wall = PAL["stucco"] if r[0] < 0.3 else PAL["sandstone"]
             modern = (levels or 0) >= 4 or total_h > 16 or (thick > 28 and r[3] < 0.6)
             if tg.get("roof:shape") in ("flat",) or (modern and tg.get("roof:shape") is None):
@@ -872,7 +1265,7 @@ def build(zone_id):
                 roof = "hip"
                 roof_col = zone_detail.COPPER if r[1] < 0.035 else zone_detail.TILE_ROOFS[int(r[2] * 5)]
             st = zone_detail.facade_style("campus", wall, f["id"], levels)
-        elif not S.campus and not (house and g.area < 600):
+        elif S.suburb and not (house and g.area < 600):
             # suburb non-house buildings: strip malls, schools, churches, offices, apartments
             inside = lambda k: ctx.get(k) is not None and ctx[k].contains(c)
             kind = ("church" if btype in ("church", "chapel", "cathedral") or tg.get("amenity") == "place_of_worship" or inside("church")
@@ -899,17 +1292,39 @@ def build(zone_id):
             st = zone_detail.facade_style("house" if house else "other", wall, f["id"], levels)
         if tg.get("roof:shape") == "flat":
             roof = "flat"
-        roof_col = zone_detail.jitter(roof_col, f["id"] + 7, 0.04)
-        base_y = T.min_under(g) - 0.4
-        top_y = base_y + 0.4 + total_h
+        if not university:
+            roof_col = zone_detail.jitter(roof_col, f["id"] + 7, 0.04)
+        ground_y = T.min_under(f.get("base_outline", outline) if university else g)
+        minimum = campus_buildings.minimum_height(tg, total_h) if university else 0
+        base_y = ground_y + minimum - (0 if minimum else 0.4)
+        top_y = ground_y + total_h
+        crown_top = top_y
+        if spec:
+            fraction = campus_landmarks.BODY_FRACTION.get(spec["type"], 1.0)
+            top_y = base_y + (crown_top - base_y) * fraction
         cxk, czk = Z.chunk_of(c.x, c.y)
         if (cxk, czk) not in chunks:
             continue
-        parts = [p for p in zone_osm.iter_polygons(g) if p.area >= 6.0]
+        parts, passages, arc_segs = [], [], []
+        for p0 in zone_osm.iter_polygons(g):
+            if p0.area < 6.0:
+                continue
+            plan = {"solid": [p0], "strips": [], "passages": [], "arcade_segs": []}
+            if minimum < 2.6:
+                plan = plan_openings(p0, building_paths, arcades=not house, connect_passages=university)
+            parts += [q for q in plan["solid"] if q.area >= (6.0 if not plan["strips"] else 20.0)]
+            passages += plan["passages"]
+            arc_segs += plan["arcade_segs"]
+        if not parts:
+            continue
         # facade detail level: individual windows on campus and where people walk, ribbons on
         # ordinary off-campus buildings, plain walls on garages/sheds
         dens = float(zone_detail.walk_density(np.array([c.x]), np.array([c.y]), np.array([campus]))[0])
-        if btype in ("garage", "garages", "carport", "shed", "hut", "roof") or g.area < 25:
+        if university:
+            level = 2 if campus or (cxk, czk) in hot_chunks or spec or c.distance(Point(0, 0)) < 400 else 1
+            if g.area < 24 or finish["wall"]["name"] == "glass_curtain":
+                level = 0
+        elif btype in ("garage", "garages", "carport", "shed", "hut", "roof") or g.area < 25:
             level = 0
         elif not S.campus and locals().get("suburb_plain"):
             level = 0
@@ -918,25 +1333,79 @@ def build(zone_id):
         else:
             level = 1
         rec = {"parts": parts, "base_y": base_y, "top_y": top_y, "st": st, "roof_col": roof_col, "roof": roof,
-               "boxes": roof == "flat" and campus, "level": level, "id": f["id"]}
+               "boxes": roof == "flat" and campus and not university, "level": level, "id": f["id"], "passages": passages,
+               "canopy": btype in ("roof", "carport")}
+        if university:
+            pinned = spec is not None and "osm_id" in spec
+            rec.update(finish=finish, landmark=spec, fixed=pinned, collider_refs=[], crown_top=crown_top,
+                       detail_priority=3 if pinned else 2 if spec else 1 if (cxk, czk) in hot_chunks else 0)
+            if spec is not None:
+                major = max(parts, key=lambda p: p.area)
+                if spec["type"] != "stadium_bowl":
+                    rec["decoration"] = campus_landmarks.detail(major, ground_y, top_y, crown_top,
+                                                                spec, st.wall, roof_col).bake()
+                ref_type, ref_id = (spec["osm_type"], int(spec["osm_id"])) if pinned else key
+                ident = f"{ref_type}/{ref_id}"
+                report["landmarks"][ident] = {
+                    "type": spec["type"], "name": landmark_tags.get("name", spec["type"].replace("_", " ")),
+                    "x": c.x, "z": c.y, "pinned": pinned,
+                }
+                if pinned:
+                    built_pins.add((spec["osm_type"], int(spec["osm_id"])))
+            stats = dict(osm_type=key[0], osm_id=key[1], height_m=round(total_h, 2), source=src,
+                         min_height_m=round(minimum, 2), roof=roof,
+                         wall_material=finish["wall"]["name"], roof_material=finish["roof"]["name"])
+            if "parent" in f:
+                stats["part_of"] = list(f["parent"])
+            rec["stats"] = stats
+            building_stats.append(stats)
+        posts = []
+        if arc_segs:
+            am, posts = quad.arcade_runs(arc_segs, T.y_at, roof_col=roof_col, stone=st.wall, wall_h=top_y - base_y - 0.4)
+            rec["arcade"] = am.bake()
+            N_OPEN["arcade_runs"] += len(arc_segs)
+        N_OPEN["passages"] += len(passages)
         P, C, walks = make_building(rec)
         rec["P"], rec["C"], rec["walks"] = P, C, walks
-        BTRIS[("campus" if campus else "house" if house else "other", level)] += len(P)
+        BTRIS[("campus" if campus else "house" if house else "other", rec["level"])] += len(P)
         BTRIS[("n", "campus" if campus else "house" if house else "other")] += 1
         chunks[(cxk, czk)].bld.append(rec)
         nb += 1
+        hsrc[src] += 1
         bfps.append(g)
         for p, wk in zip(parts, walks):
-            colliders_for(chunks, Z, p, wk, owner=(cxk, czk))
+            if rec.get("canopy") or minimum >= 2.6:
+                break                          # open canopy (building=roof): walk under it
+            for cp in solid_minus_passages(p, passages):
+                colliders_for(chunks, Z, cp, wk, owner=(cxk, czk), track=rec.get("collider_refs"))
+        posts = [r for r in posts if all(Polygon(r).distance(p_) >= 1.6 for p_ in parts)]
+        for ring in posts:
+            colliders_for(chunks, Z, Polygon(ring), float(T.y_at(*ring[0])) + quad.POST_TOP * min(1.0, (top_y - base_y) / 7.0), owner=(cxk, czk), track=rec.get("collider_refs"))
     if sub is not None:
         nh = suburb_buildings(sub, S, T, Z, chunks, bfps, landmark_mesh, landmark_cols, churches, polys, report)
         BTRIS[("n", "suburb_house")] += nh
-    hero_props(Z, T, sub, chunks, report)
+    if university:
+        report["unresolved_landmark_pins"] = [list(key) for key in sorted(pins.keys() - built_pins)]
+    vehicles = hero_props(Z, T, sub, chunks, report)
+    n_lm_cut = 0
     for poly, top in landmark_cols:
-        colliders_for(chunks, Z, poly, top)
-        bfps.append(poly)
+        cps = [poly]
+        if poly.area > 50.0:
+            # paths clipping a landmark's corner (Cantor's north bay): cut the collider (<= 12 m)
+            cps = []
+            for pp in zone_osm.iter_polygons(poly):
+                pl = plan_openings(pp, paths, arcades=False, max_len=12.0)
+                n_lm_cut += len(pl["passages"])
+                cps += solid_minus_passages(pp, pl["passages"])
+        for cp in cps:
+            colliders_for(chunks, Z, cp, top)
+        if not any(poly is pp for pp in planter_polys):
+            bfps.append(poly)
+    N_OPEN["landmark_cuts"] += n_lm_cut
     log(f"buildings: {nb}, heights from {dict(hsrc)}, tris by (kind, level) {dict(BTRIS)}  ({time.time() - t0:.0f}s)")
-    bld_u = unary_union([b for b in bfps if b.is_valid] + ([memchu_fp] if memchu_fp is not None else []))
+    log(f"openings: {dict(N_OPEN)}")
+    report["openings"] = dict(N_OPEN)
+    bld_u = unary_union([b for b in bfps + open_fps if b.is_valid] + ([memchu_fp] if memchu_fp is not None else []))
     shapely.prepare(bld_u)
     bld_near = bld_u.buffer(2.5)
     shapely.prepare(bld_near)
@@ -1066,8 +1535,13 @@ def build(zone_id):
         for (k, x, z, h, wsc, key), ok1 in zip(sub.trees, ok_):
             if ok1:
                 tree_pts.append((k, float(x), float(z), h, key, True))
+    if lidar is not None:
+        report["lidar_canopy_candidates"] = 0
+        mapped = [(x, z) for _, x, z, _, _, procedural in tree_pts if not procedural]
+        for i, (x, z, h) in enumerate(lidar.canopy(bld_u, hard_u, mapped, Z.cfg["radius_m"])):
+            tree_pts.append(("broadleaf", x, z, h, i + 99000000, True))
+            report["lidar_canopy_candidates"] = i + 1
     # drop trees that stand inside buildings
-    pts = shapely.points([(p[1], p[2]) for p in tree_pts])
     inside = shapely.contains_xy(bld_u, [p[1] for p in tree_pts], [p[2] for p in tree_pts])
     nt = collections.Counter()
     WIDTH = collections.defaultdict(lambda: 1.2, {**getattr(trees, "WIDTH_SCALE", {}),       # new kinds
@@ -1089,13 +1563,14 @@ def build(zone_id):
     log(f"trees: {dict(nt)} (wood {n_wood}, oak savanna {n_oak}, campus groves {n_ct}, Palm Drive palms {added_palms})  ({time.time() - t0:.0f}s)")
 
     # ------------------------------------------------------------ street furniture, bikes, hedges, bushes
-    nprops = zone_props.place_all(chunks, Z, T, ways, polys, nodes, free, campus_xy, hard_u, road_free, bld_u,
-                                  [f for f in polys if "building" in f["tags"] and f["id"] not in removed_ids
-                                   and not (sub is not None and f["id"] in sub.osm_house_ids)], univ_u)
+    prop_buildings = [f for f in polys if "building" in f["tags"] and f["id"] not in removed_ids
+                          and not (sub is not None and f["id"] in sub.osm_house_ids)]
+    nprops = zone_props.place_all(chunks, Z, T, ways, polys, nodes, free, campus_xy, hard_u,
+                                 road_free, bld_u, prop_buildings, univ_u, procedural=not university)
     log(f"props: {dict(nprops)}  ({time.time() - t0:.0f}s)")
 
     # ------------------------------------------------------------ landmark triangles -> chunks by centroid
-    P, C = landmark_mesh.bake()
+    P, C, LTX = split_tex(landmark_mesh)
     cen = P.mean(axis=1)
     kx = np.floor(cen[:, 0] / Z.cs).astype(int)
     kz = np.floor(cen[:, 2] / Z.cs).astype(int)
@@ -1103,11 +1578,37 @@ def build(zone_id):
         sel = (kx == ck[0]) & (kz == ck[1])
         if ck in chunks:
             chunks[ck].add(F.SUB_LANDMARK, P[sel], C[sel])
-    report["landmark_tris"] = int(len(P))
+    if LTX is not None:                      # textured landmark surfaces: near-only v2 submeshes
+        TP, TC, TUV, TM = LTX
+        tk = np.floor(TP.mean(axis=1)[:, [0, 2]] / Z.cs).astype(int)
+        for ck in set(map(tuple, tk.tolist())):
+            if ck not in chunks:
+                continue
+            sel = (tk[:, 0] == ck[0]) & (tk[:, 1] == ck[1])
+            for mid in np.unique(TM[sel]):
+                s2 = sel & (TM == mid)
+                chunks[ck].tex.append((F.SUB_LANDMARK, TP[s2], TC[s2], TUV[s2], int(mid)))
+    report["landmark_tris"] = int(len(P)) + (len(LTX[0]) if LTX is not None else 0)
+    if university:
+        report["landmark_tris"] += sum(len(rec["decoration"][0]) for cd in chunks.values()
+                                       for rec in cd.bld if "decoration" in rec)
+
+    def split_landmark(P, C):
+        cen = P.mean(axis=1)
+        kx = np.floor(cen[:, 0] / Z.cs).astype(int)
+        kz = np.floor(cen[:, 2] / Z.cs).astype(int)
+        for ck in set(zip(kx.tolist(), kz.tolist())):
+            if ck in chunks:
+                sel = (kx == ck[0]) & (kz == ck[1])
+                yield ck, P[sel], C[sel]
+
+    floodlights = {ck: (p, c) for ck, p, c in split_landmark(*zone_lights.unlit(landmark_lights))}
+    campus_windows = {ck: (p, c) for ck, p, c in split_landmark(*zone_lights.unlit(landmark_windows))}
 
     # ------------------------------------------------------------ terrain + budget + encode
     blobs, counts, steps = {}, {}, collections.Counter()
     far_counts, far_steps, ground_far_counts = {}, collections.Counter(), {}
+    textured_counts = collections.Counter()
     # coarse far ground (lod 2): 32 m terrain grid with edge skirts + major paint only; the full
     # terrain and paint become lod 1 (near)
     TF = Terrain(dem, Z.proj, Z.chunk_range, Z.cs, Z.cfg.get("terrain_cell_m", 4), FAR_TERRAIN_M)
@@ -1121,6 +1622,11 @@ def build(zone_id):
             if parts:
                 far_paint[key] = (parts, shapely.STRtree(parts))
     far_order = [k for k in order_all if k in far_paint]
+    if university:
+        far_order += [k for k in ("footway", "cycleway", "path") if k in paint_trees]
+        for k in far_order:
+            if k not in far_paint:
+                far_paint[k] = paint_trees[k]
 
     def ground_far(cx, cz):
         V, Cv = TF.chunk_mesh(cx, cz, node_abgr_far)
@@ -1142,11 +1648,23 @@ def build(zone_id):
             if g.is_empty:
                 continue
             taken = g if taken is None else unary_union([taken, g])
-            Pp = TF.drape(g, PAINT_LIFT)
-            if len(Pp):
-                Pp[..., 1] -= FAR_DROP
-                base = np.broadcast_to(PAL[key][None, None, :] * shade(Pp)[:, None, None], (len(Pp), 3, 3))
-                out.append((F.SUB_WATER if key in WATER_KINDS else F.SUB_GROUND, Pp, pack_abgr(base)))
+            surfaces = sorted(zone_osm.iter_polygons(g), key=lambda p: -p.area) if university else [g]
+            meshes = [TF.drape(p, PAINT_LIFT) for p in surfaces]
+            if university:
+                # Leave room for buildings and trees after reserving the coarse ground.
+                remaining = far_limit // 2 - sum(len(P_) for _, P_, _ in out)
+                kept = []
+                for mesh in meshes:
+                    if 0 < len(mesh) <= remaining:
+                        kept.append(mesh)
+                        remaining -= len(mesh)
+                meshes = kept
+            if meshes:
+                Pp = np.concatenate(meshes)
+                if len(Pp):
+                    Pp[..., 1] -= FAR_DROP
+                    base = np.broadcast_to(PAL[key][None, None, :] * shade(Pp)[:, None, None], (len(Pp), 3, 3))
+                    out.append((F.SUB_WATER if key in WATER_KINDS else F.SUB_GROUND, Pp, pack_abgr(base)))
         return out
 
     lm_polys = [(p if p.geom_type == "Polygon" else p, t) for poly, t in landmark_cols for p in zone_osm.iter_polygons(poly)]
@@ -1154,24 +1672,80 @@ def build(zone_id):
     import prop_colliders                     # box colliders for cars, cages, mailboxes, trunks (props)
     report["prop_colliders"] = prop_colliders.add_all(chunks, Z, T, sub, report)
     log(f"prop colliders: {report['prop_colliders']}")
-    for (cx, cz), cd in chunks.items():
-        V, Cv = T.chunk_mesh(cx, cz, node_abgr)
-        cd.parts[F.SUB_TERRAIN].insert(0, (V.reshape(-1, 3, 3), Cv.reshape(-1, 3)))
-        for st_ in enforce_budget(cd, cap, lambda: paint_chunk(cx, cz, with_decals=False)):
-            steps[st_] += 1
-        # ---- far stand-ins (lod 2)
+    def far_geometry(ck, cd, limit=None):
+        cx, cz = ck
         lm = cd.parts.get(F.SUB_LANDMARK, [])
         lmP = np.concatenate([p.reshape(-1, 3, 3) for p, _ in lm]) if lm else np.zeros((0, 3, 3))
         lmC = np.concatenate([c.reshape(-1, 3) for _, c in lm]) if lm else np.zeros((0, 3), np.uint32)
-        lm_lod = 0 if len(lmP) <= zone_far.LANDMARK_LOD0_MAX else 1
+        n_lm_tex = sum(len(t_[1]) for t_ in cd.tex if t_[0] == F.SUB_LANDMARK)
+        # textured landmark parts are near-only, so such chunks always get the far stand-in
+        lm_lod = 0 if (not university and len(lmP) <= zone_far.LANDMARK_LOD0_MAX and not n_lm_tex) else 1
         fixed = []
         if lm_lod == 1 and lm_tree is not None:
             cb = Z.chunk_box(cx, cz)
             cols_ = [lm_polys[int(i)] for i in lm_tree.query(cb, predicate="intersects")]
-            fixed.append(zone_far.landmark_standin(cb, cols_, lmP, lmC))
-        bfar, tfar, fst = zone_far.fit_far(cd.bld, fixed + cd.far_extra, cd.tree_pts, FAR_CAP)
-        for st_ in fst:
-            far_steps[st_] += 1
+            lt_ = [t for t in cd.tex if t[0] == F.SUB_LANDMARK]
+            sP = np.concatenate([lmP] + [t[1] for t in lt_]) if lt_ else lmP
+            sC = np.concatenate([lmC] + [t[2] for t in lt_]) if lt_ else lmC
+            fixed.append(zone_far.landmark_standin(cb, cols_, sP, sC))
+        gfar = ground_far(cx, cz)
+        ground_count = sum(len(P_) for _, P_, _ in gfar)
+        budget = far_limit - ground_count if university else FAR_CAP
+        if limit is not None:
+            budget = min(budget, limit - ground_count)
+        bfar, tfar, fst = zone_far.fit_far(cd.bld, fixed + cd.far_extra, cd.tree_pts, budget,
+                                           min_cell=float(Z.cfg.get("far_tree_cell_m") or 0.0))
+        count = ground_count + len(tfar[0]) + sum(len(p) for p, _ in bfar + fixed + cd.far_extra)
+        return (lmP, lmC, lm_lod, fixed, gfar, ground_count, bfar, tfar, fst, count)
+
+    campus_far = {ck: far_geometry(ck, cd) for ck, cd in chunks.items()} if university else {}
+    dropped_buildings = []
+    dropped_chunks = set()
+    for (cx, cz), cd in chunks.items():
+        V, Cv = T.chunk_mesh(cx, cz, node_abgr)
+        if S.suburb and tex_here((cx + 0.5) * Z.cs, (cz + 0.5) * Z.cs):
+            # suburban lawns are mostly bare terrain: grass detail texture near home (PNCK v2)
+            TPg = V.reshape(-1, 3, 3)
+            TCg = Cv.reshape(-1, 3)
+            rgb_ = np.stack([(TCg >> s_) & 255 for s_ in (0, 8, 16)], -1).astype(np.float64) / 255.0
+            rgb_ = np.clip(rgb_ / np.maximum(materials()["grass"]["mean_rgb"], 0.05), 0, 1)
+            cd.tex.insert(0, (F.SUB_TERRAIN, TPg, pack_abgr(rgb_),
+                              zone_common.planar_uv(TPg, np.zeros(len(TPg), np.int64), float(materials()["grass"]["tile_m"])),
+                              material_id("grass")))
+        else:
+            cd.parts[F.SUB_TERRAIN].insert(0, (V.reshape(-1, 3, 3), Cv.reshape(-1, 3)))
+    near_caps = {}
+    if university:
+        far_sizes = {ck: geom[-1] for ck, geom in campus_far.items()}
+        near_caps = campus_near_caps(chunks, hot_chunks, cap, pak_limit, far_sizes)
+    for (cx, cz), cd in chunks.items():
+        if university:
+            actions, dropped = fit_campus_near(cd, near_caps[(cx, cz)])
+            if dropped:
+                dropped_chunks.add((cx, cz))
+                dropped_buildings.extend(dropped)
+        else:
+            actions = enforce_budget(cd, cap, lambda: paint_chunk(cx, cz, with_decals=False))
+        steps.update(actions)
+    if dropped_buildings:
+        stale = collections.defaultdict(set)
+        for rec in dropped_buildings:
+            rec["stats"]["budget_dropped"] = True
+            for ck, value in rec["collider_refs"]:
+                stale[ck].add(id(value))
+        for ck, ids in stale.items():
+            chunks[ck].colliders = [col for col in chunks[ck].colliders if id(col) not in ids]
+
+    for (cx, cz), cd in chunks.items():
+        ck = (cx, cz)
+        if university and ck not in dropped_chunks:
+            far_meshes = campus_far.pop(ck)
+        else:
+            limit = campus_far.pop(ck)[-1] if university else None
+            far_meshes = far_geometry(ck, cd, limit)
+        lmP, lmC, lm_lod, fixed, gfar, ground_count, bfar, tfar, fst, _ = far_meshes
+        ground_far_counts[ck] = ground_count
+        far_steps.update(fst)
 
         def cat(items):
             items = [(p, c) for p, c in items if len(p)]
@@ -1179,12 +1753,34 @@ def build(zone_id):
                 return np.zeros((0, 3, 3)), np.zeros((0, 3), np.uint32)
             return (np.concatenate([p.reshape(-1, 3, 3) for p, _ in items]),
                     np.concatenate([c.reshape(-1, 3) for _, c in items]))
-        gfar = ground_far(cx, cz)
+        if university:
+            # Group far paint into a single submesh per kind to bound the chunk header.
+            gfar = [(kind, *cat([(P_, C_) for k, P_, C_ in gfar if k == kind]))
+                    for kind in (F.SUB_TERRAIN, F.SUB_GROUND, F.SUB_WATER)]
+        building_subs = []
+        if university:
+            by_material = collections.defaultdict(list)
+            plain = list(cd.parts.get(F.SUB_BUILDING, []))
+            for rec in cd.bld:
+                mask = np.zeros(len(rec["P"]), dtype=bool)
+                selected = rec.get("textured_mask")
+                if selected is not None:
+                    mask[:len(selected)] = selected
+                plain.append((rec["P"][~mask], rec["C"][~mask]))
+                for material, P, C, uv in rec.get("textured", []):
+                    by_material[material].append((P, C, uv))
+            building_subs.append((F.SUB_BUILDING, *cat(plain), 1))
+            for material, groups in sorted(by_material.items()):
+                P, C = cat([(p, c) for p, c, _ in groups])
+                uv = np.concatenate([uv for _, _, uv in groups])
+                building_subs.append((F.SUB_BUILDING, P, C, 1, material, uv))
+                textured_counts[material] += len(P)
+        else:
+            building_subs.append((F.SUB_BUILDING, *cat(cd.items(F.SUB_BUILDING)), 1))
         subs = [(F.SUB_TERRAIN, *cat(cd.items(F.SUB_TERRAIN)), 1),
                 (F.SUB_GROUND, *cat(cd.items(F.SUB_GROUND, 0)), 1),
                 (F.SUB_GROUND, *cat(cd.items(F.SUB_GROUND, 1)), 1),
-                (F.SUB_WATER, *cat(cd.items(F.SUB_WATER)), 1)] + [(k, P_, C_, 2) for k, P_, C_ in gfar] + [
-                (F.SUB_BUILDING, *cat(cd.items(F.SUB_BUILDING)), 1),
+                (F.SUB_WATER, *cat(cd.items(F.SUB_WATER)), 1)] + [(k, P_, C_, 2) for k, P_, C_ in gfar] + building_subs + [
                 (F.SUB_BUILDING, *cat(bfar), 2),
                 (F.SUB_LANDMARK, lmP, lmC, lm_lod),
                 (F.SUB_LANDMARK, *cat(fixed), 2),
@@ -1192,12 +1788,45 @@ def build(zone_id):
                 (F.SUB_TREE, *tfar, 2),
                 (F.SUB_PROP, *cat(cd.items(F.SUB_PROP)), 1),
                 (F.SUB_PROP, *cat(cd.far_extra), 2)]
-        counts[(cx, cz)] = cd.tri_count()
-        ground_far_counts[(cx, cz)] = sum(len(P_) for _, P_, _ in gfar)
-        far_counts[(cx, cz)] = sum(len(P) for k, P, C, l in subs if l == 2) - ground_far_counts[(cx, cz)]
-        blobs[F.chunk_key(cx, cz)] = F.encode_chunk_np(cx, cz, subs, cd.colliders + prop_colliders.surviving(cd, chunks))
+        lamps = [cd.prop_lights[id(P)] for P, _, _ in cd.props if id(P) in cd.prop_lights]
+        windows = [r["night"] for r in cd.bld if "night" in r]
+        if (cx, cz) in campus_windows:
+            windows.append(campus_windows[(cx, cz)])
+        # Use spare near-budget triangles. Retain complete panes instead of truncating a triangle list.
+        near_count = cd.tri_count()
+        remaining = max(0, (near_caps[(cx, cz)] if university else cap) - near_count)
+        light_items = []
+        for P_, C_ in lamps + windows:
+            if len(P_) <= remaining:
+                light_items.append((P_, C_))
+                remaining -= len(P_)
+        if light_items:
+            subs.append((F.SUB_EMISSIVE, *cat(light_items), 1))
+        if (cx, cz) in floodlights:
+            subs.append((F.SUB_EMISSIVE, *floodlights[(cx, cz)], lm_lod))
+        counts[(cx, cz)] = near_count
+        far_counts[(cx, cz)] = sum(len(sm[1]) for sm in subs if sm[3] == 2) - ground_far_counts[(cx, cz)]
+        if university and (counts[(cx, cz)] > near_caps[(cx, cz)] or far_counts[(cx, cz)] + ground_far_counts[(cx, cz)] > far_limit):
+            raise ValueError(f"University chunk {(cx, cz)} exceeds its triangle budget")
+        tex = []                                     # PNCK v2 textured near submeshes (kind, P, C, UV, material)
+        for k_, P_, C_, l_ in cd.paint:
+            if l_ >= PAINT_TEX_LOD and len(P_):
+                tex.append((k_, P_, C_, zone_common.planar_uv(P_, np.zeros(len(P_), np.int64),
+                                                              float(materials()[l_ // PAINT_TEX_LOD]["tile_m"])),
+                            l_ // PAINT_TEX_LOD))
+        tex += cd.tex
+        for r_ in cd.bld:
+            if r_.get("T"):
+                TP, TC, TUV, TM = r_["T"]
+                for mid in np.unique(TM):
+                    sel = TM == mid
+                    tex.append((F.SUB_BUILDING, TP[sel], TC[sel], TUV[sel], int(mid)))
+        blobs[F.chunk_key(cx, cz)] = F.encode_chunk_np(cx, cz, subs, cd.colliders + prop_colliders.surviving(cd, chunks),
+                                                       textured=tex)
     pak = os.path.join(Z.out_dir, "chunks.pak")
     F.write_pak(pak, F.PAK_KIND_CHUNKS, blobs)
+    if pak_limit is not None and os.path.getsize(pak) > pak_limit:
+        raise ValueError(f"University chunk pack exceeds its {pak_limit:,}-byte allowance")
     hfp = os.path.join(Z.out_dir, "height.bin")
     F.write_heightfield(hfp, T.x0, T.z0, T.cell, T.nx, T.nz, T.hf.ravel().tolist())
     log(f"encoded ({time.time() - t0:.0f}s)")
@@ -1205,6 +1834,11 @@ def build(zone_id):
     # ------------------------------------------------------------ zone.json
     spawn = list(Z.cfg.get("default_spawn", [0, 0, 0]))
     home_ll = None
+    if university:
+        water = unary_union([p for key in WATER_KINDS if key in paint_trees for p in paint_trees[key][0]])
+        point = university_spawn(Z, ways, bld_u, water)
+        spawn = [point.x, point.y, 0]
+        home_ll = [float(v) for v in Z.proj.inv(point.x, point.y)]
     if sub is not None and sub.home is not None:
         h = sub.home
         spawn = [round(h["spawn_x"], 1), round(h["spawn_z"], 1), h["spawn_yaw"]]
@@ -1218,7 +1852,7 @@ def build(zone_id):
         if ck not in chunks:
             return False
         return not any(len(r) >= 3 and Polygon(r).buffer(1.5).contains(Point(x, z)) for r, _ in chunks[ck].colliders)
-    cands = [tuple(spawn[:2])] + ([(round(court.centroid.x, 1), round(court.centroid.y, 1))] if court is not None else []) + [(0.0, 0.0)]
+    cands = [] if university else [tuple(spawn[:2])] + ([(round(court.centroid.x, 1), round(court.centroid.y, 1))] if court is not None else []) + [(0.0, 0.0)]
     for x, z in cands:
         if walkable(x, z):
             if (x, z) != tuple(spawn[:2]):
@@ -1226,6 +1860,9 @@ def build(zone_id):
             spawn = [x, z, spawn[2]]
             break
     report["default_spawn"] = spawn
+    import zone_vehicles
+    vehicles += zone_vehicles.public_vehicles(Z, T, chunks, ways, spawn, university, vehicles, log, zone_id)
+    report["vehicles"] = vehicles
     zj = {
         "id": zone_id, "name": Z.cfg.get("name", zone_id), "format": 1,
         "origin": [Z.proj.lat0, Z.proj.lon0], "y_ref_m": round(T.y_ref, 2),
@@ -1238,6 +1875,10 @@ def build(zone_id):
         "attribution": "© OpenStreetMap contributors (ODbL); elevation: USGS 3DEP (public domain)",
         "style": S.name,
     }
+    if vehicles:
+        zj["vehicles"] = vehicles
+    if report.get("hoops"):
+        zj["hoops"] = report["hoops"]       # [x, ground y, z, yaw]: pole foot, backboard facing yaw
     for k in ("region", "airport", "category", "where", "airport_ll"):
         if Z.cfg.get(k):
             zj[k] = Z.cfg[k]
@@ -1245,6 +1886,11 @@ def build(zone_id):
         zj["home"] = home_ll
     elif Z.cfg.get("home"):
         zj["home"] = list(Z.cfg["home"])
+    if university:
+        zj.update(Z.cfg["atmosphere"])
+        zj["attribution"] = f"© OpenStreetMap contributors (ODbL); elevation: {dem.source}"
+        if lidar is not None:
+            zj["attribution"] += "; USGS 3DEP surface heights (public domain)"
     with open(os.path.join(Z.out_dir, "zone.json"), "w") as f:
         json.dump(zj, f, indent=2, ensure_ascii=False)
         f.write("\n")
@@ -1268,10 +1914,19 @@ def build(zone_id):
         "far_max": int(max(far_counts.values())), "far_steps": dict(far_steps), "tri_cap": cap,
         "far_ground_avg": round(float(np.mean(list(ground_far_counts.values()))), 1),
         "far_ground_max": int(max(ground_far_counts.values())),
+        "far_view_max": max(far_counts[ck] + ground_far_counts[ck] for ck in chunks),
     })
-    os.makedirs(os.path.join(HERE, "cache"), exist_ok=True)
-    with open(os.path.join(Z.out_dir, "report.json") if Z.dev else os.path.join(HERE, "cache", f"zone_{zone_id}_report.json"), "w") as f:
-        json.dump(report, f, indent=1)
+    if university:
+        from walkability import analyze
+        report["style_profile"] = Z.cfg.get("style_profile")
+        report["building_heights"] = building_stats
+        report["textured_triangles"] = dict(textured_counts)
+        report["mapped_surface_triangles"] = dict(PAINT_TRIS)
+        report["walkability"] = analyze(zone_id, Z.out_dir, paths=paths)
+    if out_dir is None:
+        os.makedirs(os.path.join(HERE, "cache"), exist_ok=True)
+        with open(os.path.join(Z.out_dir, "report.json") if Z.dev else os.path.join(HERE, "cache", f"zone_{zone_id}_report.json"), "w") as f:
+            json.dump(report, f, indent=1)
     log(json.dumps({k: report[k] for k in ("chunks", "tris_total", "tris_avg", "tris_max", "tris_max_chunk", "chunks_over_4k",
                                            "histogram", "budget_steps", "colliders", "colliders_with_top",
                                            "pak_bytes", "height_bytes", "far_avg", "far_max", "far_steps",

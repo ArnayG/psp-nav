@@ -99,14 +99,73 @@ def pack_abgr(rgb):
 
 
 # ---------------------------------------------------------------- meshes
+_GROUP = [0]
+
+
+def _groups(n):
+    g = np.arange(_GROUP[0] + 1, _GROUP[0] + 1 + n, dtype=np.int64)
+    _GROUP[0] += n
+    return g
+
+
+_MATS = {}
+
+
+def materials():
+    """Texture materials of the world set (tools/textures/world/materials.yaml): {name: spec} and
+    {id: spec}; spec keys id, name, tile_m, per_quad, tint, mean_rgb (docs/FORMATS.md PNTX)."""
+    if not _MATS:
+        path = os.path.join(HERE, "textures", "world", "materials.yaml")
+        with open(path) as f:
+            for m in yaml.safe_load(f)["materials"]:
+                m = dict(m)
+                m["mean_rgb"] = np.asarray(m["mean_rgb"], dtype=np.float64)
+                _MATS[m["name"]] = m
+                _MATS[int(m["id"])] = m
+    return _MATS
+
+
+def material_id(name):
+    """Material name (or id, or None/0) -> id (0 = untextured)."""
+    if not name:
+        return 0
+    return int(materials()[name]["id"])
+
+
+class _MatCtx:
+    def __init__(self, mesh, mid):
+        self.mesh, self.mid = mesh, mid
+
+    def __enter__(self):
+        self.prev, self.mesh.mat = self.mesh.mat, self.mid
+        return self.mesh
+
+    def __exit__(self, *a):
+        self.mesh.mat = self.prev
+
+
 class Mesh:
     """Unlit triangle soup with per-vertex base colours. Winding: CCW seen from outside, i.e. the
-    normal (b-a)x(c-a) points outward. Lighting is baked by .bake()."""
+    normal (b-a)x(c-a) points outward. Lighting is baked by .bake().
+
+    Optional texture materials (PNCK v2): triangles added inside `with m.material("brick_red"):`
+    carry that material id; quads share a group id so per-quad materials (windows, doors) span the
+    quad. UVs are generated at .bake_tex() from the final positions (planar, world-aligned)."""
 
     def __init__(self):
-        self._P, self._C, self._two = [], [], []
+        self._P, self._C, self._two, self._M, self._G = [], [], [], [], []
+        self.mat = 0
+        self.window_quads = []  # optional glass panes marked by the facade builder
 
-    def tri(self, a, b, c, col, out=None, two_sided=False):
+    def material(self, name):
+        """Context manager: triangles added inside get this material (name, id or None)."""
+        return _MatCtx(self, material_id(name))
+
+    def _meta(self, n, group=None):
+        self._M.append(np.full(n, self.mat, dtype=np.int16))
+        self._G.append(np.full(n, group, dtype=np.int64) if group is not None else _groups(n))
+
+    def tri(self, a, b, c, col, out=None, two_sided=False, _group=None):
         p = np.array([a, b, c], dtype=np.float64)[None]
         if out is not None:
             orient(p, out)
@@ -116,15 +175,17 @@ class Mesh:
         self._P.append(p)
         self._C.append(col[None])
         self._two.append(np.array([two_sided]))
+        self._meta(1, _group)
 
     def quad(self, a, b, c, d, col, out=None, two_sided=False):
+        g = int(_groups(1)[0])
         col = np.asarray(col, dtype=np.float64)
         if col.ndim == 2:  # per-corner colours
-            self.tri(a, b, c, col[[0, 1, 2]], out, two_sided)
-            self.tri(a, c, d, col[[0, 2, 3]], out, two_sided)
+            self.tri(a, b, c, col[[0, 1, 2]], out, two_sided, g)
+            self.tri(a, c, d, col[[0, 2, 3]], out, two_sided, g)
         else:
-            self.tri(a, b, c, col, out, two_sided)
-            self.tri(a, c, d, col, out, two_sided)
+            self.tri(a, b, c, col, out, two_sided, g)
+            self.tri(a, c, d, col, out, two_sided, g)
 
     def add_arrays(self, P, C, two_sided=False):
         P = np.asarray(P, dtype=np.float64).reshape(-1, 3, 3)
@@ -138,20 +199,47 @@ class Mesh:
         self._P.append(P)
         self._C.append(np.array(C))
         self._two.append(np.full(len(P), two_sided))
+        self._meta(len(P))
 
     def extend(self, other):
+        other._sync()
+        self._sync()
         self._P += other._P
         self._C += other._C
         self._two += other._two
+        self._M += other._M
+        self._G += other._G
+        self.window_quads += other.window_quads
+
+    def _sync(self):
+        """Keep the material/group lists in step with _P when outside code edited _P/_C directly."""
+        if len(self._M) != len(self._P) or any(len(m) != len(p) for m, p in zip(self._M, self._P)):
+            n = sum(len(p) for p in self._P)
+            M = np.concatenate(self._M) if self._M else np.zeros(0, np.int16)
+            G = np.concatenate(self._G) if self._G else np.zeros(0, np.int64)
+            if len(M) != n:
+                M, G = np.zeros(n, np.int16), _groups(n)
+            sizes = np.cumsum([len(p) for p in self._P])[:-1]
+            self._M, self._G = list(np.split(M, sizes)), list(np.split(G, sizes))
 
     def arrays(self):
         if not self._P:
             return np.zeros((0, 3, 3)), np.zeros((0, 3, 3)), np.zeros(0, bool)
+        self._sync()
         P = np.concatenate(self._P)
         C = np.concatenate(self._C)
         T = np.concatenate(self._two)
-        self._P, self._C, self._two = [P], [C], [T]
+        M = np.concatenate(self._M)
+        G = np.concatenate(self._G)
+        self._P, self._C, self._two, self._M, self._G = [P], [C], [T], [M], [G]
         return P, C, T
+
+    def mats(self):
+        """-> (material ids (n,) int16, group ids (n,) int64), aligned with arrays()."""
+        self.arrays()
+        if not self._M:
+            return np.zeros(0, np.int16), np.zeros(0, np.int64)
+        return self._M[0], self._G[0]
 
     def __len__(self):
         return sum(len(p) for p in self._P)
@@ -160,25 +248,89 @@ class Mesh:
         """Rotate clockwise-from-above by yaw (compass convention: local -z 'front' faces the
         bearing yaw), scale, then translate."""
         P, C, T = self.arrays()
+        M, G = self.mats()
         th = math.radians(yaw_deg)
         c, s = math.cos(th), math.sin(th)
         x, y, z = P[..., 0] * scale, P[..., 1] * scale, P[..., 2] * scale
         Q = np.stack([x * c - z * s + tx, y + ty, x * s + z * c + tz], axis=-1)
         m = Mesh()
         m._P, m._C, m._two = [Q], [C.copy()], [T.copy()]
+        m._M, m._G = [M.copy()], [G.copy()]
+        for pane in self.window_quads:
+            px, py, pz = (pane * scale).T
+            m.window_quads.append(np.stack((px * c - pz * s + tx, py + ty, px * s + pz * c + tz), axis=-1))
         return m
 
-    def bake(self):
-        """-> (P (n,3,3) float, colours (n,3) uint32 abgr) with lighting baked per face."""
-        P, C, T = self.arrays()
-        if len(P) == 0:
-            return P, np.zeros((0, 3), np.uint32)
+    def _shade(self, P, T):
         s = np.empty(len(P))
         if (~T).any():
             s[~T] = shade(P[~T])
         if T.any():
             s[T] = shade(P[T], two_sided=True)
-        return P, pack_abgr(C * s[:, None, None])
+        return s
+
+    def bake(self):
+        """-> (P (n,3,3) float, colours (n,3) uint32 abgr) with lighting baked per face (materials
+        ignored: the plain look, e.g. for far stand-ins)."""
+        P, C, T = self.arrays()
+        if len(P) == 0:
+            return P, np.zeros((0, 3), np.uint32)
+        return P, pack_abgr(C * self._shade(P, T)[:, None, None])
+
+    def bake_tex(self):
+        """-> (P, abgr (n,3), UV (n,3,2) float tile repeats, material ids (n,)). Textured triangles get
+        vertex colour = baked light * colour / material mean (clamped), so the textured average keeps
+        the colour; untextured ones are as bake() with zero UVs."""
+        P, C, T = self.arrays()
+        M, G = self.mats()
+        n = len(P)
+        UV = np.zeros((n, 3, 2))
+        if n == 0:
+            return P, np.zeros((0, 3), np.uint32), UV, M
+        lit = C * self._shade(P, T)[:, None, None]
+        tex = np.nonzero(M > 0)[0]
+        if len(tex):
+            mats = materials()
+            for mid in np.unique(M[tex]):
+                sel = tex[M[tex] == mid]
+                spec = mats[int(mid)]
+                lit[sel] = np.clip(lit[sel] / np.maximum(spec["mean_rgb"], 0.05), 0.0, 1.0)
+                UV[sel] = planar_uv(P[sel], G[sel], float(spec["tile_m"]), bool(spec.get("per_quad")),
+                                    str(spec["name"]).startswith("garage"))
+        return P, pack_abgr(lit), UV, M
+
+
+def planar_uv(P, G, tile_m, per_quad=False, repeat_u=False):
+    """World-aligned planar UVs (tile repeats) per triangle: u along the face's horizontal tangent,
+    v down the face (v = 0 is the tile's top row). Near-flat faces map x -> u, z -> v. Per-quad
+    materials span each group (quad) 0..1 (repeat_u: u in whole repeats of tile_m, e.g. a two-car
+    garage door shows two single-door panels)."""
+    n = tri_normals(P)
+    up = np.array([0.0, 1.0, 0.0])
+    t = np.cross(np.broadcast_to(up, n.shape), n)
+    tl = np.linalg.norm(t, axis=1)
+    flat = tl < 0.15
+    t[flat] = (1.0, 0.0, 0.0)
+    t[~flat] /= tl[~flat, None]
+    b = np.cross(n, t)
+    b[flat] = (0.0, 0.0, -1.0)
+    u = np.einsum("tvk,tk->tv", P, t)
+    v = -np.einsum("tvk,tk->tv", P, b)
+    if not per_quad:
+        return np.stack([u, v], axis=-1) / tile_m
+    out = np.zeros(P.shape[:2] + (2,))
+    order = np.argsort(G, kind="stable")
+    Gs = G[order]
+    starts = np.r_[0, np.nonzero(np.diff(Gs))[0] + 1]
+    for s0, s1 in zip(starts, np.r_[starts[1:], len(Gs)]):
+        idx = order[s0:s1]
+        uu, vv = u[idx], v[idx]
+        w = max(uu.max() - uu.min(), 1e-6)
+        h = max(vv.max() - vv.min(), 1e-6)
+        su = max(1.0, round(w / tile_m)) if repeat_u else 1.0
+        out[idx, :, 0] = (uu - uu.min()) / w * su
+        out[idx, :, 1] = (vv - vv.min()) / h
+    return out
 
 
 # ---------------------------------------------------------------- polygons

@@ -147,6 +147,7 @@ def test_landmark_triangles_in_built_pak(built):
     cs = zj["chunk_size"]
     _, blobs = F.read_pak(os.path.join(ZDIR, "chunks.pak"))
     dt = np.dtype([("c", "<u4"), ("p", "<f4", 3)])
+    dtx = np.dtype([("uv", "<i2", 2), ("c", "<u4"), ("p", "<f4", 3)])
 
     def landmark_centroids(cx, cz):
         blob = blobs.get(F.chunk_key(cx, cz))
@@ -155,12 +156,13 @@ def test_landmark_triangles_in_built_pak(built):
         ns = struct.unpack_from("<H", blob, 6)[0]
         off, out = 40, []
         for _ in range(ns):
-            kind, _, _, n = struct.unpack_from("<BBHI", blob, off)
+            kind, prim, _, n = struct.unpack_from("<BBHI", blob, off)
             off += 8
+            tex = prim == F.TEX_TRI
             if kind == F.SUB_LANDMARK:
-                v = np.frombuffer(blob, dtype=dt, count=n, offset=off)
+                v = np.frombuffer(blob, dtype=dtx if tex else dt, count=n, offset=off)
                 out.append(v["p"].reshape(-1, 3, 3).mean(axis=1))
-            off += 16 * n
+            off += (20 if tex else 16) * n
         return np.concatenate(out) if out else np.zeros((0, 3))
 
     for key, lm in lms.items():

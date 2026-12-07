@@ -1,0 +1,27 @@
+# University of Washington (Washington): campus look + landmark picks. Public; schema in docs/UNIVERSITIES.md,
+# style profiles in tools/style_profiles/ (docs/CAMPUS_STYLES.md). Facts only: OSM ids from the cached
+# Overpass extract, heights/columns from public descriptions. No simulator code or assets.
+# Catalogue point is by the stadium; centre moved to Red Square / Suzzallo.
+style_profile: campus_pacific_nw
+centre: {lat: 47.656, lon: -122.309}
+radius_m: 900
+landmarks: []
+# not yet matched to an OSM id (extract still downloading); the builder ignores this list
+landmarks_pending:
+  - name: "Suzzallo Library"
+    type: chapel
+    parameters: {height_m: 30, spire: false, gothic_hall: true}
+    note: "Collegiate Gothic reading room"
+  - name: "Denny Hall"
+    type: gothic_tower
+    parameters: {height_m: 28, cap: pinnacles}
+    note: "French Renaissance, bell tower"
+  - name: "Husky Stadium"
+    type: stadium_bowl
+    parameters: {capacity: 70083, roofed_sides: true}
+  - name: "The Quad (Savery Hall)"
+    type: collegiate_gothic_quad
+    parameters: {height_m: 16}
+extra_detail_areas:
+  - {name: "Red Square", centre: {lat: 47.656, lon: -122.3099}, radius_m: 90}
+  - {name: "The Quad", centre: {lat: 47.6577, lon: -122.3078}, radius_m: 90}

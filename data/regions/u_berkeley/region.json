@@ -1,0 +1,20 @@
+{
+  "id": "u_berkeley",
+  "name": "UC Berkeley",
+  "format": 1,
+  "bbox": [
+    -122.28125976566305,
+    37.85381256534085,
+    -122.23574023433694,
+    37.88998743465914
+  ],
+  "data_zooms": [
+    12,
+    14,
+    16
+  ],
+  "min_view_zoom": 11,
+  "max_view_zoom": 19,
+  "pak": "tiles.pak",
+  "attribution": "© OpenStreetMap contributors"
+}

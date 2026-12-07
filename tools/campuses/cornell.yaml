@@ -1,0 +1,37 @@
+# Cornell University (New York): campus look + landmark picks. Public; schema in docs/UNIVERSITIES.md,
+# style profiles in tools/style_profiles/ (docs/CAMPUS_STYLES.md). Facts only: OSM ids from the cached
+# Overpass extract, heights/columns from public descriptions. No simulator code or assets.
+# Arts Quad on the hill: grey stone Victorian and Collegiate Gothic, McGraw Tower over Libe Slope.
+style_profile: campus_collegiate_gothic
+centre: {lat: 42.4482, lon: -76.484}
+radius_m: 900
+landmarks:
+  - name: "McGraw Tower"
+    osm_type: way
+    osm_id: 310881323
+    type: clock_tower
+    parameters: {height_m: 52, width_m: 7, cap: pyramid, chimes: true}
+  - name: "Uris Library"
+    osm_type: way
+    osm_id: 321746495
+    type: collegiate_gothic_quad
+    parameters: {height_m: 20}
+    note: "attached to McGraw Tower"
+  - name: "Sage Chapel"
+    osm_type: relation
+    osm_id: 5670295
+    type: chapel
+    parameters: {height_m: 22, spire: false}
+  - name: "Goldwin Smith Hall"
+    osm_type: way
+    osm_id: 107869114
+    type: classical_portico
+    parameters: {columns: 4, height_m: 18}
+  - name: "Willard Straight Hall"
+    osm_type: way
+    osm_id: 310881325
+    type: collegiate_gothic_quad
+    parameters: {height_m: 20}
+extra_detail_areas:
+  - {name: "Arts Quad", centre: {lat: 42.4486, lon: -76.4839}, radius_m: 120}
+  - {name: "Libe Slope", centre: {lat: 42.4475, lon: -76.486}, radius_m: 80}

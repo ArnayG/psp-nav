@@ -1,5 +1,5 @@
 # Corrupt-data robustness test (tests/test_corrupt_data.c).   make -f tests/corrupt.mk
-# Feeds ~180,000 damaged pack/tile/chunk/heightfield/JSON/INI files (fixed seed) through every reader,
+# Feeds damaged pack/tile/chunk/heightfield/model/JSON/INI files (fixed seed) through every reader,
 # including the real chunk streamer (world3d/chunks.c). See docs/CORRUPT_DATA.md.
 #
 # Sanitizers: -fsanitize=address,undefined. Apple clang 17's ASan runtime hangs before main() on
@@ -11,8 +11,8 @@ BUILD    := build
 DATA     := $(BUILD)/corrupt_testdata
 BIN      := $(BUILD)/test_corrupt_data
 PY       := tools/.venv/bin/python
-SRC      := tests/test_corrupt_data.c src/data/pak.c src/core/json.c src/core/config.c src/world3d/phys.c \
-            src/world3d/chunks.c src/world3d/lod.c src/world3d/mesh.c src/core/prof.c
+SRC      := tests/test_corrupt_data.c src/data/pak.c src/data/textures.c src/data/model.c src/core/json.c src/core/config.c src/world3d/phys.c \
+            src/world3d/chunks.c src/world3d/grade.c src/world3d/lod.c src/world3d/mesh.c src/core/prof.c
 CFLAGS_T := -std=c99 -O1 -g -Wall -Wextra -Wno-unused-parameter -D_POSIX_C_SOURCE=200809L -fno-omit-frame-pointer \
             -fno-sanitize-recover=all
 GMALLOC  := /usr/lib/libgmalloc.dylib
@@ -30,7 +30,7 @@ $(BUILD)/asan_probe.ok:
 $(BIN): $(SRC) $(wildcard src/*/*.h) tests/corrupt.mk $(BUILD)/asan_probe.ok
 	$(CC) $(CFLAGS_T) -fsanitize=$$(cat $(BUILD)/asan_probe.ok) -o $@ $(SRC) -lm
 
-$(DATA)/manifest.json: tools/make_testdata.py tools/pnfmt.py
+$(DATA)/manifest.json: tools/make_testdata.py tools/pnfmt.py data/textures/default.ptx
 	$(PY) tools/make_testdata.py --out $(DATA) >/dev/null
 
 run: $(BIN) $(DATA)/manifest.json

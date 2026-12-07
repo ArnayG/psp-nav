@@ -1,0 +1,61 @@
+# Campus style: dense urban campus of 20th/21st-century mid-rise blocks (Northeastern, Georgia Tech's
+# Tech Square, the modern edges of MIT/Penn/Columbia). Public, generic profile (schema:
+# docs/CAMPUS_STYLES.md). Observed traits: red/brown brick and precast mid-rises, glass curtain-wall
+# research buildings, terracotta rainscreen panels, flat roofs with mechanical screens, street trees,
+# brick and concrete plazas, small pocket quads.
+id: campus_urban_modern
+kind: campus
+examples: [northeastern]
+walls:
+  - {material: brick_red,     colour: "#864634", weight: 0.35}
+  - {material: concrete,      colour: "#B3AFA6", weight: 0.20}
+  - {material: glass_curtain, colour: "#6B7F8C", weight: 0.25}
+  - {material: limestone,     colour: "#C6BEAD", weight: 0.10}
+  - {material: metal_panel,   colour: "#9A9EA2", weight: 0.10}
+trim: {material: concrete, colour: "#C9C5BC"}
+roofs:
+  - {material: membrane_flat, colour: "#80807C", weight: 0.85}
+  - {material: slate,         colour: "#4C4F54", weight: 0.10}
+  - {material: copper_patina, colour: "#6F9C88", weight: 0.05}
+roof_shapes: {flat: 0.85, gabled: 0.08, hipped: 0.05, mansard: 0.02}
+roof_pitch_deg: [25, 35]
+windows:
+  pattern: punched_grid
+  width_m: 1.5
+  height_m: 2.0
+  spacing_m: 2.8
+  wall_ratio: 0.35
+  arched_share: 0.03
+  frame: "#3F4447"
+  glass: "#38464F"
+heights:
+  storey_m: 3.8
+  levels: [[3, 0.15], [5, 0.30], [7, 0.25], [10, 0.20], [16, 0.10]]
+  default_m: 22
+  tower_m: [40, 70]
+landmark_defaults: {tower: modern_glass_box}
+ground:
+  path: {material: brick_red, colour: "#8C5040"}
+  plaza: {material: pavers, colour: "#A8A196"}
+  lawn: "#5E8A44"
+vegetation:
+  density_per_ha: 12
+  tree_mix: {broadleaf: 0.50, shade_maple: 0.30, shade_oak: 0.15, arborvitae: 0.05}
+  species_note: honey locust, London plane, red maple, Callery pear
+atmosphere: {sky_rgb: [146, 186, 226], fog_rgb: [205, 213, 222], fog_start: 105, fog_end: 215}
+
+# --- builder block: the campus-fidelity schema (docs/UNIVERSITIES.md "campus" mapping), the dominant values of
+# the mixes above. Regenerate rather than hand-edit when the mixes change.
+campus:
+  default_height_m: 22
+  building_heights_m: {university: 22, college: 22, school: 17.6, dormitory: 26.6, residential: 11.4, library: 24.2, church: 26.4,
+    chapel: 22.0, stadium: 17, grandstand: 8, garage: 3.5, garages: 3.5, shed: 3, parking: 11.4}
+  wall_material: brick_red
+  wall_colour: '#864634'
+  roof_material: slate_roof
+  roof_colour: '#4C4F54'
+  window_material: window_casement
+  roof_shape: flat
+  roof_angle: 30
+  palette: {lawn: '#5E8A44', park: '#5E8A44', oval_lawn: '#5E8A44', footway: '#8C5040', path: '#8C5040', plaza: '#A8A196',
+    flat_roof: '#80807C'}

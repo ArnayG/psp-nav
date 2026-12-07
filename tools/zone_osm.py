@@ -23,7 +23,7 @@ ENDPOINTS = ["https://overpass-api.de/api/interpreter",
              "https://overpass.private.coffee/api/interpreter"]
 UA = {"User-Agent": "psp-nav-pipeline/0.1"}
 
-AREA_KEYS = ("building", "landuse", "leisure", "natural", "amenity", "area:highway", "water",
+AREA_KEYS = ("building", "building:part", "historic", "landuse", "leisure", "natural", "amenity", "area:highway", "water",
              "place", "surface", "man_made", "parking", "landcover", "golf")
 
 
@@ -157,7 +157,7 @@ FURNITURE_FILTERS = [
     '["highway"="street_lamp"]', '["amenity"="bench"]', '["leisure"="picnic_table"]',
     '["amenity"="bicycle_parking"]', '["amenity"="waste_basket"]', '["amenity"="recycling"]',
     '["amenity"="fountain"]', '["amenity"="drinking_water"]', '["man_made"="flagpole"]',
-    '["highway"="crossing"]', '["tourism"="artwork"]',
+    '["highway"="crossing"]', '["tourism"="artwork"]', '["amenity"="clock"]',
 ]
 
 
@@ -212,13 +212,24 @@ def load_pbf(zone_id, bbox, region_pbf, pad_deg=0.003):
     if not out.exists() or out.stat().st_mtime < src.stat().st_mtime:
         print(f"clipping {src.name} -> {out.name}")
         oc._clip_pbf(src, zb, out)
-    osm = oc.load_osm(str(out), bbox=zb)
+    return from_osm(oc.load_osm(out, bbox=zb))
+
+
+def from_osm(osm, bbox=None):
+    """Convert shared XML/PBF features into the zone builder's input records."""
+    from shapely.geometry import box
+
+    frame = box(*bbox) if bbox is not None else None
     ways, polys, trees, nodes = [], [], [], []
     for f in osm.lines:
+        if frame is not None and not frame.intersects(f.geom):
+            continue
         coords = [(y, x) for x, y in f.geom.coords]
         closed = len(coords) >= 4 and coords[0] == coords[-1]
         ways.append({"id": f.osm_id, "tags": f.tags, "coords": coords, "closed": closed})
     for f in osm.areas:
+        if frame is not None and not frame.intersects(f.geom):
+            continue
         if f.osm_type == "way" and not is_area(f.tags, True):
             continue
         if f.osm_type == "relation" and f.tags.get("type") not in ("multipolygon", None):
@@ -230,6 +241,8 @@ def load_pbf(zone_id, bbox, region_pbf, pad_deg=0.003):
             continue
         polys.append({"id": f.osm_id, "kind": "way" if f.osm_type == "way" else "rel", "tags": f.tags, "geom": g})
     for f in osm.nodes:
+        if frame is not None and not frame.covers(f.geom):
+            continue
         d = {"id": f.osm_id, "tags": f.tags, "lat": f.geom.y, "lon": f.geom.x}
         if f.tags.get("natural") == "tree":
             trees.append(d)

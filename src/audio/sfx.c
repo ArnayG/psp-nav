@@ -29,7 +29,10 @@ static const int duration_ms[SFX_COUNT] = {
     [SFX_UI_CONFIRM] = 190,
     [SFX_UI_BACK] = 145,
     [SFX_MAP_PIN] = 270,
-    [SFX_AIRPORT_CHIME] = 1250
+    [SFX_AIRPORT_CHIME] = 1250,
+    [SFX_BALL_BOUNCE] = 230,
+    [SFX_RIM_CLANK] = 460,
+    [SFX_SWISH] = 380
 };
 
 static Voice voices[SFX_MAX_VOICES];
@@ -125,6 +128,53 @@ static float jet(Voice *v)
             (0.16f + 0.04f * flutter) * fan + (0.03f + 0.10f * throttle) * turbine);
 }
 
+/* Engines: param is the rev range. phase[0] is the crank (one cycle per firing pair), phase[1] a
+ * harmonic, phase[2] a slow wobble; low/high are filter states. */
+static float v8(Voice *v)
+{
+    float rpm = v->param;
+    float fire = 43.0f + 400.0f * rpm;                   /* 650..6600 rpm, four firings per rev */
+    float crank = advance(&v->phase[0], fire * 0.5f);    /* two firings per crank-phase cycle */
+    float lump = crank < 0.5f ? 1.0f : 0.62f;            /* cross-plane burble: uneven pairs */
+    float body = tone(v, 1, fire) * lump + 0.55f * tone(v, 2, fire * 0.5f) * (1.0f - 0.6f * rpm);
+    float bark = square(1.0f - (crank < 0.5f ? crank : crank - 0.5f) * 2.0f);   /* each firing's bang */
+    float rasp = lowpass(&v->low, noise(v), 0.10f + 0.45f * rpm) * bark;
+    float growl = lowpass(&v->high, body + 0.9f * rasp, 0.16f + 0.5f * rpm);
+    return (0.30f + 0.32f * rpm) * (0.95f * growl + 0.25f * rasp);
+}
+
+static float diesel(Voice *v)
+{
+    float rpm = v->param;
+    float fire = 25.0f + 140.0f * rpm;                   /* 750..5000 rpm, four-cylinder */
+    float crank = advance(&v->phase[0], fire);
+    float knock = square(square(1.0f - crank));          /* sharp combustion clatter per firing */
+    float clatter = (noise(v) - lowpass(&v->high, noise(v), 0.3f)) * knock;
+    float drone = lowpass(&v->low, tone(v, 1, fire) + 0.5f * tone(v, 2, fire * 2.0f), 0.25f);
+    return (0.40f + 0.35f * rpm) * (0.55f * drone + (0.55f - 0.25f * rpm) * clatter);
+}
+
+static float electric(Voice *v)
+{
+    float spd = v->param;
+    float whine = tone(v, 0, 180.0f + 2600.0f * spd);
+    float inverter = tone(v, 1, 520.0f + 5200.0f * spd);
+    float road = lowpass(&v->low, noise(v), 0.03f + 0.10f * spd);
+    return spd * (0.32f * whine + 0.06f * inverter) + (0.04f + 0.30f * spd) * road;
+}
+
+static float screech(Voice *v)
+{
+    float slide = v->param;
+    if (slide < 0.002f) return 0.0f;
+    /* band-limited squeal: a wavering ~1 kHz tone through a rough noise band */
+    float wobble = tone(v, 2, 7.0f + 5.0f * slide);
+    float squeal = tone(v, 0, 900.0f + 350.0f * slide + 60.0f * wobble);
+    float hiss = noise(v);
+    float band = lowpass(&v->low, hiss, 0.45f) - lowpass(&v->high, hiss, 0.08f);
+    return slide * (0.30f * squeal * (0.7f + 0.3f * wobble) + 0.55f * band);
+}
+
 static float note(Voice *v, int osc, float elapsed, float duration, float hz)
 {
     if (elapsed <= 0.0f || elapsed >= duration) return 0.0f;
@@ -205,6 +255,23 @@ static float one_shot(Voice *v)
         float third = note(v, 2, elapsed - 0.47f, 0.78f, 523.25f);
         return 0.52f * first + 0.52f * second + 0.55f * third;
     }
+    case SFX_BALL_BOUNCE: {   /* hollow rubber thump with a short body ring */
+        float thump = tone(v, 0, 88.0f + 190.0f * tail * tail * tail);
+        float body = tone(v, 1, 310.0f);
+        float slap = lowpass(&v->low, noise(v), 0.35f);
+        return tail * tail * (0.62f * thump + 0.16f * tail * tail * body + 0.30f * tail * tail * tail * slap);
+    }
+    case SFX_RIM_CLANK: {     /* inharmonic steel partials over a sharp strike */
+        float a = tone(v, 0, 523.0f), b = tone(v, 1, 1307.0f), c = tone(v, 2, 2141.0f);
+        float strike = elapsed < 0.012f ? (1.0f - elapsed * 83.0f) * noise(v) : 0.0f;
+        return tail * tail * (0.30f * a + 0.24f * tail * b + 0.18f * tail * tail * c) + 0.42f * strike;
+    }
+    case SFX_SWISH: {         /* band-limited air through the net, swelling then fading */
+        float grit = noise(v);
+        float low = lowpass(&v->low, grit, 0.22f);
+        float band = lowpass(&v->high, grit - low, 0.45f);
+        return 5.6f * t * tail * tail * band;
+    }
     default:
         return 0.0f;
     }
@@ -223,6 +290,10 @@ static float voice_sample(Voice *v)
         case SFX_BIKE_FREEWHEEL: signal = freewheel(v); break;
         case SFX_ROPE_CREAK: signal = rope(v); break;
         case SFX_JET_ENGINE: signal = jet(v); break;
+        case SFX_ENGINE_V8: signal = v8(v); break;
+        case SFX_ENGINE_DIESEL: signal = diesel(v); break;
+        case SFX_ENGINE_ELECTRIC: signal = electric(v); break;
+        case SFX_TYRE_SCREECH: signal = screech(v); break;
         default: signal = 0.0f; break;
         }
     }

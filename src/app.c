@@ -1,6 +1,7 @@
 #include "app.h"
 #include "core/json.h"
 #include "travel/tmath.h"
+#include "travel/destinations.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -153,9 +154,17 @@ static void load_universities(void) {
         if (u->zone < 0) u->zone = app_zone_at(u->lat, u->lon);   /* e.g. a full campus zone that holds it */
         u->region = -1;
         {
-            int ri;
-            for (ri = 0; u->region_id[0] && ri < g_app.nregions; ri++)
+            int ri, zi, full = -1;
+            /* A full campus zone (zone.json category "campus", e.g. stanford in paloalto) around the school
+             * wins over a lite university zone: the school links it, so the picker shows one Stanford row
+             * in Universities and no separate "Campus" entry (travel_destinations_load). */
+            for (zi = 0; zi < g_app.nzones && full < 0; zi++)
+                if (app_zone_group(zi) == CAT_OTHER && g_app.zones[zi].npoly >= 3 &&
+                    geo_point_in_poly(u->lat, u->lon, g_app.zones[zi].poly, g_app.zones[zi].npoly)) full = zi;
+            if (full >= 0 && full != u->zone) { u->zone = full; u->region = g_app.zones[full].region; }
+            for (ri = 0; u->region < 0 && u->region_id[0] && ri < g_app.nregions; ri++)
                 if (!strcmp(g_app.regions[ri].id, u->region_id)) u->region = ri;
+            if (u->region < 0 && u->zone >= 0) u->region = g_app.zones[u->zone].region;
         }
         u->lm = -1;
         if (g_app.nlm < MAX_LANDMARKS) {
@@ -207,7 +216,7 @@ int app_zone_airport(int zi, double *lat, double *lon) {
     if (zi < 0 || zi >= g_app.nzones) return 0;
     z = &g_app.zones[zi];
     if (z->has_airport_ll) { *lat = z->airport_lat; *lon = z->airport_lon; return 1; }
-    return airport_lookup(z->airport, lat, lon);
+    return airport_lookup(z->airport, NULL, lat, lon);
 }
 
 int app_save_landmarks(void) {
@@ -296,6 +305,11 @@ static int load_zone(const char *id, int priv) {
     z->fog_end = (float)json_num(json_get(r, "fog_end"), 260);
     n = json_get(r, "default_spawn");
     for (i = 0; i < 3; i++) z->spawn[i] = (float)json_num(json_at(n, i), 0);
+    n = json_get(r, "vehicles");
+    for (it = n && n->type == J_ARR ? n->child : NULL;
+         it && z->nvehicles < MAX_ZONE_VEHICLES; it = it->next) {
+        if (!model_placement(&z->vehicles[z->nvehicles], it)) z->nvehicles++;
+    }
     geo_zone_init(&z->geo, z->origin_lat, z->origin_lon);
     copy(z->style, sizeof(z->style), json_str(json_get(r, "style"), ""));
     copy(z->region_id, sizeof(z->region_id), json_str(json_get(r, "region"), ""));
@@ -402,6 +416,7 @@ int app_load_data(void) {
         }
     }
     app_load_landmarks();
+    travel_destinations_load();   /* the travel picker and the flights read this list */
     {
         int i, np = 0;
         for (i = 0; i < g_app.nzones; i++) np += g_app.zones[i].priv;
@@ -422,6 +437,12 @@ int app_zone_at(double lat, double lon) {
 int app_zone_by_id(const char *id) {
     int i;
     for (i = 0; id && i < g_app.nzones; i++) if (!strcmp(g_app.zones[i].id, id)) return i;
+    return -1;
+}
+
+int app_region_by_id(const char *id) {
+    int i;
+    for (i = 0; id && *id && i < g_app.nregions; i++) if (!strcmp(g_app.regions[i].id, id)) return i;
     return -1;
 }
 

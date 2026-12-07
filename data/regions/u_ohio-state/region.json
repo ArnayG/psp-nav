@@ -1,0 +1,20 @@
+{
+  "id": "u_ohio-state",
+  "name": "Ohio State University",
+  "format": 1,
+  "bbox": [
+    -83.05395554077971,
+    39.98861256534086,
+    -83.0070444592203,
+    40.024787434659146
+  ],
+  "data_zooms": [
+    12,
+    14,
+    16
+  ],
+  "min_view_zoom": 11,
+  "max_view_zoom": 19,
+  "pak": "tiles.pak",
+  "attribution": "© OpenStreetMap contributors"
+}

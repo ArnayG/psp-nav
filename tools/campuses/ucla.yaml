@@ -1,0 +1,33 @@
+# UCLA (California): campus look + landmark picks. Public; schema in docs/UNIVERSITIES.md,
+# style profiles in tools/style_profiles/ (docs/CAMPUS_STYLES.md). Facts only: OSM ids from the cached
+# Overpass extract, heights/columns from public descriptions. No simulator code or assets.
+# Dickson Plaza between Royce Hall and Powell Library: Lombard Romanesque red brick.
+style_profile: campus_spanish_colonial
+centre: {lat: 34.0722, lon: -118.442}
+radius_m: 900
+landmarks:
+  - name: "Royce Hall"
+    osm_type: way
+    osm_id: 422876632
+    type: bell_tower
+    parameters: {height_m: 36, twin: true, cap: pyramid, arcade: true}
+    note: "twin towers modelled on Sant'Ambrogio"
+  - name: "Powell Library"
+    osm_type: way
+    osm_id: 422876626
+    type: dome
+    parameters: {height_m: 39, width_m: 18, octagonal: true}
+    note: "octagonal domed rotunda"
+  - name: "Kerckhoff Hall"
+    osm_type: way
+    osm_id: 422876581
+    type: collegiate_gothic_quad
+    parameters: {height_m: 26}
+    note: "Tudor Gothic"
+  - name: "Pauley Pavilion"
+    osm_type: way
+    osm_id: 422876622
+    type: stadium_bowl
+    parameters: {roofed: true, capacity: 13800}
+extra_detail_areas:
+  - {name: "Dickson Plaza / Royce Quad", centre: {lat: 34.07222, lon: -118.44181}, radius_m: 110}

@@ -13,12 +13,12 @@ OBJDIR  = build/psp/obj
 
 COMMON_SRC := $(wildcard src/*.c src/core/*.c src/data/*.c src/gps/*.c src/ui/*.c src/map2d/*.c src/world3d/*.c src/travel/*.c)
 COMMON_SRC := $(filter-out src/gps/gps_usb_stub.c,$(COMMON_SRC))
-SRC  := $(COMMON_SRC) $(wildcard src/platform/psp/*.c)
+SRC  := $(COMMON_SRC) $(wildcard src/platform/psp/*.c) src/audio/sfx.c src/audio/audio_out_psp.c
 OBJS := $(patsubst src/%.c,$(OBJDIR)/%.o,$(SRC))
 
 CFLAGS   = -O2 -G0 -Wall -std=gnu99 -Wno-unused-parameter
 ASFLAGS  = $(CFLAGS)
-LIBS     = -lpspgum -lpspgu -lpsputility -lpspusbgps -lpspusbacc -lpspusb -lpsprtc -lpsppower -lm
+LIBS     = -lpspgum -lpspgu -lpsputility -lpspusbgps -lpspusbacc -lpspusb -lpsprtc -lpsppower -lpspaudio -lm
 
 # Memory: build.mak defaults to MEMSIZE=2 for FW > 3.90 and prints a make-level (not compiler)
 # notice when PSP_LARGE_MEMORY=1 is set. We still pick MEMSIZE=1: it is the long-standing SFO flag
@@ -57,10 +57,14 @@ install-psp: EBOOT.PBP
 	@if [ ! -d "$(PSP_ROOT)" ]; then echo "PSP_ROOT $(PSP_ROOT) does not exist"; exit 1; fi
 	mkdir -p "$(PSP_GAME_DIR)/data/sim"
 	cp EBOOT.PBP "$(PSP_GAME_DIR)/"
-	for f in manifest.json config.ini landmarks.json; do \
+	for f in manifest.json config.ini landmarks.json universities.json; do \
 	  if [ -f data/$$f ]; then cp data/$$f "$(PSP_GAME_DIR)/data/"; fi; done
 	cp data/sim/*.gpx "$(PSP_GAME_DIR)/data/sim/" 2>/dev/null || true
-	mkdir -p "$(PSP_GAME_DIR)/data/world" && cp data/world/conus.bin "$(PSP_GAME_DIR)/data/world/" 2>/dev/null || true
+	mkdir -p "$(PSP_GAME_DIR)/data/world" && cp data/world/world.bin "$(PSP_GAME_DIR)/data/world/" 2>/dev/null || true
+	mkdir -p "$(PSP_GAME_DIR)/data/textures"
+	cp data/textures/*.ptx "$(PSP_GAME_DIR)/data/textures/"
+	mkdir -p "$(PSP_GAME_DIR)/data/models"
+	cp data/models/mercedes_190d.pnmd "$(PSP_GAME_DIR)/data/models/"
 	for d in data/regions/*/; do [ -d "$$d" ] || continue; id=$$(basename $$d); \
 	  mkdir -p "$(PSP_GAME_DIR)/data/regions/$$id"; \
 	  for f in region.json tiles.pak; do if [ -f $$d$$f ]; then cp $$d$$f "$(PSP_GAME_DIR)/data/regions/$$id/"; fi; done; done

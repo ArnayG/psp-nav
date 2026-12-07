@@ -1,0 +1,64 @@
+# Campus style: Neoclassical limestone institute (MIT's Maclaurin buildings and Killian Court; the
+# limestone cores of Columbia/Ohio State-like campuses). Public, generic profile (schema:
+# docs/CAMPUS_STYLES.md). Observed traits (Google 3D spot-check): pale grey Indiana limestone ranges with
+# giant Ionic orders and stepped saucer domes, flat white/grey membrane roofs crowded with plant, long
+# internal corridors, 1950s-2000s concrete, brick and glass labs around the core, the odd Gehry/Pei
+# landmark, London planes and lawns on the courts.
+id: campus_neoclassical_limestone
+kind: campus
+examples: [mit]
+walls:
+  - {material: limestone,     colour: "#C9C3B5", weight: 0.40}
+  - {material: concrete,      colour: "#B9B5AC", weight: 0.20}
+  - {material: brick_red,     colour: "#8A4C3A", weight: 0.15}
+  - {material: glass_curtain, colour: "#6D828F", weight: 0.15}
+  - {material: brick_buff,    colour: "#B8A27F", weight: 0.10}
+trim: {material: limestone, colour: "#D3CEC2"}
+roofs:
+  - {material: membrane_flat, colour: "#D7D7D2", weight: 0.75}    # white/grey membranes
+  - {material: membrane_flat, colour: "#8A8985", weight: 0.15}
+  - {material: copper_patina, colour: "#6F9C88", weight: 0.03}
+  - {material: slate,         colour: "#4D5055", weight: 0.07}
+roof_shapes: {flat: 0.92, dome: 0.02, hipped: 0.03, gabled: 0.03}
+roof_pitch_deg: [20, 30]
+rooftop_plant: 0.5
+windows:
+  pattern: grid_sash                # tall bays between giant pilasters; ribbon on the labs
+  width_m: 1.6
+  height_m: 2.6
+  spacing_m: 3.0
+  wall_ratio: 0.32
+  arched_share: 0.05
+  frame: "#6B6A66"
+  glass: "#35434C"
+heights:
+  storey_m: 4.0
+  levels: [[3, 0.15], [4, 0.25], [5, 0.25], [6, 0.15], [8, 0.12], [12, 0.08]]
+  default_m: 22
+  tower_m: [40, 90]
+landmark_defaults: {dome_colour: "#C4BDAE", portico_columns: 10, tower: modern_glass_box}
+ground:
+  path: {material: concrete, colour: "#C6C2B8"}
+  plaza: {material: pavers, colour: "#A8A398"}
+  lawn: "#5E8A44"
+vegetation:
+  density_per_ha: 14
+  tree_mix: {broadleaf: 0.50, shade_maple: 0.25, shade_oak: 0.20, arborvitae: 0.05}
+  species_note: London plane, honey locust, red oak
+atmosphere: {sky_rgb: [146, 186, 226], fog_rgb: [205, 213, 222], fog_start: 110, fog_end: 220}
+
+# --- builder block: the campus-fidelity schema (docs/UNIVERSITIES.md "campus" mapping), the dominant values of
+# the mixes above. Regenerate rather than hand-edit when the mixes change.
+campus:
+  default_height_m: 22
+  building_heights_m: {university: 22, college: 22, school: 17.6, dormitory: 24.0, residential: 12.0, library: 24.2, church: 26.4,
+    chapel: 22.0, stadium: 17, grandstand: 8, garage: 3.5, garages: 3.5, shed: 3, parking: 12.0}
+  wall_material: sandstone_ashlar
+  wall_colour: '#C9C3B5'
+  roof_material: slate_roof
+  roof_colour: '#4D5055'
+  window_material: window_colonial
+  roof_shape: flat
+  roof_angle: 25
+  palette: {lawn: '#5E8A44', park: '#5E8A44', oval_lawn: '#5E8A44', footway: '#C6C2B8', path: '#C6C2B8', plaza: '#A8A398',
+    flat_roof: '#D7D7D2'}

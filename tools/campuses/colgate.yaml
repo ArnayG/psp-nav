@@ -1,0 +1,28 @@
+# Colgate University (New York): campus look + landmark picks. Public; schema in docs/UNIVERSITIES.md,
+# style profiles in tools/style_profiles/ (docs/CAMPUS_STYLES.md). Facts only: OSM ids from the cached
+# Overpass extract, heights/columns from public descriptions. No simulator code or assets.
+# Hillside campus of grey local-stone halls; white-steepled Memorial Chapel; Taylor Lake below.
+style_profile: campus_u_colgate
+centre: {lat: 42.8176, lon: -75.5366}
+radius_m: 800
+landmarks:
+  - name: "Colgate Memorial Chapel"
+    osm_type: way
+    osm_id: 184871532
+    type: chapel
+    parameters: {height_m: 40, spire: true, colour: white_steeple, portico_columns: 4}
+  - name: "Lawrence Hall"
+    osm_type: way
+    osm_id: 184871530
+    type: collegiate_gothic_quad
+    parameters: {height_m: 14}
+  - name: "Lathrop Hall"
+    osm_type: way
+    osm_id: 184871525
+    type: collegiate_gothic_quad
+    parameters: {height_m: 14}
+  - name: "Case-Geyer Library"
+    osm_type: way
+    osm_id: 256719117
+    type: modern_glass_box
+    parameters: {height_m: 14}

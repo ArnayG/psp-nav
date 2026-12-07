@@ -5,16 +5,66 @@
 #include "draw2d.h"
 #include "palette.h"
 
+/* ---- the shared look (docs/ART.md section 8) ----
+ * Every panel (menus, pickers, toasts, prompts, status bar, mode badge, pills) is drawn by ui_panel():
+ * a rounded rectangle (3 px corners, whole pixels), cream body, 1 px darker rim and a 2 px accent bar. */
+enum {
+    UI_BAR_TOP = 1, UI_BAR_LEFT = 2, UI_BAR_BOTTOM = 4,   /* where the 2 px accent bar goes */
+    UI_SHADOW = 8,                                        /* 1 px soft drop shadow */
+    UI_FLAT = 16                                          /* square corners (full-width strips) */
+};
+/* alpha 0..255 scales the whole panel (fades). */
+void ui_panel(float x, float y, float w, float h, uint32_t accent, int flags, int alpha);
+/* Accent colour of the place you are in: the campus zone in 3D (ui_set_zone), else the zone/region under
+ * the map centre. California cardinal, Midwest navy, Florida teal, universities their primary school
+ * colour (made readable on cream); falls back to the cardinal. */
+uint32_t ui_accent(void);
+uint32_t ui_accent_zone(int zi);   /* the same for a given zone index (-1: the cardinal) */
+void     ui_set_zone(int zi);      /* campus mode: world_enter tells the UI which zone is active; -1 = none */
+uint32_t ui_alpha(uint32_t c, int alpha);   /* c with its alpha scaled by alpha/255 */
+/* Open/close easing for a panel identified by `key` (any stable pointer): returns 0..1, eased, rising over
+ * 120 ms while `open` and falling over 80 ms after it closes. Advances once per frame (g_app.dt). */
+float ui_open_k(const void *key, int open);
+/* 12 px two-colour pixel icons (whole pixels): body in c1, detail in c2. */
+enum { UI_PX_WALK, UI_PX_BIKE, UI_PX_GRAPPLE, UI_PX_CAR, UI_PX_COUNT };
+void ui_icon_px(float x, float y, int id, uint32_t c1, uint32_t c2);
+/* Panel title row (18 px: the accent bar, a bold accent title, optional dim text on the right, a rule). */
+void ui_panel_title(float x, float y, float w, const char *title, const char *right, uint32_t accent, int alpha);
+/* Selected-row highlight: a soft accent tint with a 3 px accent tab on the left. */
+void ui_row_sel(float x, float y, float w, float h, uint32_t accent, int alpha);
+
 #define MENU_MAX 10
 typedef struct {
     const char *title;
     char items[MENU_MAX][40];
     int n, sel, open;
+    int cancel_last;             /* the last item cancels when selected */
 } Menu;
 void menu_open(Menu *m);
 /* Returns selected item index on CROSS, -2 when closed with CIRCLE/START, -1 otherwise. */
 int  menu_update(Menu *m, const Input *in);
 void menu_draw(const Menu *m);
+
+/* Sectioned options menu (the map's START menu): action rows, section headers ("DISPLAY", "GPS" ...)
+ * and setting rows with a value on the right that LEFT/RIGHT (or CROSS) cycles. UP/DOWN skip headers.
+ * A value row may carry a dim note after the value ("Auto" + "evening, 7:42 pm local"). */
+#define OPT_MAX 16
+enum { OPT_ACTION, OPT_HEADER, OPT_VALUE };
+typedef struct { int kind, id; char label[24], value[24], note[32]; } OptRow;
+typedef struct {
+    const char *title;
+    OptRow rows[OPT_MAX];
+    int n, sel, open;
+} OptMenu;
+void opt_clear(OptMenu *m);   /* empties the rows, keeps sel/open */
+void opt_header(OptMenu *m, const char *label);   /* "" = a plain separator rule */
+void opt_action(OptMenu *m, int id, const char *label);
+void opt_value(OptMenu *m, int id, const char *label, const char *value, const char *note);
+void opt_open(OptMenu *m);
+/* Returns the id of an action picked with CROSS, or of a value row changed with CROSS/RIGHT (*dir = +1)
+ * or LEFT (*dir = -1); -2 when closed with CIRCLE/START, -1 otherwise. */
+int  opt_update(OptMenu *m, const Input *in, int *dir);
+void opt_draw(const OptMenu *m);
 
 /* Top status bar: GPS state on the left, `label` on the right side (may be NULL). Height 14 px. */
 void hud_status_bar(const char *label);
@@ -33,7 +83,9 @@ void hud_prompt(const char *text, uint32_t accent);
 void ui_icon(float x, float y, int icon, uint32_t col, uint32_t ring2, float s);
 /* Copy src into dst cut to at most max_px wide (8 px per char), ending in ".." when cut. */
 void ui_fit(char *dst, int n, const char *src, int max_px);
-/* Tab strip: labels[i] with counts[i] (< 0 hides the count). Tabs with count 0 are drawn dimmed. Height 16. */
+/* Tab strip: labels[i] with counts[i] (< 0 hides the count). Tabs with count 0 are drawn dimmed. Height 16.
+ * A label may carry a short form after '|' ("Universities|Unis"), used when the strip is too narrow; a
+ * leading GLYPH_STAR is drawn gold. */
 void ui_tabs(float x, float y, float w, const char *const *labels, const int *counts, int n, int sel);
 /* Vertical scrollbar for rows [first, first + vis) of total. */
 void ui_scrollbar(float x, float y, float h, int first, int vis, int total);

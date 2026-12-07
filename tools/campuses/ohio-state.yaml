@@ -1,0 +1,30 @@
+# Ohio State University (Ohio): campus look + landmark picks. Public; schema in docs/UNIVERSITIES.md,
+# style profiles in tools/style_profiles/ (docs/CAMPUS_STYLES.md). Facts only: OSM ids from the cached
+# Overpass extract, heights/columns from public descriptions. No simulator code or assets.
+# Catalogue point is on West Campus; centre moved to the Oval (Thompson Library, Orton Hall, University Hall). Ohio Stadium at the west edge.
+style_profile: campus_big_ten_brick_limestone
+centre: {lat: 40.0, lon: -83.0135}
+radius_m: 900
+landmarks:
+  - name: "Orton Hall"
+    osm_type: way
+    osm_id: 140338936
+    type: gothic_tower
+    parameters: {height_m: 42, cap: pyramid, romanesque: true, chimes: true}
+  - name: "Thompson Library"
+    osm_type: way
+    osm_id: 30172308
+    type: classical_portico
+    parameters: {columns: 4, height_m: 40}
+  - name: "University Hall"
+    osm_type: way
+    osm_id: 50058180
+    type: gothic_tower
+    parameters: {height_m: 36, cap: pyramid}
+  - name: "Ohio Stadium"
+    osm_type: way
+    osm_id: 119153498
+    type: stadium_bowl
+    parameters: {capacity: 102780, horseshoe: true, rotunda: true}
+extra_detail_areas:
+  - {name: "The Oval", centre: {lat: 40.0, lon: -83.0135}, radius_m: 150}

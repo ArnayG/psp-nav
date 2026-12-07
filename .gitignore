@@ -25,11 +25,15 @@ toolchain/
 emu/
 data/zones/*/chunks.pak
 data/zones/*/height.bin
+data/.university-build/
 data-test/
 emu-nav/
 emu-test/
 emu-perf/
 .orchestrator/
+
+# per-user state (favourites, data/user/favorites.json): never committed
+data/user/
 
 # private overlay (homes): never committed, see docs/FORMATS.md
 private/

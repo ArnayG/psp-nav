@@ -1,0 +1,301 @@
+{
+ "version": 1,
+ "vehicles": {
+  "mercedes_190d": {
+   "mass_kg": 1255,
+   "weight_front": 0.53,
+   "com_height_m": 0.53,
+   "drive": "rwd",
+   "awd_front_share": 0.0,
+   "electric": false,
+   "idle_rpm": 750,
+   "redline_rpm": 5000,
+   "torque_curve": [
+    [
+     750,
+     88
+    ],
+    [
+     1500,
+     108
+    ],
+    [
+     2000,
+     117
+    ],
+    [
+     2800,
+     123
+    ],
+    [
+     3500,
+     121
+    ],
+    [
+     4000,
+     116
+    ],
+    [
+     4600,
+     110
+    ],
+    [
+     5000,
+     96
+    ]
+   ],
+   "gears": [
+    3.91,
+    2.32,
+    1.42,
+    1.0
+   ],
+   "final_drive": 3.46,
+   "shift_s": 0.6,
+   "driveline_eff": 0.88,
+   "top_speed_kmh": 160,
+   "cd": 0.33,
+   "area_m2": 1.9,
+   "crr": 0.013,
+   "tyre_radius_m": 0.31,
+   "grip_front": 0.85,
+   "grip_rear": 0.85,
+   "brake_decel": 7.5,
+   "handbrake_grip": 0.45,
+   "lock_deg": 35,
+   "high_speed_lock_deg": 6,
+   "roll_deg_per_g": 5.5,
+   "pitch_deg_per_g": 3.0,
+   "power_oversteer": 0.05,
+   "drift_grip": 0.7,
+   "countersteer_assist": 0.5,
+   "yaw_damping": 0.75,
+   "sound": "diesel4",
+   "idle_volume": 0.45,
+   "max_volume": 0.7,
+   "fov_kick": 4.0,
+   "shake": 0.0,
+   "streak_kmh": 0,
+   "launch_kick": 0.0
+  },
+  "tesla_model_3": {
+   "mass_kg": 1905,
+   "weight_front": 0.48,
+   "com_height_m": 0.46,
+   "drive": "awd",
+   "awd_front_share": 0.4,
+   "electric": true,
+   "idle_rpm": 0,
+   "redline_rpm": 17500,
+   "torque_curve": [
+    [
+     0,
+     480
+    ],
+    [
+     6400,
+     480
+    ],
+    [
+     8000,
+     386
+    ],
+    [
+     10000,
+     309
+    ],
+    [
+     12000,
+     258
+    ],
+    [
+     14000,
+     221
+    ],
+    [
+     17500,
+     177
+    ]
+   ],
+   "gears": [
+    9.03
+   ],
+   "final_drive": 1.0,
+   "shift_s": 0.0,
+   "driveline_eff": 0.92,
+   "top_speed_kmh": 233,
+   "cd": 0.23,
+   "area_m2": 2.22,
+   "crr": 0.01,
+   "tyre_radius_m": 0.334,
+   "grip_front": 1.0,
+   "grip_rear": 1.0,
+   "brake_decel": 10.0,
+   "handbrake_grip": 0.7,
+   "lock_deg": 34,
+   "high_speed_lock_deg": 5,
+   "roll_deg_per_g": 2.5,
+   "pitch_deg_per_g": 1.5,
+   "power_oversteer": 0.0,
+   "drift_grip": 0.85,
+   "countersteer_assist": 0.8,
+   "yaw_damping": 0.9,
+   "sound": "electric",
+   "idle_volume": 0.0,
+   "max_volume": 0.25,
+   "fov_kick": 7.0,
+   "shake": 0.15,
+   "streak_kmh": 120,
+   "launch_kick": 0.6
+  },
+  "tesla_model_x": {
+   "mass_kg": 2425,
+   "weight_front": 0.47,
+   "com_height_m": 0.6,
+   "drive": "awd",
+   "awd_front_share": 0.45,
+   "electric": true,
+   "idle_rpm": 0,
+   "redline_rpm": 16000,
+   "torque_curve": [
+    [
+     0,
+     640
+    ],
+    [
+     4600,
+     640
+    ],
+    [
+     6000,
+     495
+    ],
+    [
+     8000,
+     371
+    ],
+    [
+     10000,
+     297
+    ],
+    [
+     12000,
+     247
+    ],
+    [
+     16000,
+     186
+    ]
+   ],
+   "gears": [
+    9.33
+   ],
+   "final_drive": 1.0,
+   "shift_s": 0.0,
+   "driveline_eff": 0.92,
+   "top_speed_kmh": 250,
+   "cd": 0.24,
+   "area_m2": 2.59,
+   "crr": 0.011,
+   "tyre_radius_m": 0.378,
+   "grip_front": 0.95,
+   "grip_rear": 0.95,
+   "brake_decel": 9.0,
+   "handbrake_grip": 0.75,
+   "lock_deg": 33,
+   "high_speed_lock_deg": 4.5,
+   "roll_deg_per_g": 5.0,
+   "pitch_deg_per_g": 2.8,
+   "power_oversteer": 0.0,
+   "drift_grip": 0.85,
+   "countersteer_assist": 0.8,
+   "yaw_damping": 0.85,
+   "sound": "electric",
+   "idle_volume": 0.0,
+   "max_volume": 0.25,
+   "fov_kick": 6.0,
+   "shake": 0.15,
+   "streak_kmh": 120,
+   "launch_kick": 0.6
+  },
+  "corvette_c6": {
+   "mass_kg": 1535,
+   "weight_front": 0.51,
+   "com_height_m": 0.45,
+   "drive": "rwd",
+   "awd_front_share": 0.0,
+   "electric": false,
+   "idle_rpm": 650,
+   "redline_rpm": 6600,
+   "torque_curve": [
+    [
+     650,
+     400
+    ],
+    [
+     1500,
+     470
+    ],
+    [
+     2500,
+     520
+    ],
+    [
+     3500,
+     555
+    ],
+    [
+     4600,
+     575
+    ],
+    [
+     5200,
+     560
+    ],
+    [
+     5900,
+     520
+    ],
+    [
+     6600,
+     455
+    ]
+   ],
+   "gears": [
+    2.66,
+    1.78,
+    1.3,
+    1.0,
+    0.74,
+    0.5
+   ],
+   "final_drive": 3.42,
+   "shift_s": 0.25,
+   "driveline_eff": 0.85,
+   "top_speed_kmh": 306,
+   "cd": 0.28,
+   "area_m2": 1.95,
+   "crr": 0.012,
+   "tyre_radius_m": 0.341,
+   "grip_front": 1.15,
+   "grip_rear": 1.12,
+   "brake_decel": 10.5,
+   "handbrake_grip": 0.3,
+   "lock_deg": 32,
+   "high_speed_lock_deg": 7,
+   "roll_deg_per_g": 2.0,
+   "pitch_deg_per_g": 1.5,
+   "power_oversteer": 0.75,
+   "drift_grip": 0.62,
+   "countersteer_assist": 0.55,
+   "yaw_damping": 0.55,
+   "sound": "v8",
+   "idle_volume": 0.7,
+   "max_volume": 1.0,
+   "fov_kick": 12.0,
+   "shake": 1.0,
+   "streak_kmh": 90,
+   "launch_kick": 1.0
+  }
+ }
+}

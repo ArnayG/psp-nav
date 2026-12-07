@@ -106,6 +106,24 @@ def centre_lines(ways, proj, classes=None):
     return yellow, white
 
 
+def cycle_dashes(ways, proj, dash=1.5, gap=6.0, min_len=25.0, core_r=800.0):
+    """White dashed centre line on bike paths (highway=cycleway) within core_r of the zone origin (the
+    core campus; the asphalt colour alone marks them farther out, which keeps the pak in budget)."""
+    out = []
+    for wy in ways:
+        t = wy["tags"]
+        if t.get("highway") != "cycleway" or t.get("tunnel") or t.get("area") == "yes" or len(wy["coords"]) < 2:
+            continue
+        x, z = proj.fwd([c[0] for c in wy["coords"]], [c[1] for c in wy["coords"]])
+        ln = LineString(np.column_stack([x, z]))
+        L = ln.length
+        if L < min_len or ln.distance(shapely.Point(0, 0)) > core_r:
+            continue
+        for s in np.arange(1.0, L - dash, dash + gap):
+            out.append(shapely.ops.substring(ln, s, s + dash).buffer(0.07, cap_style="flat"))
+    return out
+
+
 def crosswalks(ways, nodes, proj, road_u):
     """Zebra stripes on marked crossings (footway=crossing ways), clipped to the road surface."""
     out = []

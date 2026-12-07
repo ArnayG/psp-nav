@@ -1,0 +1,18 @@
+# UC San Diego: campus-specific look from the Street View/3D reference pass
+# (tools/cache/ref/campus_sv/ucsd/observations.yaml, colours sampled from imagery; facts only).
+# Inherits campus_midcentury_modern_concrete; the `campus` block overrides the builder defaults with sampled values.
+# Signature trees: dense eucalyptus groves (Grove of Eucalyptus around Geisel), Torrey pines, some palms near Price Center
+# Distinctive: Geisel Library's inverted concrete pyramid is THE icon; must sit alone on a podium in a eucalyptus grove, not on a lawn.
+# Distinctive: Brutalist board-formed concrete everywhere (warm grey), flat roofs; NO red brick, NO gothic/collegiate pitched roofs, no clock towers.
+# Distinctive: Huge amount of dark-green/grey-green eucalyptus forest and tan dry ground between buildings; lawns are small and scattered.
+# Distinctive: Flat roofs heavily covered with solar panels (Price Center, many halls).
+id: campus_u_ucsd
+kind: campus_site
+parent: campus_midcentury_modern_concrete
+campus:
+  wall_material: concrete
+  wall_colour: '#BDB6AA'
+  roof_shape: flat
+  roof_material: concrete
+  roof_colour: '#D7D4CE'
+  palette: {lawn: '#6F9B3E', park: '#6F9B3E', oval_lawn: '#6F9B3E', footway: '#D3CCC0', path: '#D3CCC0', flat_roof: '#D7D4CE'}

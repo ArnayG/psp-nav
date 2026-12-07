@@ -1,0 +1,65 @@
+# Campus style: American Collegiate Gothic (Princeton, Yale, UChicago, Duke, Toronto colleges).
+# Public, generic profile (schema: docs/CAMPUS_STYLES.md). Observed traits: random-coursed grey or
+# buff-grey stone (Indiana limestone trim, local fieldstone/granite walls), steep grey-green slate
+# gables with copper flashing, crenellated parapets, square towers with corner pinnacles, pointed or
+# Tudor-arched entries, stone-mullioned leaded casements in pairs/triples, enclosed quads with
+# arched gateways, mature elms/oaks/ivy, lawns cut by flagstone or brick paths.
+id: campus_collegiate_gothic
+kind: campus
+examples: [yale, uoft, northwestern, uchicago, georgetown, cornell, princeton, wellesley, colgate, vt]
+walls:
+  - {material: fieldstone_random, colour: "#8F8B82", weight: 0.40}   # grey ashlar / rubble
+  - {material: limestone,         colour: "#B9B1A1", weight: 0.30}   # Indiana limestone
+  - {material: fieldstone_random, colour: "#9C8E78", weight: 0.15}   # warm buff-grey stone
+  - {material: brick_red,         colour: "#7C4A3A", weight: 0.10}   # Tudor brick ranges
+  - {material: concrete,          colour: "#A7A49C", weight: 0.05}   # postwar infill
+trim: {material: limestone, colour: "#C9C1AF"}                     # window surrounds, quoins, copings
+roofs:
+  - {material: slate,         colour: "#4B5057", weight: 0.60}
+  - {material: slate,         colour: "#5A6158", weight: 0.20}       # grey-green Vermont slate
+  - {material: copper_patina, colour: "#6E9C8A", weight: 0.05}
+  - {material: membrane_flat, colour: "#7E7D79", weight: 0.15}
+roof_shapes: {gabled: 0.55, flat: 0.25, hipped: 0.10, pyramidal: 0.05, mansard: 0.05}
+roof_pitch_deg: [45, 55]
+parapet: {share: 0.45, style: crenellated, height_m: 1.0}
+windows:
+  pattern: gothic_casement          # paired/tripled stone-mullioned casements, pointed heads on halls
+  width_m: 1.1
+  height_m: 2.0
+  spacing_m: 3.2
+  wall_ratio: 0.22
+  arched_share: 0.35
+  frame: "#C9C1AF"
+  glass: "#3E4A52"
+heights:
+  storey_m: 3.8
+  levels: [[2, 0.20], [3, 0.40], [4, 0.30], [5, 0.10]]
+  default_m: 14
+  tower_m: [35, 65]
+landmark_defaults: {tower: gothic_tower, tower_cap: pinnacles, chapel_cap: spire, gateway_arch: true}
+ground:
+  path: {material: pavers, colour: "#9A9184"}       # flagstone / bluestone
+  plaza: {material: pavers, colour: "#A09685"}
+  lawn: "#5E8040"
+vegetation:
+  density_per_ha: 22
+  tree_mix: {shade_oak: 0.35, shade_maple: 0.30, broadleaf: 0.20, tall_spruce: 0.05, arborvitae: 0.10}
+  species_note: American elm, red/white oak, London plane, ivy on walls
+  ivy_share: 0.35
+atmosphere: {sky_rgb: [150, 186, 222], fog_rgb: [206, 214, 222], fog_start: 110, fog_end: 220}
+
+# --- builder block: the campus-fidelity schema (docs/UNIVERSITIES.md "campus" mapping), the dominant values of
+# the mixes above. Regenerate rather than hand-edit when the mixes change.
+campus:
+  default_height_m: 14
+  building_heights_m: {university: 14, college: 14, school: 11.2, dormitory: 11.4, residential: 11.4, library: 15.4, church: 16.8,
+    chapel: 14.0, stadium: 17, grandstand: 8, garage: 3.5, garages: 3.5, shed: 3, parking: 11.4}
+  wall_material: ledgestone
+  wall_colour: '#8F8B82'
+  roof_material: slate_roof
+  roof_colour: '#4B5057'
+  window_material: window_casement
+  roof_shape: gabled
+  roof_angle: 50
+  palette: {lawn: '#5E8040', park: '#5E8040', oval_lawn: '#5E8040', footway: '#9A9184', path: '#9A9184', plaza: '#A09685',
+    flat_roof: '#7E7D79'}

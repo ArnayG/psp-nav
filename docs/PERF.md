@@ -94,11 +94,12 @@ The display list stays at 1.5 MB. The measured peak is 63 KB in campus and 134 K
 - **Budget:** 33.3 ms (30 fps).
 - **Shrink:**
   - Trigger: busy > 95% of the budget for **6 consecutive frames**.
-  - First `near_m ×= 0.8` down to its floor of **40 m**, then `far_m ×= 0.88` down to its floor of **160 m**.
+  - First disable material sampling if textured detail is visible, then `near_m ×= 0.8` down to its floor of **40 m**, then `far_m ×= 0.88` down to its floor of **160 m**.
   - A 20-frame cooldown follows each step, so the effect shows up before the next judgement.
 - **Grow:**
   - Trigger: busy < 60% of the budget for **90 consecutive frames** (3 s at 30 fps).
-  - First `far_m += 15`, then `near_m += 8`, up to the configured values.
+  - First `far_m += 15`, then `near_m += 8`, up to the configured values. Then restore sampling
+    if textures are configured on and textured detail is visible.
   - Frames between 60% and 95% of the budget change nothing. That band plus the long window is the recovery hysteresis.
 - **Ignored frames:** the first 30 frames after entering a zone (the bulk load), and isolated spikes such as one stream load. Unit tests cover this.
 - **Fog** scales with `far_m` (`fog_end = far_m − 20`, `fog_start` proportional), so the load edge always sits in full fog. Chunks load to `far_m + 16 m`.
@@ -109,6 +110,7 @@ The display list stays at 1.5 MB. The measured peak is 63 KB in campus and 134 K
   near_dist = 90     ; m, lod 1 detail inside this
   far_dist = 0       ; m, 0 = zone fog_end + 20 (240 for Stanford)
   adaptive = 1
+  textures = on      ; sample repeating tiles on near detail
   [debug]
   perf = 1           ; profiler overlay on at start
   ```
@@ -155,3 +157,66 @@ There are no missing chunks and no holes between LODs. Far stand-ins fill the di
 - **`sceIoReadAsync` on a real Memory Stick:** actual throughput, and any interaction with the GPS module's USB traffic.
 - **Guard-band side clip.** The `E/4 + 1 m` rule comes from the ±2048 px limit. The original missing-lawn case was only seen in PPSSPP.
 - **Chunk-finish CPU spike.** Parse plus conversion costs ~16 ms of emulated CPU in one frame. If real-hardware frames are near budget, this spreads over two frames.
+
+## Textured world bench
+
+Run `make -f Makefile.desktop bench-textures` to generate two synthetic chunky wall
+meshes at the highest triangle counts in the table above. The bench runs the real
+chunk cache, LOD, material batching and clipper against counter-only draw calls.
+The wall spans two culling cells, with four materials visible in each. The two cells
+produce eight draw submissions and four binds. The test also checks UV interpolation
+at the near plane, missing-material fallback and the far stand-ins.
+
+| Triangles | Sampling | Sampled triangles | Draws | Binds | Chunk bytes | Vertex GE estimate | GE with fill |
+|---:|---|---:|---:|---:|---:|---:|---:|
+| 18,804 | Off | 0 | 8 | 0 | 677,232 | 37.61 ms | 37.86 ms |
+| 18,804 | On | 18,804 | 8 | 4 | 677,232 | 37.61 ms | 38.45 ms |
+| 19,356 | Off | 0 | 8 | 0 | 697,104 | 38.71 ms | 38.97 ms |
+| 19,356 | On | 19,356 | 8 | 4 | 697,104 | 38.71 ms | 39.56 ms |
+
+The vertex term uses this repo's 1.5M vertices/s assumption. The second estimate adds
+one screen of fill (480 × 272) at 514 MP/s off or 160 MP/s on, plus 7 µs per material
+bind. The textured fill assumption rounds down the published 270 MP/s indexed result
+to allow for fog. These terms model the cost of switching sampling on for the same
+draws. Actual fill depends on coverage, overdraw, texture locality and placement.
+Both stress views exceed 33.3 ms under the model. The additional modeled texture
+cost in these views is about 0.59 ms. [PSPBench measured fill and bind costs](https://github.com/SandstoneDev/PSPBench#what-developers-can-take-from-this)
+
+The PSP cache uses 12-byte vertices for near materials, with UVs in steps of 1/1024
+repeat and positions in the existing chunk-relative 16-bit format. A shared integer
+UV origin is removed per triangle to retain precision when coordinates are large
+or negative. The maximum rounding error is 0.0625 texel at 128 px. Across both
+synthetic walls, the measured error was at most 0.0613 texel and 0.397 mm per
+coordinate. If a triangle
+spans more than the compact range permits, that chunk's textured buffer uses
+16-byte vertices with float UVs and retains 16-bit positions. PSP transformed
+16-bit UVs are unsigned and normalized by 32768 before applying the texture scale.
+[GE vertex transform pipeline](https://www.ppsspp.org/docs/psp-hardware/gpu/ge-vertex-pipeline/)
+
+The two 32-bit framebuffers and 16-bit depth buffer reserve 1,360 KiB of the PSP's
+2 MiB eDRAM, and the minimap's 128x128 8888 render target the next 64 KiB (1,424 KiB in all).
+The four default materials take 10,752 bytes of texels with their mips
+and padding (the `world` set: 35,584 bytes). Materials that fit use the remaining 624 KiB. Other texels and all
+CLUTs use aligned RAM with cache writeback. Profiling logs include `tex_tris` and
+`tex_binds` per-frame averages.
+
+## Minimap (campus HUD, `src/ui/minimap.c`)
+
+The minimap draws the region vector tiles north-up into a 128x128 VRAM texture (64 KiB, right after
+the depth buffer) and shows it as a 32-segment textured fan with rotated UVs. The texture is redrawn
+only when the player is more than 0.2x the visible radius from its centre or the zoom moved by about
+10%, so turning costs nothing and walking redraws about every 30 m. Its own tile cache is 2 MB with
+one tile read per frame. Per-frame work avoids doubles and trig: landmark positions in zone metres are
+cached per zone (`geo_zone_fwd` is double precision, software on the Allegrex), and the disc, rings and
+markers use a precomputed unit circle.
+
+PPSSPP, real EBOOT, emulated CPU (`mmap` in the perf log, 30-frame windows):
+
+| run | steady average | window with a redraw | redraw frame |
+|---|---|---|---|
+| Stanford Main Quad, live then bike | 0.40 ms | 0.69-0.76 ms | 5.5 ms |
+| Stanford, Model X up to 62 mph (crossing tiles) | 0.27-0.38 ms | 0.43-0.65 ms (one 1.78 ms window with a tile read) | 4-8 ms |
+| the two private home zones, Berkeley | 0.25-0.29 ms | 0.28-0.48 ms | 2.7-5.2 ms |
+
+The first version, with `geo_zone_fwd` and `sinf`/`cosf` every frame, cost 1.16 ms. The GE work of a
+redraw is one screen's worth of map tiles or less (1-9 tiles), comparable to one map-mode frame.

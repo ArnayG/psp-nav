@@ -18,9 +18,6 @@
 #define SCR_W 480
 #define SCR_H 272
 
-/* Textured vertex: matches GU_TEXTURE_32BITF|GU_COLOR_8888|GU_VERTEX_32BITF and GL_T2F_C4UB_V3F. */
-typedef struct { float u, v; uint32_t abgr; float x, y, z; } TVertex; /* 24 B */
-
 /* ---- buttons (PSP names) ---- */
 enum {
     BTN_UP = 1 << 0, BTN_DOWN = 1 << 1, BTN_LEFT = 1 << 2, BTN_RIGHT = 1 << 3,
@@ -39,6 +36,7 @@ typedef struct {
     const char *screenshot; /* desktop: write PNG of the last frame before quitting */
     int scale;              /* desktop window scale, 0 = auto */
     int hidden;             /* desktop: don't show the window (still renders) */
+    int headless;           /* desktop: scripted frames without a display */
 } PlatOpts;
 
 int    plat_init(const PlatOpts *o);   /* 0 = ok */
@@ -46,6 +44,9 @@ void   plat_shutdown(void);
 int    plat_running(void);             /* 0 once the user asked to quit (window close / HOME exit) */
 void   plat_request_quit(void);
 double plat_time(void);                /* seconds, monotonic */
+int64_t plat_utc_time(void);           /* Unix seconds, -1 if unavailable */
+/* Wall clock in the device's local time zone: 0 = ok (hour 0..23, minute 0..59), -1 unavailable. */
+int    plat_local_time(int *hour, int *minute);
 void   plat_poll_input(Input *in);
 void   plat_log(const char *fmt, ...);
 const char *plat_name(void);
@@ -63,6 +64,8 @@ void   plat_cache_flush(const void *p, size_t size); /* PSP: D-cache writeback; 
 void  *plat_load_file(const char *path, size_t *size_out);
 /* Write a whole file (create/truncate). 0 = ok. */
 int    plat_write_file(const char *path, const void *data, size_t size);
+/* Create a directory (parent must exist). 0 = created or already there. */
+int    plat_mkdir(const char *path);
 /* Random-access reads (PSP: sceIoOpen/sceIoLseek/sceIoRead; desktop: stdio). NULL if missing. */
 typedef struct PlatFile PlatFile;
 PlatFile *plat_fopen(const char *path);
@@ -87,6 +90,7 @@ void r_set_view(const float m[16]);
 void r_set_model(const float *m);            /* NULL = identity */
 void r_begin_2d(void);                       /* ortho 480x272 y-down, depth off, fog off, blend on */
 void r_depth(int on);                        /* depth test + write */
+void r_world_light(uint32_t abgr);         /* vertex RGB multiplier; white disables it */
 void r_fog(int on, float start, float end, uint32_t abgr);
 void r_blend(int on);
 void r_cull(int on);                         /* backface culling of CCW-front tris (off by default) */
@@ -99,8 +103,26 @@ void r_draw_lines(const Vertex *v, int n, int flags);
  * your own; for MESH_F32 the current model matrix applies). */
 int  r_mesh_format(void);
 void r_draw_mesh(const void *v, int n, int fmt, const float o[3], const float s[3]);
+struct PntxSet;
+/* Returns the available material IDs as bits indexed by (ID - 1). The set's blob must
+ * stay live until the backend has finished rendering. Material 0 disables texturing. */
+uint64_t r_materials_upload(const struct PntxSet *set);
+void r_material_bind(unsigned id);
+void r_draw_material_mesh(const void *v, int n, int fmt, const float o[3], const float s[3]);
+void r_draw_material_tris(const TVertex *v, int n);
 /* Font texture: 128x64 RGBA8888 (alpha mask), uploaded once. Then textured triangles use it. */
 void r_font_texture(const uint32_t *rgba128x64);
 void r_draw_text_tris(const TVertex *v, int n);
+/* One small offscreen render target (the minimap), R_TARGET_SIZE square, RGBA8888. PSP: 64 KB of VRAM
+ * right after the depth buffer; desktop: a GL texture behind an FBO. r_target_begin() redirects drawing
+ * into it with a 2D ortho projection 0..R_TARGET_SIZE (y down), depth/fog/blend/cull off, and returns 1
+ * (0 = unsupported, nothing changed). Draw with r_draw_tris and friends, then r_target_end() returns to
+ * the screen buffer (call r_begin_2d()/d2_begin() afterwards: the matrices are not restored).
+ * r_draw_target_tris() draws textured with the target: uv (0,0) = top-left as drawn, the vertex colour
+ * modulates RGB and the vertex alpha is the opacity (the target's own alpha is ignored). */
+#define R_TARGET_SIZE 128
+int  r_target_begin(void);
+void r_target_end(void);
+void r_draw_target_tris(const TVertex *v, int n);
 
 #endif

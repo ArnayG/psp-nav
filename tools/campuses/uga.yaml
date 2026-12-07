@@ -1,0 +1,25 @@
+# University of Georgia (Georgia): campus look + landmark picks. Public; schema in docs/UNIVERSITIES.md,
+# style profiles in tools/style_profiles/ (docs/CAMPUS_STYLES.md). Facts only: OSM ids from the cached
+# Overpass extract, heights/columns from public descriptions. No simulator code or assets.
+# Catalogue point is south; centre moved to North Campus (the Arch, the Chapel, Old College).
+style_profile: campus_southern_red_brick
+centre: {lat: 33.9555, lon: -83.3745}
+radius_m: 900
+landmarks:
+  - name: "The Chapel"
+    osm_type: way
+    osm_id: 41377544
+    type: classical_portico
+    parameters: {columns: 6, height_m: 16, order: corinthian}
+  - name: "Sanford Stadium"
+    osm_type: way
+    osm_id: 598413258
+    type: stadium_bowl
+    parameters: {capacity: 92746}
+  - name: "Peabody Hall"
+    osm_type: way
+    osm_id: 41377555
+    type: classical_portico
+    parameters: {columns: 6, height_m: 14}
+extra_detail_areas:
+  - {name: "North Campus", centre: {lat: 33.9566, lon: -83.3746}, radius_m: 120}

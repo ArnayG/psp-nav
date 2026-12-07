@@ -89,10 +89,10 @@ def _near_tris(blob):
     ns = struct.unpack_from("<H", blob, 6)[0]
     off, n = 40, 0
     for _ in range(ns):
-        lod, vc = struct.unpack_from("<HI", blob, off + 2)
-        if lod in (0, 1):
+        prim, lod, vc = struct.unpack_from("<BHI", blob, off + 1)
+        if lod in (0, 1) or prim == F.TEX_TRI:          # textured: near only, field = material id
             n += vc // 3
-        off += 8 + 16 * vc
+        off += 8 + (20 if prim == F.TEX_TRI else 16) * vc
     return n
 
 

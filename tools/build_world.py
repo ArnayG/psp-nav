@@ -1,335 +1,180 @@
-"""Bake a tiny map of the continental US for the plane-flight animation.
-
-Downloads Natural Earth 1:50m vector data (public domain, https://www.naturalearthdata.com,
-GeoJSON mirror at github.com/nvkelso/natural-earth-vector) into tools/cache/naturalearth/
-(cached; --force re-downloads) and writes data/world/conus.bin (magic PNWM, see
-docs/FORMATS.md, "World map").
-
-Layers (draw order 2, 1, 3, 6, 5, 4):
-  1 US land fill (lower 48)       geom 3 triangles
-  2 neighbouring land fill         geom 3 (Canada, Mexico, Bahamas, Cuba)
-  3 large lakes fill               geom 3
-  4 coastline + Great Lakes shores geom 2 polylines
-  5 US state borders               geom 2
-  6 international borders          geom 2 (US-Canada, US-Mexico)
-
-Fill polygons are cut on a 2x2 degree grid aligned to even degrees before triangulation, so
-every triangle lies in exactly one cell; each cell becomes one triangle-list part.
-
-    tools/.venv/bin/python tools/build_world.py [--out data/world/conus.bin] [--force] [--preview x.png]
-"""
+"""Bake the worldwide PNWM flight map from public-domain Natural Earth vectors."""
 import argparse
 import json
 import math
 import struct
-import sys
 from pathlib import Path
 
 import requests
 import shapely
-from shapely.geometry import LineString, MultiLineString, Polygon, box
-from shapely.ops import linemerge, unary_union
+from shapely.geometry import box, shape
 
 REPO = Path(__file__).resolve().parent.parent
 CACHE = REPO / "tools" / "cache" / "naturalearth"
 NE_URL = "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/{}.geojson"
-NE_FILES = [
-    "ne_50m_admin_1_states_provinces",
-    "ne_50m_admin_1_states_provinces_lines",
-    "ne_50m_coastline",
-    "ne_50m_admin_0_countries",
-    "ne_50m_admin_0_boundary_lines_land",
-    "ne_50m_lakes",
-]
-
-LON_MIN, LON_MAX, LAT_MIN, LAT_MAX = -127.5, -65.0, 23.0, 50.5
-LON0 = (LON_MIN + LON_MAX) / 2  # -96.25
-LAT0 = (LAT_MIN + LAT_MAX) / 2  # 36.75
-Q = 0.002
-CELL = 2.0
-MAGIC = b"PNWM"
-VERSION = 1
-
-K_US, K_NEIGHBOUR, K_LAKES, K_COAST, K_STATES, K_INTL = 1, 2, 3, 4, 5, 6
+SOURCES = {
+    "110m": ("ne_110m_land", "ne_110m_coastline"),
+    "50m": ("ne_50m_admin_0_countries", "ne_50m_coastline"),
+}
+LON0, LAT0, Q = 0.0, 0.0, 1 / 128
+HALF_LON, HALF_LAT = 180, 90
+CELL = 2
+BOUNDS = (-HALF_LON, -HALF_LAT, HALF_LON, HALF_LAT)
+K_LAND, K_COAST = 2, 4
 G_LINE, G_TRI = 2, 3
-DRAW_ORDER = [K_NEIGHBOUR, K_US, K_LAKES, K_INTL, K_STATES, K_COAST]
-
-FILL_TOL = 0.03   # Douglas-Peucker tolerance for fills, degrees
-LINE_TOL = 0.03   # ... for polylines
-LAKE_MIN_AREA = 0.15  # square degrees
-GREAT_LAKES = {"Lake Superior", "Lake Michigan", "Lake Huron", "Lake Erie", "Lake Ontario"}
-NEIGHBOURS = {"CAN", "MEX", "BHS", "CUB"}
-NOT_CONUS = {"AK", "HI"}
-
-BBOX = box(LON_MIN, LAT_MIN, LON_MAX, LAT_MAX)
+MAX_BYTES = 300_000
 
 
-# ---------------------------------------------------------------- data
-def fetch(force=False):
-    CACHE.mkdir(parents=True, exist_ok=True)
-    for name in NE_FILES:
-        path = CACHE / f"{name}.geojson"
-        if path.exists() and path.stat().st_size > 0 and not force:
+def fetch(cache, names, force=False):
+    cache.mkdir(parents=True, exist_ok=True)
+    for name in names:
+        path = cache / f"{name}.geojson"
+        if path.is_file() and path.stat().st_size and not force:
             continue
-        print(f"downloading {name} ...", file=sys.stderr)
-        r = requests.get(NE_URL.format(name), timeout=120)
-        r.raise_for_status()
+        print(f"downloading {name} ...", flush=True)
+        response = requests.get(NE_URL.format(name), timeout=30)
+        response.raise_for_status()
         tmp = path.with_suffix(".tmp")
-        tmp.write_bytes(r.content)
+        tmp.write_bytes(response.content)
         tmp.replace(path)
 
 
-def load(name):
-    with open(CACHE / f"{name}.geojson", encoding="utf-8") as f:
-        feats = json.load(f)["features"]
-    out = []
-    for ft in feats:
-        if ft.get("geometry") is None:
-            continue
-        props = {k.lower(): v for k, v in (ft.get("properties") or {}).items()}
-        out.append((props, shapely.geometry.shape(ft["geometry"])))
-    return out
+def load(cache, name):
+    with (cache / f"{name}.geojson").open(encoding="utf-8") as stream:
+        return [shape(ft["geometry"]) for ft in json.load(stream)["features"] if ft.get("geometry")]
 
 
-# ---------------------------------------------------------------- geometry helpers
-def polys_of(g):
-    if g.is_empty:
-        return []
-    if g.geom_type == "Polygon":
-        return [g]
-    if hasattr(g, "geoms"):
-        return [p for sub in g.geoms for p in polys_of(sub)]
-    return []
+def pieces(geom, kind):
+    if geom.is_empty:
+        return
+    if geom.geom_type == kind:
+        yield geom
+    elif hasattr(geom, "geoms"):
+        for part in geom.geoms:
+            yield from pieces(part, kind)
 
 
-def lines_of(g):
-    if g.is_empty:
-        return []
-    if g.geom_type == "LineString":
-        return [g]
-    if g.geom_type == "LinearRing":
-        return [LineString(g.coords)]
-    if hasattr(g, "geoms"):
-        return [l for sub in g.geoms for l in lines_of(sub)]
-    return []
+def quantize(point):
+    lon, lat = point
+    return round((lon - LON0) / Q), round((lat - LAT0) / Q)
 
 
-def qx(lon):
-    return int(round((lon - LON0) / Q))
+def cell_pieces(geom):
+    """Intersect only relevant even-degree cells, always inside the declared box."""
+    if geom.is_empty:
+        return
+    x0, y0, x1, y1 = geom.bounds
+    xmin, ymin, xmax, ymax = BOUNDS
+    for x in range(max(xmin, CELL * math.floor(x0 / CELL)), min(xmax, math.floor(x1) + 1), CELL):
+        for y in range(max(ymin, CELL * math.floor(y0 / CELL)), min(ymax, math.floor(y1) + 1), CELL):
+            yield (x, y), geom.intersection(box(x, y, x + CELL, y + CELL))
 
 
-def qy(lat):
-    return int(round((lat - LAT0) / Q))
+def fill_parts(land):
+    """Emit CCW triangle lists grouped by their 2-degree cell."""
+    cells = {}
+    for poly in pieces(land, "Polygon"):
+        for cell, piece in cell_pieces(poly):
+            for sub in pieces(piece, "Polygon"):
+                triangles = shapely.constrained_delaunay_triangles(sub)
+                for triangle in triangles.geoms:
+                    a, b, c = map(quantize, list(triangle.exterior.coords)[:3])
+                    area = (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])
+                    if area:
+                        cells.setdefault(cell, []).extend((a, b, c) if area > 0 else (a, c, b))
+    return [pts[i:i + 65535] for _, pts in sorted(cells.items()) for i in range(0, len(pts), 65535)]
 
 
-def cells():
-    x0 = math.floor(LON_MIN / CELL) * CELL
-    y0 = math.floor(LAT_MIN / CELL) * CELL
-    x = x0
-    while x < LON_MAX:
-        y = y0
-        while y < LAT_MAX:
-            yield box(x, y, x + CELL, y + CELL)
-            y += CELL
-        x += CELL
-
-
-def triangulate(poly):
-    """Triangles (list of 3 (lon, lat) tuples) covering poly; centroid-inside filter."""
-    tris = shapely.constrained_delaunay_triangles(poly)
-    prep = shapely.prepared.prep(poly.buffer(1e-9))
-    out = []
-    for t in getattr(tris, "geoms", []):
-        if prep.contains(t.centroid):
-            out.append(list(t.exterior.coords)[:3])
-    return out
-
-
-def fill_parts(geom):
-    """Cut on the grid, triangulate, quantize, wind CCW. One part (flat point list) per cell."""
-    geom = geom.intersection(BBOX)
-    parts = []
-    for c in cells():
-        piece = geom.intersection(c)
-        pts = []
-        for p in polys_of(piece):
-            p = p.buffer(0)
-            for pp in polys_of(p):
-                for tri in triangulate(pp):
-                    q = [(qx(a), qy(b)) for a, b in tri]
-                    (x1, y1), (x2, y2), (x3, y3) = q
-                    area2 = (x2 - x1) * (y3 - y1) - (x3 - x1) * (y2 - y1)
-                    if area2 == 0:
-                        continue
-                    if area2 < 0:
-                        q = [q[0], q[2], q[1]]
-                    pts.extend(q)
-        while pts:
-            chunk, pts = pts[:65535 - 65535 % 3], pts[65535 - 65535 % 3:]
-            parts.append(chunk)
-    return parts
-
-
-def line_parts(geom, tol=LINE_TOL):
-    geom = geom.intersection(BBOX)
-    ls = lines_of(geom)
-    if not ls:
-        return []
-    merged = linemerge(MultiLineString(ls)) if len(ls) > 1 else ls[0]
-    parts = []
-    for l in lines_of(merged):
-        l = l.simplify(tol, preserve_topology=False)
-        q = []
-        for a, b in l.coords:
-            p = (qx(a), qy(b))
-            if not q or q[-1] != p:
-                q.append(p)
-        if len(q) < 2:
-            continue
-        for i in range(0, len(q) - 1, 65534):
-            parts.append(q[i:i + 65535])
-    return parts
-
-
-# ---------------------------------------------------------------- build
-def build_layers():
-    states = load("ne_50m_admin_1_states_provinces")
-    us_polys = [g for p, g in states if p.get("adm0_a3") == "USA" and p.get("postal") not in NOT_CONUS]
-    us = unary_union(us_polys).intersection(BBOX)
-
-    countries = load("ne_50m_admin_0_countries")
-    nb = unary_union([g for p, g in countries if p.get("adm0_a3") in NEIGHBOURS]).intersection(BBOX)
-    # Grow neighbours into the US (but not into the sea) so independently simplified edges leave
-    # no slivers: the US fill is drawn on top.
-    all_land = unary_union([us, nb])
-    nb_fill = nb.buffer(0.08).intersection(all_land.buffer(0)).simplify(FILL_TOL)
-
-    lakes_src = load("ne_50m_lakes")
-    lakes, great = [], []
-    for p, g in lakes_src:
-        if not g.intersects(BBOX):
-            continue
-        name = p.get("name") or ""
-        if name in GREAT_LAKES:
-            great.append(g)
-            lakes.append(g)
-        elif g.area > LAKE_MIN_AREA:
-            lakes.append(g)
-    lake_geom = unary_union(lakes).intersection(BBOX)
-
-    coast = [g for _, g in load("ne_50m_coastline")]
-    shores = [LineString(p.exterior.coords) for g in great for p in polys_of(g)]
-
-    st_lines = [g for p, g in load("ne_50m_admin_1_states_provinces_lines") if p.get("adm0_a3") == "USA"]
-    intl = [g for _, g in load("ne_50m_admin_0_boundary_lines_land")]
-
-    return {
-        K_US: (G_TRI, fill_parts(us.simplify(FILL_TOL))),
-        K_NEIGHBOUR: (G_TRI, fill_parts(nb_fill)),
-        K_LAKES: (G_TRI, fill_parts(lake_geom.simplify(FILL_TOL))),
-        K_COAST: (G_LINE, line_parts(unary_union(coast + shores))),
-        K_STATES: (G_LINE, line_parts(unary_union(st_lines).difference(unary_union(great).buffer(-0.02)))),
-        K_INTL: (G_LINE, line_parts(unary_union(intl))),
-    }
+def line_parts(coast, tolerance):
+    for geom in coast:
+        for line in pieces(geom.simplify(tolerance, preserve_topology=False), "LineString"):
+            for _, piece in cell_pieces(line):
+                for sub in pieces(piece, "LineString"):
+                    pts = []
+                    for coord in sub.coords:
+                        point = quantize(coord)
+                        if not pts or pts[-1] != point:
+                            pts.append(point)
+                    for i in range(0, len(pts) - 1, 65534):
+                        yield pts[i:i + 65535]
 
 
 def encode(layers):
-    out = bytearray(struct.pack("<4sHHfffI", MAGIC, VERSION, len(DRAW_ORDER), LON0, LAT0, Q, 0))
-    for kind in DRAW_ORDER:
-        geom, parts = layers[kind]
-        body = bytearray()
+    # PNWM v2 keeps the v1 field sizes and stores box half-spans in the reserved word.
+    box_word = HALF_LON | (HALF_LAT << 16)
+    out = bytearray(struct.pack("<4sHHfffI", b"PNWM", 2, len(layers), LON0, LAT0, Q, box_word))
+    for kind, geom, parts in layers:
+        payload = bytearray()
         for pts in parts:
-            assert 2 <= len(pts) <= 65535
-            if geom == G_TRI:
-                assert len(pts) % 3 == 0
-            body += struct.pack("<H", len(pts))
-            body += struct.pack(f"<{len(pts) * 2}h", *[v for p in pts for v in p])
-        assert len(parts) <= 65535
-        out += struct.pack("<BBHI", kind, geom, len(parts), len(body))
-        out += body
+            payload += struct.pack("<H", len(pts))
+            for x, y in pts:
+                payload += struct.pack("<hh", x, y)
+        out += struct.pack("<BBHI", kind, geom, len(parts), len(payload))
+        out += payload
     return bytes(out)
 
 
-def decode(data):
-    """Parse a PNWM file -> (header dict, [(kind, geom, [[(x, y), ...], ...]), ...])."""
-    magic, ver, n, lon0, lat0, q, _ = struct.unpack_from("<4sHHfffI", data, 0)
-    if magic != MAGIC:
-        raise ValueError("bad magic")
+def bake(cache, names):
+    # Dissolve country borders for the 50m source. Clip before simplifying so the
+    # antimeridian and the polar extent stay exact.
+    land = shapely.union_all([shapely.make_valid(g) for g in load(cache, names[0])])
+    land = land.intersection(box(*BOUNDS))
+    coast = load(cache, names[1])
+    for tolerance in (0.06, 0.12, 0.20, 0.35, 0.45, 0.55):
+        layers = [
+            (K_LAND, G_TRI, fill_parts(land.simplify(tolerance))),
+            (K_COAST, G_LINE, list(line_parts(coast, tolerance))),
+        ]
+        data = encode(layers)
+        if len(data) <= MAX_BYTES:
+            return data
+    raise ValueError(f"world map exceeds the {MAX_BYTES}-byte budget ({len(data)} bytes)")
+
+
+def preview(data, path):
+    from PIL import Image, ImageDraw
+
+    _, _, layers, lon0, lat0, q, _ = struct.unpack_from("<4sHHfffI", data)
+    width, height = 1440, 720
+    image = Image.new("RGB", (width, height), (48, 98, 160))
+    draw = ImageDraw.Draw(image)
     off = 24
-    layers = []
-    for _ in range(n):
-        kind, geom, pc, size = struct.unpack_from("<BBHI", data, off)
+    for _ in range(layers):
+        _, geom, count, size = struct.unpack_from("<BBHI", data, off)
         off += 8
         end = off + size
-        parts = []
-        for _ in range(pc):
-            (cnt,) = struct.unpack_from("<H", data, off)
+        for _ in range(count):
+            (n,) = struct.unpack_from("<H", data, off)
             off += 2
-            xy = struct.unpack_from(f"<{cnt * 2}h", data, off)
-            off += cnt * 4
-            parts.append(list(zip(xy[0::2], xy[1::2])))
-        if off != end:
-            raise ValueError(f"layer {kind}: byte_size mismatch")
-        layers.append((kind, geom, parts))
-    if off != len(data):
-        raise ValueError("trailing bytes")
-    return {"version": ver, "lon0": lon0, "lat0": lat0, "q": q}, layers
-
-
-NAMES = {K_US: "us land", K_NEIGHBOUR: "neighbour land", K_LAKES: "lakes",
-         K_COAST: "coastline", K_STATES: "state borders", K_INTL: "intl borders"}
-
-
-def preview(data, path, scale=12):
-    from PIL import Image, ImageDraw
-    hdr, layers = decode(data)
-    w = int((LON_MAX - LON_MIN) * scale * 1.0)
-    h = int((LAT_MAX - LAT_MIN) * scale * 1.25)
-    img = Image.new("RGB", (w, h), (40, 70, 120))
-    d = ImageDraw.Draw(img)
-
-    def px(p):
-        lon = hdr["lon0"] + p[0] * hdr["q"]
-        lat = hdr["lat0"] + p[1] * hdr["q"]
-        return ((lon - LON_MIN) / (LON_MAX - LON_MIN) * w, (LAT_MAX - lat) / (LAT_MAX - LAT_MIN) * h)
-
-    fill = {K_US: (200, 190, 150), K_NEIGHBOUR: (150, 150, 140), K_LAKES: (60, 100, 160)}
-    line = {K_COAST: ((20, 30, 60), 2), K_STATES: ((120, 100, 80), 1), K_INTL: ((200, 40, 40), 2)}
-    for kind, geom, parts in layers:
-        for pts in parts:
+            xy = struct.iter_unpack("<hh", data[off:off + 4 * n])
+            points = [((lon0 + x * q + HALF_LON) * 4, (HALF_LAT - lat0 - y * q) * 4) for x, y in xy]
+            off += 4 * n
             if geom == G_TRI:
-                for i in range(0, len(pts), 3):
-                    d.polygon([px(p) for p in pts[i:i + 3]], fill=fill[kind])
+                for i in range(0, n, 3):
+                    draw.polygon(points[i:i + 3], fill=(176, 180, 166))
             else:
-                c, wd = line[kind]
-                d.line([px(p) for p in pts], fill=c, width=wd)
-    img.save(path)
+                draw.line(points, fill=(236, 244, 252))
+        if off != end:
+            raise ValueError("invalid layer length")
+    image.save(path)
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--out", default=str(REPO / "data" / "world" / "conus.bin"))
-    ap.add_argument("--force", action="store_true", help="re-download Natural Earth data")
-    ap.add_argument("--preview", help="also write a PNG preview (needs Pillow)")
-    a = ap.parse_args(argv)
-
-    fetch(a.force)
-    layers = build_layers()
-    data = encode(layers)
-    out = Path(a.out)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_bytes(data)
-
-    for kind in DRAW_ORDER:
-        geom, parts = layers[kind]
-        npts = sum(len(p) for p in parts)
-        extra = f" ({npts // 3} triangles)" if geom == G_TRI else ""
-        print(f"layer {kind} {NAMES[kind]:15s} geom {geom}: {len(parts):5d} parts {npts:6d} points"
-              f" {4 * npts + 2 * len(parts):7d} B{extra}")
-    print(f"wrote {out} ({len(data)} bytes, {len(data) / 1024:.1f} KB)")
-    if a.preview:
-        preview(data, a.preview)
-        print(f"preview {a.preview}")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--cache", type=Path, default=CACHE)
+    parser.add_argument("--out", type=Path, default=REPO / "data/world/world.bin")
+    parser.add_argument("--source", choices=SOURCES, default="110m")
+    parser.add_argument("--preview", type=Path, help="also write a PNG preview (needs Pillow)")
+    parser.add_argument("--force", action="store_true", help="refresh the cached inputs")
+    args = parser.parse_args(argv)
+    names = SOURCES[args.source]
+    fetch(args.cache, names, args.force)
+    data = bake(args.cache, names)
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    args.out.write_bytes(data)
+    print(f"wrote {args.out} ({len(data):,} bytes)")
+    if args.preview:
+        preview(data, args.preview)
 
 
 if __name__ == "__main__":

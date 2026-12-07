@@ -199,26 +199,36 @@ int chunk_validate(const void *blob, uint32_t size, const char **err) {
     if ((uintptr_t)blob & 3) { *err = "misaligned chunk blob"; return -1; }
     memcpy(&h, blob, sizeof(h));
     if (memcmp(h.magic, "PNCK", 4)) { *err = "bad chunk magic"; return -1; }
-    if (h.version != 1) { *err = "chunk version != 1"; return -1; }
+    if (h.version != 1 && h.version != PNCK_VERSION) { *err = "unsupported chunk version"; return -1; }
+    if (h.version == PNCK_VERSION && h.submesh_count > PNCK_MAX_SUBS) { *err = "too many submeshes"; return -1; }
     for (k = 0; k < 3; k++)
         if (!coord_f(h.bmin[k]) || !coord_f(h.bmax[k])) { *err = "bad chunk bounds"; return -1; }
     p += sizeof(ChunkHeader);
     rem = size - (uint32_t)sizeof(ChunkHeader);
     for (i = 0; i < h.submesh_count; i++) {
         SubMesh s;
+        unsigned stride, uv;
         if (rem < sizeof(SubMesh)) { *err = "truncated submesh"; return -1; }
         memcpy(&s, p, sizeof(s));
         p += sizeof(SubMesh); rem -= (uint32_t)sizeof(SubMesh);
-        /* Compare the count, not count*16: the product wraps on 32-bit. */
-        if (s.vertex_count > rem / sizeof(Vertex)) { *err = "truncated vertices"; return -1; }
-        if (s.prim != 3) { *err = "bad submesh primitive"; return -1; }
+        if (s.prim != PNCK_TRI && (h.version != PNCK_VERSION || s.prim != PNCK_TEX_TRI)) {
+            *err = "bad submesh primitive"; return -1;
+        }
+        uv = s.prim == PNCK_TEX_TRI ? 4 : 0;          /* int16 u, v (always finite) before the Vertex */
+        if (uv && (s.lod == 0 || s.lod > PN_MATERIALS)) { *err = "bad material ID"; return -1; }
+        if (s.kind == SUB_EMISSIVE && (s.prim != PNCK_TRI || s.lod > LOD_FAR)) {
+            *err = "bad emissive submesh"; return -1;
+        }
+        stride = chunk_vertex_size(s.prim);
+        if (s.vertex_count > rem / stride) { *err = "truncated vertices"; return -1; }
         if (s.vertex_count % 3) { *err = "triangle list not a multiple of 3"; return -1; }
-        for (k = 0; k < s.vertex_count; k++, p += sizeof(Vertex))
-            if (!coord_bits(rd32(p + 4)) || !coord_bits(rd32(p + 8)) || !coord_bits(rd32(p + 12))) {
+        for (k = 0; k < s.vertex_count; k++, p += stride)
+            if (!coord_bits(rd32(p + uv + 4)) || !coord_bits(rd32(p + uv + 8)) ||
+                !coord_bits(rd32(p + uv + 12))) {
                 *err = "non-finite or out-of-range vertex";
                 return -1;
             }
-        rem -= s.vertex_count * (uint32_t)sizeof(Vertex);
+        rem -= s.vertex_count * stride;
     }
     for (i = 0; i < h.collider_count; i++) {
         uint32_t n;

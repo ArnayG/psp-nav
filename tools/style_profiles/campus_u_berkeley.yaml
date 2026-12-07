@@ -1,0 +1,18 @@
+# UC Berkeley: campus-specific look from the Street View/3D reference pass
+# (tools/cache/ref/campus_sv/berkeley/observations.yaml, colours sampled from imagery; facts only).
+# Inherits campus_spanish_colonial; the `campus` block overrides the builder defaults with sampled values.
+# Signature trees: eucalyptus grove (west, tallest hardwood grove), coast live oaks along Strawberry Creek, redwoods, London planes in Campanile Esplanade (pollarded)
+# Distinctive: The white granite Campanile is the single must-have; it towers over 3-5 storey buildings.
+# Distinctive: White/cream Beaux-Arts buildings with RED TILE hip roofs, set in dense dark-green tree canopy on a west-facing hill.
+# Distinctive: Wooded Strawberry Creek glades and the eucalyptus grove; campus is NOT a flat open quad.
+# Distinctive: Mix with 1960s brutalist concrete (Evans, Wurster). Wrong if: red brick Georgian, slate roofs, flat lawn grid.
+id: campus_u_berkeley
+kind: campus_site
+parent: campus_spanish_colonial
+campus:
+  wall_material: sandstone_ashlar
+  wall_colour: '#D9D4C8'
+  roof_shape: flat
+  roof_material: concrete
+  roof_colour: '#9D979D'
+  palette: {footway: '#B3AEA4', path: '#B3AEA4', flat_roof: '#9D979D'}

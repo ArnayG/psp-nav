@@ -1,0 +1,20 @@
+{
+  "id": "u_ut-austin",
+  "name": "UT Austin",
+  "format": 1,
+  "bbox": [
+    -97.7549055944728,
+    30.266812565340857,
+    -97.7132944055272,
+    30.302987434659144
+  ],
+  "data_zooms": [
+    12,
+    14,
+    16
+  ],
+  "min_view_zoom": 11,
+  "max_view_zoom": 19,
+  "pak": "tiles.pak",
+  "attribution": "© OpenStreetMap contributors"
+}

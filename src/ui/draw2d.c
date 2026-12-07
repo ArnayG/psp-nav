@@ -11,8 +11,8 @@ static TVertex g_t[MAXV];
 static int g_nt;
 static uint32_t g_font[128 * 64];
 
-/* Custom 8x8 glyphs (LSB = leftmost pixel), indices 1..7. */
-static const unsigned char g_custom[8][8] = {
+/* Custom 8x8 glyphs (LSB = leftmost pixel), indices 1..8. */
+static const unsigned char g_custom[9][8] = {
     {0},
     {0x3C, 0x42, 0x99, 0x85, 0x85, 0x99, 0x42, 0x3C}, /* 1 (c) */
     {0x00, 0x18, 0x18, 0x24, 0x24, 0x42, 0x7E, 0x00}, /* 2 triangle */
@@ -21,13 +21,22 @@ static const unsigned char g_custom[8][8] = {
     {0x00, 0x42, 0x24, 0x18, 0x18, 0x24, 0x42, 0x00}, /* 5 cross */
     {0x1C, 0x22, 0x22, 0x1C, 0x00, 0x00, 0x00, 0x00}, /* 6 degree */
     {0x18, 0x3C, 0x7E, 0xFF, 0x18, 0x18, 0x18, 0x00}, /* 7 arrow up */
+    {0x08, 0x08, 0x7F, 0x3E, 0x1C, 0x36, 0x22, 0x00}, /* 8 star */
+};
+
+/* Replacements for font8x8 glyphs that read badly at 480x272: its '!' has a bulb that reads as '?' once
+ * scaled with a halo, and its apostrophe hangs off to the left. */
+static const struct { char ch; unsigned char rows[8]; } g_fix[] = {
+    {'!', {0x18, 0x18, 0x18, 0x18, 0x18, 0x00, 0x18, 0x00}},
+    {'\'', {0x18, 0x18, 0x0C, 0x00, 0x00, 0x00, 0x00, 0x00}},
 };
 
 void d2_init(void) {
-    int ch, row, col;
+    int ch, row, col, k;
     memset(g_font, 0, sizeof(g_font));
     for (ch = 0; ch < 128; ch++) {
-        const unsigned char *gl = (ch >= 1 && ch <= 7) ? g_custom[ch] : (const unsigned char *)font8x8_basic[ch];
+        const unsigned char *gl = (ch >= 1 && ch <= 8) ? g_custom[ch] : (const unsigned char *)font8x8_basic[ch];
+        for (k = 0; k < (int)(sizeof(g_fix) / sizeof(g_fix[0])); k++) if (g_fix[k].ch == ch) gl = g_fix[k].rows;
         int ox = (ch % 16) * 8, oy = (ch / 16) * 8;
         for (row = 0; row < 8; row++)
             for (col = 0; col < 8; col++)

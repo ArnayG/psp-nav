@@ -33,6 +33,9 @@ src/
     palette.h         every colour in one place (map palette + cardinal red UI accents)
     draw2d.{h,c}      batched 2D triangles/lines/circles/rings/arrows + 8x8 bitmap text
     ui.{h,c}          status bar, compass, go-to badge, prompts, toasts/error banner, list menu
+    minimap.{h,c}     3D-mode minimap: region vector tiles drawn into an offscreen texture, rotated disc,
+                      pins (landmarks, homes, universities, parked cars, go-to target with edge arrow)
+    minimap_math.c    minimap transform, edge clamping, zoom by speed, redraw rule (unit-tested)
   map2d/
     tilecache.{h,c}   tile blobs -> meshes in tile units; area triangles clipped to the tile square;
                       road/waterway quads rebuilt per half-zoom bucket; labels; LRU, 7-8 MB budget
@@ -48,11 +51,12 @@ src/
                       landmarks, HUD, menu
   travel/
     tmath.{h,c}       great-circle interpolation, region choice by bbox, airport table, flight timeline
-    travel.{h,c}      START > Travel picker; plane flight cutscene over data/world/conus.bin
+    destinations.{h,c} destination list from manifest zones and universities.json
+    travel.{h,c}      START > Travel picker and flights over data/world/world.bin
   third_party/font8x8 public-domain 8x8 font by Daniel Hepper (see its README)
 ```
 
-**Modes.** `main.c` switches between `MODE_MAP` (`map_update`/`map_draw`) and `MODE_CAMPUS` (`world_enter`/`world_update`/`world_draw`/`world_leave`). The map returns `MAP_TP` after you hold △ for 0.7 s inside a zone polygon. The world returns `WORLD_TO_MAP` from its menu. Leaving campus frees the chunk cache and the heightfield. Both menus have **Travel...** (`MAP_TRAVEL` / `WORLD_TRAVEL`), which opens the travel picker; picking a zone switches to `MODE_TRAVEL` (the flight) and then enters the zone (see "Travel" below).
+**Modes.** `main.c` switches between `MODE_MAP` (`map_update`/`map_draw`) and `MODE_CAMPUS` (`world_enter`/`world_update`/`world_draw`/`world_leave`). The map returns `MAP_TP` after you hold △ for 0.7 s inside a zone polygon. The world returns `WORLD_TO_MAP` from its menu. Leaving campus frees the chunk cache and the heightfield. Both menus have **Travel...** (`MAP_TRAVEL` / `WORLD_TRAVEL`), which opens the travel picker; picking a destination switches to `MODE_TRAVEL` (the flight) and then enters its zone or the 2D map (see "Travel" below).
 
 **Regions and zones.** Any number of regions and zones (manifest.json). The map draws the tiles of every region in view, starts over the region holding the GPS fix, and the status bar names the zone (if the view centre or the followed fix is in one) and the region at the view centre (the nearest region when outside all of them); the OSM attribution follows that region. TP works in whichever zone polygon holds the fix. Zones link to regions by zone.json `region`, else by the region bbox holding the zone origin.
 
@@ -89,14 +93,14 @@ All file IO on the PSP goes through plain `sceIoOpen/sceIoLseek/sceIoRead/sceIoW
 | L / R | zoom out / in (fractional) | see the gear tables below |
 | D-pad | moves the position when GPS source = Manual | ←/→ orbit the camera; ↑ tilts the view up toward the horizon/sky, ↓ looks further down (third person: −10° to 60° below the horizon) |
 | ✕ | recenter on GPS and follow | jump (see gear); menu: select |
-| △ | tap: landmark list. Hold 0.7 s inside a zone: TP into campus. Hold outside every zone: a toast says how far campus is | third / first person |
+| △ | tap: landmark list. Hold 0.7 s inside a zone: TP into campus. Hold outside every zone: a toast says how far campus is | third / first person; next to a parked car: get in / get out (see Driving) |
 | □ | drop a pin at the GPS position ("Pin N", saved to landmarks.json) | gear: Walk → Bike → Grapple → Walk |
 | ○ | close list / menu | close menu |
 | SELECT | - | toggle live-sync / free roam (back to live = re-sync, gear back to Walk) |
-| START | menu: Resume / Travel... / GPS source / Units / Quit | menu: Back to map / Re-sync / Camera / GPS source / Travel... / Quit |
+| START | menu: Resume / Travel... / Display / GPS / Controls / Audio / Quit (see "START menu") | menu: Back to map / Re-sync / Travel... / Display / GPS / Controls / Audio / Quit (same sections) |
 | HOME | exit (standard exit dialog) | exit |
 
-The landmark list groups entries in tabs: **Homes** (category `home`, from `data/private/landmarks.json`), **Universities** (`data/universities.json`, school-colour mortarboard markers) and **Landmarks** (everything else). L/R switches tabs (empty ones are skipped; it opens on the tab of the nearest entry), ↑/↓ moves (hold to repeat), ←/→ pages, and each row shows the name, the "where" text (or the note) and the distance, nearest first. ✕ sets the **go-to target** (while one is set, the first row of each tab clears it), and ○ or △ closes. The target appears as a dashed red line on the map. A badge in the top right shows an arrow, the name and the distance (feet/miles or metres/km, from `[ui] units`). Within 12 m you get "Arrived". The list and menus are drawn fully opaque.
+The landmark list groups entries in tabs: **★ Favorites** (see "Favorites" below), **Homes** (category `home`, from `data/private/landmarks.json`), **Universities** (`data/universities.json`, school-colour mortarboard markers) and **Landmarks** (everything else). It opens on Favorites (with none, on the tab of the nearest entry). When the strip is too narrow, the tabs you are not on shorten to ★ / Unis. L/R switches tabs (empty ones are skipped), ↑/↓ moves (hold to repeat), ←/→ pages, and each row shows the name (with a gold ★ when it is a favourite), the "where" text (or the note) and the distance, nearest first. □ stars or unstars the highlighted entry. ✕ sets the **go-to target** (while one is set, the first row of each tab clears it), and ○ or △ closes. The target appears as a dashed red line on the map. A badge in the top right shows an arrow, the name and the distance (feet/miles or metres/km, from `[ui] units`). Within 12 m you get "Arrived". The list and menus are drawn fully opaque.
 
 ### Campus gear
 
@@ -137,6 +141,61 @@ Slopes from the heightfield slow you uphill and speed you up downhill. Hitting a
 | ✕ | on the ground: jump. In the air: zip straight to the anchor (the current line, or the reticle's target) and pop up over the edge |
 
 You land on terrain or on **roofs**, and you can walk around on a roof. Walking off a roof edge drops you. Touching a wall while swinging or flying stops the motion into the wall and slides you along it. The line is a thin camera-facing strip of triangles. In flight, the camera follows the direction of travel. It is smoothed and kept out of buildings.
+
+### Driving
+
+Some zones have drivable cars parked at cool spots (zone.json `vehicles`, see FORMATS.md): the Stanford Oval, Hoover Tower and the Main Quad entrance, one near the arrival point of every university campus, and the cars at a home (private data). Cars are never spawned. Walk up to one: within about 3 m a **"△ get in"** prompt appears. △ gets in (the avatar hides; in live GPS mode the app switches to free roam, since you can't drive at your real position). △ again gets out beside the driver's door once you are below about 10 km/h ("Slow down to get out" otherwise, "No room to get out here" against a wall). The gear (Bike/Grapple), SELECT live sync and the first-person view are off while driving.
+
+| Button | Action |
+|---|---|
+| Stick ←/→ (or d-pad ←/→) | steer; the steering wheel turns progressively and the lock shrinks with speed |
+| ✕ (or R; or stick ↑) | throttle |
+| □ (or L; or stick ↓) | brake; held at a standstill it engages reverse |
+| ○ | handbrake: arcade style. Pulled while moving and steering, the rear grip collapses and the car snaps round (a tap at 30–50 mph turns it 45–90°, held at full lock it spins right round). Hold it with counter-steer to drift; on release the rear grips again over about 0.3 s. Below a walking pace it just stops the car. Tyres screech and leave skid marks |
+| △ | get out |
+| START | menu |
+
+✕/□ follow the PSP racing-game convention (✕ = go), and R/L do the same for players who prefer the shoulders. Each model drives from its own profile in `data/models/vehicles.yaml` (exported to `vehicles.json` by `tools/build_models.py`): engine torque curve, gearbox with automatic shifts, mass, grip, brakes, steering lock and body roll. The **Mercedes 190D** is slow and soft with long gears and a diesel clatter; the **Teslas** pull hard from a standstill (instant torque) with a quiet electric whine; the **Corvette C6** launches hard, its V8 rises through six gears, and the rear steps out on throttle or the handbrake into a long, catchable drift. Engine sounds are procedural loops (`SFX_ENGINE_V8`, `_DIESEL`, `_ELECTRIC`) pitched by rpm.
+
+The chase camera sits behind the car, pulls back a little and widens its FOV with speed (per model: the Corvette the most, with a launch kick), shakes slightly at very high speed and after a crash, and is kept out of walls like the walking camera. Above a model's streak speed thin speed lines race past the edges of the view. The HUD badge shows **DRIVE**, the gear (1-6, D, or R), a rev bar and the speed in mph or km/h (`[ui] units`). Cars collide with buildings, props and each other, climb slopes up to about 28 degrees, and you can stand on a parked car's roof. A car stays where you leave it for the rest of the visit; leaving the zone (or restarting) puts every car back at its spot, so there are never duplicates.
+
+### Hoops
+
+Every basketball hoop in a zone can host a minigame: the driveway hoops of suburban zones (zone.json `hoops`, written by the zone builder) and a home's own hoop (private data). Walk onto the court and a **"△ shoot hoops"** prompt appears within about 4 m (a car's "get in" prompt wins if both are in range). △ starts the game: the camera moves behind the shooter, facing the hoop, and the HUD becomes the game overlay (mode, score, streak and best, the shot distance and a power meter). ○ leaves and you are back on foot where you stood.
+
+| Button | Action |
+|---|---|
+| Stick ←/→ | aim left/right (the court line turns green when you're dead on) |
+| L + stick | move around the court (1.3–9.5 m from the rim, always in front of the board) |
+| ✕ hold / release | charge the power meter (it rises and falls), release in the green band |
+| □ | next mode: shoot-around → 60 s challenge → HORSE vs CPU |
+| ○ | leave |
+
+The arc is picked from the distance, so only the timing matters. The green band is forgiving: anywhere in it goes in from any spot on the court. Outside it, the shot comes up short (front rim) or long (back rim or off the board).
+
+- **Shoot-around:** makes/attempts and your streak. The best streak is saved.
+- **60 s challenge:** the clock starts with your first shot. 2 points inside 6 m, 3 beyond (a dashed arc marks the line). A shot in the air at the buzzer still counts. The end screen shows your score and your best.
+- **HORSE vs CPU:** make a shot and the CPU has to match it from your spot. When the CPU sets a shot and makes it, you're moved to its spot and must match (a yellow cross marks it). A miss on a match earns a letter, and the first to spell HORSE loses. Your win-loss record is saved.
+
+Best scores live in `data/user/minigames.json` (per user, git-ignored).
+
+The ball physics (`src/world3d/hoops.c`, unit-tested) are a real gravity arc with sub-steps of at most 2 cm, so the ball can't tunnel through anything:
+- the rim is a torus (exact closest point on the rim circle)
+- the backboard is a thin box, and the pole a cylinder
+- on the court the ball bounces and then rolls
+- below the rim, a soft net funnel drags the ball
+
+A basket counts when the ball's centre drops through the rim plane inside the rim. It's a **SWISH** if it touched neither rim nor board. After a make or a miss the ball rolls back to the next shooter. Sounds: `SFX_RIM_CLANK`, `SFX_BALL_BOUNCE` (board, pole and court) and `SFX_SWISH`. Pop text: SWISH, +2 / +3, RIMMED OUT, BRICK, AIR BALL.
+
+### Minimap
+
+In campus mode a round minimap sits in the top right corner (68 px across) in place of the old compass. It shows the zone's 2D map data, the same region tiles as map mode: roads with casings, footways in white, paths, cycleways, buildings, water and parks. It is **heading-up**: the map turns with the camera, so what is ahead on screen is up on the disc. Your arrow stays in the centre and points the way you (or your car) face, and a soft white wedge shows where the camera looks. The red **N** rides the rim on the north side. START > **Minimap** cycles Heading-up → North-up → Off (Off brings back the compass) and saves `[ui] minimap = on | northup | off` to config.ini.
+
+Pins: landmarks (their usual icons and colours), universities (school-colour mortarboards), homes (a house; a home within 3 km that is off the disc stays as a small house on the rim) and parked drivable cars (a small blue car turned to the way it is parked). The car you are driving is the arrow. The go-to target gets a pulsing red ring, and when it is off the disc a red arrow on the rim points at it. The pill under the disc says **LIVE** (green, live GPS) or **FREE** (free roam).
+
+The view covers 150 m around you on foot and widens smoothly with speed: about 240 m on the bike at full sprint and up to 420 m in a fast car. It eases back when you slow down.
+
+How it is drawn: the map is rendered north-up into a 128×128 offscreen texture (PSP: 64 KB of VRAM after the depth buffer; desktop: a GL texture behind an FBO) that covers 1.3× the visible radius. Each frame the disc is a 32-segment textured fan whose UVs are rotated by the camera heading and shifted by your offset from the texture centre, so turning and moving cost nothing. The texture is only redrawn once you are more than 0.2× the radius from its centre or the zoom changed by more than about 10% (about every 30 m on foot, and every 2–3 s at car speed). The minimap keeps its own small tile cache (2 MB on the PSP) with minimap line styling: roads 1.35× wider, paths 1.9× wider, minor classes shown 1.5 zoom levels earlier than on the map, buildings a little darker, footways white. It reads at most one tile per frame on the PSP. The region's tile pak is shared with map mode (`map_region_pak`). The perf overlay shows its CPU time as `mm` (log lines: `mmap avg (max)`).
 
 ### Desktop keyboard (and game controller)
 
@@ -197,7 +256,7 @@ Both builds compile without warnings under `-Wall`.
 | `--spawn X,Z,YAW` | campus spawn in zone metres / degrees |
 | `--sim-time S`, `--sim-speed MPS` | start offset into the GPX / replay speed (`[gps] sim_start` sets the offset on the PSP) |
 | `--zone ID` | start in that zone: live at the GPS fix if it is inside, else free roam at its `home` facing the house |
-| `--travel ID` | start with the flight to that zone (from the region the map opens over) |
+| `--travel ID` | start with the flight to that zone or university from the map opening position |
 | `--hold BUTTON:F0:F1` | hold a button from frame F0 to F1 (cross, circle, square, triangle, l, r, start, select, up, down, left, right), repeatable |
 | `--stick X,Y:F0:F1` | hold the analog stick at X,Y (−1..1, +x right, +y down, so `0,-1` is "up") from frame F0 to F1, repeatable |
 | `--frames N` | quit after N frames (and run at a fixed 1/60 s timestep) |
@@ -285,11 +344,13 @@ Free-roam tunables live in `[game]` (all optional, metres and seconds):
 | `zip_speed` | 24 | mid-air ✕ zip speed |
 | `air_control` | 3 | stick push while flying (m/s²) |
 
+`[ui] minimap` = `on` (heading-up, the default) | `northup` | `off` (the compass instead); see Minimap above.
+
 Graphics and profiling keys: `[gfx] near_dist` (90 m: chunks closer than this draw their lod 1 detail), `[gfx] far_dist` (0 = zone fog_end + 20), `[gfx] adaptive` (1: shrink both under load) and `[debug] perf` (1: profiler overlay at start; L+R+SELECT toggles it anytime). See [PERF.md](PERF.md).
 
 **Physics.** `phys.c` steps at a fixed 1/60 s. A slow frame runs several steps (at most 8), so the PSP at 30 fps behaves like the desktop at 60. Buildings are the chunk colliders: each ring is a wall below its roof height and a floor at it. A ring whose height is unknown (`top_dm = 0` and no building vertices found on its corners) is a wall of unlimited height. Horizontal motion is sub-stepped in pieces of 0.25 m or less, under the 0.6 m player radius, so nothing tunnels through a wall even at zip speed. Each frame, only colliders of loaded chunks within 48 m of the player are gathered (one copy per building). The grapple anchor search looks at the 3×3 loaded chunks around the player at 10 Hz.
 
-**Sky.** Campus mode clears to the fog colour and draws a full-screen vertical gradient behind the scene: deep blue overhead, the zone's `sky_rgb`, then haze (`fog_rgb`) at the on-screen horizon. A ring of hazy low hills (higher to the south-west) sits just inside the far plane with no depth writes. The app rewrites single keys (`[gps] backend` from the GPS-source menu, `[ui] units` from the map menu) in place and keeps comments.
+**Sky.** Campus mode clears to the fog colour and draws a full-screen vertical gradient behind the scene: deep blue overhead, the zone's `sky_rgb`, then haze (`fog_rgb`) at the on-screen horizon. A ring of hazy low hills (higher to the south-west) sits just inside the far plane with no depth writes. The app rewrites single keys (`[gps] backend` from the GPS-source menu, `[ui] units` from the map menu, `[ui] minimap` from the campus menu) in place and keeps comments.
 
 ## Sim routes
 
@@ -297,13 +358,44 @@ Graphics and profiling keys: `[gfx] near_dist` (90 m: chunks closer than this dr
 
 The filter follows the walk with no lag (mean 0.3 m from the true track on the Stanford route, unit-tested), the map dot and the live-sync avatar use the extrapolated position every frame, and the dot turns grey when no sample arrived for 5 s (TP and pin drop then wait for a fresh fix).
 
+### START menu (map and campus)
+
+One panel in sections, the same in both modes. The map adds Resume and Travel... above the sections; campus adds Back to map, Re-sync to GPS and Travel..., and its title is the zone name. Each setting is saved to `config.ini` as soon as it changes (only that key is rewritten; comments stay):
+
+| Row | Values | config.ini |
+|---|---|---|
+| Resume, Travel... | actions | |
+| DISPLAY: Time of day | Auto / Day / Evening / Night. Auto shows the real phase at the place in view and the local clock, e.g. "Auto (evening, 7:42 pm local)" | `[gfx] time_of_day = auto`, `day`, `evening` or `night` |
+| DISPLAY: Units | Imperial / Metric | `[ui] units` |
+| DISPLAY: Campus minimap | Heading-up / North-up / Off | `[ui] minimap` |
+| GPS: Source | USB / Sim / Manual (restarts the GPS) | `[gps] backend` |
+| CONTROLS: Camera | Third person / First person (in campus it switches the live camera, like △) | `[game] camera` |
+| AUDIO: Volume | Off, 10 % ... 100 % in steps of 10 | `[audio] volume = 0..100` |
+| Quit | action | |
+
+↑/↓ moves (section titles are skipped), ←/→ changes a value (✕ steps it forward), ✕ runs an action, ○ or START closes. The menu is `OptMenu` in `src/ui/ui.c` (`opt_header` / `opt_action` / `opt_value`), The settings rows and what they change live in `src/ui/settings.c` (`settings_add` / `settings_apply`), shared by `src/map2d/map.c` and `src/world3d/world.c`, which add their own action rows. In campus, Auto time of day is evaluated at your position.
+
+**Time of day.** The menu talks to the daylight engine through `daylight_mode_set()` / `daylight_mode_get()` / `daylight_update()` / `daylight_state()` (`src/world3d/daylight.h`). Config keeps the value as an `int` with `CONFIG_TOD_*` names (`src/core/config.h`), in the same order as `DaylightMode`, so the core config code does not depend on the 3D engine; `main.c` applies `[gfx] time_of_day` at start with `daylight_mode_set()`. The clock comes from `plat_local_time()` (PSP: `sceRtcGetCurrentClockLocalTime`; desktop: `localtime_r`) and UTC from `plat_utc_time()`.
+
+### Favorites
+
+Places and landmarks can be starred with □ in the travel picker and in the landmark list. Favourites get a gold ★ after the name and their own first tab, **★ Favorites**, which both lists open on. Starring is shared between the lists. A favourite is keyed by the destination id (a university id like `stanford`, or a zone id). A university's map marker uses its university id, and a home landmark uses the id of the home zone it sits in, so starring Stanford in one list stars it in the other. Other landmarks are keyed `lm:<name>`.
+
+- **Defaults** are computed at runtime, not stored anywhere: Stanford and every home start out starred.
+- **Your changes** (stars you added, and defaults you unstarred) are saved right away to `data/user/favorites.json` (`ms0:/PSP/GAME/PSPNAV/data/user/` on the Memory Stick), keyed by id: `{ "format": 1, "favorites": { "stanford": false, "mit": true } }`. The app creates `data/user/` when needed. The folder is gitignored, so private home ids never reach tracked files. `scripts/run-emulator.sh` leaves the emulated memstick's `data/user/` alone (its `rsync --delete` excludes it), so favourites survive emulator runs.
+- Code: `src/ui/favorites.c` (the store and landmark keys), and `dest_group()` / `dest_is_fav()` in `src/ui/dest.c` (picker groups). Tests: `tests/test_overlay.c` (`test_merge_and_favorites`).
+
 ## Travel
 
-START > **Travel...** opens the destination picker: tabs **Homes / Universities / Campus** (L/R switches, empty groups are skipped), a scrolling list (UP/DOWN with auto-repeat, LEFT/RIGHT page) where each row shows a badge (house, school colours, star), the name, the state/country and airport code, and the distance from you ("you're here" for the zone you're in). Homes are zones with `"category": "home"` (from the private overlay), Universities come from `data/universities.json` plus zones with `"category": "university"`, Campus is every other zone. A university without a 3D campus zone is marked "map only": picking it shows its marker on the 2D map. The picker reads its entries through `dest_list()` (`src/ui/dest.c`) only. Picking a zone plays a ~15 s flight: a low-poly plane (white, cardinal fin, cheatline and winglets) takes off from the origin airport, climbs, cruises along the great-circle arc above passing clouds with a little banking, descends and touches down, over a tilted 3D map of the continental US (Natural Earth states, coasts, lakes and borders, `data/world/conus.bin`, FORMATS.md). The camera chases the plane. The HUD shows both airport codes and cities, a progress bar, the phase and altitude, miles to go and a fake ETA. ✕ or START skips. The origin is the zone you are in (campus) or the zone of the region in view (map); the same airport means no flight.
+START > **Travel...** opens the destination picker. Its tabs are **★ Favorites / Homes / Universities**, plus **Other** only when it has entries (L/R switches, empty groups are skipped), and it opens on Favorites. The scrolling list (UP/DOWN with auto-repeat, LEFT/RIGHT page) shows a badge on each row (house, school colours, star), the name (★ for a favourite), the state/country and airport code, and the distance from you ("you're here" for the zone you're in). □ stars or unstars the highlighted place. Homes are zones with `"category": "home"` (from the private overlay). Universities come from `data/universities.json` plus zones with `"category": "university"`, sorted A–Z. When a school's marker lies inside a full campus zone (zone.json category `campus`, e.g. `stanford` in the paloalto region), the school links that zone instead of its lite `u_*` zone. So Stanford is a single Universities row that flies to the full campus, and the lite zone is not listed. Other is any remaining zone that is neither a home nor a university. A university without a 3D campus zone is marked "map only": the flight still goes there and lands you on the 2D map at its marker. The picker reads its entries through `dest_list()` (`src/ui/dest.c`), which is fed by the destination API in `src/travel/destinations.c`. Picking a zone plays a ~15 s flight: a low-poly plane (white, cardinal fin, cheatline and winglets) takes off from the origin airport, climbs, cruises along the great-circle arc above passing clouds with a little banking, descends and touches down, over a tilted 3D map of the world (Natural Earth land, coasts, lakes and borders, `data/world/world.bin`, PNWM v2 in FORMATS.md; routes across the date line draw a wrapped copy of the map). The camera chases the plane. The HUD shows both airport codes and cities, a progress bar, the phase and altitude, miles to go and a fake ETA. ✕ or START skips. The origin is the zone you are in (campus), the map-only place you last landed at, or the zone of the region in view (map); the same airport means no flight.
 
-On arrival the screen fades into the destination zone in **free roam** at its `home` (outside the house, facing it; `default_spawn` when there is no home), and the 2D map recentres there. Live GPS sync only makes sense where you physically are: SELECT and Re-sync say "Live GPS unavailable (you're not here)" unless the fix is inside that zone. With the Sim source the sim switches to that zone's route, so live mode works there.
+Zones open in free roam at their `home` or `default_spawn`. A destination with only a region opens the 2D
+map there. A destination with neither centres the map on its marker and displays a toast. Live GPS
+sync is available when the GPS fix is inside the active zone. The Sim source uses a zone's route when
+one is present.
 
-`tools/build_world.py` downloads Natural Earth (public domain) into `tools/cache/naturalearth/` and bakes the 61 KB map. On the PSP, map cells near the camera are clipped on the CPU against the near and side planes (guard band), far cells draw from the cached arrays.
+On PSP, flight-map cells near the camera are clipped on the CPU against the near and side planes.
+Farther cells draw from cached vertex arrays.
 
 ## Known limitations
 

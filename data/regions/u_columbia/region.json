@@ -1,0 +1,20 @@
+{
+  "id": "u_columbia",
+  "name": "Columbia University",
+  "format": 1,
+  "bbox": [
+    -73.98633628961662,
+    40.789412565340854,
+    -73.93886371038337,
+    40.82558743465914
+  ],
+  "data_zooms": [
+    12,
+    14,
+    16
+  ],
+  "min_view_zoom": 11,
+  "max_view_zoom": 19,
+  "pak": "tiles.pak",
+  "attribution": "© OpenStreetMap contributors"
+}

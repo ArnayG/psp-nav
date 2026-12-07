@@ -1,0 +1,20 @@
+{
+  "id": "u_south-carolina",
+  "name": "University of South Carolina",
+  "format": 1,
+  "bbox": [
+    -81.04907087511536,
+    33.98071256534086,
+    -81.00572912488464,
+    34.01688743465915
+  ],
+  "data_zooms": [
+    12,
+    14,
+    16
+  ],
+  "min_view_zoom": 11,
+  "max_view_zoom": 19,
+  "pak": "tiles.pak",
+  "attribution": "© OpenStreetMap contributors"
+}

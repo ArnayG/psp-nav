@@ -31,6 +31,7 @@ void adapt_init(Adapt *a, float near_cfg, float far_cfg, float budget_ms) {
     a->near_m = near_cfg;
     a->far_m = far_cfg;
     a->budget_ms = budget_ms;
+    a->textures_visible = a->textures = 0;
     a->over = a->under = a->cooldown = 0;
     a->shrinks = a->grows = 0;
 }
@@ -43,7 +44,8 @@ int adapt_step(Adapt *a, float busy_ms) {
     if (a->over >= ADAPT_OVER_FRAMES) {
         a->over = 0;
         a->cooldown = ADAPT_COOLDOWN;      /* let the change show in the timings before judging again */
-        if (a->near_m > a->near_min + 0.01f) {
+        if (a->textures && a->textures_visible) a->textures = 0;
+        else if (a->near_m > a->near_min + 0.01f) {
             a->near_m *= 0.8f;
             if (a->near_m < a->near_min) a->near_m = a->near_min;
         } else if (a->far_m > a->far_min + 0.01f) {
@@ -61,7 +63,8 @@ int adapt_step(Adapt *a, float busy_ms) {
         } else if (a->near_m < a->near_cfg - 0.01f) {
             a->near_m += 8.0f;
             if (a->near_m > a->near_cfg) a->near_m = a->near_cfg;
-        } else return 0;
+        } else if (a->textures_visible && !a->textures) a->textures = 1;
+        else return 0;
         a->grows++;
         return 1;
     }

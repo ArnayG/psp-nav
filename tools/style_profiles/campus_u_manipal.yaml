@@ -1,0 +1,18 @@
+# Manipal Institute of Technology: campus-specific look from the Street View/3D reference pass
+# (tools/cache/ref/campus_sv/manipal/observations.yaml, colours sampled from imagery; facts only).
+# Inherits campus_indian_campus; the `campus` block overrides the builder defaults with sampled values.
+# Signature trees: coconut palms, rain trees, areca palms, dense monsoon greenery; potted palms at entrances
+# Distinctive: Exposed red brick + dark band courses + blue glass + yellow accents on MIT academic buildings; not western collegiate.
+# Distinctive: Dense tropical (coconut/areca) greenery and red laterite soil; monsoon-stained plaster on older buildings.
+# Distinctive: Hilly terrain with winding roads, no big lawns or formal quads; big multi-wing main building with interior courtyard.
+# Distinctive: Tall (6-10 storey) plastered hostel blocks; flat RCC roofs many with solar panels.
+id: campus_u_manipal
+kind: campus_site
+parent: campus_indian_campus
+campus:
+  wall_material: stucco
+  wall_colour: '#E6DFCF'
+  roof_shape: flat
+  roof_material: concrete
+  roof_colour: '#CFCBC2'
+  palette: {footway: '#9C8F84', path: '#9C8F84', plaza: '#9C8F84', flat_roof: '#CFCBC2'}

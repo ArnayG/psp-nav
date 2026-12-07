@@ -10,11 +10,13 @@
  * test, all submeshes (no LOD, no sub-chunk culling). "new" = wrender.c exactly (it is linked here),
  * with the draw calls counted instead of drawn. */
 #include "../src/world3d/chunks.h"
+#include "../src/world3d/daylight.h"
 #include "../src/world3d/wrender.h"
 #include "../src/world3d/lod.h"
 #include "../src/world3d/mesh.h"
 #include "../src/core/mat.h"
 #include "../src/core/prof.h"
+#include "../src/data/textures.h"
 #include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -30,7 +32,16 @@ App g_app;
 
 /* ---- platform stubs: files (with a simulated async read), timing, no-op rendering that counts ---- */
 static double g_sim_t;                /* simulated clock for async reads */
-static long g_verts;
+static long g_verts, g_full_light_verts;
+static uint32_t g_tint = UINT32_MAX;
+static unsigned g_bound, g_binds[PN_MATERIALS + 1], g_clipped_tex_verts;
+static int g_bad_clip_uv;
+int64_t plat_utc_time(void) { return 0; }
+void r_world_light(uint32_t abgr) { g_tint = abgr; }
+void r_begin_2d(void) {}
+void r_blend(int on) { (void)on; }
+void r_font_texture(const uint32_t *rgba) { (void)rgba; }
+void r_draw_text_tris(const TVertex *v, int n) { (void)v; (void)n; }
 void plat_log(const char *fmt, ...) { va_list ap; va_start(ap, fmt); vfprintf(stderr, fmt, ap); va_end(ap); fputc('\n', stderr); }
 void *plat_alloc_aligned(size_t size) { void *p = NULL; return posix_memalign(&p, 16, size ? size : 16) ? NULL : p; }
 void plat_free_aligned(void *p) { free(p); }
@@ -38,8 +49,20 @@ void plat_cache_flush(const void *p, size_t size) { (void)p; (void)size; }
 double plat_time(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec + t.tv_nsec * 1e-9; }
 int plat_frame_index(void) { return 0; }
 int r_mesh_format(void) { return MESH_S16; }
-void r_draw_mesh(const void *v, int n, int fmt, const float o[3], const float s[3]) { (void)v; (void)fmt; (void)o; (void)s; g_verts += n; }
-void r_draw_tris(const Vertex *v, int n, int flags) { (void)v; (void)flags; g_verts += n; }
+void r_draw_mesh(const void *v, int n, int fmt, const float o[3], const float s[3]) { (void)v; (void)fmt; (void)o; (void)s; g_verts += n; if (g_tint == UINT32_MAX) g_full_light_verts += n; }
+void r_draw_tris(const Vertex *v, int n, int flags) { (void)v; (void)flags; g_verts += n; if (g_tint == UINT32_MAX) g_full_light_verts += n; }
+void r_material_bind(unsigned id) { g_bound = id; g_binds[id]++; }
+void r_draw_material_mesh(const void *v, int n, int fmt, const float o[3], const float s[3]) { g_verts += n; }
+void r_draw_material_tris(const TVertex *v, int n) {
+    int i;
+    g_verts += n;
+    if (!g_bound) return;
+    g_clipped_tex_verts += n;
+    for (i = 0; i < n; i++) {
+        float u = v[i].x - v[i].u, t = 16.0f - v[i].y - v[i].v;
+        if (fabsf(u - roundf(u)) > 0.003f || fabsf(t - roundf(t)) > 0.003f) g_bad_clip_uv = 1;
+    }
+}
 void r_set_model(const float *m) { (void)m; }
 struct PlatFile { FILE *f; int pending, result; double done_t; };
 PlatFile *plat_fopen(const char *path) { FILE *f = fopen(path, "rb"); PlatFile *p; if (!f) return NULL; p = calloc(1, sizeof(*p)); p->f = f; return p; }
@@ -74,15 +97,15 @@ int plat_fread_poll(PlatFile *f, int wait) {
 /* ---- views ---- */
 static Heightfield g_hf;
 static ZoneInfo g_zone;
-typedef struct { float eye[3]; float planes[6][4]; } View;
+typedef struct { float eye[3], clip[16]; float planes[6][4]; } View;
 static void make_view(View *v, float x, float y, float z, float yaw, float pitch, float fov, float far_m) {
-    float proj[16], view[16], clip[16], at[3], up[3] = {0, 1, 0}, a = yaw * 0.0174533f, p = pitch * 0.0174533f;
+    float proj[16], view[16], at[3], up[3] = {0, 1, 0}, a = yaw * 0.0174533f, p = pitch * 0.0174533f;
     v->eye[0] = x; v->eye[1] = y; v->eye[2] = z;
     at[0] = x + sinf(a) * cosf(p); at[1] = y - sinf(p); at[2] = z - cosf(a) * cosf(p);
     mat_perspective(proj, fov, 480.0f / 272.0f, 0.5f, far_m);
     mat_look_at(view, v->eye, at, up);
-    mat_mul(clip, proj, view);
-    mat_frustum_planes(clip, v->planes);
+    mat_mul(v->clip, proj, view);
+    mat_frustum_planes(v->clip, v->planes);
 }
 
 /* old renderer: chunk-level distance + frustum, every vertex of the chunk */
@@ -95,7 +118,12 @@ static long old_verts(ChunkCache *c, const View *v, float far_m, int *nchunks) {
         if (!w->used || lod_box_dist_xz(v->eye, w->bmin, w->bmax) > far_m) continue;
         if (!mat_aabb_visible(v->planes, w->bmin, w->bmax)) continue;
         (*nchunks)++;
-        for (k = 0; k < WC_CELLS; k++) n += w->cell[k].n_near + w->cell[k].n_always + w->cell[k].n_far;
+        for (k = 0; k < WC_CELLS; k++) {
+            const WCell *c = &w->cell[k];
+            unsigned r;
+            n += c->n_near + c->n_always + c->n_far;
+            for (r = c->tex_first; r < (unsigned)c->tex_first + c->tex_count; r++) n += w->runs[r].count;
+        }
     }
     return n;
 }
@@ -210,9 +238,169 @@ static void bench_stream(const char *pak, const char *name, float x0, float z0, 
     cc_close(&c);
 }
 
+/* The vertex term follows docs/PERF.md. Add one screen of fill and the reported
+ * PSPBench cache flush cost per material bind. 160 MP/s is a rounded, fog-derated
+ * 8-bit indexed rate (270 MP/s without fog), and 514 MP/s is its flat-fill rate. */
+static double texture_estimate(long verts, int sampled, int binds) {
+    double pixels_per_second = sampled ? 160e6 : 514e6;
+    return 1000.0 * (verts / GE_VPS + 480 * 272 / pixels_per_second) + binds * 0.007;
+}
+
+static int texture_precision(const char *pak, const int range[4], const WChunk *compact, float *uv, float *xyz) {
+    static ChunkCache reference;
+    char err[128];
+    const WChunk *original;
+    unsigned r, nruns = 0;
+    if (cc_open(&reference, pak, 128, range, 8u << 20, err, sizeof(err)) != 0) return 0;
+    reference.fmt = MESH_F32;
+    cc_stream(&reference, 32, 15, 150, 1, g_frame++);
+    original = cc_get(&reference, 0, -1);
+    if (!original || !original->runs) { cc_close(&reference); return 0; }
+    for (r = 0; r < WC_CELLS; r++) nruns += original->cell[r].tex_count;
+    for (r = 0; r < nruns; r++) {
+        const WTexRun *run = &original->runs[r], *packed = &compact->runs[r];
+        const TVertex *v = (const TVertex *)((const char *)original->vbuf + original->tex_offset) + run->first;
+        const MeshTV16 *q = (const MeshTV16 *)((const char *)compact->vbuf + compact->tex_offset) + packed->first;
+        uint32_t i;
+        if (run->material != packed->material || run->count != packed->count) {
+            cc_close(&reference);
+            return 0;
+        }
+        for (i = 0; i < run->count; i++) {
+            TVertex d;
+            mesh_decode_tex(MESH_T16, &d, q + i, 1, compact->mo, compact->ms);
+            *uv = fmaxf(*uv, fmaxf(fabsf(v[i].u - d.u), fabsf(v[i].v - d.v)));
+            *xyz = fmaxf(*xyz, fmaxf(fabsf(v[i].x - d.x),
+                                    fmaxf(fabsf(v[i].y - d.y), fabsf(v[i].z - d.z))));
+        }
+    }
+    cc_close(&reference);
+    return *uv < 0.000489f && *xyz < 0.004f;
+}
+
+static int bench_textures(const char *root) {
+    static const int counts[] = {18804, 19356};
+    static ChunkCache cache;
+    PntxSet set;
+    char path[512], err[128];
+    int range[4] = {0, -1, 0, -1};
+    float uv_error = 0, xyz_error = 0;
+    unsigned job;
+    printf("| triangles | textures | draws | sampled tris | binds | cached bytes | vertex GE ms | GE incl. fill ms |\n"
+           "|---:|---|---:|---:|---:|---:|---:|---:|\n");
+    g_app.cfg.near_dist = 90;
+    g_app.cfg.textures = 1;
+    for (job = 0; job < sizeof(counts) / sizeof(counts[0]); job++) {
+        uint64_t mask = 0;
+        void *blob;
+        View v;
+        int on, id, ok = 1;
+        WChunk *w;
+        snprintf(path, sizeof(path), "%s/%d/textures/default.ptx", root, counts[job]);
+        blob = ptx_load(&set, path);
+        if (!blob) { fprintf(stderr, "Could not read %s\n", path); return 1; }
+        for (id = 1; id <= PN_MATERIALS; id++)
+            if (set.material[id].levels) mask |= UINT64_C(1) << (id - 1);
+        plat_free_aligned(blob);
+        snprintf(path, sizeof(path), "%s/%d/zones/wall/chunks.pak", root, counts[job]);
+        if (cc_open(&cache, path, 128, range, 8u << 20, err, sizeof(err)) != 0) {
+            fprintf(stderr, "%s\n", err);
+            return 1;
+        }
+        cc_stream(&cache, 32, 15, 150, 1, g_frame++);
+        w = cc_get(&cache, 0, -1);
+        if (!w || w->tex_fmt != MESH_T16) { cc_close(&cache); return 1; }
+        ok &= texture_precision(path, range, w, &uv_error, &xyz_error);
+        g_app.cfg.textures = 1;
+        wr_set_materials(mask);
+        make_view(&v, 32, 8, 15, 0, 0, 65, 240);
+        for (on = 0; on <= 1; on++) {
+            int binds, sampled;
+            g_app.cfg.textures = on;
+            memset(g_binds, 0, sizeof(g_binds));
+            g_verts = 0;
+            wr_draw(&cache, v.eye, (const float (*)[4])v.planes, g_frame++);
+            prof_frame();
+            binds = prof_count(PC_TEX_BINDS);
+            sampled = prof_count(PC_TEX_TRIS);
+            printf("| %ld | %s | %d | %d | %d | %u | %.2f | %.2f |\n", g_verts / 3,
+                   on ? "on" : "off", prof_count(PC_DRAWS), sampled, binds, cache.bytes,
+                   1000.0 * g_verts / GE_VPS, texture_estimate(g_verts, sampled, binds));
+            ok &= g_verts == counts[job] * 3 && sampled == on * counts[job] && binds == on * 4 && !g_bound;
+            for (id = 1; id <= PN_MATERIALS; id++) ok &= g_binds[id] == (unsigned)(id <= 4 ? on : 0);
+        }
+        {
+            long submitted;
+            int light_draws;
+            daylight_mode_set(DAYLIGHT_NIGHT);
+            r_world_light(daylight_state()->world_light);
+            g_verts = g_full_light_verts = 0;
+            wr_draw(&cache, v.eye, (const float (*)[4])v.planes, g_frame++);
+            prof_frame();
+            submitted = g_verts - counts[job] * 3;
+            light_draws = prof_count(PC_DRAWS) - 8;
+            ok &= submitted == 32 * 6 && g_full_light_verts == submitted && light_draws == 2 &&
+                  g_tint == daylight_state()->world_light;
+            printf("Night overlay: %ld verts, %d draws, %.3f ms modeled GE vertex cost.\n",
+                   submitted, light_draws, submitted / GE_VPS * 1000);
+            daylight_mode_set(DAYLIGHT_DAY);
+            r_world_light(UINT32_MAX);
+        }
+        /* Missing material still draws baked vertex colour. */
+        wr_set_materials(mask & ~UINT64_C(1));
+        g_verts = 0;
+        wr_draw(&cache, v.eye, (const float (*)[4])v.planes, g_frame++);
+        prof_frame();
+        ok &= g_verts == counts[job] * 3 && prof_count(PC_TEX_BINDS) == 3 &&
+              prof_count(PC_TEX_TRIS) == counts[job] - (counts[job] / 8 + (counts[job] % 8 != 0)) * 2;
+        wr_set_materials(mask);
+        /* Force the CPU near clip plane through the slanted wall and check interpolated UV phase. */
+        make_view(&v, 32, 8, -18.4f, 70, 0, 115, 240);
+        g_clipped_tex_verts = 0;
+        g_bad_clip_uv = 0;
+        wr_draw(&cache, v.eye, (const float (*)[4])v.planes, g_frame++);
+        prof_frame();
+        ok &= g_clipped_tex_verts > 0 && !g_bad_clip_uv;
+        make_view(&v, 32, 8, 110, 0, 0, 65, 240);
+        g_verts = 0;
+        wr_draw(&cache, v.eye, (const float (*)[4])v.planes, g_frame++);
+        prof_frame();
+        ok &= g_verts == 8 * 3 && !prof_count(PC_TEX_BINDS) && !prof_count(PC_TEX_TRIS);
+        cc_close(&cache);
+        if (!ok) {
+            fprintf(stderr, "Texture count, material batching, clipping or far-LOD check failed (%d tris, %u clipped vertices)\n",
+                    counts[job], g_clipped_tex_verts);
+            return 1;
+        }
+    }
+    {
+        View v;
+        int yaw, pitch;
+        long sky_verts = 0;
+        daylight_mode_set(DAYLIGHT_NIGHT);
+        for (yaw = 0; yaw < 360; yaw += 10) {
+            for (pitch = -75; pitch <= 75; pitch += 5) {
+                make_view(&v, 0, 0, 0, yaw, pitch, 80, 240);
+                g_verts = 0;
+                wr_draw_sky(&g_zone, v.clip, yaw, pitch);
+                if (g_verts > sky_verts) sky_verts = g_verts;
+            }
+        }
+        printf("Night sky sweep: at most %ld verts, %.3f ms modeled GE vertex cost "
+               "(%.3f ms with the fixture overlays).\n", sky_verts, sky_verts / GE_VPS * 1000,
+               (sky_verts + 32 * 6) / GE_VPS * 1000);
+        daylight_mode_set(DAYLIGHT_DAY);
+    }
+    printf("Compact mesh max error vs float: %.6f repeats (%.4f texel at 128 px), %.3f mm in XYZ.\n",
+           uv_error, uv_error * 128, xyz_error * 1000);
+    return 0;
+}
+
 int main(int argc, char **argv) {
     char p[512], err[128];
     const char *dir = argc > 1 ? argv[1] : "data/zones/stanford";
+    daylight_mode_set(DAYLIGHT_DAY);
+    if (!strcmp(dir, "--textures")) return bench_textures(argc > 2 ? argv[2] : "build/texture-bench");
     g_app.cfg.near_dist = argc > 2 ? (float)atof(argv[2]) : 90;
     g_app.cfg.far_dist = argc > 3 ? (float)atof(argv[3]) : 0;
     g_app.cfg.adaptive = 0;

@@ -1,6 +1,6 @@
 /* Travel picker + plane flight cutscene. See travel.h.
  *
- * World units for the flight: 1 unit = 0.1 degree of latitude (~11 km). The US map is projected
+ * World units for the flight: 1 unit = 0.1 degree of latitude (~11 km). The map is projected
  * equirectangularly around the file's lon0/lat0 (x east, z south, y up), the route is a great circle
  * (slerp in lat/lon, then projected, so it curves on the flat map like a real flight path).
  *
@@ -10,6 +10,7 @@
 #include "travel.h"
 #include "tmath.h"
 #include "../app.h"
+#include "../audio/audio_out.h"
 #include "../core/mat.h"
 #include "../ui/ui.h"
 #include <math.h>
@@ -20,10 +21,10 @@
 #define D2R 0.01745329252f
 #define S_DEG 10.0f                 /* units per degree of latitude */
 #define CRUISE_Y 2.4f               /* cruise altitude (cartoon scale) */
-#define GLON0 (-140)                /* map cell grid: 2 degree cells aligned to even degrees */
-#define GLAT0 14
-#define GNX 44
-#define GNZ 22
+#define X_DEG 8.0f                  /* horizontal units per degree of longitude */
+#define WORLD_WIDTH (360.0f * X_DEG)
+#define WM_HEADER_SIZE 24
+#define WM_MAX_SIZE 300000
 #define NEAR_CLIP_R 34.0f           /* cells closer than this are CPU-clipped */
 #define ZNEAR 0.1f
 #define ZFAR 230.0f
@@ -57,41 +58,45 @@ static const char *state_abbrev(const char *s) {
     return NULL;
 }
 
-void travel_label(int zi, char *buf, int n) {
-    const ZoneInfo *z = &g_app.zones[zi];
-    char name[48], *c;
+void travel_label(int index, char *buf, int n) {
+    const Destination *dest = travel_destination(index);
+    char name[64], *c;
     size_t l;
-    snprintf(name, sizeof(name), "%s", z->name);
+    if (!dest) { if (n > 0) buf[0] = 0; return; }
+    snprintf(name, sizeof(name), "%s", dest->name);
     l = strlen(name);
-    if (l > 7 && !strcmp(name + l - 7, " Campus")) name[l - 7] = 0;   /* "Stanford Campus" -> "Stanford" */
+    if (l > 7 && !strcmp(name + l - 7, " Campus")) name[l - 7] = 0;
     c = strstr(name, ", ");
     if (c && state_abbrev(c + 2)) snprintf(c + 2, sizeof(name) - (size_t)(c + 2 - name), "%s", state_abbrev(c + 2));
-    if (z->airport[0]) snprintf(buf, n, "%s (%s)", name, z->airport);
+    if (dest->airport[0] && n > 4 + (int)strlen(dest->airport))
+        snprintf(buf, n, "%.*s (%s)", n - 4 - (int)strlen(dest->airport), name, dest->airport);
     else snprintf(buf, n, "%s", name);
 }
 
 /* ------------------------------------------------------------------ world map */
 typedef struct { float bmin[3], bmax[3]; int t0, nt, l0, nl; } WCell;
 static struct {
-    int ok;
-    float lon0, lat0, kx;
+    int nx, nz, west, south, version, wraps;
+    float lon0, lat0, q;
+    double xmin, ymin, xmax, ymax;
     Vertex *tv, *lv;
-    int ntv, nlv;
-    WCell cell[GNX * GNZ];
+    WCell *cell;
 } WM;
 
 static void proj(double lat, double lon, float *x, float *z) {
-    *x = (float)((lon - WM.lon0) * WM.kx * S_DEG);
+    *x = (float)((lon - WM.lon0) * X_DEG);
     *z = (float)(-(lat - WM.lat0) * S_DEG);
 }
-static int cell_of(double lat, double lon) {
-    int cx = (int)floor((lon - GLON0) / 2.0), cz = (int)floor((lat - GLAT0) / 2.0);
-    if (cx < 0) cx = 0;
-    if (cx >= GNX) cx = GNX - 1;
-    if (cz < 0) cz = 0;
-    if (cz >= GNZ) cz = GNZ - 1;
-    return cz * GNX + cx;
+
+static int grid_index(double value, int start, int count) {
+    int i = (int)floor((value - start) / 2);
+    return i < 0 ? 0 : i >= count ? count - 1 : i;
 }
+
+static int cell_of(double lat, double lon) {
+    return grid_index(lat, WM.south, WM.nz) * WM.nx + grid_index(lon, WM.west, WM.nx);
+}
+
 static uint32_t land_col(int kind, double lat, double lon) {
     if (kind == 2) return RGB(176, 180, 166);
     if (kind == 3) return RGB(72, 132, 198);
@@ -111,125 +116,140 @@ static uint32_t line_col(int kind) {
 static void setv(Vertex *v, float x, float y, float z, uint32_t c) { v->x = x; v->y = y; v->z = z; v->abgr = c; }
 
 /* pass 0: count per cell; pass 1: write */
-static void wm_walk(const uint8_t *buf, size_t size, int pass, int *tcur, int *lcur) {
-    uint16_t nl;
-    float q;
-    size_t off = 24;
+static int wm_walk(const uint8_t *buf, size_t size, int pass) {
+    uint16_t nl = 0;
+    size_t off = WM_HEADER_SIZE;
     int li, ci;
-    memcpy(&nl, buf + 6, 2);
-    memcpy(&q, buf + 16, 4);
-    for (ci = 0; ci < GNX * GNZ; ci++) {   /* ocean quad under every cell */
+    if (buf) memcpy(&nl, buf + 6, 2);
+    for (ci = 0; ci < WM.nx * WM.nz; ci++) {   /* ocean quad under every cell */
         WCell *c = &WM.cell[ci];
         if (pass == 0) c->nt += 6;
         else {
-            double la0 = GLAT0 + (ci / GNX) * 2, lo0 = GLON0 + (ci % GNX) * 2;
+            double la = WM.south + (ci / WM.nx) * 2, lo = WM.west + (ci % WM.nx) * 2;
             float x0, z0, x1, z1;
-            Vertex *v = &WM.tv[tcur[ci]];
-            proj(la0, lo0, &x0, &z0);
-            proj(la0 + 2, lo0 + 2, &x1, &z1);
+            Vertex *v = &WM.tv[c->t0];
+            proj(fmax(la, WM.ymin), fmax(lo, WM.xmin), &x0, &z0);
+            proj(fmin(la + 2, WM.ymax), fmin(lo + 2, WM.xmax), &x1, &z1);
             setv(&v[0], x0, 0, z0, COL_OCEAN); setv(&v[1], x1, 0, z0, COL_OCEAN); setv(&v[2], x1, 0, z1, COL_OCEAN);
             setv(&v[3], x0, 0, z0, COL_OCEAN); setv(&v[4], x1, 0, z1, COL_OCEAN); setv(&v[5], x0, 0, z1, COL_OCEAN);
-            tcur[ci] += 6;
+            c->nt = 6;
         }
     }
-    for (li = 0; li < nl && off + 8 <= size; li++) {
-        uint8_t kind = buf[off], geom = buf[off + 1];
+    for (li = 0; li < nl; li++) {
+        uint8_t kind, geom;
         uint16_t np;
         uint32_t bs;
         size_t p, end;
         int pi;
+        if (size - off < 8) return -1;
+        kind = buf[off];
+        geom = buf[off + 1];
+        if (geom != 2 && geom != 3) return -1;
         memcpy(&np, buf + off + 2, 2);
         memcpy(&bs, buf + off + 4, 4);
         p = off + 8;
+        if (bs > size - p || (bs & 1)) return -1;
         end = p + bs;
-        if (end > size) break;
-        for (pi = 0; pi < np && p + 2 <= end; pi++) {
+        for (pi = 0; pi < np; pi++) {
             uint16_t cnt;
             const int16_t *xy;
             int k;
+            if (end - p < 2) return -1;
             memcpy(&cnt, buf + p, 2);
             xy = (const int16_t *)(buf + p + 2);   /* 2-byte aligned: the buffer is 16-byte aligned, offsets even */
             p += 2 + (size_t)cnt * 4;
-            if (p > end) break;
-#define LON(i) (WM.lon0 + xy[2 * (i)] * q)
-#define LAT(i) (WM.lat0 + xy[2 * (i) + 1] * q)
+            if (p > end || (geom == 3 ? cnt < 3 || cnt % 3 : cnt < 2)) return -1;
+#define LON(i) (WM.lon0 + xy[2 * (i)] * WM.q)
+#define LAT(i) (WM.lat0 + xy[2 * (i) + 1] * WM.q)
+            if (pass == 0) {
+                for (k = 0; k < cnt; k++)
+                    if (LON(k) < WM.xmin - WM.q || LON(k) > WM.xmax + WM.q ||
+                        LAT(k) < WM.ymin - WM.q || LAT(k) > WM.ymax + WM.q) return -1;
+            }
             if (geom == 3) {
                 for (k = 0; k + 2 < cnt; k += 3) {
                     double cla = (LAT(k) + LAT(k + 1) + LAT(k + 2)) / 3, clo = (LON(k) + LON(k + 1) + LON(k + 2)) / 3;
-                    int c = cell_of(cla, clo), j;
-                    if (pass == 0) { WM.cell[c].nt += 3; continue; }
+                    WCell *c = &WM.cell[cell_of(cla, clo)];
+                    int j;
+                    if (pass == 0) { c->nt += 3; continue; }
                     for (j = 0; j < 3; j++) {
                         float x, z;
                         proj(LAT(k + j), LON(k + j), &x, &z);
-                        setv(&WM.tv[tcur[c]++], x, 0, z, land_col(kind, LAT(k + j), LON(k + j)));
+                        setv(&WM.tv[c->t0 + c->nt++], x, 0, z, land_col(kind, LAT(k + j), LON(k + j)));
                     }
                 }
             } else if (geom == 2) {
                 for (k = 0; k + 1 < cnt; k++) {
-                    int c = cell_of((LAT(k) + LAT(k + 1)) / 2, (LON(k) + LON(k + 1)) / 2);
+                    WCell *c = &WM.cell[cell_of((LAT(k) + LAT(k + 1)) / 2, (LON(k) + LON(k + 1)) / 2)];
                     float x, z;
-                    if (pass == 0) { WM.cell[c].nl += 2; continue; }
+                    if (pass == 0) { c->nl += 2; continue; }
                     proj(LAT(k), LON(k), &x, &z);
-                    setv(&WM.lv[lcur[c]++], x, 0.02f, z, line_col(kind));
+                    setv(&WM.lv[c->l0 + c->nl++], x, 0.02f, z, line_col(kind));
                     proj(LAT(k + 1), LON(k + 1), &x, &z);
-                    setv(&WM.lv[lcur[c]++], x, 0.02f, z, line_col(kind));
+                    setv(&WM.lv[c->l0 + c->nl++], x, 0.02f, z, line_col(kind));
                 }
             }
 #undef LON
 #undef LAT
         }
+        if (p != end) return -1;
         off = end;
     }
+    return !buf || off == size ? 0 : -1;
 }
 
 static void wm_free(void) {
     if (WM.tv) plat_free_aligned(WM.tv);
     if (WM.lv) plat_free_aligned(WM.lv);
+    free(WM.cell);
     memset(&WM, 0, sizeof(WM));
 }
 
-static int wm_load(void) {
-    size_t size = 0;
-    uint8_t *buf;
-    int tcur[GNX * GNZ], lcur[GNX * GNZ], i, t = 0, l = 0;
-    uint16_t ver;
-    wm_free();
-    buf = plat_load_file(app_path("world/conus.bin"), &size);
-    WM.lon0 = -96.25f;
-    WM.lat0 = 36.75f;
-    if (buf && size >= 24 && !memcmp(buf, "PNWM", 4) && (memcpy(&ver, buf + 4, 2), ver == 1)) {
+static int wm_decode(const uint8_t *buf, size_t size) {
+    int i, t = 0, l = 0;
+    uint16_t version = 2;
+    uint32_t span = 180 | (90u << 16);
+    if (buf) {
+        if (size < WM_HEADER_SIZE || size > WM_MAX_SIZE || memcmp(buf, "PNWM", 4)) return -1;
+        memcpy(&version, buf + 4, 2);
         memcpy(&WM.lon0, buf + 8, 4);
         memcpy(&WM.lat0, buf + 12, 4);
-    } else {
-        plat_log("travel: world/conus.bin missing or bad; flying over the ocean");
-        if (buf) plat_free_aligned(buf);
-        buf = NULL;
-        size = 0;
+        memcpy(&WM.q, buf + 16, 4);
+        memcpy(&span, buf + 20, 4);
+        if (!isfinite(WM.lon0) || !isfinite(WM.lat0) || !(WM.q > 0 && WM.q <= 1)) return -1;
     }
-    WM.kx = cosf(WM.lat0 * D2R);
-    {   /* an empty map still gets the ocean grid */
-        static const uint8_t empty[24] = {'P', 'N', 'W', 'M', 1, 0, 0, 0};
-        const uint8_t *b = buf ? buf : empty;
-        size_t sz = buf ? size : sizeof(empty);
-        wm_walk(b, sz, 0, NULL, NULL);
-        for (i = 0; i < GNX * GNZ; i++) {
-            WM.cell[i].t0 = t; tcur[i] = t; t += WM.cell[i].nt;
-            WM.cell[i].l0 = l; lcur[i] = l; l += WM.cell[i].nl;
-        }
-        WM.tv = plat_alloc_aligned((size_t)t * sizeof(Vertex));
-        WM.lv = plat_alloc_aligned((size_t)(l ? l : 2) * sizeof(Vertex));
-        if (!WM.tv || !WM.lv) { if (buf) plat_free_aligned(buf); wm_free(); return -1; }
-        wm_walk(b, sz, 1, tcur, lcur);
+    WM.version = version;
+    if (version == 1 && span == 0) {
+        WM.xmin = -127.5; WM.xmax = -65;
+        WM.ymin = 23; WM.ymax = 50.5;
+    } else if (version == 2) {
+        WM.xmin = WM.lon0 - (span & 0xffff); WM.xmax = WM.lon0 + (span & 0xffff);
+        WM.ymin = WM.lat0 - (span >> 16); WM.ymax = WM.lat0 + (span >> 16);
+    } else return -1;
+    if (WM.xmin < -180 || WM.xmax > 180 || WM.xmin >= WM.xmax ||
+        WM.ymin < -90 || WM.ymax > 90 || WM.ymin >= WM.ymax) return -1;
+    WM.wraps = WM.xmin == -180 && WM.xmax == 180;
+    WM.west = 2 * (int)floor(WM.xmin / 2);
+    WM.south = 2 * (int)floor(WM.ymin / 2);
+    WM.nx = (int)ceil((WM.xmax - WM.west) / 2);
+    WM.nz = (int)ceil((WM.ymax - WM.south) / 2);
+    WM.cell = calloc((size_t)WM.nx * WM.nz, sizeof(*WM.cell));
+    if (!WM.cell || wm_walk(buf, size, 0) != 0) return -1;
+    for (i = 0; i < WM.nx * WM.nz; i++) {
+        WCell *c = &WM.cell[i];
+        c->t0 = t; t += c->nt; c->nt = 0;
+        c->l0 = l; l += c->nl; c->nl = 0;
     }
-    WM.ntv = t;
-    WM.nlv = l;
-    for (i = 0; i < GNX * GNZ; i++) {   /* cell bounds */
+    WM.tv = plat_alloc_aligned((size_t)t * sizeof(Vertex));
+    if (l) WM.lv = plat_alloc_aligned((size_t)l * sizeof(Vertex));
+    if (!WM.tv || (l && !WM.lv) || wm_walk(buf, size, 1) != 0) return -1;
+    for (i = 0; i < WM.nx * WM.nz; i++) {
         WCell *c = &WM.cell[i];
         int k;
         c->bmin[0] = c->bmin[2] = 1e9f; c->bmax[0] = c->bmax[2] = -1e9f;
         c->bmin[1] = 0; c->bmax[1] = 0.05f;
-        for (k = 0; k < c->nt; k++) {
-            const Vertex *v = &WM.tv[c->t0 + k];
+        for (k = 0; k < c->nt + c->nl; k++) {
+            const Vertex *v = k < c->nt ? &WM.tv[c->t0 + k] : &WM.lv[c->l0 + k - c->nt];
             if (v->x < c->bmin[0]) c->bmin[0] = v->x;
             if (v->x > c->bmax[0]) c->bmax[0] = v->x;
             if (v->z < c->bmin[2]) c->bmin[2] = v->z;
@@ -237,11 +257,26 @@ static int wm_load(void) {
         }
     }
     plat_cache_flush(WM.tv, (size_t)t * sizeof(Vertex));
-    plat_cache_flush(WM.lv, (size_t)l * sizeof(Vertex));
-    if (buf) plat_free_aligned(buf);
-    WM.ok = 1;
+    if (l) plat_cache_flush(WM.lv, (size_t)l * sizeof(Vertex));
     plat_log("travel: world map %d tri verts, %d line verts (%.0f KB)", t, l, (t + l) * 16 / 1024.0);
     return 0;
+}
+
+static int wm_load(void) {
+    size_t size;
+    uint8_t *buf;
+    int result = -1;
+    wm_free();
+    buf = plat_load_file(app_path("world/world.bin"), &size);
+    if (!buf) buf = plat_load_file(app_path("world/conus.bin"), &size);
+    if (buf) {
+        result = wm_decode(buf, size);
+        plat_free_aligned(buf);
+    }
+    if (result == 0) return 0;
+    plat_log("travel: world map missing or invalid, flying over the ocean");
+    wm_free();
+    return wm_decode(NULL, 0);
 }
 
 /* ------------------------------------------------------------------ plane model */
@@ -374,8 +409,8 @@ static void build_plane(void) {
 /* ------------------------------------------------------------------ flight state */
 typedef struct { float x, y, z, r; } Cloud;
 static struct {
-    int active, dest, from;
-    char code0[8], code1[8], city0[48], city1[48];
+    int active, dest;
+    char code0[8], code1[8], city0[64], city1[64];
     double lat0, lon0, lat1, lon1;
     double miles;
     float t, fade, skip;        /* skip > 0: skipping, counts the fade-out */
@@ -386,7 +421,13 @@ static struct {
     Cloud cloud[NCLOUD];
     Vertex runway[12];
     int phase;
+    SfxHandle engine;
 } F;
+
+static const float FLIGHT_THROTTLE[] = {
+    [FL_TAKEOFF] = 1.0f, [FL_CLIMB] = 0.9f, [FL_CRUISE] = 0.65f,
+    [FL_DESCENT] = 0.35f, [FL_LANDED] = 0.0f
+};
 
 static Vertex g_tmp[TMPV_MAX];
 static int g_ntmp;
@@ -401,13 +442,14 @@ static void path_at(float t, float *p) {
     float x2, z2, dx, dz, l;
     flight_profile(t, &s, &alt, &pitch);
     gc_interp(F.lat0, F.lon0, F.lat1, F.lon1, s, &la, &lo);
+    lo = lon_near(lo, F.lon0 + s * (F.lon1 - F.lon0));
     proj(la, lo, &p[0], &p[2]);
     p[1] = 0.07f + alt * CRUISE_Y;
     /* gentle S-weave in cruise (gives the bank something to do) */
     w = smooth01(4.5f, 6.0f, t) * (1.0f - smooth01(10.0f, 11.5f, t));
     if (w > 0) {
         gc_interp(F.lat0, F.lon0, F.lat1, F.lon1, s < 0.99f ? s + 0.01f : 1.0f, &la2, &lo2);
-        proj(la2, lo2, &x2, &z2);
+        proj(la2, lon_near(lo2, lo), &x2, &z2);
         dx = x2 - p[0]; dz = z2 - p[2];
         l = sqrtf(dx * dx + dz * dz);
         if (l > 1e-5f) {
@@ -437,37 +479,42 @@ static float heading_between(const float *a, const float *b, float def) {
 
 int travel_dest(void) { return F.dest; }
 
-static void zone_city(int zi, char *buf, int n) {
-    char lab[48], *p;
-    travel_label(zi, lab, sizeof(lab));
+static void dest_city(int index, char *buf, int n) {
+    char lab[64], *p;
+    travel_label(index, lab, sizeof(lab));
     p = strstr(lab, " (");
     if (p) *p = 0;
     snprintf(buf, n, "%s", lab);
 }
 
 int travel_begin(int from, double from_lat, double from_lon, int dest) {
+    const Destination *origin = travel_destination(from), *target = travel_destination(dest);
     unsigned rng = 2024u + (unsigned)dest * 77u;
+    const Input no_input = {0};
     int i;
     float p0[3], p1[3];
     memset(&F, 0, sizeof(F));
     F.dest = dest;
-    F.from = from;
-    if (dest < 0 || dest >= g_app.nzones) return 1;
-    snprintf(F.code1, sizeof(F.code1), "%s", g_app.zones[dest].airport[0] ? g_app.zones[dest].airport : "---");
-    zone_city(dest, F.city1, sizeof(F.city1));
-    if (!app_zone_airport(dest, &F.lat1, &F.lon1)) app_zone_home(dest, &F.lat1, &F.lon1);
-    if (from >= 0 && from < g_app.nzones) {
-        snprintf(F.code0, sizeof(F.code0), "%s", g_app.zones[from].airport[0] ? g_app.zones[from].airport : "---");
-        zone_city(from, F.city0, sizeof(F.city0));
-        if (!app_zone_airport(from, &F.lat0, &F.lon0)) app_zone_home(from, &F.lat0, &F.lon0);
+    if (!target) return 1;
+    snprintf(F.code1, sizeof(F.code1), "%s", target->airport[0] ? target->airport : "---");
+    dest_city(dest, F.city1, sizeof(F.city1));
+    F.lat1 = target->airport_lat;
+    F.lon1 = target->airport_lon;
+    if (origin) {
+        snprintf(F.code0, sizeof(F.code0), "%s", origin->airport[0] ? origin->airport : "---");
+        dest_city(from, F.city0, sizeof(F.city0));
+        F.lat0 = origin->airport_lat;
+        F.lon0 = origin->airport_lon;
     } else {
         snprintf(F.code0, sizeof(F.code0), "YOU");
         snprintf(F.city0, sizeof(F.city0), "Here");
         F.lat0 = from_lat;
         F.lon0 = from_lon;
     }
+    F.lon1 = lon_near(F.lon1, F.lon0);
     F.miles = geo_distance_m(F.lat0, F.lon0, F.lat1, F.lon1) / 1609.344;
-    if (from == dest || F.miles < 30) return 1;   /* nothing to fly */
+    if (from == dest || F.miles < 30 ||           /* nothing to fly */
+        (origin && origin->airport[0] && !strcmp(origin->airport, target->airport))) return 1;
     if (wm_load() != 0) return 1;
     build_plane();
     F.active = 1;
@@ -491,17 +538,22 @@ int travel_begin(int from, double from_lat, double from_lon, int dest) {
         F.cloud[i].y = CRUISE_Y * (0.45f + ((rng >> 4) & 0xf) / 15.0f * 0.2f);
         F.cloud[i].r = 0.5f + ((rng >> 16) & 0xff) / 255.0f * 0.9f;
     }
+    travel_update(&no_input, 0);
     plat_log("travel: %s -> %s, %.0f mi", F.code0, F.code1, F.miles);
+    F.engine = snd_play(SFX_JET_ENGINE, 1.0f, 0.0f, FLIGHT_THROTTLE[FL_TAKEOFF]);
     return 0;
 }
 
 void travel_end(void) {
+    snd_stop(F.engine);
+    F.engine = SFX_INVALID_HANDLE;
     wm_free();
     F.active = 0;
 }
 
 int travel_update(const Input *in, double dt) {
     float fdt = (float)dt, s, alt, pitch, p[3], p2[3], yaw, dyaw, a;
+    int old_phase = F.phase;
     if (!F.active) return TRAVEL_DONE;
     if ((in->pressed & (BTN_CROSS | BTN_START)) && F.skip <= 0 && F.fade <= 0) F.skip = 0.0001f;
     F.t += fdt;
@@ -513,6 +565,7 @@ int travel_update(const Input *in, double dt) {
         if (F.fade >= FADE_S) return TRAVEL_DONE;
     }
     F.phase = flight_profile(F.t, &s, &alt, &pitch);
+    if (F.phase != old_phase) snd_loop_param(F.engine, FLIGHT_THROTTLE[F.phase]);
     path_at(F.t, p);
     path_at(F.t + 0.05f, p2);
     yaw = heading_between(p, p2, F.yaw);
@@ -611,35 +664,62 @@ static void clip_line(const Vertex *a0, const Vertex *b0) {
     g_ltmp[g_nltmp++] = b;
 }
 
-static float box_dist(const WCell *c) {
-    float dx = F.eye[0] < c->bmin[0] ? c->bmin[0] - F.eye[0] : F.eye[0] > c->bmax[0] ? F.eye[0] - c->bmax[0] : 0;
+static float box_dist(const WCell *c, float eye_x) {
+    float dx = eye_x < c->bmin[0] ? c->bmin[0] - eye_x : eye_x > c->bmax[0] ? eye_x - c->bmax[0] : 0;
     float dz = F.eye[2] < c->bmin[2] ? c->bmin[2] - F.eye[2] : F.eye[2] > c->bmax[2] ? F.eye[2] - c->bmax[2] : 0;
     return sqrtf(dx * dx + dz * dz + F.eye[1] * F.eye[1]);
 }
 
-static void draw_ground(void) {
-    int i, k;
-    for (i = 0; i < GNX * GNZ; i++) {
-        const WCell *c = &WM.cell[i];
-        float d;
-        if (!c->nt || !mat_aabb_visible((const float (*)[4])F.planes, c->bmin, c->bmax)) continue;
-        d = box_dist(c);
-        if (d > ZFAR) continue;
-        if (d < NEAR_CLIP_R) { for (k = 0; k + 2 < c->nt; k += 3) clip_tri(&WM.tv[c->t0 + k]); }
-        else { tmp_flush(); r_draw_tris(&WM.tv[c->t0], c->nt, R_PERSIST); }
+static void draw_ground_copy(float shift, int lines) {
+    float eye_x = F.eye[0] - shift;
+    double lon = WM.lon0 + eye_x / X_DEG, lat = WM.lat0 - F.eye[2] / S_DEG;
+    double rx = ZFAR / X_DEG + 2, rz = ZFAR / S_DEG + 2;
+    int x0 = 0, x1 = WM.nx - 1, z0 = 0, z1 = WM.nz - 1;
+    float plane_d[6], model[16];
+    int x, z, k;
+    if (lon + rx < WM.xmin || lon - rx > WM.xmax || lat + rz < WM.ymin || lat - rz > WM.ymax) return;
+    if (WM.version == 2) {     /* v2 line parts, like triangles, are cell-local */
+        x0 = grid_index(lon - rx, WM.west, WM.nx); x1 = grid_index(lon + rx, WM.west, WM.nx);
+        z0 = grid_index(lat - rz, WM.south, WM.nz); z1 = grid_index(lat + rz, WM.south, WM.nz);
     }
+    mat_identity(model);
+    model[12] = shift;
+    r_set_model(model);
+    for (k = 0; k < 6; k++) {
+        plane_d[k] = F.planes[k][3];
+        F.planes[k][3] += shift * F.planes[k][0];
+    }
+    for (z = z0; z <= z1; z++) {
+        for (x = x0; x <= x1; x++) {
+            const WCell *c = &WM.cell[z * WM.nx + x];
+            int count = lines ? c->nl : c->nt;
+            float d;
+            if (!count || !mat_aabb_visible((const float (*)[4])F.planes, c->bmin, c->bmax)) continue;
+            d = box_dist(c, eye_x);
+            if (d > ZFAR) continue;
+            if (lines) {
+                const Vertex *v = &WM.lv[c->l0];
+                if (d < NEAR_CLIP_R) for (k = 0; k < count; k += 2) clip_line(&v[k], &v[k + 1]);
+                else { ltmp_flush(); r_draw_lines(v, count, R_PERSIST); }
+            } else {
+                const Vertex *v = &WM.tv[c->t0];
+                if (d < NEAR_CLIP_R) for (k = 0; k < count; k += 3) clip_tri(&v[k]);
+                else { tmp_flush(); r_draw_tris(v, count, R_PERSIST); }
+            }
+        }
+    }
+    if (lines) ltmp_flush(); else tmp_flush();
+    for (k = 0; k < 6; k++) F.planes[k][3] = plane_d[k];
+    r_set_model(NULL);
+}
+
+static void draw_ground(void) {
+    int j, k, center = WM.wraps ? (int)floorf(F.eye[0] / WORLD_WIDTH + 0.5f) : 0;
+    int copies = WM.wraps ? 1 : 0;
+    for (j = center - copies; j <= center + copies; j++) draw_ground_copy(j * WORLD_WIDTH, 0);
     for (k = 0; k < 12; k += 3) clip_tri(&F.runway[k]);
     tmp_flush();
-    for (i = 0; i < GNX * GNZ; i++) {
-        const WCell *c = &WM.cell[i];
-        float d;
-        if (!c->nl || !mat_aabb_visible((const float (*)[4])F.planes, c->bmin, c->bmax)) continue;
-        d = box_dist(c);
-        if (d > ZFAR) continue;
-        if (d < NEAR_CLIP_R) { for (k = 0; k + 1 < c->nl; k += 2) clip_line(&WM.lv[c->l0 + k], &WM.lv[c->l0 + k + 1]); }
-        else { ltmp_flush(); r_draw_lines(&WM.lv[c->l0], c->nl, R_PERSIST); }
-    }
-    ltmp_flush();
+    for (j = center - copies; j <= center + copies; j++) draw_ground_copy(j * WORLD_WIDTH, 1);
 }
 
 static void draw_clouds(void) {
@@ -747,9 +827,11 @@ static void draw_hud(float s) {
     /* top panel: codes and route progress */
     d2_rect(0, 0, SCR_W, 42, COL_PANEL_DARK);
     d2_text(12, 6, F.code0, COL_TEXT_LIGHT, 2);
-    d2_text(12, 26, F.city0, RGB(220, 210, 205), 1);
+    snprintf(buf, sizeof(buf), "%.13s", F.city0);
+    d2_text(12, 26, buf, RGB(220, 210, 205), 1);
     d2_text(SCR_W - 12 - d2_text_width(F.code1, 2), 6, F.code1, COL_TEXT_LIGHT, 2);
-    d2_text(SCR_W - 12 - d2_text_width(F.city1, 1), 26, F.city1, RGB(220, 210, 205), 1);
+    snprintf(buf, sizeof(buf), "%.13s", F.city1);
+    d2_text(SCR_W - 12 - d2_text_width(buf, 1), 26, buf, RGB(220, 210, 205), 1);
     d2_rect(x0, 13, x1 - x0, 3, RGBA(255, 255, 255, 90));
     d2_rect(x0, 13, px - x0, 3, COL_CARDINAL_LT);
     d2_circle(x0, 14.5f, 3, RGB(255, 255, 255));
@@ -766,7 +848,7 @@ static void draw_hud(float s) {
     /* bottom panel: distance, ETA, skip hint */
     d2_rect(0, SCR_H - 18, SCR_W, 18, COL_PANEL_DARK);
     fmt_miles(left, mi, sizeof(mi));
-    if (F.phase == FL_LANDED) snprintf(buf, sizeof(buf), "Welcome to %s", F.city1);
+    if (F.phase == FL_LANDED) snprintf(buf, sizeof(buf), "Welcome to %.51s", F.city1);
     else {
         int eta = (int)(left / 480.0 * 60.0 + (F.phase == FL_DESCENT ? 4 : 12));   /* 480 mph + taxi */
         snprintf(buf, sizeof(buf), "%s to go   ETA %dh %02dm", mi, eta / 60, eta % 60);

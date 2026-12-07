@@ -1,0 +1,20 @@
+{
+  "id": "u_purdue",
+  "name": "Purdue University",
+  "format": 1,
+  "bbox": [
+    -86.94480032565305,
+    40.40561256534085,
+    -86.89759967434695,
+    40.44178743465914
+  ],
+  "data_zooms": [
+    12,
+    14,
+    16
+  ],
+  "min_view_zoom": 11,
+  "max_view_zoom": 19,
+  "pak": "tiles.pak",
+  "attribution": "© OpenStreetMap contributors"
+}

@@ -6,7 +6,7 @@
  * hovering at the boundary does not swap the meshes every frame.
  *
  * Adaptive quality: if the frame's busy time (CPU + GPU wait, i.e. frame time minus vblank wait) stays
- * over budget for ADAPT_OVER_FRAMES frames in a row, near_m shrinks first (down to its floor), then far_m.
+ * over budget for ADAPT_OVER_FRAMES frames in a row, textures are shed, then near_m and far_m shrink.
  * Distances grow back slowly only after ADAPT_UNDER_FRAMES consecutive frames well under budget. */
 #ifndef PN_LOD_H
 #define PN_LOD_H
@@ -25,6 +25,7 @@ typedef struct {
     float near_min, far_min;     /* floors */
     float near_m, far_m;         /* current */
     float budget_ms;             /* e.g. 33.3 for 30 fps */
+    int textures_visible, textures;
     int over, under, cooldown;
     int shrinks, grows;          /* stats */
 } Adapt;

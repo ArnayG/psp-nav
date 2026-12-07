@@ -1,0 +1,20 @@
+{
+  "id": "u_vt",
+  "name": "Virginia Tech",
+  "format": 1,
+  "bbox": [
+    -80.44596410889012,
+    37.21031256534086,
+    -80.40083589110988,
+    37.246487434659144
+  ],
+  "data_zooms": [
+    12,
+    14,
+    16
+  ],
+  "min_view_zoom": 11,
+  "max_view_zoom": 19,
+  "pak": "tiles.pak",
+  "attribution": "© OpenStreetMap contributors"
+}

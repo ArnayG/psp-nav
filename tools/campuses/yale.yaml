@@ -1,0 +1,40 @@
+# Yale University (Connecticut): campus look + landmark picks. Public; schema in docs/UNIVERSITIES.md,
+# style profiles in tools/style_profiles/ (docs/CAMPUS_STYLES.md). Facts only: OSM ids from the cached
+# Overpass extract, heights/columns from public descriptions. No simulator code or assets.
+# Catalogue point is on Science Hill; centre moved to Old Campus / Harkness.
+style_profile: campus_u_yale
+centre: {lat: 41.3098, lon: -72.9285}
+radius_m: 900
+landmarks:
+  - name: "Harkness Tower"
+    osm_type: way
+    osm_id: 800042604
+    type: gothic_tower
+    parameters: {height_m: 66, width_m: 15, cap: pinnacles, tiers: 4}
+  - name: "Sterling Memorial Library"
+    osm_type: relation
+    osm_id: 2840329
+    type: chapel
+    parameters: {height_m: 40, spire: false, nave_m: 110}
+    note: "cathedral-like library with central tower"
+  - name: "Beinecke Library"
+    osm_type: way
+    osm_id: 114134159
+    type: modern_glass_box
+    parameters: {height_m: 18, cladding: marble_panel, columns: 4}
+    note: "translucent marble cube on corner piers"
+  - name: "Battell Chapel"
+    osm_type: way
+    osm_id: 139753873
+    type: chapel
+    parameters: {height_m: 34, spire: false}
+    note: "Victorian Gothic brownstone"
+  - name: "Old Campus"
+    osm_type: way
+    osm_id: 211737531
+    type: collegiate_gothic_quad
+    parameters: {height_m: 16}
+    note: "enclosed quad, Phelps Gate"
+extra_detail_areas:
+  - {name: "Old Campus", centre: {lat: 41.30875, lon: -72.92867}, radius_m: 130}
+  - {name: "Cross Campus", centre: {lat: 41.3105, lon: -72.9282}, radius_m: 100}

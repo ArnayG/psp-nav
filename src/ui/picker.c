@@ -1,8 +1,10 @@
-/* START > Travel picker: destinations grouped in tabs (Homes / Universities / Campus), L/R switches the
- * group, a scrolling list with a highlight, distance from you on the right. See picker.h. */
+/* START > Travel picker: destinations grouped in tabs (★ Favorites / Homes / Universities / Other), L/R switches
+ * the group, SQUARE stars a place, a scrolling list with a highlight, distance from you on the right. See picker.h. */
 #include "picker.h"
 #include "ui.h"
+#include "favorites.h"
 #include "../app.h"
+#include "../audio/audio_out.h"
 #include "../map2d/map.h"
 #include "../travel/travel.h"
 #include <ctype.h>
@@ -10,94 +12,92 @@
 #include <stdlib.h>
 #include <string.h>
 
-static void copy(char *d, size_t n, const char *s) {
-    if (!s) s = "";
-    strncpy(d, s, n - 1);
-    d[n - 1] = 0;
-}
-
 /* ------------------------------------------------------------------ picker state */
 #define VIS 7
 #define ROW_H 24
-#define PW 344
+#define PW 376
 #define PH (18 + 16 + 4 + VIS * ROW_H + 4 + 18)
-static const char *const TAB_NAMES[CAT_COUNT] = {"Homes", "Universities", "Campus"};
+static const char *const TAB_NAMES[GRP_COUNT] = {GLYPH_STAR " Favorites|" GLYPH_STAR, "Homes", "Universities|Unis", "Other"};
 
 static struct {
     int open;
     Dest d[MAX_DESTS];
     int nd;
-    int order[CAT_COUNT][MAX_DESTS], count[CAT_COUNT];
+    int order[GRP_COUNT][MAX_DESTS], count[GRP_COUNT];
+    int ntabs;                /* GRP_OTHER only while it has entries */
     double dist[MAX_DESTS];
     int here;                 /* zone the reference point is in, -1 */
     double ref_lat, ref_lon;
     int have_ref;
     ListNav nav;
-    char marker_name[48];
-    double marker_lat, marker_lon;
 } P;
 
-static int g_sort_cat;
-static int cmp_dest(const void *a, const void *b) {
-    const Dest *x = &P.d[*(const int *)a], *y = &P.d[*(const int *)b];
-    if (g_sort_cat == CAT_UNI) {                                          /* A-Z: 50+ schools */
-        const char *p = x->name, *q = y->name;
-        for (; *p && *q; p++, q++) {
-            int a = tolower((unsigned char)*p), b = tolower((unsigned char)*q);
-            if (a != b) return a - b;
-        }
-        return (unsigned char)*p - (unsigned char)*q;
+static int name_cmp(const char *p, const char *q) {
+    for (; *p && *q; p++, q++) {
+        int a = tolower((unsigned char)*p), b = tolower((unsigned char)*q);
+        if (a != b) return a - b;
     }
-    return (*(const int *)a) - (*(const int *)b);                         /* manifest order */
+    return (unsigned char)*p - (unsigned char)*q;
+}
+static int dgroup(const Dest *d) { return d->cat == CAT_HOME ? GRP_HOME : d->cat == CAT_UNI ? GRP_UNI : GRP_OTHER; }
+/* Homes, then universities A-Z (50+ schools), then other zones; homes/others keep manifest order. */
+static int cmp_dest(const void *a, const void *b) {
+    int ia = *(const int *)a, ib = *(const int *)b;
+    const Dest *x = &P.d[ia], *y = &P.d[ib];
+    int gx = dgroup(x), gy = dgroup(y);
+    if (gx != gy) return gx - gy;
+    if (gx == GRP_UNI) return name_cmp(x->name, y->name);
+    return ia - ib;
+}
+
+/* (Re)build the groups after loading or after a favourite changed; keeps the tab and clamps the row. */
+static void regroup(void) {
+    int g;
+    dest_group(P.d, P.nd, P.order, P.count);
+    for (g = 0; g < GRP_COUNT; g++) qsort(P.order[g], (size_t)P.count[g], sizeof(int), cmp_dest);
+    P.ntabs = P.count[GRP_OTHER] ? GRP_COUNT : GRP_OTHER;
+    if (P.nav.tab < 0 || P.nav.tab >= P.ntabs) P.nav.tab = 0;
+    if (P.nav.sel >= P.count[P.nav.tab]) P.nav.sel = P.count[P.nav.tab] ? P.count[P.nav.tab] - 1 : 0;
+    ui_scroll_to(P.nav.sel, VIS, P.count[P.nav.tab], &P.nav.first);
 }
 
 void travel_pick_open(void) {
-    int i, c;
+    int i;
     P.nd = dest_list(P.d, MAX_DESTS);
     P.have_ref = 1;
     if (g_app.fix.valid) { P.ref_lat = g_app.fix.lat; P.ref_lon = g_app.fix.lon; }
     else map_view_center(&P.ref_lat, &P.ref_lon);
     P.here = app_zone_at(P.ref_lat, P.ref_lon);
-    memset(P.count, 0, sizeof(P.count));
-    for (i = 0; i < P.nd; i++) {
-        c = P.d[i].cat;
-        if (c < 0 || c >= CAT_COUNT) c = CAT_OTHER;
-        P.order[c][P.count[c]++] = i;
-        P.dist[i] = geo_distance_m(P.ref_lat, P.ref_lon, P.d[i].lat, P.d[i].lon);
-    }
-    for (c = 0; c < CAT_COUNT; c++) { g_sort_cat = c; qsort(P.order[c], (size_t)P.count[c], sizeof(int), cmp_dest); }
-    /* open on Homes when there are any, else Universities, else Campus; keep the last tab otherwise */
-    if (!P.open) {
-        if (P.count[P.nav.tab] == 0 || P.nav.tab < 0 || P.nav.tab >= CAT_COUNT) P.nav.tab = ui_first_tab(P.count, CAT_COUNT, 0);
-        if (P.nav.sel >= P.count[P.nav.tab]) P.nav.sel = 0;
-        ui_scroll_to(P.nav.sel, VIS, P.count[P.nav.tab], &P.nav.first);
-    }
+    for (i = 0; i < P.nd; i++) P.dist[i] = geo_distance_m(P.ref_lat, P.ref_lon, P.d[i].lat, P.d[i].lon);
+    /* open on Favorites (else the first group with entries), at the top */
+    P.nav.tab = 0;
+    P.nav.sel = P.nav.first = 0;
+    regroup();
+    if (P.count[GRP_FAV] == 0) P.nav.tab = ui_first_tab(P.count, P.ntabs, GRP_HOME);
     P.open = 1;
 }
 
 int travel_pick_active(void) { return P.open; }
 
-const char *travel_pick_marker(double *lat, double *lon) {
-    if (lat) *lat = P.marker_lat;
-    if (lon) *lon = P.marker_lon;
-    return P.marker_name;
-}
-
 int travel_pick_update(const Input *in) {
     if (!P.open) return -1;
-    ui_list_nav(&P.nav, in, P.count, CAT_COUNT, VIS, (float)g_app.dt);
+    ui_list_nav(&P.nav, in, P.count, P.ntabs, VIS, (float)g_app.dt);
+    if ((in->pressed & BTN_SQUARE) && P.count[P.nav.tab] > 0) {   /* star / unstar the highlighted place */
+        const Dest *d = &P.d[P.order[P.nav.tab][P.nav.sel]];
+        int on = fav_toggle_save(d->id, dest_fav_default(d), d->name);
+        snd_play(on ? SFX_UI_CONFIRM : SFX_UI_BACK, 1.0f, 0.0f, 0.0f);
+        regroup();
+        return -1;
+    }
     if (in->pressed & BTN_CROSS) {
         const Dest *d;
         if (P.count[P.nav.tab] == 0) return -1;
+        snd_play(SFX_UI_CONFIRM, 1.0f, 0.0f, 0.0f);
         d = &P.d[P.order[P.nav.tab][P.nav.sel]];
         P.open = 0;
-        if (d->zone >= 0) return d->zone;
-        copy(P.marker_name, sizeof(P.marker_name), d->name);
-        P.marker_lat = d->lat;
-        P.marker_lon = d->lon;
-        return TRAVEL_PICK_MARKER;
+        return d->index;
     }
-    if (in->pressed & (BTN_CIRCLE | BTN_START)) { P.open = 0; return -2; }
+    if (in->pressed & (BTN_CIRCLE | BTN_START)) { snd_play(SFX_UI_BACK, 1.0f, 0.0f, 0.0f); P.open = 0; return -2; }
     return -1;
 }
 
@@ -119,40 +119,40 @@ void travel_pick_draw(void) {
     int x = (SCR_W - PW) / 2, y = (SCR_H - PH) / 2 + 4, i, tab = P.nav.tab, n;
     int ly = y + 18 + 16 + 4;
     char buf[64];
-    if (!P.open) return;
+    float k = ui_open_k(&P, P.open);   /* 120 ms open, 80 ms close */
+    uint32_t acc;
+    if (k <= 0.0f) return;
     n = P.count[tab];
+    y += (int)((1.0f - k) * 10);
+    ly = y + 18 + 16 + 4;
     d2_begin();
-    d2_rect(0, 0, SCR_W, SCR_H, RGBA(0, 0, 0, 110));
-    d2_rect(x - 1, y - 1, PW + 2, PH + 2, RGBA(0, 0, 0, 60));      /* soft edge */
-    d2_rect(x, y, PW, PH, COL_PANEL);
-    d2_rect(x, y, PW, 18, COL_CARDINAL);
-    d2_text(x + 8, y + 5, "Travel: fly to", COL_TEXT_LIGHT, 1);
+    acc = ui_accent();
+    d2_rect(0, 0, SCR_W, SCR_H, RGBA(0, 0, 0, (int)(110 * k)));
+    ui_panel(x, y, PW, PH, acc, UI_BAR_TOP | UI_SHADOW, (int)(255 * (0.4f + 0.6f * k)));
     snprintf(buf, sizeof(buf), "%d place%s", P.nd, P.nd == 1 ? "" : "s");
-    d2_text(x + PW - 8 - d2_text_width(buf, 1), y + 5, buf, RGB(240, 200, 200), 1);
-    {
-        int counts[CAT_COUNT];
-        memcpy(counts, P.count, sizeof(counts));
-        ui_tabs(x, y + 18, PW, TAB_NAMES, counts, CAT_COUNT, tab);
-    }
+    ui_panel_title(x, y, PW, "Travel: fly to", buf, acc, 255);
+    ui_tabs(x, y + 18, PW, TAB_NAMES, P.count, P.ntabs, tab);
     if (n == 0) {
-        const char *msg = P.nd ? "Nothing in this group" : "No destinations: check data/manifest.json";
-        d2_text_center(x + PW / 2, ly + VIS * ROW_H / 2 - 4, msg, COL_TEXT_DIM, 1);
+        const char *msg = !P.nd ? "No destinations: check data/manifest.json"
+                        : tab == GRP_FAV ? "No favorites yet" : "Nothing in this group";
+        d2_text_center(x + PW / 2, ly + VIS * ROW_H / 2 - 8, msg, COL_TEXT_DIM, 1);
+        if (P.nd && tab == GRP_FAV)
+            d2_text_center(x + PW / 2, ly + VIS * ROW_H / 2 + 6, "L/R: pick a place, " GLYPH_SQUARE " stars it", COL_TEXT_DIM, 1);
     }
     for (i = 0; i < VIS && P.nav.first + i < n; i++) {
         int row = P.nav.first + i, iy = ly + i * ROW_H, di = P.order[tab][row], sel = row == P.nav.sel;
         const Dest *d = &P.d[di];
         char nm[48], sub[64], dist[24];
-        int here = d->zone >= 0 && d->zone == P.here;
-        if (sel) {
-            d2_rect(x + 4, iy, PW - 14, ROW_H - 2, RGBA(140, 21, 21, 34));
-            d2_rect(x + 4, iy, 3, ROW_H - 2, COL_CARDINAL);
-        } else if (row & 1) d2_rect(x + 4, iy, PW - 14, ROW_H - 2, RGB(245, 241, 236));
+        int here = d->zone >= 0 && d->zone == P.here, fav = dest_is_fav(d);
+        if (sel) ui_row_sel(x + 4, iy, PW - 14, ROW_H - 2, acc, 255);
+        else if (row & 1) d2_rect(x + 4, iy, PW - 14, ROW_H - 2, RGB(245, 241, 236));
         draw_badge(x + 20, iy + 11, d);
         if (here) snprintf(dist, sizeof(dist), "you're here");
         else fmt_far(P.dist[di], dist, sizeof(dist));
-        ui_fit(nm, sizeof(nm), d->name, PW - 36 - 14 - d2_text_width(dist, 1) - 8);
-        d2_text(x + 34, iy + 3, nm, sel ? COL_CARDINAL : COL_TEXT, 1);
-        d2_text(x + PW - 14 - d2_text_width(dist, 1), iy + 3, dist, here ? COL_OK : (sel ? COL_CARDINAL : COL_TEXT_DIM), 1);
+        ui_fit(nm, sizeof(nm), d->name, PW - 36 - 14 - d2_text_width(dist, 1) - 8 - (fav ? 12 : 0));
+        d2_text(x + 34, iy + 3, nm, sel ? acc : COL_TEXT, 1);
+        if (fav) d2_text(x + 34 + d2_text_width(nm, 1) + 4, iy + 3, GLYPH_STAR, COL_FAV, 1);
+        d2_text(x + PW - 14 - d2_text_width(dist, 1), iy + 3, dist, here ? COL_OK : (sel ? acc : COL_TEXT_DIM), 1);
         if (d->where[0] && d->airport[0]) snprintf(sub, sizeof(sub), "%s - %s", d->where, d->airport);
         else snprintf(sub, sizeof(sub), "%s%s", d->where, d->airport);
         if (d->zone < 0) {   /* no 3D campus yet: the flight ends on the map */
@@ -165,8 +165,8 @@ void travel_pick_draw(void) {
     ui_scrollbar(x + PW - 7, ly, VIS * ROW_H - 2, P.nav.first, VIS, n);
     {
         int fy = y + PH - 16;
-        d2_rect(x, fy - 3, PW, 1, RGB(226, 218, 210));
-        snprintf(buf, sizeof(buf), GLYPH_CROSS " fly  " GLYPH_CIRCLE " cancel  L/R group");
+        d2_rect(x + 6, fy - 3, PW - 12, 1, RGB(226, 214, 204));
+        snprintf(buf, sizeof(buf), GLYPH_CROSS " fly  " GLYPH_SQUARE " " GLYPH_STAR " favorite  " GLYPH_CIRCLE " back  L/R tabs");
         d2_text(x + 8, fy + 2, buf, COL_TEXT_DIM, 1);
         if (n > VIS) {
             snprintf(buf, sizeof(buf), "%d/%d", P.nav.sel + 1, n);

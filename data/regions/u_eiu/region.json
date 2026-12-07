@@ -1,0 +1,20 @@
+{
+  "id": "u_eiu",
+  "name": "Eastern Illinois University",
+  "format": 1,
+  "bbox": [
+    -88.19887753879469,
+    39.463712565340856,
+    -88.15232246120532,
+    39.49988743465914
+  ],
+  "data_zooms": [
+    12,
+    14,
+    16
+  ],
+  "min_view_zoom": 11,
+  "max_view_zoom": 19,
+  "pak": "tiles.pak",
+  "attribution": "© OpenStreetMap contributors"
+}

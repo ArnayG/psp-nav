@@ -6,12 +6,17 @@
 #include "core/geo.h"
 #include "core/smooth.h"
 #include "gps/gps.h"
+#include "data/model.h"
 
 #define MAX_LANDMARKS 192
-#define MAX_ZONES 8
-#define MAX_REGIONS 8
+/* Zone/region METADATA slots (zone.json / region.json fields only): zone assets load lazily (only the
+ * active zone's chunks + heightfield are resident) and region tile paks open on demand (map.c), so
+ * these only size the info arrays. 51 university campuses + Stanford + the private homes fit. */
+#define MAX_ZONES 80
+#define MAX_REGIONS 80
 #define MAX_POLY 256
 #define MAX_UNIS 64
+#define MAX_ZONE_VEHICLES 32
 
 enum { ICON_PIN, ICON_STAR, ICON_FOOD, ICON_BOOK, ICON_FLAG, ICON_HOME, ICON_HEART, ICON_UNI };
 
@@ -53,6 +58,8 @@ typedef struct {
     uint32_t sky, fog;
     float fog_start, fog_end;
     float spawn[3];
+    VehiclePlacement vehicles[MAX_ZONE_VEHICLES];
+    int nvehicles;
     GeoZone geo;
     char style[24], region_id[32], airport[8];   /* optional zone.json keys */
     char category[12], where[32];                /* "campus" (default) | "university" | "home"; e.g. "Indiana" */
@@ -113,6 +120,7 @@ int  app_zone_group(int zi);           /* CAT_* of a zone (zone.json "category")
 int  app_zone_airport(int zi, double *lat, double *lon);
 int  app_zone_at(double lat, double lon); /* index of zone whose polygon contains the point, -1 none */
 int  app_zone_by_id(const char *id);      /* -1 if unknown */
+int  app_region_by_id(const char *id);    /* -1 if unknown */
 int  app_region_at(double lat, double lon);   /* smallest region bbox containing the point, -1 none */
 int  app_region_near(double lat, double lon); /* containing region, else the nearest one, -1 if no regions */
 int  app_zone_in_region(int region);       /* first zone in that region, -1 none */

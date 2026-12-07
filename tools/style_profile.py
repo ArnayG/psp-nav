@@ -21,13 +21,21 @@ Optional fields beyond the documented schema (all have defaults):
   house_types[].build          builder variant for the style, e.g. Florida: stucco (classic hip-roof
                                stucco house) | craftsman (street gables, shutters, stone accents)
   materials.tile_share         share of houses with a clay barrel-tile roof (colours: materials.roof_tile)
+  lot.mature_trees_per_lot     [lo, hi] mature yard trees on an established lot (front + back; they replace
+                               the young yard trees; street-lawn trees stay). Unset = young trees only.
+  lot.mature_tree_share        share of lots that are established (default 0.85)
+  lot.mature_tree_mix          {kind: weight} from models/trees.py (default zone_suburb.MATURE_MIX:
+                               shade_maple, shade_oak, tall_spruce, arborvitae)
   lot.layout                   zone_suburb.STYLE overrides inside the profile's area (spacing, setback,
                                w, d, pool, lanai, street_tree, front_tree, car)
 In Florida profiles `brick` / `front_brick_share` describe the stone (ledgestone) accent.
 """
+import copy
 import functools
 import os
+import re
 import zlib
+from pathlib import Path
 
 import numpy as np
 import yaml
@@ -35,6 +43,10 @@ import yaml
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 SEARCH = (os.path.join(ROOT, "private", "style_profiles"), os.path.join(HERE, "style_profiles"))
+PROFILES = Path(HERE) / "style_profiles"          # public, generic profiles
+DEFAULT = "midwest_2000s_traditional"
+IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp"}
+HEX = re.compile(r"#[0-9a-fA-F]{6}")
 
 GARAGES = ("none", "front_load_1", "front_load_2", "front_load_3", "side_load_2", "side_load_3")
 PORCHES = ("none", "stoop", "covered_small", "covered_full")
@@ -48,7 +60,8 @@ def _hex(h):
 
 def _path(pid):
     if os.path.sep in str(pid) or str(pid).endswith((".yaml", ".yml")):
-        return str(pid)
+        p = str(pid)                        # relative paths (e.g. in regions.yaml) are repo-relative
+        return p if os.path.isabs(p) or os.path.exists(p) else os.path.join(ROOT, p)
     for d in SEARCH:
         p = os.path.join(d, f"{pid}.yaml")
         if os.path.exists(p):
@@ -75,10 +88,22 @@ def _load(path):
     return raw
 
 
-def load_profile(pid):
-    """Profile dict (validated, with parent fields merged). Raises ValueError on bad weights."""
-    p = dict(_load(_path(pid)))
-    p.setdefault("id", os.path.splitext(os.path.basename(_path(pid)))[0])
+def load_profile(pid=DEFAULT):
+    """Profile dict (validated, with parent fields merged) from an id, a .yaml path or a profile dict.
+    Raises ValueError on bad weights or unknown enum values."""
+    if isinstance(pid, dict):
+        p = copy.deepcopy(pid)
+        if p.get("parent"):
+            p = _merge(_load(_path(p["parent"])), {k: v for k, v in p.items() if k != "parent"})
+    else:
+        p = copy.deepcopy(_load(_path(pid)))
+        p.setdefault("id", os.path.splitext(os.path.basename(_path(pid)))[0])
+    return validate_profile(p)
+
+
+def validate_profile(p):
+    """Check a profile dict (house type weights and enums, colour palettes); returns it."""
+    p.setdefault("id", "profile")
     ht = p.get("house_types") or []
     if not ht:
         raise ValueError(f"profile {p['id']}: no house_types")
@@ -92,6 +117,17 @@ def load_profile(pid):
             raise ValueError(f"profile {p['id']}: unknown porch {t.get('porch')!r}")
         if t.get("roof", "gable") not in ROOFS:
             raise ValueError(f"profile {p['id']}: unknown roof {t.get('roof')!r}")
+    mat = p.get("materials") or {}
+    for kind, pairs in mat.items():
+        if not isinstance(pairs, list) or kind in ("trim", "garage_door"):
+            continue
+        for ent in pairs:
+            if not (isinstance(ent, (list, tuple)) and len(ent) == 2 and float(ent[1]) >= 0
+                    and (HEX.fullmatch(str(ent[0])) or str(ent[0]) == "none")):
+                raise ValueError(f"profile {p['id']}: bad {kind} palette entry {ent!r}")
+    for key in ("trim", "garage_door"):
+        if key in mat and not HEX.fullmatch(str(mat[key])):
+            raise ValueError(f"profile {p['id']}: bad {key} colour")
     return p
 
 
@@ -123,6 +159,7 @@ def sample_house(prof, seed):
     brick (rgb or None), brick_mode ('full'|'lower'|None), siding, roof_col, trim, shutters (rgb or None),
     door, garage_door (rgb), pitch_deg, gable_pitch_deg, front_gables (int), window_grids (bool),
     chimney (bool), dormer (bool) (not built yet), garage_left (bool), mailbox (lot style),
+    mature_trees ([lo, hi] or None), mature_share, mature_mix (lot.mature_* fields),
     tile (bool, barrel-tile roof), build (house_types[].build or None)."""
     if isinstance(prof, str):
         prof = load_profile(prof)
@@ -172,7 +209,90 @@ def sample_house(prof, seed):
                 mailbox=(prof.get("lot") or {}).get("mailbox", "classic"),
                 street_tree=float((prof.get("lot") or {}).get("street_tree_share", 0.4)),
                 street_tree_kind=(prof.get("lot") or {}).get("street_tree_kind"),
+                mature_trees=(prof.get("lot") or {}).get("mature_trees_per_lot"),
+                mature_share=float((prof.get("lot") or {}).get("mature_tree_share", 0.85)),
+                mature_mix=(prof.get("lot") or {}).get("mature_tree_mix"),
                 tile=tile, build=ty.get("build"))
+
+
+def image_regions(image):
+    """Return RGB pixels and masks for likely materials in a street-facing image."""
+    image = image.convert("RGB")
+    image.thumbnail((192, 120))
+    rgb = np.asarray(image, dtype=float)
+    y, x = np.ogrid[:rgb.shape[0], :rgb.shape[1]]
+    y, x = y / rgb.shape[0], x / rgb.shape[1]
+    r, g, b = np.moveaxis(rgb, -1, 0)
+    value = rgb.mean(axis=2)
+    spread = rgb.max(axis=2) - rgb.min(axis=2)
+    sky = (y < 0.54) & ((b > r + 13) & (b >= g) | ((value > 218) & (spread < 21)))
+    grass = (g > r + 6) & (g > b + 13)
+    brick = (r > g + 18) & (r > b + 24) & (value < 170)
+    center = (x > 0.09) & (x < 0.91)
+    building = center & ~sky & ~grass & (value > 24)
+    roof = building & (y > 0.14) & (y < 0.52) & (value < 153)
+    wall = building & ~roof & (y > 0.28) & (y < 0.73) & (value > 63)
+    stucco = wall & ~brick & (value > 147) & (r >= b + 9) & (spread < 48)
+    masks = {"sky": sky, "grass": grass, "roof": roof, "brick": wall & brick,
+             "siding": wall & ~brick & ~stucco, "stucco": stucco,
+             "trim": wall & (value > 206) & (spread < 24)}
+    return rgb, masks
+
+
+def _cluster(pixels, maximum=4):
+    """Deterministic RGB k-means with farthest-point seeding and frequency weights."""
+    unique, counts = np.unique(pixels, axis=0, return_counts=True)
+    centers = [unique[counts.argmax()]]
+    for _ in range(min(maximum, len(unique)) - 1):
+        distance = ((unique[:, None] - centers) ** 2).sum(axis=2).min(axis=1)
+        if distance.max() < 12 ** 2:
+            break
+        centers.append(unique[distance.argmax()])
+    centers = np.asarray(centers)
+    for _ in range(15):
+        labels = ((unique[:, None] - centers) ** 2).sum(axis=2).argmin(axis=1)
+        updated = centers.copy()
+        for i in range(len(centers)):
+            members = labels == i
+            if members.any():
+                updated[i] = np.average(unique[members], weights=counts[members], axis=0)
+        if np.allclose(centers, updated):
+            break
+        centers = updated
+    sizes = np.bincount(labels, weights=counts, minlength=len(centers))
+    return [["#" + "".join(f"{v:02x}" for v in np.rint(centers[i]).astype(int)), sizes[i] / sizes.sum()]
+            for i in np.argsort(-sizes, kind="stable") if sizes[i]]
+
+
+def fit_profile(images, base_profile):
+    """Fit the material palettes and preserve fields that require qualitative observations."""
+    from PIL import Image, UnidentifiedImageError
+    profile = load_profile(base_profile)
+    profile.setdefault("materials", {})
+    samples = {kind: [] for kind in ("brick", "siding", "stucco", "roof", "trim")}
+    if isinstance(images, (str, Path)):
+        images = sorted(p for p in Path(images).glob("*") if p.suffix.lower() in IMAGE_SUFFIXES)
+    for image in images:
+        try:
+            if isinstance(image, Image.Image):
+                rgb, masks = image_regions(image)
+            else:
+                with Image.open(image) as photo:
+                    rgb, masks = image_regions(photo)
+        except (OSError, UnidentifiedImageError):
+            continue
+        for kind, values in samples.items():
+            pixels = rgb[masks[kind]]
+            if len(pixels) >= 12:
+                values.append(pixels[::max(1, len(pixels) // 300)])
+    for kind, values in samples.items():
+        if values:
+            palette = _cluster(np.concatenate(values), maximum=1 if kind == "trim" else 4)
+            profile["materials"][kind] = palette[0][0] if kind == "trim" else palette
+    for kind in ("brick", "siding", "stucco", "roof"):        # plain floats for YAML
+        if isinstance(profile["materials"].get(kind), list):
+            profile["materials"][kind] = [[str(c), float(w)] for c, w in profile["materials"][kind]]
+    return validate_profile(profile)
 
 
 def area_polygon(prof):

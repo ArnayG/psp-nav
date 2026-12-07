@@ -1,0 +1,30 @@
+# Wellesley College (Massachusetts): campus look + landmark picks. Public; schema in docs/UNIVERSITIES.md,
+# style profiles in tools/style_profiles/ (docs/CAMPUS_STYLES.md). Facts only: OSM ids from the cached
+# Overpass extract, heights/columns from public descriptions. No simulator code or assets.
+# Collegiate Gothic on Lake Waban; Galen Stone Tower on Green Hall.
+style_profile: campus_collegiate_gothic
+centre: {lat: 42.293, lon: -71.306}
+radius_m: 800
+landmarks:
+  - name: "Green Hall (Galen Stone Tower)"
+    osm_type: way
+    osm_id: 43360023
+    type: gothic_tower
+    parameters: {height_m: 55, cap: pinnacles}
+  - name: "Houghton Chapel"
+    osm_type: way
+    osm_id: 43360046
+    type: chapel
+    parameters: {height_m: 24, spire: false}
+  - name: "Tower Court"
+    osm_type: way
+    osm_id: 43360026
+    type: collegiate_gothic_quad
+    parameters: {height_m: 18}
+  - name: "Clapp Library"
+    osm_type: way
+    osm_id: 43360037
+    type: modern_glass_box
+    parameters: {height_m: 18}
+extra_detail_areas:
+  - {name: "Academic Quad", centre: {lat: 42.29296, lon: -71.30522}, radius_m: 90}

@@ -1,0 +1,37 @@
+# Princeton University (New Jersey): campus look + landmark picks. Public; schema in docs/UNIVERSITIES.md,
+# style profiles in tools/style_profiles/ (docs/CAMPUS_STYLES.md). Facts only: OSM ids from the cached
+# Overpass extract, heights/columns from public descriptions. No simulator code or assets.
+# Nassau Hall and Cannon Green, Blair Arch, the Chapel, and Cleveland Tower at the Graduate College.
+style_profile: campus_collegiate_gothic
+centre: {lat: 40.3478, lon: -74.659}
+radius_m: 1000
+landmarks:
+  - name: "Nassau Hall"
+    osm_type: way
+    osm_id: 27341267
+    type: bell_tower
+    parameters: {height_m: 31, body_height_m: 14, cap: cupola}
+    note: "1756 stone Georgian with cupola"
+  - name: "Blair Hall (Blair Arch)"
+    osm_type: way
+    osm_id: 40719672
+    type: gothic_tower
+    parameters: {height_m: 30, cap: pinnacles, gateway_arch: true}
+  - name: "Princeton University Chapel"
+    osm_type: way
+    osm_id: 27341319
+    type: chapel
+    parameters: {height_m: 37, spire: false, tower: gothic}
+  - name: "Cleveland Tower (Old Graduate College)"
+    osm_type: relation
+    osm_id: 34377
+    type: gothic_tower
+    parameters: {height_m: 53, cap: pinnacles}
+  - name: "East Pyne Hall"
+    osm_type: relation
+    osm_id: 34660
+    type: collegiate_gothic_quad
+    parameters: {height_m: 18}
+extra_detail_areas:
+  - {name: "Cannon Green", centre: {lat: 40.3483, lon: -74.6592}, radius_m: 80}
+  - {name: "Blair Arch", centre: {lat: 40.3475, lon: -74.6613}, radius_m: 60}

@@ -109,6 +109,8 @@ def lot(P, rec, ctx):
     to = _xf(rec)
     ox, oz, yaw = rec["hero_origin"]
     pw = lambda g: _poly_world(rec, g)
+    P.hero_origin = (ox, oz, yaw)
+    P.hero_roads = ctx["roads"]
     dw = spec.get("driveway") or {}
     paint_key = dw.get("paint", "driveway")
     street_hit = None
@@ -135,6 +137,7 @@ def lot(P, rec, ctx):
             rec["hero_road"] = road                 # zone.json spawn faces the house from this street
             street_hit = (np.array([q.x, q.y]), hw_, dd, d)
             P.paint[paint_key].append(LineString([tuple(p0), (q.x, q.y)]).buffer(w / 2, cap_style="flat"))
+            P.hero_keepout.append(LineString([tuple(p0), (q.x, q.y)]).buffer(w / 2 + 0.5, cap_style="flat"))
             # mailbox at the curb on the house's left of the driveway end
             curb = dd - hw_ - 0.7
             side = np.array([-d[1], d[0]])
@@ -143,6 +146,7 @@ def lot(P, rec, ctx):
                 num = (spec.get("mailbox") or {}).get("number", "")
                 ang = math.degrees(math.atan2(d[0], -d[1])) % 360.0
                 P.props.append(("hero_mailbox", float(m[0]), float(m[1]), ang, 0, 0, {"number": str(num)}))
+                P.hero_keepout.append(Point(float(m[0]), float(m[1])).buffer(1.2))
         else:
             P.paint[paint_key].append(LineString(path).buffer(w / 2, cap_style="flat"))
     if dw.get("apron"):

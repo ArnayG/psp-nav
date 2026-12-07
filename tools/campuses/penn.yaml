@@ -1,0 +1,37 @@
+# University of Pennsylvania (Pennsylvania): campus look + landmark picks. Public; schema in docs/UNIVERSITIES.md,
+# style profiles in tools/style_profiles/ (docs/CAMPUS_STYLES.md). Facts only: OSM ids from the cached
+# Overpass extract, heights/columns from public descriptions. No simulator code or assets.
+# College Green and Locust Walk: green serpentine College Hall, Furness red library, brick Quad.
+style_profile: campus_georgian_red_brick
+centre: {lat: 39.9515, lon: -75.194}
+radius_m: 800
+landmarks:
+  - name: "College Hall"
+    osm_type: way
+    osm_id: 51367353
+    type: collegiate_gothic_quad
+    parameters: {height_m: 24, towers: 2, stone: green_serpentine}
+  - name: "Irvine Auditorium"
+    osm_type: way
+    osm_id: 51469206
+    type: gothic_tower
+    parameters: {height_m: 52, cap: pinnacles}
+  - name: "Memorial Tower (The Quad)"
+    osm_type: way
+    osm_id: 320602388
+    type: gothic_tower
+    parameters: {height_m: 30, cap: pinnacles}
+    note: "Jacobean brick Quadrangle gate tower"
+  - name: "Houston Hall"
+    osm_type: way
+    osm_id: 51469194
+    type: collegiate_gothic_quad
+    parameters: {height_m: 16}
+  - name: "Franklin Field"
+    osm_type: way
+    osm_id: 665447049
+    type: stadium_bowl
+    parameters: {capacity: 52958, horseshoe: false}
+extra_detail_areas:
+  - {name: "College Green", centre: {lat: 39.9519, lon: -75.1938}, radius_m: 100}
+  - {name: "The Quad", centre: {lat: 39.9504, lon: -75.1972}, radius_m: 90}

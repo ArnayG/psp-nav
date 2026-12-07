@@ -1,0 +1,18 @@
+# MIT: campus-specific look from the Street View/3D reference pass
+# (tools/cache/ref/campus_sv/mit/observations.yaml, colours sampled from imagery; facts only).
+# Inherits campus_neoclassical_limestone; the `campus` block overrides the builder defaults with sampled values.
+# Signature trees: street trees (London plane, linden, oaks) along Mass Ave and Memorial Dr; few trees inside courts
+# Distinctive: Grey, flat-roofed, urban-dense campus; NOT a leafy quad campus. Limestone neoclassical main group with the shallow grey Great Dome facing the Charles River is the signature.
+# Distinctive: Killian Court lawn opens south to Memorial Drive and the river; the river edge matters for recognition.
+# Distinctive: Contrast of old limestone core with Stata (crazy metal/colour) and Green Building tower; missing Stata or the Dome reads as generic office park.
+# Distinctive: West campus dorms are red brick slabs on Memorial Dr (Baker House wavy brick); east labs are glass/concrete.
+id: campus_u_mit
+kind: campus_site
+parent: campus_neoclassical_limestone
+campus:
+  wall_material: sandstone_ashlar
+  wall_colour: '#C8C1B9'
+  roof_shape: flat
+  roof_material: concrete
+  roof_colour: '#72747B'
+  palette: {lawn: '#747C4C', park: '#747C4C', oval_lawn: '#747C4C', footway: '#958467', path: '#958467', flat_roof: '#72747B'}

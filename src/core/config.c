@@ -16,12 +16,25 @@ void config_defaults(Config *c) {
     c->walk_speed = 1.6f;
     c->sprint_speed = 5.5f;
     c->camera_first = 0;
+    c->minimap = 1;
     c->fixed_lat = 37.4274;
     c->fixed_lon = -122.1702;
     phys_defaults(&c->tun);
     c->near_dist = 90;
     c->far_dist = 0;
     c->adaptive = 1;
+    c->textures = 1;
+    strcpy(c->texture_set, "default");
+    c->time_of_day = CONFIG_TOD_AUTO;
+    c->volume = 100;
+}
+
+static const char *const TOD_NAMES[CONFIG_TOD_COUNT] = {"auto", "day", "evening", "night"};
+const char *config_tod_name(int tod) { return TOD_NAMES[tod >= 0 && tod < CONFIG_TOD_COUNT ? tod : 0]; }
+int config_tod_parse(const char *s) {
+    int i;
+    for (i = 0; s && i < CONFIG_TOD_COUNT; i++) if (!strcmp(s, TOD_NAMES[i])) return i;
+    return CONFIG_TOD_AUTO;
 }
 
 static char *trim(char *s) {
@@ -74,10 +87,24 @@ int config_load(Config *c, const char *path) {
         } else if (!strcmp(sect, "ui")) {
             if (!strcmp(k, "units")) c->metric = !strcmp(v, "metric");
             else if (!strcmp(k, "start_zoom")) { if (in_range(v, 1, 22)) c->start_zoom = (float)atof(v); }
+            else if (!strcmp(k, "minimap")) {
+                if (!strcmp(v, "on")) c->minimap = 1;
+                else if (!strcmp(v, "northup")) c->minimap = 2;
+                else if (!strcmp(v, "off")) c->minimap = 0;
+            }
         } else if (!strcmp(sect, "gfx")) {
-            if (!strcmp(k, "near_dist")) { if (in_range(v, 0, 10000)) c->near_dist = (float)atof(v); }
+            if (!strcmp(k, "time_of_day")) c->time_of_day = config_tod_parse(v);
+            else if (!strcmp(k, "near_dist")) { if (in_range(v, 0, 10000)) c->near_dist = (float)atof(v); }
             else if (!strcmp(k, "far_dist")) { if (in_range(v, 0, 100000)) c->far_dist = (float)atof(v); }
             else if (!strcmp(k, "adaptive")) c->adaptive = atof(v) != 0;
+            else if (!strcmp(k, "textures")) {
+                if (!strcmp(v, "on")) c->textures = 1;
+                else if (!strcmp(v, "off")) c->textures = 0;
+            } else if (!strcmp(k, "texture_set") && *v && strlen(v) < sizeof(c->texture_set) &&
+                       v[strspn(v, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")] == 0)
+                copy(c->texture_set, sizeof(c->texture_set), v);
+        } else if (!strcmp(sect, "audio")) {
+            if (!strcmp(k, "volume")) { if (in_range(v, 0, 100)) c->volume = (int)(atof(v) + 0.5); }
         } else if (!strcmp(sect, "debug")) {
             if (!strcmp(k, "perf")) c->debug_perf = atof(v) != 0;
         } else if (!strcmp(sect, "game")) {

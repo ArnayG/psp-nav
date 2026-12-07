@@ -1,0 +1,32 @@
+# UMass Amherst (Massachusetts): campus look + landmark picks. Public; schema in docs/UNIVERSITIES.md,
+# style profiles in tools/style_profiles/ (docs/CAMPUS_STYLES.md). Facts only: OSM ids from the cached
+# Overpass extract, heights/columns from public descriptions. No simulator code or assets.
+# Campus Pond with the Du Bois Library tower and Old Chapel.
+style_profile: campus_big_ten_brick_limestone
+centre: {lat: 42.3888, lon: -72.5285}
+radius_m: 900
+landmarks:
+  - name: "W.E.B. Du Bois Library"
+    osm_type: relation
+    osm_id: 4054634
+    type: modern_glass_box
+    parameters: {height_m: 87, cladding: brick, storeys: 28}
+    note: "tallest library in the US"
+  - name: "Old Chapel"
+    osm_type: way
+    osm_id: 147156753
+    type: chapel
+    parameters: {height_m: 30, spire: false, tower: romanesque}
+    note: "1885 stone, bell tower"
+  - name: "Lederle Graduate Research Tower"
+    osm_type: way
+    osm_id: 122196717
+    type: modern_glass_box
+    parameters: {height_m: 64, cladding: concrete}
+  - name: "Mullins Center"
+    osm_type: way
+    osm_id: 30698363
+    type: stadium_bowl
+    parameters: {roofed: true, capacity: 9493}
+extra_detail_areas:
+  - {name: "Campus Pond", centre: {lat: 42.3885, lon: -72.5269}, radius_m: 100}

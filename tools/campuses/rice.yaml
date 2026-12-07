@@ -1,0 +1,31 @@
+# Rice University (Texas): campus look + landmark picks. Public; schema in docs/UNIVERSITIES.md,
+# style profiles in tools/style_profiles/ (docs/CAMPUS_STYLES.md). Facts only: OSM ids from the cached
+# Overpass extract, heights/columns from public descriptions. No simulator code or assets.
+# Academic Quad behind Lovett Hall's Sallyport, live-oak allées.
+style_profile: campus_texas_limestone_red_tile
+centre: {lat: 29.7186, lon: -95.3998}
+radius_m: 800
+landmarks:
+  - name: "Lovett Hall"
+    osm_type: way
+    osm_id: 44896261
+    type: classical_portico
+    parameters: {columns: 6, height_m: 22, sallyport_arch: true}
+    note: "Byzantine/Mediterranean arch"
+  - name: "Fondren Library"
+    osm_type: way
+    osm_id: 45191237
+    type: collegiate_gothic_quad
+    parameters: {height_m: 20}
+  - name: "Herzstein Hall"
+    osm_type: relation
+    osm_id: 21261250
+    type: collegiate_gothic_quad
+    parameters: {height_m: 18, arcade: true}
+  - name: "Rice Stadium"
+    osm_type: way
+    osm_id: 44885334
+    type: stadium_bowl
+    parameters: {capacity: 47000}
+extra_detail_areas:
+  - {name: "Academic Quad", centre: {lat: 29.7186, lon: -95.3998}, radius_m: 110}

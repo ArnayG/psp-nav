@@ -1,0 +1,20 @@
+{
+  "id": "u_utd",
+  "name": "UT Dallas",
+  "format": 1,
+  "bbox": [
+    -96.7715188187738,
+    32.967712565340854,
+    -96.72868118122621,
+    33.00388743465914
+  ],
+  "data_zooms": [
+    12,
+    14,
+    16
+  ],
+  "min_view_zoom": 11,
+  "max_view_zoom": 19,
+  "pak": "tiles.pak",
+  "attribution": "© OpenStreetMap contributors"
+}

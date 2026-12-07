@@ -1,0 +1,20 @@
+{
+  "id": "u_umass",
+  "name": "UMass Amherst",
+  "format": 1,
+  "bbox": [
+    -72.55442434874061,
+    42.36871256534086,
+    -72.5057756512594,
+    42.404887434659145
+  ],
+  "data_zooms": [
+    12,
+    14,
+    16
+  ],
+  "min_view_zoom": 11,
+  "max_view_zoom": 19,
+  "pak": "tiles.pak",
+  "attribution": "© OpenStreetMap contributors"
+}

@@ -142,7 +142,7 @@ def tile_bounds(z, x, y):
 
 
 # ---------------------------------------------------------------- fetching
-def overpass_query(bbox) -> str:
+def overpass_query(bbox, *, campus=False) -> str:
     """One query for everything the 2D tiles and 3D zones need. Relations are fetched complete
     (members outside the bbox included) so multipolygons assemble."""
     w, s, e, n = bbox
@@ -167,20 +167,31 @@ def overpass_query(bbox) -> str:
         f'node["place"]{b};',
         f'node["amenity"]["name"]{b};', f'node["tourism"]["name"]{b};', f'node["historic"]["name"]{b};',
     ]
+    if campus:
+        stmts += [
+            f'relation["building:part"]{b};', f'relation["type"="building"]{b};',
+            f'way["historic"]{b};', f'relation["historic"]{b};', f'relation["man_made"]{b};',
+            f'way["area:highway"]{b};', f'relation["highway"]["type"="multipolygon"]{b};',
+            f'node["highway"="street_lamp"]{b};',
+            f'node["amenity"~"^(bench|bicycle_parking|waste_basket|recycling|fountain)$"]{b};',
+            f'node["leisure"="picnic_table"]{b};',
+        ]
     return "[out:xml][timeout:300][maxsize:1073741824];\n(\n  " + "\n  ".join(stmts) + "\n);\n(._;>;);\nout body;\n"
 
 
-def _download_overpass(query: str, out: Path):
+def _download_overpass(query: str, out: Path, *, before_request=None, attempts=7):
     import requests
     tmp = out.with_suffix(out.suffix + ".part")
     last = None
     wait = 15
-    for attempt in range(7):  # exponential backoff: public instances answer 502/504 when at capacity
+    for attempt in range(attempts):  # exponential backoff for busy public instances
         if attempt:
             log(f"overpass: all endpoints busy, retrying in {wait} s")
             time.sleep(wait)
             wait = min(wait * 2, 600)
         for url in OVERPASS_ENDPOINTS:
+            if before_request is not None:
+                before_request()
             try:
                 log(f"overpass: POST {url}")
                 with requests.post(url, data={"data": query}, headers={"User-Agent": USER_AGENT},
@@ -197,8 +208,10 @@ def _download_overpass(query: str, out: Path):
                     with open(tmp, "wb") as f:
                         for chunk in r.iter_content(1 << 20):
                             f.write(chunk)
-                head = open(tmp, "rb").read(4096)
-                tail = open(tmp, "rb").read()[-2048:]
+                with tmp.open("rb") as f:
+                    head = f.read(4096)
+                    f.seek(max(0, tmp.stat().st_size - 2048))
+                    tail = f.read()
                 if b"<osm" not in head or b"</osm>" not in tail or b"runtime error" in tail:
                     last = f"{url}: incomplete/errored response"
                     log("  " + last)
@@ -210,6 +223,7 @@ def _download_overpass(query: str, out: Path):
                 last = f"{url}: {ex!r}"
                 log("  " + last)
             time.sleep(5)  # be polite between instances
+    tmp.unlink(missing_ok=True)
     raise RuntimeError(f"all Overpass endpoints failed; last error: {last}")
 
 
@@ -320,6 +334,7 @@ class OsmData:
     nodes: list
     lines: list
     areas: list
+    building_relations: list = field(default_factory=list)
 
     def coastline_water(self, bbox):
         from shapely.geometry import box
@@ -351,6 +366,7 @@ def load_osm(src, bbox=None) -> OsmData:
     frame = box(*bbox) if bbox else None
     fab = osmium.geom.WKBFactory()
     nodes, lines, areas = [], [], []
+    building_relations = []
 
     class H(osmium.SimpleHandler):
         def node(self, n):
@@ -371,6 +387,12 @@ def load_osm(src, bbox=None) -> OsmData:
                 return
             lines.append(Feature("way", w.id, dict(w.tags), g))
 
+        def relation(self, r):
+            if r.tags.get("type") != "building":
+                return
+            members = [(m.type, m.ref, m.role) for m in r.members if m.type in ("w", "r")]
+            building_relations.append((r.id, dict(r.tags), members))
+
         def area(self, a):
             try:
                 g = wkb.loads(fab.create_multipolygon(a), hex=True)
@@ -386,4 +408,4 @@ def load_osm(src, bbox=None) -> OsmData:
         nodes = [f for f in nodes if frame.intersects(f.geom)]
         lines = [f for f in lines if frame.intersects(f.geom)]
         areas = [f for f in areas if frame.intersects(f.geom)]
-    return OsmData(nodes, lines, areas)
+    return OsmData(nodes, lines, areas, building_relations)

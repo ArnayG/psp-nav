@@ -1,0 +1,18 @@
+# Imperial College London (South Kensington): campus-specific look from the Street View/3D reference pass
+# (tools/cache/ref/campus_sv/imperial/observations.yaml, colours sampled from imagery; facts only).
+# Inherits campus_british_red_brick_portland_stone; the `campus` block overrides the builder defaults with sampled values.
+# Signature trees: London planes along streets and in Princes Gardens; garden squares
+# Distinctive: Queen's Tower: tall white campanile with green copper dome rising alone from Queen's Lawn amid 1960s-2000s blocks.
+# Distinctive: Urban, dense, mixed: modern concrete/glass college blocks hemmed in by white stucco Victorian terraces and red brick/terracotta Albertopolis buildings.
+# Distinctive: Exhibition Road's granite diagonal shared-surface paving; Royal Albert Hall dome to the north and NHM terracotta towers to the south.
+# Distinctive: Very little green except Queen's Lawn and Princes Gardens; flat roofs with plant; no campus 'quad lawn' feel.
+id: campus_u_imperial
+kind: campus_site
+parent: campus_british_red_brick_portland_stone
+campus:
+  wall_material: concrete
+  wall_colour: '#EDEBE4'
+  roof_shape: flat
+  roof_material: concrete
+  roof_colour: '#B9B7B1'
+  palette: {footway: '#C9C8C3', path: '#C9C8C3', flat_roof: '#B9B7B1'}

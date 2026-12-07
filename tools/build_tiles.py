@@ -425,14 +425,15 @@ def build_tile(z, x, y, items, tree):
     return layers
 
 
-def build_region(region_id, verbose=True):
-    cfg = oc.load_config()["regions"][region_id]
+def build_region(region_id, verbose=True, *, cfg=None, osm=None, out_dir=None):
+    if cfg is None:
+        cfg = oc.load_config()["regions"][region_id]
     bbox = tuple(cfg["bbox"])
     zooms = cfg["data_zooms"]
     t0 = time.time()
-    path = oc.fetch_region(region_id)
-    osm = oc.load_osm(path, bbox=bbox)
-    oc.log(f"loaded {path.name}: {len(osm.nodes)} nodes, {len(osm.lines)} ways, {len(osm.areas)} areas "
+    if osm is None:
+        osm = oc.load_osm(oc.fetch_region(region_id), bbox=bbox)
+    oc.log(f"loaded OSM: {len(osm.nodes)} nodes, {len(osm.lines)} ways, {len(osm.areas)} areas "
            f"({time.time() - t0:.1f}s)")
     feats = extract(osm, bbox)
     oc.log(f"classified {len(feats)} features ({time.time() - t0:.1f}s)")
@@ -456,7 +457,8 @@ def build_region(region_id, verbose=True):
         oc.log(f"z{z}: {n} tiles, {size / 1024:.0f} KiB (max tile {biggest / 1024:.1f} KiB), "
                f"{len(items)} features, DP tol {tol:g} units ({time.time() - t0:.1f}s)")
 
-    out_dir = oc.data_root(cfg.get("_private")) / "regions" / region_id   # private regions -> data/private/
+    if out_dir is None:
+        out_dir = oc.data_root(cfg.get("_private")) / "regions" / region_id   # private regions -> data/private/
     out_dir.mkdir(parents=True, exist_ok=True)
     pak = out_dir / "tiles.pak"
     F.write_pak(pak, F.PAK_KIND_TILES, blobs)

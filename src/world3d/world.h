@@ -12,6 +12,6 @@ void world_enter(int zi, const float *spawn);
 enum { WORLD_FREE = 1, WORLD_FACE = 2 };
 void world_enter_ex(int zi, const float *spawn, int flags);
 void world_leave(void);                  /* frees chunk cache + heightfield */
-int  world_update(const Input *in, double dt);
+int  world_update(const Input *in, double dt, int overlay_open);
 void world_draw(void);
 #endif

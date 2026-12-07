@@ -1,0 +1,30 @@
+# UC San Diego (California): campus look + landmark picks. Public; schema in docs/UNIVERSITIES.md,
+# style profiles in tools/style_profiles/ (docs/CAMPUS_STYLES.md). Facts only: OSM ids from the cached
+# Overpass extract, heights/columns from public descriptions. No simulator code or assets.
+# Eucalyptus-forest campus; Geisel Library (Brutalist inverted ziggurat) over Library Walk and Price Center.
+style_profile: campus_u_ucsd
+centre: {lat: 32.88, lon: -117.2375}
+radius_m: 900
+landmarks:
+  - name: "Geisel Library"
+    osm_type: way
+    osm_id: 159385495
+    type: modern_glass_box
+    parameters: {height_m: 30, storeys: 8, inverted_ziggurat: true, cladding: concrete_glass, colour: "#C8C2B6"}
+  - name: "Price Center"
+    osm_type: way
+    osm_id: 31819709
+    type: modern_glass_box
+    parameters: {height_m: 18}
+  - name: "Mandeville Center"
+    osm_type: way
+    osm_id: 31816297
+    type: modern_glass_box
+    parameters: {height_m: 14, cladding: concrete}
+  - name: "Galbraith Hall (Revelle)"
+    osm_type: way
+    osm_id: 31842038
+    type: modern_glass_box
+    parameters: {height_m: 12, cladding: concrete}
+extra_detail_areas:
+  - {name: "Library Walk", centre: {lat: 32.8798, lon: -117.2372}, radius_m: 90}

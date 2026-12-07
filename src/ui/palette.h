@@ -59,6 +59,7 @@
 #define COL_OK            RGB(60, 160, 80)
 #define COL_WARN          RGB(220, 150, 30)
 #define COL_BAD           RGB(200, 50, 40)
+#define COL_FAV           RGB(222, 158, 20)           /* favourite star (gold) */
 
 /* 3D */
 #define COL_AVATAR        RGB(140, 21, 21)

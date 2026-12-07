@@ -1,0 +1,31 @@
+# University of British Columbia (British Columbia, Canada): campus look + landmark picks. Public; schema in docs/UNIVERSITIES.md,
+# style profiles in tools/style_profiles/ (docs/CAMPUS_STYLES.md). Facts only: OSM ids from the cached
+# Overpass extract, heights/columns from public descriptions. No simulator code or assets.
+# Catalogue point is on South Campus; centre moved to Main Mall / Irving K. Barber.
+style_profile: campus_pacific_nw
+centre: {lat: 49.267, lon: -123.2525}
+radius_m: 900
+landmarks:
+  - name: "Irving K. Barber Learning Centre"
+    osm_type: way
+    osm_id: 27318163
+    type: chapel
+    parameters: {height_m: 26, spire: false, gothic_hall: true}
+    note: "granite Gothic old Main Library"
+  - name: "Ladner Clock Tower"
+    osm_type: way
+    osm_id: 385362501
+    type: clock_tower
+    parameters: {height_m: 32.5, cap: flat, modern: true}
+  - name: "Chan Centre for the Performing Arts"
+    osm_type: relation
+    osm_id: 6769649
+    type: modern_glass_box
+    parameters: {height_m: 20}
+  - name: "AMS Student Nest"
+    osm_type: way
+    osm_id: 391516812
+    type: modern_glass_box
+    parameters: {height_m: 24}
+extra_detail_areas:
+  - {name: "Main Mall", centre: {lat: 49.267, lon: -123.2525}, radius_m: 120}

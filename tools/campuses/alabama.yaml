@@ -1,0 +1,30 @@
+# University of Alabama (Alabama): campus look + landmark picks. Public; schema in docs/UNIVERSITIES.md,
+# style profiles in tools/style_profiles/ (docs/CAMPUS_STYLES.md). Facts only: OSM ids from the cached
+# Overpass extract, heights/columns from public descriptions. No simulator code or assets.
+# Catalogue point is east of campus; centre moved to the Quad (Denny Chimes, Gorgas Library).
+style_profile: campus_u_alabama
+centre: {lat: 33.2104, lon: -87.5459}
+radius_m: 900
+landmarks:
+  - name: "Denny Chimes"
+    osm_type: way
+    osm_id: 440069743
+    type: bell_tower
+    parameters: {height_m: 35, width_m: 6, cap: pyramid}
+  - name: "Amelia Gayle Gorgas Library"
+    osm_type: way
+    osm_id: 130596789
+    type: classical_portico
+    parameters: {columns: 8, height_m: 20, order: ionic}
+  - name: "Bryant-Denny Stadium"
+    osm_type: way
+    osm_id: 89748161
+    type: stadium_bowl
+    parameters: {capacity: 100077}
+  - name: "President's Mansion"
+    osm_type: way
+    osm_id: 260951101
+    type: classical_portico
+    parameters: {columns: 6, height_m: 14}
+extra_detail_areas:
+  - {name: "The Quad", centre: {lat: 33.2104, lon: -87.5459}, radius_m: 140}

@@ -1,0 +1,26 @@
+# University of Illinois Urbana-Champaign (Illinois): campus look + landmark picks. Public; schema in docs/UNIVERSITIES.md,
+# style profiles in tools/style_profiles/ (docs/CAMPUS_STYLES.md). Facts only: OSM ids from the cached
+# Overpass extract, heights/columns from public descriptions. No simulator code or assets.
+# Main Quad: Foellinger Auditorium dome at one end, Illini Union at the other; Altgeld chimes tower.
+style_profile: campus_u_uiuc
+centre: {lat: 40.1075, lon: -88.2272}
+radius_m: 900
+landmarks:
+  - name: "Foellinger Auditorium"
+    osm_type: way
+    osm_id: 49898803
+    type: dome
+    parameters: {height_m: 27, width_m: 34, colour: "#6E9D8A", portico_columns: 4}
+  - name: "Illini Union"
+    osm_type: way
+    osm_id: 137475374
+    type: bell_tower
+    parameters: {height_m: 26, body_height_m: 16, cap: cupola}
+  - name: "Altgeld Hall"
+    osm_type: way
+    osm_id: 220347991
+    type: gothic_tower
+    parameters: {height_m: 40, cap: pyramid, romanesque: true}
+    note: "Romanesque, chimes"
+extra_detail_areas:
+  - {name: "Main Quad", centre: {lat: 40.1075, lon: -88.2272}, radius_m: 140}
