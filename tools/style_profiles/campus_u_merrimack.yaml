@@ -1,0 +1,28 @@
+# Merrimack College (North Andover MA): campus-specific look from the Street View/3D reference pass
+# (tools/cache/ref/campus_sv/merrimack/observations.yaml, colours sampled from imagery; facts only).
+# Inherits campus_georgian_red_brick; the `campus` block overrides the builder defaults with sampled values.
+# Signature trees: New England mixed deciduous (oak, maple), pines at edges
+# Distinctive: Small, suburban and wooded: low red-brick halls loosely spread among parking lots - no grand quad or tower.
+# Distinctive: White New England steeples (Cascia Hall, Christ the Teacher church) as the only landmarks.
+# Distinctive: Big white athletic boxes + red-track Duane Stadium on the SE side by Rt 114.
+id: campus_u_merrimack
+kind: campus_site
+parent: campus_georgian_red_brick
+campus:
+  wall_material: brick_red
+  wall_colour: '#93503F'
+  wall_mix:
+  - {material: brick_red, colour: '#93503F', weight: 0.65}
+  - {material: stucco, colour: '#F0EEE8', weight: 0.05}
+  - {material: limestone_ashlar, colour: '#CFC9BD', weight: 0.1}
+  - {material: precast_panel, colour: '#E9EAE8', weight: 0.1}
+  - {material: glass_curtain, weight: 0.08}
+  roof_shape: flat
+  historic_roof_shapes: {hipped: 0.0, gabled: 0.56}
+  flat_roof_material: membrane_roof
+  flat_roof_colour: '#8E9093'
+  roof_material: shingle_arch
+  roof_colour: '#55585C'
+  palette: {footway: '#5F6062', path: '#5F6062', flat_roof: '#8E9093'}
+  ground_materials: {footway: concrete_slab, path: concrete_slab}
+  trees: {shade_maple: 0.296, shade_oak: 0.493, tall_spruce: 0.0, arborvitae: 0.0, slash_pine: 0.211}

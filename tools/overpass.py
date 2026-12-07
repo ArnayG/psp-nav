@@ -1,6 +1,7 @@
 """Overpass mirror selection, retry and timeout-driven bbox splitting."""
 
 import json
+import math
 import time
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
@@ -18,6 +19,8 @@ ENDPOINTS = (
     "https://overpass.private.coffee/api/interpreter",
 )
 OSM_TYPES = ("node", "way", "relation")
+MIN_TILE_EDGE_M = 250
+RUNTIME_ERROR = b"runtime error"
 
 
 @dataclass
@@ -27,14 +30,17 @@ class MirrorHealth:
 
 
 class _OverpassFailure(Exception):
-    def __init__(self, message, *, timeout=False, delay=0):
+    def __init__(self, message, *, timeout=False, delay=0, status=None):
         super().__init__(message)
         self.timeout = timeout
         self.delay = delay
+        self.status = status
 
 
 class _QueryTimeout(DownloadError):
-    pass
+    def __init__(self, message, *, mirror=None):
+        super().__init__(message)
+        self.mirror = mirror
 
 
 def _check_remark(remark):
@@ -108,8 +114,12 @@ def _merge_json(leaves, out):
 
 def _bisect(bbox):
     w, s, e, n = bbox
+    width = (e - w) * 111320 * math.cos(math.radians((s + n) / 2))
+    height = (n - s) * 110574
+    if max(width, height) < 2 * MIN_TILE_EDGE_M:
+        return ()
     # Round the split points to the precision of the XML query.
-    if (e - w) >= (n - s):
+    if width >= height:
         middle = round((w + e) / 2, 6)
         if w < middle < e:
             return (w, s, middle, n), (middle, s, e, n)
@@ -133,17 +143,27 @@ class Overpass:
                     raise DownloadError(f"{url}: Overpass rejected the query (HTTP 400)")
                 delay = retry_after(response.headers.get("Retry-After"))
                 raise _OverpassFailure(f"HTTP {status}", timeout=status in (408, 504),
-                                       delay=delay)
+                                       delay=delay, status=status)
+            runtime_error = False
+            tail = b""
             with out.open("wb") as handle:
                 for chunk in response.iter_content(1 << 20):
                     handle.write(chunk)
+                    if not runtime_error:
+                        sample = tail + chunk
+                        runtime_error = RUNTIME_ERROR in sample.lower()
+                        tail = sample[1 - len(RUNTIME_ERROR):]
         if json_output:
             _read_json(out)
         else:
             for _ in _xml_elements(out):
                 pass
+        # Parse first so timeout remarks keep their existing split behavior.
+        if runtime_error:
+            raise _OverpassFailure("Overpass response contains a runtime error")
 
-    def _download(self, query, out, *, headers, before_request, attempts, json_output, log):
+    def _download(self, query, out, *, headers, before_request, attempts, json_output, log,
+                  can_split, preferred_url):
         last = None
         for attempt in range(attempts):
             remaining = set(self.health)
@@ -151,7 +171,9 @@ class Overpass:
             while remaining:
                 now = time.monotonic()
                 url = min((url for url in self.health if url in remaining),
-                          key=lambda url: (max(0, self.health[url].ready_at - now), -self.health[url].score))
+                          key=lambda url: (url != preferred_url,
+                                           max(0, self.health[url].ready_at - now), -self.health[url].score))
+                preferred_url = None
                 health = self.health[url]
                 delay = health.ready_at - now
                 if delay > 0:
@@ -167,14 +189,18 @@ class Overpass:
                 try:
                     self._request(url, query, out, headers, json_output)
                 except (requests.RequestException, _OverpassFailure, ET.ParseError, ValueError) as exc:
+                    last = f"{url}: {exc}"
+                    log(f"  {last}")
+                    if can_split and getattr(exc, "status", None) in (502, 504):
+                        # The gateway may only be overloaded for queries of this size.
+                        health.ready_at = time.monotonic() + exc.delay
+                        raise _QueryTimeout(last, mirror=url) from exc
                     timed_out = (isinstance(exc, requests.Timeout) or getattr(exc, "timeout", False)
                                  or any(isinstance(arg, ReadTimeoutError) for arg in exc.args))
                     saw_timeout |= timed_out
                     health.score = max(-8, health.score - 2)
                     floor = 30 if str(exc) == "HTTP 429" else 0
                     health.ready_at = time.monotonic() + max(backoff(attempt), floor, getattr(exc, "delay", 0))
-                    last = f"{url}: {exc}"
-                    log(f"  {last}")
                 else:
                     health.score = min(8, health.score + 1)
                     health.ready_at = 0
@@ -188,20 +214,26 @@ class Overpass:
         raise DownloadError(f"all Overpass mirrors failed; last response: {last}")
 
     def download(self, query, out, *, headers, log, bbox=None, query_for_bbox=None,
-                 before_request=None, attempts=3, max_depth=3, json_output=False):
-        def fetch(query, path):
+                 before_request=None, attempts=3, max_depth=None, json_output=False):
+        def split(bounds, depth):
+            if bounds is None or query_for_bbox is None or (max_depth is not None and depth >= max_depth):
+                return ()
+            return _bisect(bounds)
+
+        def fetch(query, path, bounds, depth, preferred_url=None):
             self._download(query, path, headers=headers, before_request=before_request,
-                           attempts=attempts, json_output=json_output, log=log)
+                           attempts=attempts, json_output=json_output, log=log,
+                           can_split=bool(split(bounds, depth)), preferred_url=preferred_url)
 
         def tiles(bounds, depth, failure):
-            children = _bisect(bounds) if depth < max_depth else ()
+            children = split(bounds, depth)
             if not children:
                 raise failure
             log(f"overpass: splitting timed-out bbox {bounds}")
             for child in children:
                 path = scratch / f"{len(leaves)}.osm"
                 try:
-                    fetch(query_for_bbox(child), path)
+                    fetch(query_for_bbox(child), path, child, depth + 1, failure.mirror)
                 except _QueryTimeout as exc:
                     tiles(child, depth + 1, exc)
                 else:
@@ -210,9 +242,9 @@ class Overpass:
         out = Path(out)
         with atomic_path(out) as pending:
             try:
-                fetch(query, pending)
+                fetch(query, pending, bbox, 0)
             except _QueryTimeout as exc:
-                if bbox is None or query_for_bbox is None:
+                if not split(bbox, 0):
                     raise
                 with TemporaryDirectory(prefix=".overpass-", dir=out.parent) as directory:
                     scratch = Path(directory)

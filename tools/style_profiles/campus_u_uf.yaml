@@ -1,0 +1,29 @@
+# University of Florida (Gainesville): campus-specific look from the Street View/3D reference pass
+# (tools/cache/ref/campus_sv/uf/observations.yaml, colours sampled from imagery; facts only).
+# Inherits campus_southern_red_brick; the `campus` block overrides the builder defaults with sampled values.
+# Signature trees: huge Spanish-moss live oaks, longleaf pines, sabal palms, magnolias
+# Distinctive: Collegiate Gothic in orange-red brick with STEEP RED-ORANGE TILE roofs - from above a sea of orange roofs among live oaks.
+# Distinctive: Century Tower and the Gothic Auditorium together; Plaza of the Americas lawn.
+# Distinctive: Subtropical vegetation: live oaks with Spanish moss, palms, pines.
+# Distinctive: The Swamp stadium in orange/blue on the W edge; Marston's teal roofs as a modern accent.
+id: campus_u_uf
+kind: campus_site
+parent: campus_southern_red_brick
+campus:
+  wall_material: brick_red
+  wall_colour: '#A8513B'
+  wall_mix:
+  - {material: brick_red, colour: '#A8513B', weight: 0.7}
+  - {material: limestone_ashlar, colour: '#DCD2BE', weight: 0.08}
+  - {material: concrete, colour: '#B9B5AD', weight: 0.15}
+  - {material: glass_curtain, weight: 0.07}
+  roof_shape: gabled
+  historic_roof_shapes: {hipped: 0.5, gabled: 0.5}
+  flat_roof_material: membrane_roof
+  flat_roof_colour: '#8A8C8E'
+  roof_material: clay_tile_roof
+  roof_colour: '#C55A3E'
+  palette: {footway: '#D3CEC3', path: '#D3CEC3', flat_roof: '#8A8C8E'}
+  ground_materials: {footway: concrete_slab, path: concrete_slab}
+  trees: {live_oak: 0.38, shade_oak: 0.0, shade_maple: 0.0, slash_pine: 0.228, sabal: 0.163, palm: 0.126, broadleaf: 0.104}
+  tree_density_per_ha: 38

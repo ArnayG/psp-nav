@@ -49,6 +49,7 @@ void   prof_add(int c, int v);
 void   prof_set(int c, int v);
 /* Called once per frame by the platform layer, after the frame is presented. */
 void   prof_frame(void);
+void   prof_reset(void);
 /* Last completed frame: section time in ms / counter value. */
 float  prof_ms(int t);
 int    prof_count(int c);

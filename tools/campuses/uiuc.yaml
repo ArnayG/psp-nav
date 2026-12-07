@@ -10,7 +10,7 @@ landmarks:
     osm_type: way
     osm_id: 49898803
     type: dome
-    parameters: {height_m: 27, width_m: 34, colour: "#6E9D8A", portico_columns: 4}
+    parameters: {height_m: 27, width_m: 34, roof_colour: "#6E9D8A", portico_columns: 4}
   - name: "Illini Union"
     osm_type: way
     osm_id: 137475374

@@ -1,0 +1,28 @@
+# Rice University (Houston): campus-specific look from the Street View/3D reference pass
+# (tools/cache/ref/campus_sv/rice/observations.yaml, colours sampled from imagery; facts only).
+# Inherits campus_texas_limestone_red_tile; the `campus` block overrides the builder defaults with sampled values.
+# Signature trees: rows of enormous live oaks lining the inner loop and Main St - a continuous dark-green canopy
+# Distinctive: Pinkish-salmon St. Joe brick with red tile roofs and round-arched arcades (Byzantine/Mediterranean) - warm pink, not deep red.
+# Distinctive: Lovett Hall's Sallyport arch opening onto the long formal Academic Quad ending at Fondren Library.
+# Distinctive: Dense allées of huge live oaks over the inner loop; very flat Houston terrain.
+# Distinctive: Texas Medical Center high-rises right across Main St to the SE.
+id: campus_u_rice
+kind: campus_site
+parent: campus_texas_limestone_red_tile
+campus:
+  wall_material: brick_buff
+  wall_colour: '#D29A7E'
+  wall_mix:
+  - {material: brick_buff, colour: '#D29A7E', weight: 0.75}
+  - {material: limestone_ashlar, colour: '#E2D6BE', weight: 0.1}
+  - {material: glass_curtain, colour: '#C8C3BA', weight: 0.08}
+  roof_shape: hipped
+  historic_roof_shapes: {hipped: 0.84, gabled: 0.0}
+  flat_roof_material: membrane_roof
+  flat_roof_colour: '#C9C6BF'
+  roof_material: clay_tile_roof
+  roof_colour: '#B85A48'
+  palette: {footway: '#B98068', path: '#B98068', plaza: '#B98068', flat_roof: '#C9C6BF'}
+  ground_materials: {footway: brick_paving, path: brick_paving}
+  trees: {live_oak: 1.0, shade_maple: 0.0, shade_oak: 0.0, sabal: 0.0, tall_spruce: 0.0}
+  tree_density_per_ha: 40

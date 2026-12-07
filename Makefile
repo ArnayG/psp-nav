@@ -20,10 +20,11 @@ CFLAGS   = -O2 -G0 -Wall -std=gnu99 -Wno-unused-parameter
 ASFLAGS  = $(CFLAGS)
 LIBS     = -lpspgum -lpspgu -lpsputility -lpspusbgps -lpspusbacc -lpspusb -lpsprtc -lpsppower -lpspaudio -lm
 
-# Memory: build.mak defaults to MEMSIZE=2 for FW > 3.90 and prints a make-level (not compiler)
-# notice when PSP_LARGE_MEMORY=1 is set. We still pick MEMSIZE=1: it is the long-standing SFO flag
-# that ARK-4 and PPSSPP both honour to give homebrew the PSP-2000/3000 extended user memory.
+# ARK-4/FW 6.60. MEMSIZE remains integer 1 for PSP-2000/3000 extended user memory.
+PSP_FW_VERSION = 660
 PSP_LARGE_MEMORY = 1
+SFOFLAGS = -d BOOTABLE=1 -s CATEGORY=MG -s DISC_ID=PSPNV0001 -s PSP_SYSTEM_VER=6.60
+LDFLAGS = -Wl,--wrap=_sbrk,-Map,build/psp/pspnav.map
 
 EXTRA_TARGETS   = EBOOT.PBP
 PSP_EBOOT_TITLE = PSP Nav
@@ -50,28 +51,24 @@ $(OBJDIR)/%.o: src/%.c
 
 EXTRA_CLEAN += $(OBJS) $(OBJS:.o=.d)
 
-# ---- install to a Memory Stick (or the PSP in USB mode) ----
-PSP_GAME_DIR = $(PSP_ROOT)/PSP/GAME/PSPNAV
-install-psp: EBOOT.PBP
-	@if [ -z "$(PSP_ROOT)" ]; then echo "usage: make install-psp PSP_ROOT=/Volumes/<memstick>"; exit 1; fi
-	@if [ ! -d "$(PSP_ROOT)" ]; then echo "PSP_ROOT $(PSP_ROOT) does not exist"; exit 1; fi
-	mkdir -p "$(PSP_GAME_DIR)/data/sim"
-	cp EBOOT.PBP "$(PSP_GAME_DIR)/"
-	for f in manifest.json config.ini landmarks.json universities.json; do \
-	  if [ -f data/$$f ]; then cp data/$$f "$(PSP_GAME_DIR)/data/"; fi; done
-	cp data/sim/*.gpx "$(PSP_GAME_DIR)/data/sim/" 2>/dev/null || true
-	mkdir -p "$(PSP_GAME_DIR)/data/landmarks" && cp data/landmarks/*.json "$(PSP_GAME_DIR)/data/landmarks/" 2>/dev/null || true
-	mkdir -p "$(PSP_GAME_DIR)/data/world" && cp data/world/world.bin "$(PSP_GAME_DIR)/data/world/" 2>/dev/null || true
-	mkdir -p "$(PSP_GAME_DIR)/data/textures"
-	cp data/textures/*.ptx "$(PSP_GAME_DIR)/data/textures/"
-	mkdir -p "$(PSP_GAME_DIR)/data/models"
-	cp data/models/mercedes_190d.pnmd "$(PSP_GAME_DIR)/data/models/"
-	for d in data/regions/*/; do [ -d "$$d" ] || continue; id=$$(basename $$d); \
-	  mkdir -p "$(PSP_GAME_DIR)/data/regions/$$id"; \
-	  for f in region.json tiles.pak; do if [ -f $$d$$f ]; then cp $$d$$f "$(PSP_GAME_DIR)/data/regions/$$id/"; fi; done; done
-	for d in data/zones/*/; do [ -d "$$d" ] || continue; id=$$(basename $$d); \
-	  mkdir -p "$(PSP_GAME_DIR)/data/zones/$$id"; \
-	  for f in zone.json chunks.pak height.bin lights.bin; do if [ -f $$d$$f ]; then cp $$d$$f "$(PSP_GAME_DIR)/data/zones/$$id/"; fi; done; done
-	@echo "Installed to $(PSP_GAME_DIR)"
+# ---- install to a Memory Stick (or the PSP in USB mode): see install-psp below ----
+# PSPSDK does not add prerequisites for SFO settings.
+$(PSP_EBOOT_SFO): Makefile
 
-.PHONY: install-psp
+PYTHON ?= python3
+PSP_DATA ?= data
+check-psp: EBOOT.PBP
+	$(PYTHON) scripts/psp_package.py EBOOT.PBP
+	$(CC) --version > build/psp/compiler.txt
+	$(PYTHON) -c 'import hashlib, pathlib; print(hashlib.sha256(pathlib.Path("$(PSPSDK)/lib/build.mak").read_bytes()).hexdigest())' > build/psp/sdk-build-rules.sha256
+	$(PSPBIN)/psp-nm -n $(TARGET).elf > build/psp/pspnav.symbols.txt
+	$(PSPBIN)/psp-objdump -h $(TARGET).elf > build/psp/pspnav.sections.txt
+	$(PSPBIN)/psp-objdump -s -j .lib.stub $(TARGET).elf > build/psp/pspnav.imports.txt
+	@! grep -E ' (sceKernelFindModuleByName|sceKernelLoadModuleByID|sceGeEdramSetSize|sceKernelQueryMemoryPartitionInfo)$$' build/psp/pspnav.symbols.txt
+
+# Validate the public manifest before copying, then verify each copied file.
+install-psp: check-psp
+	@if [ -z "$(PSP_ROOT)" ]; then echo "usage: make install-psp PSP_ROOT=/Volumes/<memstick>"; exit 1; fi
+	$(PYTHON) scripts/psp_package.py EBOOT.PBP --data "$(PSP_DATA)" --stick "$(PSP_ROOT)"
+
+.PHONY: check-psp install-psp

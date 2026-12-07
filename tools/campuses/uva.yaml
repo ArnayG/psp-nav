@@ -2,7 +2,7 @@
 # style profiles in tools/style_profiles/ (docs/CAMPUS_STYLES.md). Facts only: OSM ids from the cached
 # Overpass extract, heights/columns from public descriptions. No simulator code or assets.
 # Jefferson's Academical Village: the Rotunda heading the terraced Lawn, pavilions and serpentine walls.
-style_profile: campus_georgian_red_brick
+style_profile: campus_u_uva
 centre: {lat: 38.0345, lon: -78.504}
 radius_m: 800
 landmarks:
@@ -10,7 +10,7 @@ landmarks:
     osm_type: relation
     osm_id: 4809573
     type: dome
-    parameters: {height_m: 23.5, width_m: 23.5, portico_columns: 6, colour: "#F1EFE8"}
+    parameters: {height_m: 23.5, width_m: 23.5, portico_columns: 6, roof_colour: "#F1EFE8"}
     note: "half-scale Pantheon, white dome"
   - name: "The Lawn"
     osm_type: way

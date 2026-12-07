@@ -1,0 +1,27 @@
+# Northeastern University: campus-specific look from the Street View/3D reference pass
+# (tools/cache/ref/campus_sv/northeastern/observations.yaml, colours sampled from imagery; facts only).
+# Inherits campus_urban_modern; the `campus` block overrides the builder defaults with sampled values.
+# Signature trees: honey locusts, maples, lindens along quads; the Back Bay Fens (Olmsted Emerald Necklace) adjacent NW
+# Distinctive: Pale white/grey brick flat-roofed academic blocks (not red brick) on the main campus; orange-red brick West Village dorm towers.
+# Distinctive: Dense urban site: Huntington Ave with Green Line trolley median, railway corridor slicing through, Boston towers (Prudential) nearby.
+# Distinctive: Small lawn quads (Centennial Common) amid many paved plazas; the Fens park and MFA border it.
+# Distinctive: Wrong if: gothic/collegiate pitched roofs, large open lawns, suburban setting.
+id: campus_u_northeastern
+kind: campus_site
+parent: campus_urban_modern
+campus:
+  wall_material: brick_buff
+  wall_colour: '#D9D9D4'
+  wall_mix:
+  - {material: brick_buff, colour: '#D9D9D4', weight: 0.35}
+  - {material: brick_red, colour: '#A0624A', weight: 0.3}
+  - {material: concrete, weight: 0.1}
+  - {material: glass_curtain, colour: '#C9D2D8', weight: 0.08}
+  - {material: limestone_ashlar, weight: 0.05}
+  roof_shape: flat
+  flat_roof_material: membrane_roof
+  flat_roof_colour: '#E4E5E3'
+  palette: {lawn: '#6E8A44', park: '#6E8A44', oval_lawn: '#6E8A44', footway: '#9A5A4A', path: '#9A5A4A', flat_roof: '#E4E5E3'}
+  ground_materials: {footway: brick_paving, path: brick_paving}
+  trees: {shade_maple: 1.0, shade_oak: 0.0, arborvitae: 0.0}
+  historic_roof_shapes: {flat: 1.0}

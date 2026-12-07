@@ -1,0 +1,31 @@
+# University of Pennsylvania: campus-specific look from the Street View/3D reference pass
+# (tools/cache/ref/campus_sv/penn/observations.yaml, colours sampled from imagery; facts only).
+# Inherits campus_georgian_red_brick; the `campus` block overrides the builder defaults with sampled values.
+# Signature trees: London plane trees and oaks lining Locust Walk; dense canopy on College Green
+# Distinctive: Red brick everywhere (Victorian, Jacobean, modern), embedded in a city grid with high-rise dorms and hospital towers around.
+# Distinctive: Locust Walk: tree-shaded brick pedestrian spine cutting across the grid; College Green with green-stone College Hall and red Furness library.
+# Distinctive: The Quad's long Jacobean facades with limestone trim, slate gables and dormers along Spruce Street.
+# Distinctive: Wrong if: suburban spread, limestone-white classical, red tile roofs.
+id: campus_u_penn
+kind: campus_site
+parent: campus_georgian_red_brick
+campus:
+  wall_material: brick_red
+  wall_colour: '#94503F'
+  wall_mix:
+  - {material: brick_red, colour: '#94503F', weight: 0.55}
+  - {material: gothic_rubble, colour: '#9B3F35', weight: 0.1}
+  - {material: limestone_ashlar, colour: '#D1C7B4', weight: 0.13}
+  - {material: concrete, colour: '#B5AFA4', weight: 0.1}
+  - {material: glass_curtain, weight: 0.08}
+  roof_shape: flat
+  historic_roof_shapes: {hipped: 0.07, gabled: 0.56}
+  flat_roof_material: membrane_roof
+  flat_roof_colour: '#8E8C88'
+  roof_material: slate_roof
+  roof_colour: '#5E6266'
+  palette: {footway: '#9A5544', path: '#9A5544', plaza: '#8E8A88', flat_roof: '#8E8C88'}
+  ground_materials: {footway: brick_paving, path: brick_paving}
+  trees: {shade_maple: 0.704, shade_oak: 0.296, tall_spruce: 0.0, arborvitae: 0.0}
+  tree_density_per_ha: 30
+  pitched_max_area_m2: 12000

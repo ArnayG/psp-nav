@@ -1,0 +1,29 @@
+# Louisiana State University (Baton Rouge): campus-specific look from the Street View/3D reference pass
+# (tools/cache/ref/campus_sv/lsu/observations.yaml, colours sampled from imagery; facts only).
+# Inherits campus_texas_limestone_red_tile; the `campus` block overrides the builder defaults with sampled values.
+# Signature trees: massive live oaks (some with moss), magnolias, crepe myrtles
+# Distinctive: Uniform tan stucco walls with terracotta-red tile hip roofs (Italian Renaissance) - warmer and lighter than red-brick campuses.
+# Distinctive: Memorial Tower over the huge Parade Ground with its single central walk.
+# Distinctive: Giant live oaks everywhere; Tiger Stadium's enormous white bowl dominating the west.
+id: campus_u_lsu
+kind: campus_site
+parent: campus_texas_limestone_red_tile
+campus:
+  wall_material: stucco
+  wall_colour: '#D6BE98'
+  wall_mix:
+  - {material: stucco, colour: '#D6BE98', weight: 0.7}
+  - {material: limestone_ashlar, colour: '#E3D8C4', weight: 0.08}
+  - {material: brick_red, weight: 0.05}
+  - {material: concrete, colour: '#C8C4BB', weight: 0.12}
+  - {material: glass_curtain, weight: 0.05}
+  roof_shape: hipped
+  historic_roof_shapes: {hipped: 0.98, gabled: 0.0}
+  flat_roof_material: membrane_roof
+  flat_roof_colour: '#BAB7AF'
+  roof_material: clay_tile_roof
+  roof_colour: '#B4523C'
+  palette: {footway: '#D2CDC2', path: '#D2CDC2', flat_roof: '#BAB7AF'}
+  ground_materials: {footway: concrete_slab, path: concrete_slab}
+  trees: {live_oak: 0.625, shade_maple: 0.0, shade_oak: 0.0, sabal: 0.0, tall_spruce: 0.0, broadleaf: 0.375}
+  tree_density_per_ha: 36

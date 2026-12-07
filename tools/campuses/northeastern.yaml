@@ -2,21 +2,27 @@
 # style profiles in tools/style_profiles/ (docs/CAMPUS_STYLES.md). Facts only: OSM ids from the cached
 # Overpass extract, heights/columns from public descriptions. No simulator code or assets.
 # Urban campus off Huntington Ave: brick/limestone 1930s blocks plus glass research buildings.
-style_profile: campus_urban_modern
+style_profile: campus_u_northeastern
 centre: {lat: 42.3398, lon: -71.0892}
 radius_m: 700
-landmarks: []
-# not yet matched to an OSM id (extract still downloading); the builder ignores this list
-landmarks_pending:
+landmarks:
   - name: "Ell Hall"
+    osm_type: way
+    osm_id: 88150272
     type: classical_portico
     parameters: {columns: 6, height_m: 20}
   - name: "Snell Library"
+    osm_type: way
+    osm_id: 29566437
     type: modern_glass_box
     parameters: {height_m: 25}
   - name: "Interdisciplinary Science and Engineering Complex"
+    osm_type: way
+    osm_id: 604056696
     type: modern_glass_box
     parameters: {height_m: 45}
+# not yet matched to an OSM id (extract still downloading); the builder ignores this list
+landmarks_pending:
   - name: "Matthews Arena"
     type: stadium_bowl
     parameters: {capacity: 4666, roofed: true}

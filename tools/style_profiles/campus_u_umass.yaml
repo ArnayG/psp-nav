@@ -1,0 +1,28 @@
+# University of Massachusetts Amherst: campus-specific look from the Street View/3D reference pass
+# (tools/cache/ref/campus_sv/umass/observations.yaml, colours sampled from imagery; facts only).
+# Inherits campus_big_ten_brick_limestone; the `campus` block overrides the builder defaults with sampled values.
+# Signature trees: maples, oaks, white pines; vivid New England autumn colour; open farm fields W of campus
+# Distinctive: The Du Bois Library brick tower over the Campus Pond, with the Old Chapel spire beside it: the postcard view.
+# Distinctive: A modernist and brutalist campus: flat-roofed brick and concrete, the 22-storey Southwest towers, wide lawns and lots of parking.
+# Distinctive: Flat valley with open farm fields W and wooded hills E; bright autumn foliage.
+# Distinctive: Wrong if: a Gothic or Colonial core, a dense urban grid, or stucco.
+id: campus_u_umass
+kind: campus_site
+parent: campus_big_ten_brick_limestone
+campus:
+  wall_material: brick_red
+  wall_colour: '#9C5440'
+  wall_mix:
+  - {material: brick_red, colour: '#9C5440', weight: 0.6}
+  - {material: concrete_board, colour: '#CBCCD6', weight: 0.2}
+  - {material: glass_curtain, colour: '#9FA8AE', weight: 0.08}
+  - {material: limestone_ashlar, colour: '#9C9284', weight: 0.03}
+  roof_shape: flat
+  historic_roof_shapes: {hipped: 0.0, gabled: 0.056, flat: 1.0}
+  flat_roof_material: membrane_roof
+  flat_roof_colour: '#555953'
+  roof_material: slate_roof
+  roof_colour: '#4F5258'
+  palette: {lawn: '#757357', park: '#757357', oval_lawn: '#757357', footway: '#BAB5AA', path: '#BAB5AA', flat_roof: '#555953'}
+  ground_materials: {footway: concrete_slab, path: concrete_slab}
+  trees: {shade_oak: 0.296, midwest_oak: 0.0, shade_maple: 0.493, tall_spruce: 0.0, slash_pine: 0.211}

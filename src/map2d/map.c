@@ -14,6 +14,7 @@
 #include <string.h>
 
 #ifdef __PSP__
+#include "../platform/psp/hw.h"
 #define TILE_BUDGET (7u * 1024 * 1024)
 #define LOADS_PER_FRAME 3
 #define MAX_VIEW_ZOOM 18.5f   /* keep overzoomed tiles inside the GE's +-2048 px guard band */
@@ -44,6 +45,13 @@ typedef struct {
 } MapState;
 
 static MapState M;
+
+#ifdef __PSP__
+void map_psp_trim(void) {
+    tc_clear(&M.cache);
+    tc_close_paks(&M.paks);
+}
+#endif
 
 static void world_of(double lat, double lon, double *wx, double *wy) { geo_to_tile(lat, lon, 0, wx, wy); }
 static void to_screen(double wx, double wy, float *sx, float *sy) {

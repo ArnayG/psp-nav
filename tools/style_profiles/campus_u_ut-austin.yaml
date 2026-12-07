@@ -1,0 +1,30 @@
+# University of Texas at Austin: campus-specific look from the Street View/3D reference pass
+# (tools/cache/ref/campus_sv/ut-austin/observations.yaml, colours sampled from imagery; facts only).
+# Inherits campus_texas_limestone_red_tile; the `campus` block overrides the builder defaults with sampled values.
+# Signature trees: huge spreading live oaks (South Mall, Littlefield), pecans, crepe myrtles
+# Distinctive: The UT Tower (94 m) rising from the Main Building at the head of the South Mall - must dominate the skyline.
+# Distinctive: Cream limestone/buff brick with RED SPANISH TILE hipped roofs everywhere (Mediterranean Revival); not red brick.
+# Distinctive: South Mall terraced lawns with giant live oaks and symmetric halls, Littlefield Fountain at the foot.
+# Distinctive: Dense urban edge: Guadalupe St (the Drag) high-rises to the west, DKR stadium to the east.
+id: campus_u_ut-austin
+kind: campus_site
+parent: campus_texas_limestone_red_tile
+campus:
+  wall_material: limestone_ashlar
+  wall_colour: '#E3D6BC'
+  wall_mix:
+  - {material: limestone_ashlar, colour: '#E3D6BC', weight: 0.7}
+  - {material: stucco, weight: 0.05}
+  - {material: concrete, colour: '#C7C2B6', weight: 0.15}
+  - {material: glass_curtain, weight: 0.05}
+  - {material: brick_red, colour: '#D3BE98', weight: 0.05}
+  roof_shape: hipped
+  historic_roof_shapes: {hipped: 0.84, gabled: 0.0}
+  flat_roof_material: membrane_roof
+  flat_roof_colour: '#BDB7AA'
+  roof_material: clay_tile_roof
+  roof_colour: '#B8513A'
+  palette: {footway: '#D8CFBE', path: '#D8CFBE', plaza: '#CFC1A4', flat_roof: '#BDB7AA'}
+  ground_materials: {footway: concrete_slab, path: concrete_slab, lawn: grass_tropical}
+  trees: {live_oak: 1.0, shade_maple: 0.0, shade_oak: 0.0, sabal: 0.0, tall_spruce: 0.0}
+  tree_density_per_ha: 32

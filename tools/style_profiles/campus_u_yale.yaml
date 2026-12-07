@@ -10,9 +10,22 @@ id: campus_u_yale
 kind: campus_site
 parent: campus_collegiate_gothic
 campus:
-  wall_material: ledgestone
+  wall_material: gothic_rubble
   wall_colour: '#A8977E'
+  wall_mix:
+  - {material: gothic_rubble, colour: '#A8977E', weight: 0.45}
+  - {material: brick_red, colour: '#9A5A48', weight: 0.3}
+  - {material: limestone_ashlar, weight: 0.08}
+  - {material: brick_buff, colour: '#9A5A48', weight: 0.07}
+  - {material: glass_curtain, weight: 0.08}
   roof_shape: gabled
+  historic_roof_shapes: {hipped: 0.14, gabled: 0.77}
   roof_material: slate_roof
   roof_colour: '#5D6268'
   palette: {footway: '#CCC8C9', path: '#CCC8C9'}
+  ground_materials: {footway: bluestone_flags, path: bluestone_flags}
+  trees: {shade_oak: 0.296, shade_maple: 0.211, tall_spruce: 0.0, arborvitae: 0.0, shade_lean: 0.493}
+  tree_density_per_ha: 36
+  tree_cap: 900
+  pitched_max_area_m2: 12000
+  flat_roof_colour: '#7F7D78'

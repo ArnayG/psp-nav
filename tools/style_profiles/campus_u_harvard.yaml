@@ -1,0 +1,32 @@
+# Harvard University: campus-specific look from the Street View/3D reference pass
+# (tools/cache/ref/campus_sv/harvard/observations.yaml, colours sampled from imagery; facts only).
+# Inherits campus_georgian_red_brick; the `campus` block overrides the builder defaults with sampled values.
+# Signature trees: American elms and red oaks in the Yard, London planes along Memorial Drive and the Charles
+# Distinctive: Deep red Georgian brick with dark slate roofs, white cupolas and spires, under a heavy elm canopy.
+# Distinctive: Harvard Yard: an enclosed, fenced lawn of free-standing brick halls; Widener's colonnade faces Memorial Church's white steeple across Tercentenary Theatre.
+# Distinctive: Memorial Hall's polychrome Victorian gothic mass and tower is the odd-one-out landmark north of the Yard.
+# Distinctive: River houses: courtyards with coloured cupola towers lining the Charles; dense Cambridge streets all around. Wrong if: stone gothic, flat modern roofs, open suburban lawns.
+id: campus_u_harvard
+kind: campus_site
+parent: campus_georgian_red_brick
+campus:
+  wall_material: brick_red
+  wall_colour: '#9B5745'
+  wall_mix:
+  - {material: brick_red, colour: '#9B5745', weight: 0.7}
+  - {material: limestone_ashlar, colour: '#D6CDBB', weight: 0.08}
+  - {material: gothic_rubble, colour: '#8E5040', weight: 0.05}
+  - {material: concrete, weight: 0.07}
+  - {material: glass_curtain, weight: 0.05}
+  - {material: concrete_board, colour: '#F0EEE8', weight: 0.05}
+  roof_shape: gabled
+  historic_roof_shapes: {hipped: 0.35, gabled: 0.56}
+  flat_roof_material: membrane_roof
+  flat_roof_colour: '#C0CED1'
+  roof_material: slate_roof
+  roof_colour: '#5E6572'
+  palette: {footway: '#8F5848', path: '#8F5848', flat_roof: '#C0CED1'}
+  ground_materials: {footway: brick_paving, path: asphalt}
+  trees: {shade_maple: 0.211, shade_oak: 0.296, tall_spruce: 0.0, arborvitae: 0.0, shade_lean: 0.493}
+  tree_density_per_ha: 42
+  pitched_max_area_m2: 12000

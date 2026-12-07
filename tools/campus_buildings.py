@@ -33,6 +33,10 @@ COLOURS = {
     "glass_curtain": "#648799", "siding_lap": "#BEB1A2", "metal_roof": "#858E91",
     "shingle_arch": "#777470", "slate_roof": "#626973", "clay_tile_roof": "#A95F44",
     "asphalt": "#767674",
+    # campus style tiles (tools/textures/make_campus_tiles.py)
+    "limestone_ashlar": "#D6CFBF", "gothic_rubble": "#9E9383", "brick_flemish": "#9A5440",
+    "concrete_board": "#B3AFA6", "precast_panel": "#C9C5BC", "rusticated_stone": "#C8C0B0",
+    "copper_roof": "#6E9C88", "membrane_roof": "#A9A7A2",
 }
 ROOF_SHAPES = {"flat", "gabled", "hipped", "dome", "pyramidal", "skillion"}
 NON_HEIGHT_TAGS = ("building:material", "building:colour", "roof:material", "roof:colour", "roof:shape")
@@ -168,7 +172,72 @@ def colour(value, fallback):
         return np.asarray(ImageColor.getrgb(fallback), float) / 255
 
 
-def finish(tags, style, landmark=None):
+MODERN_TYPES = {"parking", "garage", "garages", "industrial", "warehouse", "hospital", "stadium", "sports_hall",
+                "sports_centre", "retail", "commercial", "office", "greenhouse", "service", "transportation"}
+MODERN_MATERIALS = {"glass", "concrete", "metal", "steel", "glass_curtain", "concrete_board", "precast_panel"}
+
+
+def _unit(key, salt):
+    """Deterministic per-building value in [0, 1) (the OSM id keyed hash used for finishes)."""
+    return ((int(key) * 2654435761 + salt * 40503) % 1000003) / 1000003.0
+
+
+def _vary(rgb, key, amount):
+    """Per-building tone: brightness within +-amount, a slight per-channel drift (hue/warmth) of a third of it."""
+    k = 1.0 + (2 * _unit(key, 1) - 1) * amount
+    drift = np.array([(2 * _unit(key, c) - 1) * amount / 3 for c in (2, 3, 4)])
+    return np.clip(np.asarray(rgb, float) * k * (1 + drift), 0, 1)
+
+
+def is_modern(tags, style, height=None, area=None):
+    """Modern / tall / very large / service building (flat roof, modern wall materials)."""
+    year = parse_len(str(tags.get("start_date", tags.get("building:start_date", ""))).strip()[:4])
+    levels = parse_len(tags.get("building:levels"))
+    return (tags.get("building") in MODERN_TYPES
+            or str(tags.get("building:material", "")).lower() in MODERN_MATERIALS
+            or (year is not None and year >= float(style.get("modern_after", 1950)))
+            or (levels is not None and levels >= float(style.get("pitched_max_levels", 6)))
+            or (height is not None and height > float(style.get("pitched_max_height_m", 24)))
+            or (area is not None and area > float(style.get("pitched_max_area_m2", 5000))))
+
+
+def mixed_wall(tags, style, key, height=None, area=None):
+    """(material, colour) for an untagged building from the campus's `wall_mix` ([{material, colour, weight}]):
+    modern buildings draw from its modern materials, older ones from the rest. None without a mix."""
+    mix = [m for m in (style.get("wall_mix") or []) if m.get("material") in materials() and float(m.get("weight", 0)) > 0]
+    if not mix:
+        return None
+    modern = is_modern(tags, style, height)          # (footprint size alone flattens a roof, not its walls)
+    pool = mix if modern else [m for m in mix if m["material"] not in MODERN_MATERIALS] or mix
+    weight = [float(m["weight"]) * (3.0 if modern and m["material"] in MODERN_MATERIALS else 1.0) for m in pool]
+    u, acc = _unit(key, 8) * sum(weight), 0.0
+    for m, w in zip(pool, weight):
+        acc += w
+        if u < acc:
+            return m["material"], m.get("colour")
+    return pool[-1]["material"], pool[-1].get("colour")
+
+
+def historic_roof(tags, style, key, height=None, area=None):
+    """Roof shape for a building OSM gives none: a pitched shape from the campus's `historic_roof_shapes` mix for
+    older-looking low buildings, flat for modern / tall / very large / service buildings (docs/CAMPUS_STYLES.md)."""
+    mix = style.get("historic_roof_shapes")
+    if not mix:
+        return style["roof_shape"]
+    if float(mix.get("flat", 0)) >= 1.0:       # a site profile can declare its older buildings flat too
+        return "flat"
+    if is_modern(tags, style, height, area) or _unit(key, 5) >= float(style.get("historic_share", 1.0)):
+        return "flat"
+    total = max(1.0, sum(max(float(w), 0.0) for w in mix.values()))   # weights below 1 leave the rest flat
+    u, acc = _unit(key, 6) * total, 0.0
+    for shape, w in mix.items():
+        acc += max(float(w), 0.0)
+        if u < acc and shape in ROOF_SHAPES:
+            return shape
+    return "flat"
+
+
+def finish(tags, style, landmark=None, *, key=0, height=None, area=None):
     def choose(raw, default, aliases):
         def resolve(name):
             key = str(name).strip().lower()
@@ -176,22 +245,46 @@ def finish(tags, style, landmark=None):
         selected = resolve(raw)
         return selected if selected in materials() else resolve(default)
 
-    wall = choose(tags.get("building:material"), "glass" if landmark == "modern_glass_box" else style["wall_material"], WALL_MATERIAL)
-    roof = choose(tags.get("roof:material"), style["roof_material"], ROOF_MATERIAL)
+    # a campus style can re-point OSM material names at its own tiles (`wall_aliases`, `roof_aliases`),
+    # e.g. brick -> brick_flemish at Harvard, stone -> gothic_rubble at Princeton (docs/CAMPUS_STYLES.md)
+    wall_aliases = {**WALL_MATERIAL, **(style.get("wall_aliases") or {})}
+    roof_aliases = {**ROOF_MATERIAL, **(style.get("roof_aliases") or {})}
+    wall = choose(tags.get("building:material"), "glass" if landmark == "modern_glass_box" else style["wall_material"], wall_aliases)
+    roof = choose(tags.get("roof:material"), style["roof_material"], roof_aliases)
     window = style["window_material"]
     wall_default = COLOURS.get(wall, "#BAB5AB")
     roof_default = COLOURS.get(roof, "#777470")
     wall_profile = None if landmark == "modern_glass_box" and not tags.get("building:material") else style.get("wall_colour")
-    shape = tags.get("roof:shape", style["roof_shape"])
+    if tags.get("building:material") and wall != choose(None, style["wall_material"], wall_aliases):
+        # OSM says another material than the campus's main one: use that material's own colour, not the profile's
+        wall_profile = (style.get("material_colours") or {}).get(wall)
+    elif not tags.get("building:material") and landmark != "modern_glass_box":
+        picked = mixed_wall(tags, style, key, height, area)
+        if picked is not None:                 # the campus's wall mix: brick halls next to stone and concrete
+            wall, wall_profile = picked[0], picked[1] or COLOURS.get(picked[0])
+            wall_default = COLOURS.get(wall, "#BAB5AB")
+    shape = tags.get("roof:shape") or historic_roof(tags, style, key, height, area)
     shape = {"gable": "gabled", "hip": "hipped"}.get(shape, shape)
     if shape not in ROOF_SHAPES:
         shape = style["roof_shape"]
+    roof_colour = style.get("roof_colour")
+    if shape == "flat" and style.get("flat_roof_material") and not tags.get("roof:material"):
+        # flat roofs get the campus's membrane/gravel tile and colour instead of its pitched-roof slate/tile
+        roof = choose(None, style["flat_roof_material"], roof_aliases)
+        roof_default = COLOURS.get(roof, "#9C9890")
+        roof_colour = style.get("flat_roof_colour", roof_colour)
+    wall_col = colour(tags.get("building:colour", wall_profile), wall_default)
+    roof_col = colour(tags.get("roof:colour", roof_colour), roof_default)
+    if "building:colour" not in tags:          # per-building tone within the campus palette
+        wall_col = _vary(wall_col, key, float(style.get("wall_tone_var", 0.08)))
+    if "roof:colour" not in tags:
+        roof_col = _vary(roof_col, int(key) + 17, float(style.get("roof_tone_var", 0.10)))
     return {
         "wall": materials()[wall], "roof": materials()[roof], "window": materials()[window],
-        "wall_col": colour(tags.get("building:colour", wall_profile), wall_default),
-        "roof_col": colour(tags.get("roof:colour", style.get("roof_colour")), roof_default),
+        "wall_col": wall_col,
+        "roof_col": roof_col,
         "wall_tint": "building:colour" in tags or wall_profile is not None,
-        "roof_tint": "roof:colour" in tags or style.get("roof_colour") is not None,
+        "roof_tint": "roof:colour" in tags or roof_colour is not None,
         "shape": shape, "roof_height": parse_len(tags.get("roof:height")),
         "roof_angle": parse_len(tags.get("roof:angle")) or float(style["roof_angle"]),
         "across": tags.get("roof:orientation") == "across", "direction": parse_len(tags.get("roof:direction")),

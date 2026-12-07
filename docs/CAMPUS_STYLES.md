@@ -29,6 +29,7 @@ A campus profile has `kind: campus` (the house-profile loader and tests skip `ca
 | `vegetation` | `density_per_ha`, `tree_mix` over tree kinds in tools/models/trees.py (weights sum to 1), `species_note` (the real species, for future tree kinds), optional `ivy_share` |
 | `atmosphere` | `sky_rgb`, `fog_rgb`, `fog_start`, `fog_end`: same keys as zone.json `atmosphere` |
 | `campus` | the builder block read by the campus-fidelity pipeline (docs/UNIVERSITIES.md): single dominant `wall_material`/`wall_colour`, `roof_material`/`roof_colour`, `window_material`, `roof_shape`, `roof_angle`, `default_height_m`, `building_heights_m`, `palette`; generated from the mixes by the content script, so edit the mixes |
+| `campus (finish keys)` | also in the builder block: `wall_aliases`/`roof_aliases` (OSM material name -> tile), `flat_roof_material`/`flat_roof_colour` (flat roofs), `material_colours` (colour for an OSM-tagged material other than the main one), `historic_roof_shapes` (`{shape: share}` for untagged low/old buildings, the rest flat; `{flat: 1.0}` keeps old buildings flat), `modern_after` (start year, 1950), `pitched_max_levels` (6), `pitched_max_height_m` (24), `pitched_max_area_m2` (5000), `wall_tone_var` (0.08) / `roof_tone_var` (0.10) per-building tone spread, `trim_colour`, `ground_materials` (lawn, footway, path, plaza, pavers, gravel -> world-set tiles), `trees` (species mix replacing the generic templates), `tree_density_per_ha` (canopy groves on lawns/parks plus trees along walks), `tree_cap` |
 | `optional` | `parapet`, `dormer_share`, `cupola_share`, `portico`, `arcade`, `eave_overhang_m`, `eave_upturn`, `rooftop_tanks`, `rooftop_plant` |
 
 ### Material names
@@ -86,19 +87,56 @@ Profiles name materials by what they are. Names that the campus/suburb texture s
 
 | Campus | Parent | Walls | Roof | Lawn / path |
 |---|---|---|---|---|
-| alabama | southern_red_brick | brick_red #A4553F | hipped slate_roof #5A5D62 |  / #A15A45 |
-| berkeley | spanish_colonial | sandstone_ashlar #D9D4C8 | flat concrete #9D979D |  / #B3AEA4 |
-| colgate | collegiate_gothic | ledgestone #7E776C | gabled slate_roof #5F6064 |  / #6E6E6C |
+| alabama | southern_red_brick | brick_red #A4553F | hipped slate_roof #5A5D62 | #5A8A3A / #BDB8AE |
+| babson | georgian_red_brick | brick_flemish #9A4E3C | gabled slate_roof #5D6168 |  / #6B6C6E |
+| berkeley | spanish_colonial | rusticated_stone #D9D4C8 | hipped clay_tile_roof #A5533A | #5F8A3E / #B3AEA4 |
+| bits-pilani | indian_campus | stucco #EDE6D2 | flat   |  / #C9B48E |
+| cmu | beaux_arts_buff_brick | brick_buff #C9B48C | flat clay_tile_roof #8F9A96 | #6E8C44 / #9A5C48 |
+| colgate | collegiate_gothic | gothic_rubble #7E776C | gabled slate_roof #5F6064 |  / #6E6E6C |
 | columbia | beaux_arts_buff_brick | brick_red #8C4E3E | hipped metal_roof #6F9C8E |  / #9A6A58 |
-| imperial | british_red_brick_portland_stone | concrete #EDEBE4 | flat concrete #B9B7B1 |  / #C9C8C3 |
-| manipal | indian_campus | stucco #E6DFCF | flat concrete #CFCBC2 |  / #9C8F84 |
-| mit | neoclassical_limestone | sandstone_ashlar #C8C1B9 | flat concrete #72747B | #747C4C / #958467 |
+| cornell | collegiate_gothic | gothic_rubble #8C8274 | flat slate_roof #5F5C68 | #6E8A44 / #A9A49A |
+| ecu | southern_red_brick | brick_red #9B4A3A | flat clay_tile_roof #B4473A |  / #A0503E |
+| eiu | big_ten_brick_limestone | brick_buff #C1A27C | flat slate_roof #56595E |  / #CFCBC2 |
+| gatech | southern_red_brick | brick_red #9E4637 | flat slate_roof #545A63 | #7BA04A / #A0503F |
+| georgetown | collegiate_gothic | brick_red #8E5040 | gabled slate_roof #5E6878 | #6E8A44 / #8F5A47 |
+| harvard | georgian_red_brick | brick_red #9B5745 | gabled slate_roof #5E6572 |  / #8F5848 |
+| imperial | british_red_brick_portland_stone | precast_panel #EDEBE4 | flat slate_roof #5E626A |  / #C9C8C3 |
+| jadavpur | indian_campus | stucco #ECEAE3 | flat   |  / #6A6966 |
+| lsu | texas_limestone_red_tile | stucco #D6BE98 | hipped clay_tile_roof #B4523C |  / #D2CDC2 |
+| manipal | indian_campus | rusticated_stone #9E5A40 | flat clay_tile_roof #A84A33 |  / #9C8F84 |
+| merrimack | georgian_red_brick | brick_red #93503F | flat shingle_arch #55585C |  / #5F6062 |
+| michigan | big_ten_brick_limestone | brick_red #B5603F | flat clay_tile_roof #B5574A | #697747 / #B9B3A8 |
+| mit | neoclassical_limestone | limestone_ashlar #C8C1B9 | flat metal_roof #8F9091 | #747C4C / #958467 |
+| northeastern | urban_modern | brick_buff #D9D9D4 | flat   | #6E8A44 / #9A5A4A |
+| northwestern | collegiate_gothic | gothic_rubble #C6B596 | flat slate_roof #6A8C8E |  / #B0ABA2 |
+| ohio-state | big_ten_brick_limestone | brick_red #9A4A3A | flat clay_tile_roof #B24A3C |  / #A2543F |
+| penn | georgian_red_brick | brick_red #94503F | flat slate_roof #5E6266 |  / #9A5544 |
+| pku | chinese_campus | concrete #D3C6AE | flat clay_tile_roof #5E6266 |  / #8F8E8A |
+| princeton | collegiate_gothic | gothic_rubble #9E937F | gabled slate_roof #717E76 |  / #7A7873 |
 | purdue | big_ten_brick_limestone | brick_red #9C4A35 | hipped clay_tile_roof #B5473A |  / #D6D2C8 |
-| ucsd | midcentury_modern_concrete | concrete #BDB6AA | flat concrete #D7D4CE | #6F9B3E / #D3CCC0 |
+| rice | texas_limestone_red_tile | brick_buff #D29A7E | hipped clay_tile_roof #B85A48 |  / #B98068 |
+| south-carolina | southern_red_brick | brick_red #9A4B3A | flat slate_roof #4E535A |  / #A35847 |
+| tamu | texas_limestone_red_tile | brick_buff #C9B48E | flat clay_tile_roof #8F5A48 | #887B39 / #B7AD9D |
+| ubc | pacific_nw | concrete #C8C6C0 | flat   |  / #B4AEA5 |
+| uchicago | collegiate_gothic | limestone_ashlar #D8D1C1 | gabled clay_tile_roof #C2776D | #6E8B45 / #BDB7AC |
+| ucla | spanish_colonial | brick_red #A8553C | flat clay_tile_roof #B35C3E | #6F7D4B / #C5BDB2 |
+| ucsb | midcentury_modern_concrete | stucco #E4D3BA | flat clay_tile_roof #B4664E |  / #6E6C6A |
+| ucsd | midcentury_modern_concrete | concrete_board #BDB6AA | flat clay_tile_roof #A5503A | #6F9B3E / #D3CCC0 |
+| uf | southern_red_brick | brick_red #A8513B | gabled clay_tile_roof #C55A3E |  / #D3CEC3 |
+| uga | southern_red_brick | brick_red #A85A44 | flat metal_roof #7D8E9E |  / #A2614C |
 | uiuc | big_ten_brick_limestone | brick_red #8E3F32 | hipped slate_roof #5E6670 |  / #D4D0C6 |
-| utd | midcentury_modern_concrete | brick_buff #8D7F6B | flat concrete #BA9A78 |  / #C9C3B8 |
+| umass | big_ten_brick_limestone | brick_red #9C5440 | flat slate_roof #4F5258 | #757357 / #BAB5AA |
+| uoft | collegiate_gothic | sandstone_ashlar #CBBD9C | flat slate_roof #6D7556 |  / #A8A296 |
+| ut-austin | texas_limestone_red_tile | limestone_ashlar #E3D6BC | hipped clay_tile_roof #B8513A |  / #D8CFBE |
+| utd | midcentury_modern_concrete | brick_buff #8D7F6B | flat shingle_arch #6F6255 |  / #C9C3B8 |
+| uva | georgian_red_brick | brick_flemish #A4553F | gabled slate_roof #8F8E8C | #989B53 / #BA8274 |
+| uw-madison | big_ten_brick_limestone | sandstone_ashlar #C4B494 | flat clay_tile_roof #B4583F | #5D7B40 / #C9C3B6 |
+| uw | pacific_nw | gothic_rubble #A9563E | flat slate_roof #7E8A8A |  / #A86C56 |
 | vanderbilt | southern_red_brick | brick_red #94564A | gabled slate_roof #6B6878 | #7E9A4E / #9A5E4C |
-| yale | collegiate_gothic | ledgestone #A8977E | gabled slate_roof #5D6268 |  / #CCC8C9 |
+| vt | collegiate_gothic | gothic_rubble #8E8A84 | gabled slate_roof #4F5866 | #73A04A / #6F6F6E |
+| waterloo | midcentury_modern_concrete | brick_buff #C9B18A | flat   | #A19968 / #D1C6C0 |
+| wellesley | collegiate_gothic | gothic_rubble #9B5A45 | gabled slate_roof #5E6670 | #6F7B41 / #5E5E66 |
+| yale | collegiate_gothic | gothic_rubble #A8977E | gabled slate_roof #5D6268 |  / #CCC8C9 |
 
 ## Landmark picks
 
@@ -119,7 +157,7 @@ Centre = the iconic core used as the zone origin (moved from the catalogue point
 | University of Chicago | collegiate_gothic | 41.7890, -87.5995; 800 m | Rockefeller Memorial Chapel (chapel, w150457349); Harper Memorial Library (collegiate_gothic_quad, w156128082); Mitchell Tower (gothic_tower, w1228219576); Cobb Hall (collegiate_gothic_quad, w156343655); Bond Chapel (chapel, w151173255) |
 | Georgetown University | collegiate_gothic | 38.9076, -77.0727; 700 m | Healy Hall (gothic_tower, pending); Dahlgren Chapel of the Sacred Heart (chapel, pending); Copley Hall (collegiate_gothic_quad, pending); Lauinger Library (modern_glass_box, pending) |
 | University of Pennsylvania | georgian_red_brick | 39.9515, -75.1940; 800 m | College Hall (collegiate_gothic_quad, w51367353); Irvine Auditorium (gothic_tower, w51469206); Memorial Tower (The Quad) (gothic_tower, w320602388); Houston Hall (collegiate_gothic_quad, w51469194); Franklin Field (stadium_bowl, w665447049) |
-| Northeastern University | urban_modern | 42.3398, -71.0892; 700 m | Ell Hall (classical_portico, pending); Snell Library (modern_glass_box, pending); Interdisciplinary Science and Engineering Complex (modern_glass_box, pending); Matthews Arena (stadium_bowl, pending) |
+| Northeastern University | urban_modern | 42.3398, -71.0892; 700 m | Ell Hall (classical_portico, w88150272); Snell Library (modern_glass_box, w29566437); Interdisciplinary Science and Engineering Complex (modern_glass_box, w604056696); Matthews Arena (stadium_bowl, pending) |
 | Cornell University | collegiate_gothic | 42.4482, -76.4840; 900 m | McGraw Tower (clock_tower, w310881323); Uris Library (collegiate_gothic_quad, w321746495); Sage Chapel (chapel, r5670295); Goldwin Smith Hall (classical_portico, w107869114); Willard Straight Hall (collegiate_gothic_quad, w310881325) |
 | Princeton University | collegiate_gothic | 40.3478, -74.6590; 1000 m | Nassau Hall (bell_tower, w27341267); Blair Hall (Blair Arch) (gothic_tower, w40719672); Princeton University Chapel (chapel, w27341319); Cleveland Tower (Old Graduate College) (gothic_tower, r34377); East Pyne Hall (collegiate_gothic_quad, r34660) |
 | Carnegie Mellon University | beaux_arts_buff_brick | 40.4430, -79.9440; 900 m | Hamerschlag Hall (dome, w27551077); Baker Hall (collegiate_gothic_quad, w27590907); Hunt Library (modern_glass_box, w27574204); Cathedral of Learning (Pitt) (gothic_tower, w30678664) |
@@ -137,7 +175,7 @@ Centre = the iconic core used as the zone origin (moved from the catalogue point
 | University of Illinois Urbana-Champaign | big_ten_brick_limestone | 40.1075, -88.2272; 900 m | Foellinger Auditorium (dome, w49898803); Illini Union (bell_tower, w137475374); Altgeld Hall (gothic_tower, w220347991) |
 | Manipal Institute of Technology | indian_campus | 13.3525, 74.7928; 800 m | MIT Academic Block 5 (modern_glass_box, pending); MIT Library (modern_glass_box, pending); Innovation Centre (modern_glass_box, pending) |
 | Colgate University | collegiate_gothic | 42.8176, -75.5366; 800 m | Colgate Memorial Chapel (chapel, w184871532); Lawrence Hall (collegiate_gothic_quad, w184871530); Lathrop Hall (collegiate_gothic_quad, w184871525); Case-Geyer Library (modern_glass_box, w256719117) |
-| Imperial College London | british_red_brick_portland_stone | 51.4985, -0.1755; 800 m | Queen's Tower (bell_tower, pending); Royal Albert Hall (dome, pending); Natural History Museum (gothic_tower, pending); Royal College of Music (collegiate_gothic_quad, pending) |
+| Imperial College London | british_red_brick_portland_stone | 51.4985, -0.1755; 800 m | Queen's Tower (bell_tower, w788526940); Royal Albert Hall (dome, w372860405); Natural History Museum (gothic_tower, w24436446) |
 | University of Alabama | southern_red_brick | 33.2104, -87.5459; 900 m | Denny Chimes (bell_tower, w440069743); Amelia Gayle Gorgas Library (classical_portico, w130596789); Bryant-Denny Stadium (stadium_bowl, w89748161); President's Mansion (classical_portico, w260951101) |
 | East Carolina University | southern_red_brick | 35.6070, -77.3660; 800 m | The Cupola (bell_tower, w267463522); Wright Auditorium (classical_portico, w253124610); Joyner Library (modern_glass_box, r8481198) |
 | Georgia Tech | southern_red_brick | 33.7735, -84.3955; 900 m | Tech Tower (Lettie Pate Whitehead Evans Administration Building) (clock_tower, w28951319); Bobby Dodd Stadium (stadium_bowl, w618966004); Clough Undergraduate Learning Commons (modern_glass_box, r3178622) |
@@ -153,7 +191,7 @@ Centre = the iconic core used as the zone origin (moved from the catalogue point
 | Ohio State University | big_ten_brick_limestone | 40.0000, -83.0135; 900 m | Orton Hall (gothic_tower, w140338936); Thompson Library (classical_portico, w30172308); University Hall (gothic_tower, w50058180); Ohio Stadium (stadium_bowl, w119153498) |
 | University of Florida | southern_red_brick | 29.6490, -82.3430; 900 m | Century Tower (bell_tower, w150860043); University Auditorium (chapel, w154223635); Ben Hill Griffin Stadium (stadium_bowl, w45719890); Smathers Library (Library East) (collegiate_gothic_quad, w154223625) |
 | Louisiana State University | texas_limestone_red_tile | 30.4140, -91.1800; 900 m | Memorial Tower (clock_tower, w155026538); Tiger Stadium (stadium_bowl, w515632965); Middleton Library (collegiate_gothic_quad, w155026562); Hill Memorial Library (classical_portico, w155026537) |
-| University of Washington | pacific_nw | 47.6560, -122.3090; 900 m | Suzzallo Library (chapel, pending); Denny Hall (gothic_tower, pending); Husky Stadium (stadium_bowl, pending); The Quad (Savery Hall) (collegiate_gothic_quad, pending) |
+| University of Washington | pacific_nw | 47.6560, -122.3090; 900 m | Suzzallo Library (chapel, r2955450); Denny Hall (gothic_tower, w30861157); Husky Stadium (stadium_bowl, r5636648); Savery Hall (The Quad) (collegiate_gothic_quad, w26447622) |
 | University of Georgia | southern_red_brick | 33.9555, -83.3745; 900 m | The Chapel (classical_portico, w41377544); Sanford Stadium (stadium_bowl, w598413258); Peabody Hall (classical_portico, w41377555) |
 | University of British Columbia | pacific_nw | 49.2670, -123.2525; 900 m | Irving K. Barber Learning Centre (chapel, w27318163); Ladner Clock Tower (clock_tower, w385362501); Chan Centre for the Performing Arts (modern_glass_box, r6769649); AMS Student Nest (modern_glass_box, w391516812) |
 | Peking University | chinese_campus | 39.9925, 116.3020; 900 m | Boya Pagoda (pagoda, w240825562); West Gate (Ximen) (pagoda, w226703926); Peking University Library (pagoda, r3249649); Administration Building (Bei Gong Lou) (pagoda, w240832216) |
@@ -161,4 +199,17 @@ Centre = the iconic core used as the zone origin (moved from the catalogue point
 ## Visual spot-checks
 
 Colours and shapes were checked against Google Maps 3D at MIT, Harvard, Princeton, Berkeley, UT Austin, Imperial, Yale, UCLA, UVA, Michigan, UW and Peking. Findings that changed picks: Berkeley's Beaux-Arts halls have red tile roofs (moved to the red-tile profile); MIT's core is pale limestone with white membrane roofs (own neoclassical profile); LSU is Italian Renaissance stucco and red tile (Texas profile, not Southern brick); several catalogue points sit off the core (Yale, Texas A&M, Ohio State, UF, UGA, UW, UBC, Alabama) and their configs move the centre.
+
+## Simulator references (stanfordsimulator.com/world)
+
+The other campus simulators linked from the world map were viewed as visual references only (nothing copied: no code, models or textures). The look they confirm, and what it changed here:
+
+- MIT (Killian Court): grey limestone colonnades, irrigated green lawn, broadleaf canopy. Lawn is `grass_lush`; walls `limestone_ashlar`.
+- Harvard (Tercentenary Theatre): deep red brick with white trim, grey asphalt Yard walks edged in brick, dense elm canopy. `path: asphalt`, brick sidewalks, `shade_lean` elms.
+- Princeton (Blair Arch): grey-brown rubble Collegiate Gothic, slate roofs, red chimneys. `gothic_rubble`, `slate_roof`, bluestone walks.
+- Berkeley (Sproul Plaza): red brick-paver plaza, white granite Beaux-Arts halls, some red tile, London planes and oaks. `plaza: brick_paving`, green lawn.
+- UT Austin (Main Mall): cream limestone with red tile hip roofs and green turf under live oaks. `grass_tropical` lawn (not the Stanford gold).
+- Imperial (Queen's Lawn): Portland stone and red brick heritage, grey glass/concrete moderns, grey York-stone flags, London planes. `bluestone_flags` paving.
+
+Campuses with no Street View observations yet (UCLA, Texas A&M, LSU, Michigan, UMass, UBC, UW, UCSB, UF, UGA, UVA, Waterloo, Wellesley, Peking) have hand-authored `campus_u_<id>` site profiles from published facts, so no two campuses share a family default. Sandstone with red tile is used only where it is real (Stanford; UW-Madison and Toronto sandstone come from their own observations, with different roofs, lawns and trees).
 

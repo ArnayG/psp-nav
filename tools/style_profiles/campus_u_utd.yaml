@@ -12,7 +12,19 @@ parent: campus_midcentury_modern_concrete
 campus:
   wall_material: brick_buff
   wall_colour: '#8D7F6B'
+  wall_mix:
+  - {material: brick_buff, colour: '#8D7F6B', weight: 0.3}
+  - {material: concrete, colour: '#B5AA9A', weight: 0.2}
+  - {material: glass_curtain, weight: 0.08}
+  - {material: precast_panel, colour: '#4C5156', weight: 0.15}
+  - {material: stucco, colour: '#CFC2B2', weight: 0.1}
+  - {material: brick_red, colour: '#8D7F6B', weight: 0.05}
   roof_shape: flat
-  roof_material: concrete
-  roof_colour: '#BA9A78'
+  historic_roof_shapes: {hipped: 0.21, gabled: 0.0, flat: 1.0}
+  flat_roof_material: membrane_roof
+  flat_roof_colour: '#BA9A78'
+  roof_material: shingle_arch
+  roof_colour: '#6F6255'
   palette: {footway: '#C9C3B8', path: '#C9C3B8', flat_roof: '#BA9A78'}
+  ground_materials: {lawn: grass_dry, footway: concrete_slab, path: concrete_slab}
+  trees: {shade_maple: 0.0, tall_spruce: 0.0, live_oak: 0.375, palm: 0.0, shade_lean: 0.625}

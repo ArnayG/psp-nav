@@ -20,7 +20,7 @@ from PIL import Image
 MEAN = 0.8
 
 HERE = Path(__file__).resolve().parent
-SETS = ("suburb", "campus")
+SETS = ("suburb", "campus", "campus_styles")   # campus_styles: tools/textures/make_campus_tiles.py
 
 
 def neutral_tile(src, dst):

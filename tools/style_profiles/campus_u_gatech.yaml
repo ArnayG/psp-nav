@@ -1,0 +1,29 @@
+# Georgia Tech (Atlanta): campus-specific look from the Street View/3D reference pass
+# (tools/cache/ref/campus_sv/gatech/observations.yaml, colours sampled from imagery; facts only).
+# Inherits campus_southern_red_brick; the `campus` block overrides the builder defaults with sampled values.
+# Signature trees: dense willow oaks/water oaks, magnolias, crepe myrtles; very leafy
+# Distinctive: Tech Tower: red brick Victorian tower with blue-grey spire and gold 'TECH' signs - the icon.
+# Distinctive: Dense green tree canopy over red brick buildings and red brick paths; hilly.
+# Distinctive: Tech Green open lawn + stainless Kessler Campanile spike; Clough's solar roof.
+# Distinctive: Urban edge: Bobby Dodd Stadium, the 14-lane Downtown Connector right beside East Campus, Midtown skyscrapers on the NE horizon.
+id: campus_u_gatech
+kind: campus_site
+parent: campus_southern_red_brick
+campus:
+  wall_material: brick_red
+  wall_colour: '#9E4637'
+  wall_mix:
+  - {material: brick_red, colour: '#9E4637', weight: 0.55}
+  - {material: precast_panel, colour: '#CBC8C0', weight: 0.2}
+  - {material: glass_curtain, colour: '#6E8597', weight: 0.08}
+  - {material: brick_buff, colour: '#C2A67F', weight: 0.1}
+  roof_shape: flat
+  historic_roof_shapes: {hipped: 0.28, gabled: 0.0}
+  flat_roof_material: membrane_roof
+  flat_roof_colour: '#DCDAD5'
+  roof_material: slate_roof
+  roof_colour: '#545A63'
+  palette: {lawn: '#7BA04A', park: '#7BA04A', oval_lawn: '#7BA04A', footway: '#A0503F', path: '#A0503F', plaza: '#A0503F',
+    flat_roof: '#DCDAD5'}
+  ground_materials: {footway: brick_paving, path: brick_paving}
+  trees: {live_oak: 0.0, shade_oak: 0.296, shade_maple: 0.493, slash_pine: 0.0, sabal: 0.0, broadleaf: 0.211}

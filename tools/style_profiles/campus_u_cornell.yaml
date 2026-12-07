@@ -1,0 +1,31 @@
+# Cornell University: campus-specific look from the Street View/3D reference pass
+# (tools/cache/ref/campus_sv/cornell/observations.yaml, colours sampled from imagery; facts only).
+# Inherits campus_collegiate_gothic; the `campus` block overrides the builder defaults with sampled values.
+# Signature trees: elms and maples on the Arts Quad; dense mixed hardwood forest in gorges (Fall Creek, Cascadilla); Beebe Lake shoreline
+# Distinctive: Hilltop campus with the steep Libe Slope and McGraw Tower at its crest overlooking Cayuga Lake; gorges with waterfalls on both sides.
+# Distinctive: Rough grey-brown local stone Victorian halls with slate roofs lining the big Arts Quad lawn; Sibley's white dome closes the north end.
+# Distinctive: Heavily wooded surroundings and rolling terrain; a mix of 1960s-2000s concrete/brick labs to the east.
+# Distinctive: Wrong if: flat terrain, red-tile roofs, uniform red-brick Georgian, no lake/gorges.
+id: campus_u_cornell
+kind: campus_site
+parent: campus_collegiate_gothic
+campus:
+  wall_material: gothic_rubble
+  wall_colour: '#8C8274'
+  wall_mix:
+  - {material: gothic_rubble, colour: '#8C8274', weight: 0.3}
+  - {material: sandstone_ashlar, weight: 0.15}
+  - {material: brick_red, colour: '#8E5040', weight: 0.2}
+  - {material: concrete, colour: '#BCB6A8', weight: 0.2}
+  - {material: glass_curtain, weight: 0.08}
+  roof_shape: flat
+  historic_roof_shapes: {hipped: 0.14, gabled: 0.56}
+  flat_roof_material: membrane_roof
+  flat_roof_colour: '#7F7D78'
+  roof_material: slate_roof
+  roof_colour: '#5F5C68'
+  palette: {lawn: '#6E8A44', park: '#6E8A44', oval_lawn: '#6E8A44', footway: '#A9A49A', path: '#A9A49A', flat_roof: '#9C9A94'}
+  ground_materials: {lawn: grass_lush, footway: bluestone_flags, path: concrete_slab}
+  trees: {shade_oak: 0.0, shade_maple: 0.375, tall_spruce: 0.0, arborvitae: 0.0, shade_lean: 0.625}
+  tree_density_per_ha: 34
+  pitched_max_area_m2: 12000

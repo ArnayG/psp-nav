@@ -1,0 +1,28 @@
+# Eastern Illinois University (Charleston IL): campus-specific look from the Street View/3D reference pass
+# (tools/cache/ref/campus_sv/eiu/observations.yaml, colours sampled from imagery; facts only).
+# Inherits campus_big_ten_brick_limestone; the `campus` block overrides the builder defaults with sampled values.
+# Signature trees: oaks, maples, honey locust; flat prairie
+# Distinctive: Old Main: grey stone Gothic castle with crenellated towers on Lincoln Ave - the unmistakable icon; everything else is plain.
+# Distinctive: Flat Illinois small-town grid; low tan/red brick and concrete buildings with flat roofs; several mid-rise dorm towers.
+# Distinctive: Lots of lawn and mature trees; Campus Pond and athletic fields on the SW side.
+id: campus_u_eiu
+kind: campus_site
+parent: campus_big_ten_brick_limestone
+campus:
+  wall_material: brick_buff
+  wall_colour: '#C1A27C'
+  wall_mix:
+  - {material: rusticated_stone, colour: '#9D9A92', weight: 0.1}
+  - {material: brick_buff, colour: '#C1A27C', weight: 0.45}
+  - {material: brick_red, colour: '#92503F', weight: 0.2}
+  - {material: concrete, colour: '#BEB9AF', weight: 0.2}
+  - {material: glass_curtain, weight: 0.05}
+  roof_shape: flat
+  historic_roof_shapes: {hipped: 0.21, gabled: 0.0}
+  flat_roof_material: membrane_roof
+  flat_roof_colour: '#4E5052'
+  roof_material: slate_roof
+  roof_colour: '#56595E'
+  palette: {footway: '#CFCBC2', path: '#CFCBC2', flat_roof: '#4E5052'}
+  ground_materials: {footway: concrete_slab, path: concrete_slab}
+  trees: {shade_oak: 0.493, midwest_oak: 0.0, shade_maple: 0.507, tall_spruce: 0.0}

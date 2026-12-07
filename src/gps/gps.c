@@ -33,10 +33,7 @@ int gps_start(int b, const GpsOpts *o) {
     switch (b) {
     case GPS_USB:
         r = gpsusb_start(g_status, sizeof(g_status));
-        if (r != 0) {
-            plat_log("gps usb: %s", g_status);
-            snprintf(g_status, sizeof(g_status), "No GPS: START > GPS source");
-        }
+        if (r != 0) plat_log("gps usb: %s", g_status);
         break;
     case GPS_SIM:
         r = gpssim_start(o && o->sim_gpx ? o->sim_gpx : "data/sim/walk.gpx", o ? o->sim_time_offset : 0,

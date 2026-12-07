@@ -1,0 +1,25 @@
+# Jadavpur University (Kolkata, main campus): campus-specific look from the Street View/3D reference pass
+# (tools/cache/ref/campus_sv/jadavpur/observations.yaml, colours sampled from imagery; facts only).
+# Inherits campus_indian_campus; the `campus` block overrides the builder defaults with sampled values.
+# Signature trees: rain trees, palms (royal/areca), mango, banyan; several water bodies (ponds) on campus
+# Distinctive: Dense, flat, tropical: lush rain trees and palms over everything, ponds and a big open playground in the middle.
+# Distinctive: Plain 3-5 storey plastered blocks (white/cream, some blue-white), flat weathered roofs - no towers or domes.
+# Distinctive: Painted red/yellow kerbs and railings, political posters/banners; Kolkata urban grid presses in on all sides; railway on the east edge.
+id: campus_u_jadavpur
+kind: campus_site
+parent: campus_indian_campus
+campus:
+  wall_material: stucco
+  wall_colour: '#ECEAE3'
+  wall_mix:
+  - {material: stucco, colour: '#ECEAE3', weight: 0.65}
+  - {material: brick_red, colour: '#9A4C3A', weight: 0.1}
+  - {material: concrete, colour: '#9C9B95', weight: 0.2}
+  - {material: glass_curtain, weight: 0.05}
+  roof_shape: flat
+  flat_roof_material: membrane_roof
+  flat_roof_colour: '#8F8C86'
+  palette: {footway: '#6A6966', path: '#6A6966', plaza: '#A9A29A', flat_roof: '#8F8C86'}
+  ground_materials: {lawn: grass_tropical, footway: concrete_slab, path: concrete_slab}
+  trees: {broadleaf: 0.0, oak: 0.375, palm: 0.625, conifer: 0.0}
+  historic_roof_shapes: {flat: 1.0}

@@ -86,12 +86,19 @@ typedef struct {
     int fmt;                 /* vertex format for new buffers (r_mesh_format() at open) */
     float near_load;         /* chunks whose bbox is within this of the streaming centre keep lod 1 */
     int loads, failures, upgrades, downgrades, unloads;   /* stats */
-    uint8_t *bad;            /* per pack entry: 1 = oversized, unreadable or corrupt, never tried again */
+    uint8_t *bad;            /* per pack entry: 1 = oversized or corrupt, never tried again */
     int nbad;
     /* collider allocations of freed chunks: world.c may still hold ring pointers from this frame's
      * gather_rings (camera collision runs in world_draw), so they are released at the next cc_update */
     WCol *grave[WC_SLOTS * 2];
     int ngrave;
+    uint32_t grave_bytes;
+#ifdef __PSP__
+    int pending_valid;
+    unsigned pending_validation_us;
+    struct { const PakEntry *entry; double until; } retry[16];
+    unsigned retry_next;
+#endif
     /* streaming */
     void *stage;             /* read buffer, sized to the largest pak entry (no per-load malloc of blobs) */
     uint32_t stage_cap;

@@ -1,0 +1,29 @@
+# Wellesley College: campus-specific look from the Street View/3D reference pass
+# (tools/cache/ref/campus_sv/wellesley/observations.yaml, colours sampled from imagery; facts only).
+# Inherits campus_collegiate_gothic; the `campus` block overrides the builder defaults with sampled values.
+# Signature trees: big oaks, maples, beeches and white pines; woodland belts between building groups
+# Distinctive: Small, picturesque, deeply wooded campus. Buildings sit in clearings among big trees, with Lake Waban always to the south.
+# Distinctive: Red brick Collegiate Gothic with steep grey slate roofs, plus the grey-stone Galen Stone Tower as the single vertical.
+# Distinctive: Narrow asphalt footpaths through lawns and meadows instead of plazas; no grid; hilly.
+# Distinctive: Wrong if: an urban grid, big plazas, stucco or flat land without trees.
+id: campus_u_wellesley
+kind: campus_site
+parent: campus_collegiate_gothic
+campus:
+  wall_material: gothic_rubble
+  wall_colour: '#9B5A45'
+  wall_mix:
+  - {material: gothic_rubble, colour: '#9B5A45', weight: 0.7}
+  - {material: limestone_ashlar, colour: '#D2C8B4', weight: 0.1}
+  - {material: glass_curtain, colour: '#C8C6C0', weight: 0.08}
+  roof_shape: gabled
+  historic_roof_shapes: {hipped: 0.0, gabled: 0.91}
+  flat_roof_material: membrane_roof
+  flat_roof_colour: '#B0B0B0'
+  roof_material: slate_roof
+  roof_colour: '#5E6670'
+  palette: {lawn: '#6F7B41', park: '#6F7B41', oval_lawn: '#6F7B41', footway: '#5E5E66', path: '#5E5E66', flat_roof: '#B0B0B0'}
+  ground_materials: {lawn: grass_dry, footway: concrete_slab, path: concrete_slab}
+  trees: {shade_oak: 0.423, shade_maple: 0.436, tall_spruce: 0.0, arborvitae: 0.0, slash_pine: 0.141}
+  tree_density_per_ha: 45
+  pitched_max_area_m2: 12000

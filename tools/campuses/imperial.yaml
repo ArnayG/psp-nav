@@ -5,22 +5,24 @@
 style_profile: campus_u_imperial
 centre: {lat: 51.4985, lon: -0.1755}
 radius_m: 800
-landmarks: []
-# not yet matched to an OSM id (extract still downloading); the builder ignores this list
-landmarks_pending:
+landmarks:
   - name: "Queen's Tower"
+    osm_type: way
+    osm_id: 788526940
     type: bell_tower
-    parameters: {height_m: 87, width_m: 10, cap: lantern_dome, colour: "#6E9C88"}
+    parameters: {height_m: 87, width_m: 10, cap: lantern_dome, wall_material: limestone_ashlar, wall_colour: "#DCD5C4", roof_colour: "#6E9C88"}
+    note: "1893 Collcutt tower, Portland stone + red brick, copper lantern"
   - name: "Royal Albert Hall"
+    osm_type: way
+    osm_id: 372860405
     type: dome
-    parameters: {height_m: 41, width_m: 83, depth_m: 72, elliptical: true, colour: "#9AA0A4"}
+    parameters: {height_m: 41, width_m: 83, depth_m: 72, elliptical: true, wall_material: brick_red, wall_colour: "#A9583F", roof_colour: "#8E9AA3"}
     note: "red brick + terracotta, glass-and-iron dome"
   - name: "Natural History Museum"
+    osm_type: way
+    osm_id: 24436446
     type: gothic_tower
-    parameters: {height_m: 58, twin: true, cap: spire, romanesque: true}
+    parameters: {height_m: 58, twin: true, cap: spire, romanesque: true, wall_material: limestone_ashlar, wall_colour: "#C9AE8C", roof_colour: "#5E646C"}
     note: "terracotta Romanesque, twin towers"
-  - name: "Royal College of Music"
-    type: collegiate_gothic_quad
-    parameters: {height_m: 22}
 extra_detail_areas:
   - {name: "Queen's Lawn", centre: {lat: 51.4985, lon: -0.1758}, radius_m: 70}

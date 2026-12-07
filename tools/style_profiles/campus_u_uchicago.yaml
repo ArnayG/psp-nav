@@ -1,0 +1,30 @@
+# University of Chicago: campus-specific look from the Street View/3D reference pass
+# (tools/cache/ref/campus_sv/uchicago/observations.yaml, colours sampled from imagery; facts only).
+# Inherits campus_collegiate_gothic; the `campus` block overrides the builder defaults with sampled values.
+# Signature trees: American elms and oaks in the quads (dense canopy), double rows of elms/lindens along the Midway
+# Distinctive: Pale grey-cream limestone collegiate gothic with RED-ORANGE clay tile roofs: from above, a dense block of orange roofs around green quads.
+# Distinctive: Harper Library's twin pinnacled towers facing the vast Midway Plaisance green strip to the south.
+# Distinctive: Rockefeller Chapel tower dominates the SE; Mansueto glass ellipse beside Regenstein's brutalist bulk to the north.
+# Distinctive: Wrong if: slate or flat roofs on the gothic core, red brick, no Midway.
+id: campus_u_uchicago
+kind: campus_site
+parent: campus_collegiate_gothic
+campus:
+  wall_material: limestone_ashlar
+  wall_colour: '#D8D1C1'
+  wall_mix:
+  - {material: limestone_ashlar, colour: '#D8D1C1', weight: 0.65}
+  - {material: brick_red, colour: '#B4AA98', weight: 0.05}
+  - {material: concrete, weight: 0.1}
+  - {material: glass_curtain, colour: '#8FA7AE', weight: 0.08}
+  roof_shape: gabled
+  historic_roof_shapes: {hipped: 0.0, gabled: 0.91}
+  flat_roof_material: membrane_roof
+  flat_roof_colour: '#7F7D78'
+  roof_material: clay_tile_roof
+  roof_colour: '#C2776D'
+  palette: {lawn: '#6E8B45', park: '#6E8B45', oval_lawn: '#6E8B45', footway: '#BDB7AC', path: '#BDB7AC', flat_roof: '#B0AEA8'}
+  ground_materials: {footway: concrete_slab, path: concrete_slab}
+  trees: {shade_oak: 0.296, shade_maple: 0.211, tall_spruce: 0.0, arborvitae: 0.0, shade_lean: 0.493}
+  tree_density_per_ha: 34
+  pitched_max_area_m2: 12000

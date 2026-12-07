@@ -2,7 +2,7 @@
 # style profiles in tools/style_profiles/ (docs/CAMPUS_STYLES.md). Facts only: OSM ids from the cached
 # Overpass extract, heights/columns from public descriptions. No simulator code or assets.
 # Bascom Hill with Bascom Hall's dome and portico; Memorial Union on Lake Mendota.
-style_profile: campus_big_ten_brick_limestone
+style_profile: campus_u_uw-madison
 centre: {lat: 43.0755, lon: -89.402}
 radius_m: 900
 landmarks:

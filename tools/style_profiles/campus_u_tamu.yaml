@@ -1,0 +1,29 @@
+# Texas A&M University (College Station): campus-specific look from the Street View/3D reference pass
+# (tools/cache/ref/campus_sv/tamu/observations.yaml, colours sampled from imagery; facts only).
+# Inherits campus_texas_limestone_red_tile; the `campus` block overrides the builder defaults with sampled values.
+# Signature trees: southern live oaks with wide low canopies (Century Tree), crape myrtles, pecans; flat land
+# Distinctive: Flat, sun-bleached, horizontal campus of buff/tan brick and cast stone with flat roofs. The Academic Building's green copper dome is the single focal point.
+# Distinctive: Huge low live oaks over pale aggregate walks, with yellow-green grass that's often dry.
+# Distinctive: Kyle Field's massive red-brick and steel bowl dominates the south; Corps dorms in darker red-brown brick.
+# Distinctive: Wrong if: hills, slate or Gothic, or a dense urban fabric.
+id: campus_u_tamu
+kind: campus_site
+parent: campus_texas_limestone_red_tile
+campus:
+  wall_material: brick_buff
+  wall_colour: '#C9B48E'
+  wall_mix:
+  - {material: brick_buff, colour: '#C9B48E', weight: 0.45}
+  - {material: brick_red, colour: '#8E4E36', weight: 0.25}
+  - {material: limestone_ashlar, colour: '#EAD8AA', weight: 0.25}
+  - {material: glass_curtain, weight: 0.05}
+  roof_shape: flat
+  historic_roof_shapes: {hipped: 0.056, gabled: 0.0, flat: 1.0}
+  flat_roof_material: membrane_roof
+  flat_roof_colour: '#C8BBA2'
+  roof_material: clay_tile_roof
+  roof_colour: '#8F5A48'
+  palette: {lawn: '#887B39', park: '#887B39', oval_lawn: '#887B39', footway: '#B7AD9D', path: '#B7AD9D', plaza: '#9A5A48',
+    flat_roof: '#C8BBA2'}
+  ground_materials: {footway: concrete_slab, path: concrete_slab}
+  trees: {live_oak: 1.0, shade_maple: 0.0, shade_oak: 0.0, sabal: 0.0, tall_spruce: 0.0}

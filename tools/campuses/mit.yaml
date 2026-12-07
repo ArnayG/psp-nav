@@ -10,7 +10,7 @@ landmarks:
     osm_type: way
     osm_id: 479313188
     type: dome
-    parameters: {height_m: 46, width_m: 34, colonnade: false, drum_height_m: 6, colour: "#8F9091"}
+    parameters: {height_m: 46, width_m: 34, colonnade: false, drum_height_m: 6, roof_colour: "#8F9091"}
     note: "limestone-grey dome on Building 10"
   - name: "Building 10 (Maclaurin)"
     osm_type: way

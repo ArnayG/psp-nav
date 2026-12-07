@@ -1,0 +1,29 @@
+# University of Washington (Seattle): campus-specific look from the Street View/3D reference pass
+# (tools/cache/ref/campus_sv/uw/observations.yaml, colours sampled from imagery; facts only).
+# Inherits campus_pacific_nw; the `campus` block overrides the builder defaults with sampled values.
+# Signature trees: Yoshino cherry trees on the Quad (spring blossoms), Douglas firs, big-leaf maples, cedars
+# Distinctive: Red Square: an entire plaza paved in red brick in front of the Gothic Suzzallo Library.
+# Distinctive: Red-brick Collegiate Gothic halls with steep grey-green slate roofs around the cherry-tree Quad.
+# Distinctive: Rainier Vista axis to the round Drumheller Fountain, with Lake Washington and Husky Stadium's white cantilever roofs beyond.
+# Distinctive: Very heavily wooded with dark Pacific NW conifers - darker, cooler greens than other campuses.
+id: campus_u_uw
+kind: campus_site
+parent: campus_pacific_nw
+campus:
+  wall_material: gothic_rubble
+  wall_colour: '#A9563E'
+  wall_mix:
+  - {material: gothic_rubble, colour: '#A9563E', weight: 0.55}
+  - {material: limestone_ashlar, colour: '#D9CFBE', weight: 0.1}
+  - {material: brick_red, colour: '#A9563E', weight: 0.2}
+  - {material: glass_curtain, colour: '#C4C1BA', weight: 0.08}
+  roof_shape: flat
+  historic_roof_shapes: {hipped: 0.0, gabled: 0.56}
+  flat_roof_material: membrane_roof
+  flat_roof_colour: '#C9C9C5'
+  roof_material: slate_roof
+  roof_colour: '#7E8A8A'
+  palette: {footway: '#A86C56', path: '#A86C56', flat_roof: '#C9C9C5'}
+  ground_materials: {footway: brick_paving, path: brick_paving}
+  trees: {tall_spruce: 0.395, shade_maple: 0.182, arborvitae: 0.0, broadleaf: 0.423}
+  tree_density_per_ha: 34

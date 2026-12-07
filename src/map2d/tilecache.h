@@ -3,6 +3,9 @@
 #define PN_TILECACHE_H
 #include "../data/pak.h"
 #include "../app.h"
+#ifdef __PSP__
+#include "../platform/psp/hw.h"
+#endif
 
 typedef struct {
     float x, y;          /* tile units */
@@ -19,7 +22,7 @@ typedef struct TileMesh {
     Vertex *fill; int nfill;          /* area triangles (water, landuse, buildings), draw order */
     int nfill_nobuild;                /* vertex count before the building layer starts */
     Vertex *lines; int nlines; int lines_bucket;  /* road/waterway quads for zoom bucket (x2) */
-    TileLabel *labels; int nlabels;
+    TileLabel *labels; int nlabels, label_capacity;
     size_t bytes;
     int last_used;
 } TileMesh;
@@ -32,6 +35,14 @@ typedef struct {
     int loads_this_frame, load_budget;
     int rebuilds_this_frame;          /* road-quad rebuilds for a new zoom bucket, capped per frame */
     int stat_loads, stat_evictions;
+#ifdef __PSP__
+    PlatFile *pending_file;
+    TileMesh pending_tile;
+    size_t pending_budget;
+    unsigned pending_decode_us;
+    struct { int region, z, x, y, until; } retry[16];
+    unsigned retry_next;
+#endif
 } TileCache;
 
 /* Indexes belong to the shared pak cache. Tile meshes own their data after a synchronous read. */
@@ -44,6 +55,11 @@ typedef struct {
     } slots[TILE_PAK_MAX];
     unsigned clock;
     double retry_after[MAX_REGIONS];
+#ifdef __PSP__
+    PspIoJob open_job;      /* one region index opens at a time, on the I/O worker */
+    int opening, open_slot, open_close, open_result;
+    char open_path[256];
+#endif
 } TilePaks;
 void tc_close_paks(TilePaks *paks);
 /* Updates a hit, otherwise loads within the frame budget. Absent distinguishes a missing tile from a deferred read. */

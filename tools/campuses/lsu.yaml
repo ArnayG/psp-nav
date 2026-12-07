@@ -2,7 +2,7 @@
 # style profiles in tools/style_profiles/ (docs/CAMPUS_STYLES.md). Facts only: OSM ids from the cached
 # Overpass extract, heights/columns from public descriptions. No simulator code or assets.
 # LSU is Italian Renaissance (tan stucco, red tile), so it uses the Texas/Mediterranean profile, not the Southern red brick one.
-style_profile: campus_texas_limestone_red_tile
+style_profile: campus_u_lsu
 centre: {lat: 30.414, lon: -91.18}
 radius_m: 900
 landmarks:

@@ -71,8 +71,9 @@ typedef struct PlatFile PlatFile;
 PlatFile *plat_fopen(const char *path);
 int    plat_fread_at(PlatFile *f, uint32_t offset, void *dst, uint32_t size); /* bytes read, <0 error */
 void   plat_fclose(PlatFile *f);
-/* Asynchronous read (PSP: sceIoLseek + sceIoReadAsync; desktop: reads at once). One read in flight per
- * file. plat_fread_poll returns the byte count once done, -2 while pending, -1 on error; wait = 1 blocks. */
+/* Asynchronous read (PSP: background seek/read; desktop: reads at once). One read in flight per
+ * file. On PSP dst must come from plat_alloc_aligned and stay live through collection. Poll returns
+ * the byte count once done, -2 while pending and -1 on error. wait = 1 blocks. */
 int    plat_fread_async(PlatFile *f, uint32_t offset, void *dst, uint32_t size);
 int    plat_fread_poll(PlatFile *f, int wait);
 /* Directory containing the executable (argv[0]), with trailing '/'; "" if unknown. */

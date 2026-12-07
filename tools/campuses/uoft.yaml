@@ -2,7 +2,7 @@
 # style profiles in tools/style_profiles/ (docs/CAMPUS_STYLES.md). Facts only: OSM ids from the cached
 # Overpass extract, heights/columns from public descriptions. No simulator code or assets.
 # King's College Circle: Romanesque University College, Gothic Hart House, Soldiers' Tower; brownstone/greystone.
-style_profile: campus_collegiate_gothic
+style_profile: campus_u_uoft
 centre: {lat: 43.6625, lon: -79.3955}
 radius_m: 700
 landmarks:

@@ -1,6 +1,7 @@
 /* Tests: great-circle interpolation, region choice, flight timeline, sim routes + GPS smoothing. */
 #include "../src/travel/tmath.h"
 #include "../src/travel/destinations.h"
+#include "../src/travel/flight_map.h"
 #include "../src/app.h"
 #include "../src/core/geo.h"
 #include "../src/core/smooth.h"
@@ -314,6 +315,33 @@ static void test_robustness(const char *test_data) {
     }
 }
 
+static void test_ground_colors(const char *data) {
+    FlightMap map = {0};
+    char path[512];
+    size_t size;
+    uint8_t *bytes;
+    uint32_t kansas, sahara, antarctica;
+    int loaded;
+
+    snprintf(path, sizeof(path), "%s/world/world.bin", data);
+    bytes = plat_load_file(path, &size);
+    loaded = bytes && flight_map_decode(&map, bytes, size) == 0;
+    CHECK(loaded, "decode the shipped PNWM flight map");
+    if (bytes) plat_free_aligned(bytes);
+    if (!loaded) return;
+
+    CHECK(flight_map_color_at(&map, 0, -150) == FLIGHT_WATER, "mid-Pacific is blue water");
+    CHECK(flight_map_color_at(&map, 47.6, -87) == FLIGHT_WATER, "Lake Superior is blue water");
+    kansas = flight_map_color_at(&map, 38.5, -98);
+    CHECK(kansas != FLIGHT_WATER && ((kansas >> 8) & 255) > (kansas & 255), "central Kansas is green land");
+    CHECK(flight_map_color_at(&map, 38.5, 262) == kansas, "Kansas land colour wraps at the date line");
+    sahara = flight_map_color_at(&map, 27, 15);
+    CHECK(sahara != FLIGHT_WATER && (sahara & 255) > ((sahara >> 8) & 255), "the Sahara is tan land");
+    antarctica = flight_map_color_at(&map, -84, 40);
+    CHECK(antarctica != FLIGHT_WATER && (antarctica & 255) > 220, "Antarctica has pale ice tint");
+    flight_map_free(&map);
+}
+
 void test_travel_all(const char *test_data, const char *real_data) {
     test_robustness(test_data);
     char p[512];
@@ -324,6 +352,7 @@ void test_travel_all(const char *test_data, const char *real_data) {
     test_regions();
     test_flight();
     test_polar_transition();
+    test_ground_colors(real_data ? real_data : test_data);
     if (real_data) {
         snprintf(p, sizeof(p), "%s/sim/stanford.gpx", real_data);
         test_sim_route(p);

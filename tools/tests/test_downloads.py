@@ -109,15 +109,53 @@ def test_mirror_rotation_and_cooldown(tmp_path, monkeypatch, clock):
     assert overpass.CLIENT.health[MIRRORS[2]].score > overpass.CLIENT.health[MIRRORS[0]].score
 
 
-def test_xml_split_merge_and_legacy_cache_key(tmp_path, monkeypatch, clock):
+@pytest.mark.parametrize(("body", "json_output"), [
+    (b"<html><body>runtime error: open64 osm3s_osm_base</body></html>", False),
+    (b"runtime error: open64 osm3s_osm_base", True),
+    (b"<html><body>Service unavailable</body></html>", False),
+    (b"Service unavailable", True),
+    (b'{"message": "Service unavailable"}', True),
+    (b"<osm><error>Runtime Error: database unavailable</error></osm>", False),
+    (b'{"elements": [], "error": "Runtime Error: database unavailable"}', True),
+])
+def test_http_200_error_penalizes_mirror_without_caching(tmp_path, monkeypatch, clock, body, json_output):
+    out = tmp_path / "osm"
+    valid = b'{"elements": []}' if json_output else EMPTY_XML
+    calls = []
+
+    class ChunkedReply(Reply):
+        def iter_content(self, chunk_size):
+            # Break the error phrase across chunks regardless of its position.
+            for index in range(0, len(self.body), 5):
+                yield self.body[index:index + 5]
+
+    def post(url, **kwargs):
+        calls.append(url)
+        assert not out.exists()
+        return ChunkedReply(body=body if url == MIRRORS[0] else valid)
+
+    monkeypatch.setattr(requests, "post", post)
+    overpass.CLIENT.download("query", out, headers={}, log=lambda _: None, json_output=json_output)
+
+    assert calls == list(MIRRORS[:2])
+    failed_mirror = overpass.CLIENT.health[MIRRORS[0]]
+    assert failed_mirror.score < 0
+    assert failed_mirror.ready_at > clock[0][0]
+    assert out.read_bytes() == valid
+    assert list(tmp_path.iterdir()) == [out]
+
+
+@pytest.mark.parametrize("status", [502, 504])
+def test_xml_split_merge_and_legacy_cache_key(tmp_path, monkeypatch, clock, status):
     monkeypatch.setattr(osm_common, "CACHE", tmp_path)
     requested = []
 
     def post(url, data, **kwargs):
         bounds = tuple(map(float, re.search(r"\(([0-9.,]+)\)", data["data"])[1].split(",")))
+        assert url == MIRRORS[0]
         requested.append(bounds)
         if bounds == (0, 0, 2, 4):
-            return Reply(504)
+            return Reply(status)
         left = bounds == (0, 0, 2, 2)
         body = ('<node id="1" lat="0" lon="0" version="1"/>'
                 '<way id="1"><nd ref="1"/><nd ref="2"/><tag k="highway" v="path"/></way>'
@@ -128,8 +166,7 @@ def test_xml_split_merge_and_legacy_cache_key(tmp_path, monkeypatch, clock):
     monkeypatch.setattr(requests, "post", post)
     out = osm_common.fetch_bbox(BBOX)
     assert out.name == f"bbox_{osm_common._bbox_tag(BBOX)}.osm"
-    assert requested.count((0, 0, 2, 4)) == 3
-    assert requested[-2:] == [(0, 0, 2, 2), (0, 2, 2, 4)]
+    assert requested == [(0, 0, 2, 4), (0, 0, 2, 2), (0, 2, 2, 4)]
     root = ET.parse(out).getroot()
     assert [(obj.tag, obj.attrib["id"]) for obj in root] == [
         ("node", "1"), ("node", "2"), ("way", "1"), ("relation", "1"),
@@ -137,7 +174,48 @@ def test_xml_split_merge_and_legacy_cache_key(tmp_path, monkeypatch, clock):
     assert root[0].attrib["version"] == "2"
     assert len(osm_common.load_osm(out).lines) == 1
     assert osm_common.fetch_bbox(BBOX) == out
-    assert len(requested) == 5
+    assert len(requested) == 3
+
+
+@pytest.mark.parametrize("status", [502, 504])
+@pytest.mark.parametrize("fail_at_floor", [False, True])
+def test_gateway_errors_split_recursively_to_minimum_tile_size(tmp_path, monkeypatch, clock, status, fail_at_floor):
+    bbox = (0, 0, 0.036, 0.0025)
+    requested = []
+    leaves = []
+
+    def post(url, data, **kwargs):
+        bounds = tuple(map(float, data["data"].split(",")))
+        w, _, e, _ = bounds
+        width = (e - w) * 111320
+        requested.append((url, bounds))
+        assert width >= 250
+        if width >= 500:
+            assert url == MIRRORS[0]
+            return Reply(status)
+        leaves.append((url, bounds))
+        if fail_at_floor and url == MIRRORS[0]:
+            return Reply(status)
+        return Reply(body=EMPTY_XML)
+
+    def query(bounds):
+        return ",".join(map(str, bounds))
+
+    monkeypatch.setattr(requests, "post", post)
+    out = tmp_path / "osm"
+    overpass.CLIENT.download(query(bbox), out, headers={}, log=lambda _: None,
+                             bbox=bbox, query_for_bbox=query)
+
+    assert requested[0] == (MIRRORS[0], bbox)
+    successful_leaves = []
+    for index in range(16):
+        tile = (round(index * 0.00225, 6), 0, round((index + 1) * 0.00225, 6), 0.0025)
+        successful_leaves.append((MIRRORS[0], tile))
+        if fail_at_floor:
+            successful_leaves.append((MIRRORS[1], tile))
+    assert leaves == successful_leaves
+    assert len(requested) == 15 + len(leaves)
+    assert ET.parse(out).getroot().tag == "osm"
 
 
 def test_json_split_from_overpass_runtime_remark(tmp_path, monkeypatch, clock):

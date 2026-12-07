@@ -4,10 +4,15 @@ import math
 import re
 from pathlib import Path
 
+import sys
+
+import numpy as np
 import pytest
 import yaml
 
 TOOLS = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(TOOLS))
+import campus_config  # noqa: E402
 PROFILES = sorted((TOOLS / "style_profiles").glob("campus_*.yaml"))
 CATALOGUE = {u["id"]: u for u in yaml.safe_load(open(TOOLS / "universities.yaml"))["universities"]}
 LANDMARK_TYPES = {"clock_tower", "bell_tower", "gothic_tower", "dome", "classical_portico",
@@ -68,3 +73,24 @@ def test_campus_config(cid):
     for lm in cfg.get("landmarks_pending") or []:
         assert lm["type"] in LANDMARK_TYPES and lm["name"]
     assert 2 <= len(cfg.get("landmarks") or []) + len(cfg.get("landmarks_pending") or []) <= 5
+
+
+def test_untagged_roofs_follow_the_campus_mix():
+    """Old low buildings take the profile's pitched mix, modern/tall/large ones stay flat, `{flat: 1}` keeps all flat."""
+    import campus_buildings as cb
+    style = {"roof_shape": "flat", "historic_roof_shapes": {"gabled": 0.6, "hipped": 0.4}}
+    shapes = [cb.historic_roof({"building": "university"}, style, k, height=14, area=900) for k in range(400)]
+    assert {"gabled", "hipped"} <= set(shapes) and "flat" not in shapes
+    assert cb.historic_roof({"building": "university"}, style, 7, height=40, area=900) == "flat"
+    assert cb.historic_roof({"building": "university", "start_date": "1968"}, style, 7, height=12, area=900) == "flat"
+    assert cb.historic_roof({"building": "parking"}, style, 7, height=10, area=900) == "flat"
+    assert cb.historic_roof({}, {**style, "historic_roof_shapes": {"flat": 1.0, "gabled": 0.5}}, 7, 10, 500) == "flat"
+
+
+def test_building_tone_varies_but_tags_win():
+    import campus_buildings as cb
+    style = campus_config.load_style("campus_u_harvard")
+    cols = {tuple(np.round(cb.finish({"building": "university"}, style, key=k)["wall_col"], 3)) for k in range(30)}
+    assert len(cols) > 20
+    tagged = cb.finish({"building": "university", "building:colour": "#336699"}, style, key=3)["wall_col"]
+    assert np.allclose(tagged, np.array([0x33, 0x66, 0x99]) / 255)

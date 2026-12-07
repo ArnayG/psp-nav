@@ -1,0 +1,28 @@
+# University of British Columbia (Vancouver, Point Grey): campus-specific look from the Street View/3D reference pass
+# (tools/cache/ref/campus_sv/ubc/observations.yaml, colours sampled from imagery; facts only).
+# Inherits campus_pacific_nw; the `campus` block overrides the builder defaults with sampled values.
+# Signature trees: tall Douglas fir / western red cedar groves, red oak allée along Main Mall, rose beds at Rose Garden
+# Distinctive: Modernist grey-concrete campus on a rigid grid with flat roofs everywhere - very few pitched roofs.
+# Distinctive: Main Mall: long straight oak-lined spine ending at Flagpole Plaza and the Rose Garden on a cliff above the ocean, mountains across the water.
+# Distinctive: Tall dark Douglas firs and cedars wrapping the campus; Chan Centre's grey drum.
+# Distinctive: Residence towers 15-18 storeys - much taller housing than US campuses.
+id: campus_u_ubc
+kind: campus_site
+parent: campus_pacific_nw
+campus:
+  wall_material: concrete
+  wall_colour: '#C8C6C0'
+  wall_mix:
+  - {material: concrete, colour: '#C8C6C0', weight: 0.4}
+  - {material: glass_curtain, colour: '#7E95A6', weight: 0.08}
+  - {material: brick_red, colour: '#A0583F', weight: 0.15}
+  - {material: gothic_rubble, colour: '#A9A9A2', weight: 0.05}
+  - {material: precast_panel, colour: '#DDDBD5', weight: 0.2}
+  roof_shape: flat
+  historic_roof_shapes: {hipped: 0.0, gabled: 0.098, flat: 1.0}
+  flat_roof_material: membrane_roof
+  flat_roof_colour: '#B9B9B5'
+  palette: {footway: '#B4AEA5', path: '#B4AEA5', plaza: '#B4AEA5', flat_roof: '#B9B9B5'}
+  ground_materials: {footway: brick_paving, path: brick_paving}
+  trees: {tall_spruce: 0.789, shade_maple: 0.0, arborvitae: 0.0, shade_oak: 0.211}
+  tree_density_per_ha: 34

@@ -1,0 +1,32 @@
+# Georgetown University: campus-specific look from the Street View/3D reference pass
+# (tools/cache/ref/campus_sv/georgetown/observations.yaml, colours sampled from imagery; facts only).
+# Inherits campus_collegiate_gothic; the `campus` block overrides the builder defaults with sampled values.
+# Signature trees: large oaks and elms, magnolias; wooded slope down to the C&O Canal and Potomac
+# Distinctive: Healy Hall's grey stone mass and tall spired clock tower dominate a hilltop above the Potomac.
+# Distinctive: Campus edges blend into Georgetown's colourful brick/painted Federal rowhouses with brick sidewalks and street trees.
+# Distinctive: Steep bluff + wooded slope to the C&O Canal and river; blue-grey roofs on newer brick dorms.
+# Distinctive: Wrong if: flat terrain, open suburban lawns, white limestone classical.
+id: campus_u_georgetown
+kind: campus_site
+parent: campus_collegiate_gothic
+campus:
+  wall_material: brick_red
+  wall_colour: '#8E5040'
+  wall_mix:
+  - {material: gothic_rubble, colour: '#ADA49F', weight: 0.25}
+  - {material: brick_red, colour: '#8E5040', weight: 0.45}
+  - {material: brick_buff, colour: '#8E5040', weight: 0.1}
+  - {material: concrete, colour: '#B7B3AC', weight: 0.1}
+  - {material: stucco, weight: 0.05}
+  - {material: glass_curtain, weight: 0.05}
+  roof_shape: gabled
+  historic_roof_shapes: {hipped: 0.14, gabled: 0.63}
+  flat_roof_material: membrane_roof
+  flat_roof_colour: '#848789'
+  roof_material: slate_roof
+  roof_colour: '#5E6878'
+  palette: {lawn: '#6E8A44', park: '#6E8A44', oval_lawn: '#6E8A44', footway: '#8F5A47', path: '#8F5A47', flat_roof: '#848789'}
+  ground_materials: {footway: brick_paving, path: brick_paving}
+  trees: {shade_oak: 0.493, shade_maple: 0.0, tall_spruce: 0.0, arborvitae: 0.0, shade_lean: 0.296, broadleaf: 0.211}
+  tree_density_per_ha: 32
+  pitched_max_area_m2: 12000

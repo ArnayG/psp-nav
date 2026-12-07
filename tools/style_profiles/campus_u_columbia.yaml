@@ -12,7 +12,19 @@ parent: campus_beaux_arts_buff_brick
 campus:
   wall_material: brick_red
   wall_colour: '#8C4E3E'
+  wall_mix:
+  - {material: brick_red, colour: '#8C4E3E', weight: 0.6}
+  - {material: limestone_ashlar, colour: '#D4CBB9', weight: 0.2}
+  - {material: brick_buff, colour: '#8C4E3E', weight: 0.1}
+  - {material: glass_curtain, weight: 0.08}
   roof_shape: hipped
+  historic_roof_shapes: {hipped: 0.84, gabled: 0.0}
+  flat_roof_material: membrane_roof
+  flat_roof_colour: '#6F6E6A'
   roof_material: metal_roof
   roof_colour: '#6F9C8E'
   palette: {footway: '#9A6A58', path: '#9A6A58', flat_roof: '#6F6E6A'}
+  ground_materials: {footway: brick_paving, path: brick_paving}
+  trees: {shade_maple: 1.0, shade_oak: 0.0, arborvitae: 0.0}
+  tree_density_per_ha: 24
+  pitched_max_area_m2: 12000

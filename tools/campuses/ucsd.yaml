@@ -10,7 +10,7 @@ landmarks:
     osm_type: way
     osm_id: 159385495
     type: modern_glass_box
-    parameters: {height_m: 30, storeys: 8, inverted_ziggurat: true, cladding: concrete_glass, colour: "#C8C2B6"}
+    parameters: {height_m: 30, storeys: 8, inverted_ziggurat: true, cladding: concrete_glass, wall_colour: "#C8C2B6"}
   - name: "Price Center"
     osm_type: way
     osm_id: 31819709

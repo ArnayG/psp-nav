@@ -1,0 +1,26 @@
+# BITS Pilani (Pilani campus): campus-specific look from the Street View/3D reference pass
+# (tools/cache/ref/campus_sv/bits-pilani/observations.yaml, colours sampled from imagery; facts only).
+# Inherits campus_indian_campus; the `campus` block overrides the builder defaults with sampled values.
+# Signature trees: neem, kikar/acacia, eucalyptus, gulmohar (orange flowers), bougainvillea; semi-arid (Thar edge)
+# Distinctive: Everything is cream/off-white plaster, low (2-3 storey), flat-roofed, arranged in big square courtyard blocks on a strict grid.
+# Distinctive: The Clock Tower on the Main Building with the circular red Rotunda plaza in front - the symbol of BITS.
+# Distinctive: White marble Saraswati Temple with Khajuraho-style spires at the south end of the main axis.
+# Distinctive: Semi-arid Rajasthan look: sandy beige ground, neem/acacia trees, painted tree guards; lawns are small patches.
+id: campus_u_bits-pilani
+kind: campus_site
+parent: campus_indian_campus
+campus:
+  wall_material: stucco
+  wall_colour: '#EDE6D2'
+  wall_mix:
+  - {material: stucco, colour: '#EDE6D2', weight: 0.85}
+  - {material: limestone_ashlar, colour: '#ECE9E2', weight: 0.05}
+  - {material: sandstone_ashlar, colour: '#B5674A', weight: 0.05}
+  - {material: concrete, weight: 0.05}
+  roof_shape: flat
+  flat_roof_material: membrane_roof
+  flat_roof_colour: '#D4CCBB'
+  palette: {footway: '#C9B48E', path: '#C9B48E', plaza: '#A69786', flat_roof: '#D4CCBB'}
+  ground_materials: {lawn: grass_dry, footway: concrete_slab, path: concrete_slab}
+  trees: {broadleaf: 0.704, oak: 0.0, palm: 0.0, conifer: 0.0, shade_lean: 0.296}
+  historic_roof_shapes: {flat: 1.0}

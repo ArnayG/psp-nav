@@ -16,6 +16,7 @@ int  pak_open(Pak *p, const char *path, int expect_kind);   /* 0 = ok, else p->e
 void pak_close(Pak *p);
 const PakEntry *pak_find(const Pak *p, uint32_t k0, uint32_t k1, uint32_t k2);
 /* Reads a blob into a new 16-byte aligned buffer (free with plat_free_aligned). NULL if missing. */
+int pak_entry_readable(const Pak *p, const PakEntry *e);
 void *pak_read(Pak *p, const PakEntry *e);
 
 /* Validate blobs held in memory. Return 0 if ok, else a static error string via *err. */

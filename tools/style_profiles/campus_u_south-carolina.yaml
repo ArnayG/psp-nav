@@ -1,0 +1,29 @@
+# University of South Carolina (Columbia): campus-specific look from the Street View/3D reference pass
+# (tools/cache/ref/campus_sv/south-carolina/observations.yaml, colours sampled from imagery; facts only).
+# Inherits campus_southern_red_brick; the `campus` block overrides the builder defaults with sampled values.
+# Signature trees: massive live oaks & water oaks forming a closed canopy over the Horseshoe; magnolias
+# Distinctive: The Horseshoe: a U of 3-storey tan/cream stucco Federal buildings under a dense canopy of giant oaks, with red brick walks and the Maxcy obelisk.
+# Distinctive: McKissick Museum's white portico/dome closing the Horseshoe.
+# Distinctive: Thomas Cooper Library's long reflecting pool south of Russell House.
+# Distinctive: Urban Columbia setting with high-rise dorms and the State House nearby; brick walls around the historic core.
+id: campus_u_south-carolina
+kind: campus_site
+parent: campus_southern_red_brick
+campus:
+  wall_material: brick_red
+  wall_colour: '#9A4B3A'
+  wall_mix:
+  - {material: stucco, colour: '#E4D8BE', weight: 0.3}
+  - {material: brick_red, colour: '#9A4B3A', weight: 0.4}
+  - {material: concrete, colour: '#C7C3BA', weight: 0.2}
+  - {material: glass_curtain, weight: 0.05}
+  roof_shape: flat
+  historic_roof_shapes: {hipped: 0.42, gabled: 0.21}
+  flat_roof_material: membrane_roof
+  flat_roof_colour: '#CFCCC5'
+  roof_material: slate_roof
+  roof_colour: '#4E535A'
+  palette: {footway: '#A35847', path: '#A35847', flat_roof: '#CFCCC5'}
+  ground_materials: {footway: brick_paving, path: brick_paving}
+  trees: {live_oak: 0.493, shade_oak: 0.296, shade_maple: 0.0, slash_pine: 0.0, sabal: 0.0, broadleaf: 0.211}
+  tree_density_per_ha: 36

@@ -41,11 +41,11 @@ def test_bakes_from_cached_fixture(tmp_path, monkeypatch):
     monkeypatch.setattr(world.requests, "get", fail_download)
     names = world.SOURCES["110m"]
     # Two sides of the Pacific, two quadrants and a hole crossing cell boundaries.
-    mainland = box(-4, -4, 4, 4).difference(box(-1, -1, 1, 1))
+    mainland = box(-4, -4, 4, 4)
     islands = [box(177, 10, 180, 15), box(-180, 10, -177, 15)]
     coast = [g.boundary for g in [mainland, *islands]]
     coast.append(LineString([(12, 23), (19, 24)]))
-    for name, geoms in zip(names, ([mainland, *islands], coast)):
+    for name, geoms in zip(names, ([mainland, *islands], coast, [box(-1, -1, 1, 1)])):
         (tmp_path / f"{name}.geojson").write_text(json.dumps({
             "features": [{"geometry": mapping(g)} for g in geoms],
         }), encoding="utf-8")

@@ -2,7 +2,7 @@
 # style profiles in tools/style_profiles/ (docs/CAMPUS_STYLES.md). Facts only: OSM ids from the cached
 # Overpass extract, heights/columns from public descriptions. No simulator code or assets.
 # Hornbostel's yellow brick Beaux-Arts campus around the Cut and the Mall; Pitt's Cathedral of Learning on the skyline.
-style_profile: campus_beaux_arts_buff_brick
+style_profile: campus_u_cmu
 centre: {lat: 40.443, lon: -79.944}
 radius_m: 900
 landmarks:

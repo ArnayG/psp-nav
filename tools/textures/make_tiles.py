@@ -31,6 +31,14 @@ IDS = {
     "sandstone_ashlar": 18, "window_casement": 19, "glass_curtain": 20,
     "slate_roof": 21, "metal_roof": 22,
 }
+# campus style tiles (make_campus_tiles.py, set campus_styles), registered here so ids stay global
+IDS.update({
+    "limestone_ashlar": 23, "gothic_rubble": 24, "brick_flemish": 25, "concrete_board": 26,
+    "precast_panel": 27, "rusticated_stone": 28, "copper_roof": 29, "membrane_roof": 30,
+    "window_gothic": 31, "window_ribbon": 32, "window_arched": 33, "grass_lush": 34, "grass_dry": 35,
+    "grass_tropical": 36, "brick_paving": 37, "bluestone_flags": 38, "concrete_slab": 39,
+    "decomposed_granite": 40,
+})
 
 
 # ------------------------------------------------------------------ helpers
@@ -593,6 +601,8 @@ def build(out_root=HERE):
             f.write(HEADER.format(set=set_name))
             yaml.safe_dump({"set": set_name, "materials": mats}, f, sort_keys=False, default_flow_style=None,
                            width=120)
+    import make_campus_tiles  # campus_styles set; imports this module's helpers, so load it last
+    make_campus_tiles.build(out_root)
     return tiles
 
 

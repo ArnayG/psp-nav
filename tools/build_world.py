@@ -13,8 +13,8 @@ REPO = Path(__file__).resolve().parent.parent
 CACHE = REPO / "tools" / "cache" / "naturalearth"
 NE_URL = "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/{}.geojson"
 SOURCES = {
-    "110m": ("ne_110m_land", "ne_110m_coastline"),
-    "50m": ("ne_50m_admin_0_countries", "ne_50m_coastline"),
+    "110m": ("ne_110m_land", "ne_110m_coastline", "ne_110m_lakes"),
+    "50m": ("ne_50m_admin_0_countries", "ne_50m_coastline", "ne_50m_lakes"),
 }
 LON0, LAT0, Q = 0.0, 0.0, 1 / 128
 HALF_LON, HALF_LAT = 180, 90
@@ -120,9 +120,11 @@ def bake(cache, names):
     land = shapely.union_all([shapely.make_valid(g) for g in load(cache, names[0])])
     land = land.intersection(box(*BOUNDS))
     coast = load(cache, names[1])
-    for tolerance in (0.06, 0.12, 0.20, 0.35, 0.45, 0.55):
+    lakes = shapely.union_all([shapely.make_valid(g) for g in load(cache, names[2])])
+    for tolerance in (0.06, 0.12, 0.20, 0.35, 0.45, 0.55, 0.65, 0.75):
+        dry_land = land.simplify(tolerance).difference(lakes.simplify(tolerance))
         layers = [
-            (K_LAND, G_TRI, fill_parts(land.simplify(tolerance))),
+            (K_LAND, G_TRI, fill_parts(dry_land)),
             (K_COAST, G_LINE, list(line_parts(coast, tolerance))),
         ]
         data = encode(layers)

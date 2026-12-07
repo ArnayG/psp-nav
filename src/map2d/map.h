@@ -5,6 +5,10 @@
 #include "tilecache.h"
 
 enum { MAP_NONE, MAP_TP, MAP_QUIT, MAP_TRAVEL };
+#ifdef __PSP__
+void map_psp_trim(void);
+#endif
+
 int  map_init(void);                     /* tile packs open on demand */
 void map_shutdown(void);
 void map_set_view(double lat, double lon, float zoom);

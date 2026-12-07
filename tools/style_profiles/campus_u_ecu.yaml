@@ -1,0 +1,26 @@
+# East Carolina University (Greenville NC): campus-specific look from the Street View/3D reference pass
+# (tools/cache/ref/campus_sv/ecu/observations.yaml, colours sampled from imagery; facts only).
+# Inherits campus_southern_red_brick; the `campus` block overrides the builder defaults with sampled values.
+# Signature trees: big willow oaks & live oaks, magnolias, longleaf pines
+# Distinctive: Red brick with RED CLAY-TILE hipped roofs on the historic core (Spanish/Georgian mix) - not grey roofs.
+# Distinctive: The Mall: lawn under a dense canopy of big oaks, red-brick walks and the little white Cupola.
+# Distinctive: Low-rise, small-town Southern feel bordering Greenville's E 5th St; flat modern blocks to the south.
+id: campus_u_ecu
+kind: campus_site
+parent: campus_southern_red_brick
+campus:
+  wall_material: brick_red
+  wall_colour: '#9B4A3A'
+  wall_mix:
+  - {material: brick_red, colour: '#9B4A3A', weight: 0.75}
+  - {material: concrete, colour: '#BFBCB4', weight: 0.1}
+  - {material: glass_curtain, weight: 0.07}
+  roof_shape: flat
+  historic_roof_shapes: {hipped: 0.56, gabled: 0.21}
+  flat_roof_material: membrane_roof
+  flat_roof_colour: '#8F8F8D'
+  roof_material: clay_tile_roof
+  roof_colour: '#B4473A'
+  palette: {footway: '#A0503E', path: '#A0503E', plaza: '#A0503E', flat_roof: '#8F8F8D'}
+  ground_materials: {footway: brick_paving, path: brick_paving}
+  trees: {live_oak: 0.163, shade_oak: 0.228, shade_maple: 0.38, slash_pine: 0.104, sabal: 0.0, broadleaf: 0.126}

@@ -10,9 +10,24 @@ id: campus_u_berkeley
 kind: campus_site
 parent: campus_spanish_colonial
 campus:
-  wall_material: sandstone_ashlar
+  wall_material: rusticated_stone
   wall_colour: '#D9D4C8'
-  roof_shape: flat
-  roof_material: concrete
-  roof_colour: '#9D979D'
-  palette: {footway: '#B3AEA4', path: '#B3AEA4', flat_roof: '#9D979D'}
+  wall_mix:
+  - {material: rusticated_stone, colour: '#D9D4C8', weight: 0.35}
+  - {material: concrete, colour: '#B9B6AE', weight: 0.25}
+  - {material: stucco, colour: '#E3D7BE', weight: 0.15}
+  - {material: siding_lap, weight: 0.05}
+  - {material: brick_red, weight: 0.05}
+  - {material: glass_curtain, weight: 0.08}
+  roof_shape: hipped
+  historic_roof_shapes: {hipped: 0.56, gabled: 0.14}
+  flat_roof_material: membrane_roof
+  flat_roof_colour: '#9D979D'
+  roof_material: clay_tile_roof
+  roof_colour: '#A5533A'
+  palette: {footway: '#B3AEA4', path: '#B3AEA4', flat_roof: '#9D979D', lawn: '#5F8A3E', park: '#5F8A3E', oval_lawn: '#5F8A3E',
+    lawn_paint: '#5F8A3E', ground: '#6F8A48'}
+  ground_materials: {footway: concrete_slab, path: concrete_slab, lawn: grass_lush, plaza: brick_paving}
+  trees: {live_oak: 0.296, palm: 0.0, sabal: 0.0, shade_maple: 0.211, tall_spruce: 0.0, shade_lean: 0.493}
+  tree_density_per_ha: 38
+  tree_cap: 700

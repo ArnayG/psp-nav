@@ -1,0 +1,29 @@
+# University of Georgia (Athens): campus-specific look from the Street View/3D reference pass
+# (tools/cache/ref/campus_sv/uga/observations.yaml, colours sampled from imagery; facts only).
+# Inherits campus_southern_red_brick; the `campus` block overrides the builder defaults with sampled values.
+# Signature trees: huge willow oaks and white oaks, Southern magnolias, dogwoods; autumn red maples
+# Distinctive: White Greek Revival temples (Chapel, Demosthenian, Park Hall portico) among red-brick halls on a densely shaded North Campus.
+# Distinctive: The black cast-iron Arch on Broad St, campus abutting downtown Athens storefronts.
+# Distinctive: Sanford Stadium sunk into a valley right in the middle of campus.
+# Distinctive: Very dense oak/magnolia canopy - lawns mostly in shade.
+id: campus_u_uga
+kind: campus_site
+parent: campus_southern_red_brick
+campus:
+  wall_material: brick_red
+  wall_colour: '#A85A44'
+  wall_mix:
+  - {material: brick_red, colour: '#A85A44', weight: 0.55}
+  - {material: stucco, colour: '#ECE8DE', weight: 0.2}
+  - {material: concrete, colour: '#C9C6BF', weight: 0.2}
+  - {material: glass_curtain, weight: 0.05}
+  roof_shape: flat
+  historic_roof_shapes: {hipped: 0.56, gabled: 0.0}
+  flat_roof_material: membrane_roof
+  flat_roof_colour: '#C8C8C4'
+  roof_material: metal_roof
+  roof_colour: '#7D8E9E'
+  palette: {footway: '#A2614C', path: '#A2614C', flat_roof: '#C8C8C4'}
+  ground_materials: {footway: brick_paving, path: brick_paving}
+  trees: {live_oak: 0.0, shade_oak: 0.254, shade_maple: 0.564, slash_pine: 0.0, sabal: 0.0, broadleaf: 0.182}
+  tree_density_per_ha: 36

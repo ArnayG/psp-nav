@@ -1,0 +1,29 @@
+# University of Michigan (Ann Arbor, Central Campus): campus-specific look from the Street View/3D reference pass
+# (tools/cache/ref/campus_sv/michigan/observations.yaml, colours sampled from imagery; facts only).
+# Inherits campus_big_ten_brick_limestone; the `campus` block overrides the builder defaults with sampled values.
+# Signature trees: large mature oaks, maples and elms, dense canopy; bare in winter
+# Distinctive: Big orange-red brick blocks with flat roofs on a rigid grid, plus the Diag lawn's X of paths under a dense oak/elm canopy.
+# Distinctive: The Law Quad is a self-contained Collegiate Gothic enclave in grey granite with slate roofs, a strong contrast to the brick.
+# Distinctive: Burton Tower (grey Art Deco shaft) and Angell Hall's Doric portico as the vertical and civic markers.
+# Distinctive: Wrong if: stucco, palms, terracotta Spanish tile everywhere, or a hilly site (Ann Arbor's Central Campus is flat).
+id: campus_u_michigan
+kind: campus_site
+parent: campus_big_ten_brick_limestone
+campus:
+  wall_material: brick_red
+  wall_colour: '#B5603F'
+  wall_mix:
+  - {material: brick_red, colour: '#B5603F', weight: 0.5}
+  - {material: limestone_ashlar, colour: '#C8BFA8', weight: 0.2}
+  - {material: brick_buff, colour: '#B5603F', weight: 0.1}
+  - {material: gothic_rubble, colour: '#968B7E', weight: 0.08}
+  - {material: glass_curtain, weight: 0.08}
+  roof_shape: flat
+  historic_roof_shapes: {hipped: 0.21, gabled: 0.14}
+  flat_roof_material: membrane_roof
+  flat_roof_colour: '#65626F'
+  roof_material: clay_tile_roof
+  roof_colour: '#B5574A'
+  palette: {lawn: '#697747', park: '#697747', oval_lawn: '#697747', footway: '#B9B3A8', path: '#B9B3A8', flat_roof: '#65626F'}
+  ground_materials: {footway: concrete_slab, path: concrete_slab}
+  trees: {shade_oak: 0.493, midwest_oak: 0.0, shade_maple: 0.296, tall_spruce: 0.0, shade_lean: 0.211}

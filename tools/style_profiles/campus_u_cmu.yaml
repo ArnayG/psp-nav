@@ -1,0 +1,29 @@
+# Carnegie Mellon University: campus-specific look from the Street View/3D reference pass
+# (tools/cache/ref/campus_sv/cmu/observations.yaml, colours sampled from imagery; facts only).
+# Inherits campus_beaux_arts_buff_brick; the `campus` block overrides the builder defaults with sampled values.
+# Signature trees: London planes and oaks along the Mall; Schenley Park woods to the south-west
+# Distinctive: Uniform buff/yellow brick Beaux-Arts buildings with low grey-green roofs along a long axial Mall - very different from red-brick Ivies.
+# Distinctive: Hamerschlag Hall's rotunda perched over the deep Junction Hollow ravine; hilly site next to Schenley Park.
+# Distinctive: The Cut lawn with the painted Fence; green-copper roofs on newer buildings; dark zinc Gates Center.
+# Distinctive: Wrong if: red brick core, gothic towers, flat open plain.
+id: campus_u_cmu
+kind: campus_site
+parent: campus_beaux_arts_buff_brick
+campus:
+  wall_material: brick_buff
+  wall_colour: '#C9B48C'
+  wall_mix:
+  - {material: brick_buff, colour: '#C9B48C', weight: 0.55}
+  - {material: limestone_ashlar, colour: '#D9CCAE', weight: 0.1}
+  - {material: brick_red, colour: '#A86048', weight: 0.1}
+  - {material: concrete, weight: 0.08}
+  - {material: glass_curtain, colour: '#4E4F56', weight: 0.08}
+  roof_shape: flat
+  historic_roof_shapes: {hipped: 0.14, gabled: 0.35}
+  flat_roof_material: membrane_roof
+  flat_roof_colour: '#B9B9B4'
+  roof_material: clay_tile_roof
+  roof_colour: '#8F9A96'
+  palette: {lawn: '#6E8C44', park: '#6E8C44', oval_lawn: '#6E8C44', footway: '#9A5C48', path: '#9A5C48', flat_roof: '#B9B9B4'}
+  ground_materials: {footway: brick_paving, path: brick_paving}
+  trees: {shade_maple: 0.625, shade_oak: 0.375, arborvitae: 0.0}

@@ -2,7 +2,7 @@
 # style profiles in tools/style_profiles/ (docs/CAMPUS_STYLES.md). Facts only: OSM ids from the cached
 # Overpass extract, heights/columns from public descriptions. No simulator code or assets.
 # Old Main, a grey limestone Gothic castle.
-style_profile: campus_big_ten_brick_limestone
+style_profile: campus_u_eiu
 centre: {lat: 39.4825, lon: -88.1755}
 radius_m: 700
 landmarks:

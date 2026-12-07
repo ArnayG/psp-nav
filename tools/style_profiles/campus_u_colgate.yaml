@@ -10,9 +10,22 @@ id: campus_u_colgate
 kind: campus_site
 parent: campus_collegiate_gothic
 campus:
-  wall_material: ledgestone
+  wall_material: gothic_rubble
   wall_colour: '#7E776C'
+  wall_mix:
+  - {material: gothic_rubble, colour: '#7E776C', weight: 0.65}
+  - {material: sandstone_ashlar, colour: '#B8A88D', weight: 0.1}
+  - {material: brick_red, weight: 0.05}
+  - {material: stucco, weight: 0.1}
+  - {material: glass_curtain, weight: 0.08}
   roof_shape: gabled
+  historic_roof_shapes: {hipped: 0.467, gabled: 0.533}
+  flat_roof_material: membrane_roof
+  flat_roof_colour: '#BDBAB2'
   roof_material: slate_roof
   roof_colour: '#5F6064'
   palette: {footway: '#6E6E6C', path: '#6E6E6C', flat_roof: '#BDBAB2'}
+  ground_materials: {footway: concrete_slab, path: concrete_slab}
+  trees: {shade_oak: 0.375, shade_maple: 0.625, tall_spruce: 0.0, arborvitae: 0.0}
+  tree_density_per_ha: 40
+  pitched_max_area_m2: 12000

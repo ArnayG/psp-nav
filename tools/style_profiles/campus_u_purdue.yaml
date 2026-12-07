@@ -12,7 +12,17 @@ parent: campus_big_ten_brick_limestone
 campus:
   wall_material: brick_red
   wall_colour: '#9C4A35'
+  wall_mix:
+  - {material: brick_red, colour: '#9C4A35', weight: 0.75}
+  - {material: limestone_ashlar, colour: '#D9CFBB', weight: 0.1}
+  - {material: concrete, colour: '#C9C6BE', weight: 0.07}
+  - {material: glass_curtain, weight: 0.08}
   roof_shape: hipped
+  historic_roof_shapes: {hipped: 0.77, gabled: 0.21}
+  flat_roof_material: membrane_roof
+  flat_roof_colour: '#D3D1CB'
   roof_material: clay_tile_roof
   roof_colour: '#B5473A'
   palette: {footway: '#D6D2C8', path: '#D6D2C8', plaza: '#A0563F', flat_roof: '#D3D1CB'}
+  ground_materials: {footway: concrete_slab, path: concrete_slab}
+  trees: {shade_oak: 0.493, midwest_oak: 0.0, shade_maple: 0.507, tall_spruce: 0.0}

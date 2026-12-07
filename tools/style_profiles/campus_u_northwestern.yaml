@@ -1,0 +1,30 @@
+# Northwestern University (Evanston): campus-specific look from the Street View/3D reference pass
+# (tools/cache/ref/campus_sv/northwestern/observations.yaml, colours sampled from imagery; facts only).
+# Inherits campus_collegiate_gothic; the `campus` block overrides the builder defaults with sampled values.
+# Signature trees: large American elms and oaks, honey locust; lakefront willows
+# Distinctive: Lake Michigan edge: campus runs along the lakeshore with a lagoon and the Lakefill; water must be visible east.
+# Distinctive: Buff/yellowish rough limestone collegiate gothic (University Hall spire, Deering Library) with grey slate roofs.
+# Distinctive: Mix with stark white 1970s/modern lakefront buildings (Norris, Regenstein, Kellogg Global Hub glass).
+# Distinctive: Leafy Evanston grid of houses and limestone dorm quads west of Sheridan Rd. Wrong if: red-brick Georgian dominant, no lake, desert/palm landscaping.
+id: campus_u_northwestern
+kind: campus_site
+parent: campus_collegiate_gothic
+campus:
+  wall_material: gothic_rubble
+  wall_colour: '#C6B596'
+  wall_mix:
+  - {material: gothic_rubble, colour: '#C6B596', weight: 0.4}
+  - {material: concrete, colour: '#E2E0DA', weight: 0.2}
+  - {material: glass_curtain, weight: 0.08}
+  - {material: brick_red, colour: '#8E4E40', weight: 0.1}
+  - {material: brick_buff, colour: '#B49870', weight: 0.1}
+  roof_shape: flat
+  historic_roof_shapes: {hipped: 0.0, gabled: 0.56}
+  flat_roof_material: membrane_roof
+  flat_roof_colour: '#D7D9D8'
+  roof_material: slate_roof
+  roof_colour: '#6A8C8E'
+  palette: {footway: '#B0ABA2', path: '#B0ABA2', flat_roof: '#D7D9D8'}
+  ground_materials: {footway: concrete_slab, path: concrete_slab}
+  trees: {shade_oak: 0.254, shade_maple: 0.323, tall_spruce: 0.0, arborvitae: 0.0, shade_lean: 0.423}
+  tree_density_per_ha: 32

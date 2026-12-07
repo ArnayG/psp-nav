@@ -10,9 +10,19 @@ id: campus_u_ucsd
 kind: campus_site
 parent: campus_midcentury_modern_concrete
 campus:
-  wall_material: concrete
+  wall_material: concrete_board
   wall_colour: '#BDB6AA'
+  wall_mix:
+  - {material: concrete_board, colour: '#BDB6AA', weight: 0.4}
+  - {material: stucco, colour: '#E2D8C4', weight: 0.25}
+  - {material: glass_curtain, colour: '#ECEDEA', weight: 0.08}
+  - {material: brick_red, colour: '#C46A3A', weight: 0.15}
   roof_shape: flat
-  roof_material: concrete
-  roof_colour: '#D7D4CE'
+  historic_roof_shapes: {hipped: 0.098, gabled: 0.0, flat: 1.0}
+  flat_roof_material: membrane_roof
+  flat_roof_colour: '#D7D4CE'
+  roof_material: clay_tile_roof
+  roof_colour: '#A5503A'
   palette: {lawn: '#6F9B3E', park: '#6F9B3E', oval_lawn: '#6F9B3E', footway: '#D3CCC0', path: '#D3CCC0', flat_roof: '#D7D4CE'}
+  ground_materials: {lawn: grass_dry, footway: concrete_slab, path: concrete_slab}
+  trees: {shade_maple: 0.0, tall_spruce: 0.0, live_oak: 0.0, palm: 0.211, shade_lean: 0.493, slash_pine: 0.296}

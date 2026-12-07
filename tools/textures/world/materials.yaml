@@ -348,3 +348,273 @@ materials:
   - 0.8
   - 0.8
   note: standing seam metal roof
+- id: 23
+  name: limestone_ashlar
+  file: limestone_ashlar.png
+  size:
+  - 64
+  - 64
+  palette: 16
+  tile_m: 2.4
+  per_quad: false
+  tint: true
+  mean_rgb:
+  - 0.8
+  - 0.8
+  - 0.8
+  note: smooth dressed limestone / Portland stone ashlar (neoclassical, Beaux-Arts)
+- id: 24
+  name: gothic_rubble
+  file: gothic_rubble.png
+  size:
+  - 64
+  - 64
+  palette: 16
+  tile_m: 2.0
+  per_quad: false
+  tint: true
+  mean_rgb:
+  - 0.8
+  - 0.8
+  - 0.8
+  note: random-coursed squared rubble (Collegiate Gothic grey/brown stone, Hokie stone)
+- id: 25
+  name: brick_flemish
+  file: brick_flemish.png
+  size:
+  - 64
+  - 64
+  palette: 16
+  tile_m: 1.8
+  per_quad: false
+  tint: true
+  mean_rgb:
+  - 0.8
+  - 0.8
+  - 0.8
+  note: Flemish bond brick with darker headers (Georgian, Colonial Revival)
+- id: 26
+  name: concrete_board
+  file: concrete_board.png
+  size:
+  - 64
+  - 64
+  palette: 16
+  tile_m: 2.4
+  per_quad: false
+  tint: true
+  mean_rgb:
+  - 0.8
+  - 0.8
+  - 0.8
+  note: board-formed concrete with form-tie holes (Brutalist)
+- id: 27
+  name: precast_panel
+  file: precast_panel.png
+  size:
+  - 64
+  - 64
+  palette: 16
+  tile_m: 3.0
+  per_quad: false
+  tint: true
+  mean_rgb:
+  - 0.8
+  - 0.8
+  - 0.8
+  note: precast concrete panels with reveals (1960s-70s modern)
+- id: 28
+  name: rusticated_stone
+  file: rusticated_stone.png
+  size:
+  - 64
+  - 64
+  palette: 16
+  tile_m: 2.4
+  per_quad: false
+  tint: true
+  mean_rgb:
+  - 0.8
+  - 0.8
+  - 0.8
+  note: rusticated granite / limestone base courses (Beaux-Arts)
+- id: 29
+  name: copper_roof
+  file: copper_roof.png
+  size:
+  - 64
+  - 64
+  palette: 16
+  tile_m: 1.6
+  per_quad: false
+  tint: true
+  mean_rgb:
+  - 0.8
+  - 0.8
+  - 0.8
+  note: patinated copper standing seam; u along the eave
+- id: 30
+  name: membrane_roof
+  file: membrane_roof.png
+  size:
+  - 64
+  - 64
+  palette: 16
+  tile_m: 3.0
+  per_quad: false
+  tint: true
+  mean_rgb:
+  - 0.8
+  - 0.8
+  - 0.8
+  note: flat membrane / ballast roof with lap seams
+- id: 31
+  name: window_gothic
+  file: ../campus_styles/window_gothic.png
+  size:
+  - 32
+  - 32
+  palette: 16
+  tile_m: 1.0
+  per_quad: true
+  tint: false
+  mean_rgb:
+  - 0.541
+  - 0.576
+  - 0.594
+  note: pointed twin-lancet window with leading; uv 0..1 over the window quad
+- id: 32
+  name: window_ribbon
+  file: ../campus_styles/window_ribbon.png
+  size:
+  - 32
+  - 32
+  palette: 16
+  tile_m: 1.0
+  per_quad: true
+  tint: false
+  mean_rgb:
+  - 0.491
+  - 0.532
+  - 0.565
+  note: ribbon window band with mullions; uv 0..1 over the window quad
+- id: 33
+  name: window_arched
+  file: ../campus_styles/window_arched.png
+  size:
+  - 32
+  - 32
+  palette: 16
+  tile_m: 1.0
+  per_quad: true
+  tint: false
+  mean_rgb:
+  - 0.62
+  - 0.64
+  - 0.641
+  note: round-headed window, 2x4 lites; uv 0..1 over the window quad
+- id: 34
+  name: grass_lush
+  file: grass_lush.png
+  size:
+  - 64
+  - 64
+  palette: 16
+  tile_m: 2.0
+  per_quad: false
+  tint: true
+  mean_rgb:
+  - 0.8
+  - 0.8
+  - 0.8
+  note: dense cool lawn with mower stripes (Northeast, Midwest, PNW)
+- id: 35
+  name: grass_dry
+  file: grass_dry.png
+  size:
+  - 64
+  - 64
+  palette: 16
+  tile_m: 2.5
+  per_quad: false
+  tint: true
+  mean_rgb:
+  - 0.8
+  - 0.8
+  - 0.8
+  note: dry gold-green lawn with bare patches (California, Texas)
+- id: 36
+  name: grass_tropical
+  file: grass_tropical.png
+  size:
+  - 64
+  - 64
+  palette: 16
+  tile_m: 2.0
+  per_quad: false
+  tint: true
+  mean_rgb:
+  - 0.8
+  - 0.8
+  - 0.8
+  note: coarse broad-blade turf (Southern US, India)
+- id: 37
+  name: brick_paving
+  file: brick_paving.png
+  size:
+  - 64
+  - 64
+  palette: 16
+  tile_m: 1.2
+  per_quad: false
+  tint: true
+  mean_rgb:
+  - 0.8
+  - 0.8
+  - 0.8
+  note: herringbone brick paving
+- id: 38
+  name: bluestone_flags
+  file: bluestone_flags.png
+  size:
+  - 64
+  - 64
+  palette: 16
+  tile_m: 2.4
+  per_quad: false
+  tint: true
+  mean_rgb:
+  - 0.8
+  - 0.8
+  - 0.8
+  note: irregular rectangular bluestone / flagstone paving
+- id: 39
+  name: concrete_slab
+  file: concrete_slab.png
+  size:
+  - 64
+  - 64
+  palette: 16
+  tile_m: 3.0
+  per_quad: false
+  tint: true
+  mean_rgb:
+  - 0.8
+  - 0.8
+  - 0.8
+  note: 1.5 m sidewalk slabs with tooled joints
+- id: 40
+  name: decomposed_granite
+  file: decomposed_granite.png
+  size:
+  - 64
+  - 64
+  palette: 16
+  tile_m: 2.0
+  per_quad: false
+  tint: true
+  mean_rgb:
+  - 0.8
+  - 0.8
+  - 0.8
+  note: decomposed granite / fine gravel walk

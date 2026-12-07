@@ -40,6 +40,50 @@ def _extrude(poly, y0, y1, wall, roof):
     return m
 
 
+PITCHED = ("gabled", "hipped", "pyramidal", "skillion")
+
+
+def _pitched(poly, y0, top, wall, roof, shape):
+    """Far stand-in with a pitched roof on the footprint's rotated rectangle (walls to the eave, a ridge on top),
+    so slate / tile roofs read from the air as roofs, not flat lids. None when the footprint is not boxy."""
+    rect = poly.minimum_rotated_rectangle
+    if rect.geom_type != "Polygon" or poly.area < 0.7 * rect.area:
+        return None
+    c = np.asarray(rect.exterior.coords)[:4]
+    e0, e1 = c[1] - c[0], c[2] - c[1]
+    if np.linalg.norm(e0) < np.linalg.norm(e1):              # c0->c1 along the long side
+        c = c[[1, 2, 3, 0]]
+        e0, e1 = c[1] - c[0], c[2] - c[1]
+    short = float(np.linalg.norm(e1))
+    rise = min(0.35 * short, 6.0, 0.45 * (top - y0))
+    if rise < 1.0:
+        return None
+    eave = top - rise
+    m = Mesh()
+    wall, roof = np.asarray(wall, float), np.asarray(roof, float)
+    walls(m, shapely.geometry.polygon.orient(rect, 1.0), y0, eave, wall)
+    ctr = c.mean(axis=0)
+    P = lambda xz, y: (float(xz[0]), float(y), float(xz[1]))
+    lo = [P(q, eave) for q in c]
+    if shape == "pyramidal":
+        apex = P(ctr, top)
+        for i in range(4):
+            a, b = c[i], c[(i + 1) % 4]
+            mid = (a + b) / 2 - ctr
+            m.tri(lo[i], lo[(i + 1) % 4], apex, roof, out=(mid[0], 1.0, mid[1]))
+        return m
+    inset = 0.5 * short if shape == "hipped" else 0.0
+    axis = e0 / np.linalg.norm(e0)
+    m0, m1 = (c[0] + c[3]) / 2 + axis * inset, (c[1] + c[2]) / 2 - axis * inset
+    r0, r1 = P(m0, top), P(m1, top)
+    across = (c[3] - c[0]) / max(short, 1e-6)
+    for (a, b), side in (((0, 1), -across), ((2, 3), across)):
+        m.quad(lo[a], lo[b], r1 if a == 0 else r0, r0 if a == 0 else r1, roof, out=(side[0], 1.0, side[1]))
+    for (a, b), r, end in (((3, 0), r0, -axis), ((1, 2), r1, axis)):
+        m.tri(lo[a], lo[b], r, roof if shape == "hipped" else wall, out=(end[0], 1.0 if shape == "hipped" else 0.0, end[1]))
+    return m
+
+
 def _simplify(p, tol, box_it):
     if box_it:
         q = p.minimum_rotated_rectangle
@@ -64,7 +108,10 @@ def far_building(rec, tol=1.5, box_it=False):
         q = _simplify(p, tol, box_it)
         if q is None:
             continue
-        m.extend(_extrude(q, rec["base_y"], max(rec.get("crown_top", top), rec["base_y"] + 2.5), wall, rec["roof_col"]))
+        y1 = max(rec.get("crown_top", top), rec["base_y"] + 2.5)
+        pm = _pitched(q, rec["base_y"], y1, wall, rec["roof_col"], rec.get("roof")) \
+            if rec.get("finish") is not None and rec.get("roof") in PITCHED and not rec.get("landmark") else None
+        m.extend(pm if pm is not None else _extrude(q, rec["base_y"], y1, wall, rec["roof_col"]))
     return m.bake()
 
 

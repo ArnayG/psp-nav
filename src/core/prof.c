@@ -42,6 +42,17 @@ void prof_frame(void) {
     g_wn++;
 }
 
+void prof_reset(void) {
+    memset(g_start, 0, sizeof(g_start));
+    memset(g_cur, 0, sizeof(g_cur));
+    memset(g_last, 0, sizeof(g_last));
+    memset(g_wsum, 0, sizeof(g_wsum));
+    memset(g_wcsum, 0, sizeof(g_wcsum));
+    memset(g_wcmax, 0, sizeof(g_wcmax));
+    g_wmax_frame = g_wmax_busy = g_wmax_mmap = 0;
+    g_wn = 0;
+}
+
 float prof_ms(int t) { return (float)(g_last[t] * 1000.0); }
 int prof_count(int c) { return g_clast[c]; }
 float prof_busy_ms(void) { return (float)((g_last[PROF_FRAME] - g_last[PROF_VBLANK]) * 1000.0); }

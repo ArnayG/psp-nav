@@ -1,0 +1,29 @@
+# University of Wisconsin-Madison: campus-specific look from the Street View/3D reference pass
+# (tools/cache/ref/campus_sv/uw-madison/observations.yaml, colours sampled from imagery; facts only).
+# Inherits campus_big_ten_brick_limestone; the `campus` block overrides the builder defaults with sampled values.
+# Signature trees: American elms and oaks on Bascom Hill, lakeshore woods (Muir Woods), Picnic Point
+# Distinctive: Lakefront: Lake Mendota borders the whole north edge; Memorial Union terrace with coloured sunburst chairs.
+# Distinctive: Bascom Hill - a big sloping lawn up to the domed Bascom Hall with Lincoln statue.
+# Distinctive: Tan sandstone and cream/tan brick dominate, with red Romanesque Red Gym/Science Hall accents; Van Hise tower on the skyline.
+# Distinctive: Wrong if: no lake, flat ground, all red brick, gothic towers.
+id: campus_u_uw-madison
+kind: campus_site
+parent: campus_big_ten_brick_limestone
+campus:
+  wall_material: sandstone_ashlar
+  wall_colour: '#C4B494'
+  wall_mix:
+  - {material: sandstone_ashlar, colour: '#C4B494', weight: 0.35}
+  - {material: brick_buff, colour: '#A7977E', weight: 0.25}
+  - {material: brick_red, colour: '#8E4638', weight: 0.1}
+  - {material: concrete, colour: '#9B9284', weight: 0.15}
+  - {material: glass_curtain, weight: 0.08}
+  roof_shape: flat
+  historic_roof_shapes: {hipped: 0.28, gabled: 0.28}
+  flat_roof_material: membrane_roof
+  flat_roof_colour: '#BDB6A8'
+  roof_material: clay_tile_roof
+  roof_colour: '#B4583F'
+  palette: {lawn: '#5D7B40', park: '#5D7B40', oval_lawn: '#5D7B40', footway: '#C9C3B6', path: '#C9C3B6', flat_roof: '#BDB6A8'}
+  ground_materials: {footway: concrete_slab, path: concrete_slab}
+  trees: {shade_oak: 0.375, midwest_oak: 0.0, shade_maple: 0.0, tall_spruce: 0.0, shade_lean: 0.625}

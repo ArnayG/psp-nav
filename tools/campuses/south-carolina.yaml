@@ -2,7 +2,7 @@
 # style profiles in tools/style_profiles/ (docs/CAMPUS_STYLES.md). Facts only: OSM ids from the cached
 # Overpass extract, heights/columns from public descriptions. No simulator code or assets.
 # The Horseshoe: Federal-style brick, the Maxcy Monument, McKissick Museum.
-style_profile: campus_southern_red_brick
+style_profile: campus_u_south-carolina
 centre: {lat: 33.9984, lon: -81.028}
 radius_m: 800
 landmarks:

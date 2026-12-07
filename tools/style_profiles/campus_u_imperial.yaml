@@ -10,9 +10,20 @@ id: campus_u_imperial
 kind: campus_site
 parent: campus_british_red_brick_portland_stone
 campus:
-  wall_material: concrete
+  wall_material: precast_panel
   wall_colour: '#EDEBE4'
+  wall_mix:
+  - {material: precast_panel, colour: '#EDEBE4', weight: 0.35}
+  - {material: glass_curtain, colour: '#2E5DAA', weight: 0.08}
+  - {material: brick_red, colour: '#A04D3B', weight: 0.3}
+  - {material: limestone_ashlar, colour: '#EDEBE4', weight: 0.2}
   roof_shape: flat
-  roof_material: concrete
-  roof_colour: '#B9B7B1'
+  historic_roof_shapes: {hipped: 0.14, gabled: 0.28}
+  flat_roof_material: membrane_roof
+  flat_roof_colour: '#B9B7B1'
+  roof_material: slate_roof
+  roof_colour: '#5E626A'
   palette: {footway: '#C9C8C3', path: '#C9C8C3', flat_roof: '#B9B7B1'}
+  trees: {shade_maple: 1.0, shade_oak: 0.0, tall_spruce: 0.0}
+  ground_materials: {footway: bluestone_flags, plaza: bluestone_flags}
+  tree_density_per_ha: 36

@@ -12,7 +12,19 @@ parent: campus_southern_red_brick
 campus:
   wall_material: brick_red
   wall_colour: '#94564A'
+  wall_mix:
+  - {material: brick_red, colour: '#94564A', weight: 0.6}
+  - {material: brick_buff, colour: '#94564A', weight: 0.1}
+  - {material: limestone_ashlar, colour: '#D3CCBE', weight: 0.1}
+  - {material: stucco, colour: '#EDEAE4', weight: 0.05}
+  - {material: glass_curtain, weight: 0.08}
   roof_shape: gabled
+  historic_roof_shapes: {hipped: 0.35, gabled: 0.56}
+  flat_roof_material: membrane_roof
+  flat_roof_colour: '#A4A7A6'
   roof_material: slate_roof
   roof_colour: '#6B6878'
   palette: {lawn: '#7E9A4E', park: '#7E9A4E', oval_lawn: '#7E9A4E', footway: '#9A5E4C', path: '#9A5E4C', flat_roof: '#A4A7A6'}
+  ground_materials: {footway: brick_paving, path: brick_paving}
+  trees: {live_oak: 0.0, shade_oak: 0.211, shade_maple: 0.296, slash_pine: 0.0, sabal: 0.0, broadleaf: 0.493}
+  tree_density_per_ha: 38

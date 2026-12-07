@@ -34,6 +34,7 @@ $(BUILD)/obj/%.o: src/%.c
 TEST_SRC := tests/test_main.c tests/test_phys.c tests/test_travel.c src/app.c src/travel/destinations.c src/travel/tmath.c src/gps/gps.c src/gps/gps_usb_stub.c src/gps/gps_sim.c src/core/config.c src/core/geo.c src/core/json.c src/core/smooth.c src/data/pak.c \
             src/world3d/phys.c src/world3d/chase_camera.c src/world3d/chunks.c src/world3d/grade.c tests/plat_stub.c
 TEST_SRC += tests/test_daylight.c src/world3d/daylight.c
+TEST_SRC += src/travel/flight_map.c
 TEST_SRC += tests/test_lod.c src/core/prof.c src/world3d/lod.c src/world3d/mesh.c   # render path (LOD, codec, cache)
 TEST_SRC += tests/test_overlay.c src/ui/dest.c src/ui/favorites.c src/map2d/tilecache.c   # private overlay, categories, favourites
 TEST_SRC += tests/test_vehicle.c src/data/model.c src/core/mat.c src/world3d/vehicle.c src/world3d/vehicle_draw.c src/world3d/vprofile.c src/world3d/drive.c

@@ -2,7 +2,7 @@
 # style profiles in tools/style_profiles/ (docs/CAMPUS_STYLES.md). Facts only: OSM ids from the cached
 # Overpass extract, heights/columns from public descriptions. No simulator code or assets.
 # The Drillfield ringed by Collegiate Gothic Hokie Stone halls.
-style_profile: campus_collegiate_gothic
+style_profile: campus_u_vt
 centre: {lat: 37.2272, lon: -80.4222}
 radius_m: 900
 landmarks:

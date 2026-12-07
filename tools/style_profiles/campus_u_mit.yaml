@@ -10,9 +10,21 @@ id: campus_u_mit
 kind: campus_site
 parent: campus_neoclassical_limestone
 campus:
-  wall_material: sandstone_ashlar
+  wall_material: limestone_ashlar
   wall_colour: '#C8C1B9'
+  wall_mix:
+  - {material: limestone_ashlar, colour: '#C8C1B9', weight: 0.4}
+  - {material: brick_red, colour: '#8E4A3C', weight: 0.2}
+  - {material: concrete, colour: '#E8DECD', weight: 0.15}
+  - {material: glass_curtain, colour: '#5F8A8E', weight: 0.08}
+  - {material: brick_buff, colour: '#8E4A3C', weight: 0.05}
+  - {material: precast_panel, colour: '#9A9A9E', weight: 0.05}
   roof_shape: flat
-  roof_material: concrete
-  roof_colour: '#72747B'
+  historic_roof_shapes: {hipped: 0.0, gabled: 0.056, flat: 1.0}
+  flat_roof_material: membrane_roof
+  flat_roof_colour: '#72747B'
+  roof_material: metal_roof
+  roof_colour: '#8F9091'
   palette: {lawn: '#747C4C', park: '#747C4C', oval_lawn: '#747C4C', footway: '#958467', path: '#958467', flat_roof: '#72747B'}
+  ground_materials: {footway: concrete_slab, path: concrete_slab}
+  trees: {shade_maple: 0.789, shade_oak: 0.211, arborvitae: 0.0}

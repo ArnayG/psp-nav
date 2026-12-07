@@ -1,0 +1,27 @@
+# University of Virginia (Central Grounds, Charlottesville): campus-specific look from the Street View/3D reference pass
+# (tools/cache/ref/campus_sv/uva/observations.yaml, colours sampled from imagery; facts only).
+# Inherits campus_georgian_red_brick; the `campus` block overrides the builder defaults with sampled values.
+# Signature trees: big oaks, maples, ash and magnolia; serpentine brick walls; brilliant autumn reds/oranges
+# Distinctive: The Rotunda's white dome and portico at the head of a long terraced lawn lined by white-columned colonnades: one of the most recognisable campus images in the US.
+# Distinctive: Warm red Flemish-bond brick plus bright white wood trim everywhere; herringbone brick paving.
+# Distinctive: Serpentine brick garden walls; rolling hills; rich autumn colour.
+# Distinctive: Wrong if: Gothic, grey stone, glass towers or stucco.
+id: campus_u_uva
+kind: campus_site
+parent: campus_georgian_red_brick
+campus:
+  wall_material: brick_flemish
+  wall_colour: '#A4553F'
+  wall_mix:
+  - {material: brick_flemish, colour: '#A4553F', weight: 0.7}
+  - {material: stucco, colour: '#EDEBE6', weight: 0.17}
+  - {material: glass_curtain, colour: '#E2A381', weight: 0.08}
+  roof_shape: gabled
+  historic_roof_shapes: {hipped: 0.471, gabled: 0.529}
+  roof_material: slate_roof
+  roof_colour: '#8F8E8C'
+  palette: {lawn: '#989B53', park: '#989B53', oval_lawn: '#989B53', footway: '#BA8274', path: '#BA8274', plaza: '#BA8274'}
+  ground_materials: {footway: brick_paving, path: brick_paving}
+  trees: {shade_maple: 0.436, shade_oak: 0.423, tall_spruce: 0.0, arborvitae: 0.0, broadleaf: 0.141}
+  tree_density_per_ha: 34
+  pitched_max_area_m2: 12000

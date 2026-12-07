@@ -14,6 +14,8 @@
 #include <string.h>
 
 #ifdef __PSP__
+#include "platform/psp/hw.h"
+#include "ui/minimap.h"
 #define PSP_FALLBACK_DATA "ms0:/PSP/GAME/PSPNAV/data/"
 #endif
 
@@ -42,6 +44,10 @@ static void arrive_zone(int zi) {
     float sp[3];
     int face_house = app_zone_arrival(zi, sp, &la, &lo);
     app_sim_select_zone(zi, 1);           /* the sim walks the route of the zone you're in */
+#ifdef __PSP__
+    psp_loading("Loading campus");
+    map_psp_trim();
+#endif
     world_enter_ex(zi, sp, WORLD_FREE | (face_house ? WORLD_FACE : 0));
     g_zone = zi;
     g_map_destination = -1;
@@ -100,6 +106,10 @@ static void start_travel(int index, const TravelOrigin *source) {
     if (!travel_destination(index)) return;
     origin = source ? *source : departure();
     if (g_app.mode == MODE_CAMPUS) world_leave();
+#ifdef __PSP__
+    psp_loading("Loading Travel");
+    map_psp_trim();
+#endif
     if (travel_begin(origin.index, origin.lat, origin.lon, index) == 0) g_app.mode = MODE_TRAVEL;
     else { travel_end(); arrive(index); }
 }
@@ -141,6 +151,9 @@ int main(int argc, char **argv) {
     double last;
     void *texture_blob = NULL;
     Input in;
+#ifdef __PSP__
+    int hw_diagnostics = 0;
+#endif
 
     memset(&po, 0, sizeof(po));
     memset(&g_app, 0, sizeof(g_app));
@@ -154,7 +167,9 @@ int main(int argc, char **argv) {
         else if (ARG("--screenshot")) po.screenshot = v;
         else if (ARG("--scale")) po.scale = atoi(v);
         else if (!strcmp(a, "--hidden")) po.hidden = 1;
-#ifndef __PSP__
+#ifdef __PSP__
+        else if (!strcmp(a, "--hw-diagnostics")) hw_diagnostics = 1;
+#else
         else if (!strcmp(a, "--headless")) po.headless = 1;
 #endif
         else if (ARG("--mode")) mode = v;
@@ -185,9 +200,21 @@ int main(int argc, char **argv) {
 #undef ARG
     }
 
+#ifdef __PSP__
+    psp_boot_options(argc > 0 ? argv[0] : NULL, hw_diagnostics);
+#endif
     if (plat_init(&po) != 0) return 1;
     if (audio_out_start(SFX_RATE) < 0) plat_log("audio: unavailable");
     if (!po.headless) d2_init();
+#ifdef __PSP__
+    while (plat_running()) {
+        if (psp_service() < 0) continue;
+        plat_poll_input(&in);
+        if (!psp_diagnostics(&in)) break;
+    }
+    if (!plat_running()) goto shutdown;
+    psp_loading("Loading PSP Nav");
+#endif
     resolve_data_dir(argc > 0 ? argv[0] : NULL, data_override);
     snprintf(g_app.config_path, sizeof(g_app.config_path), "%sconfig.ini", g_app.data_dir);
     config_defaults(&g_app.cfg);
@@ -206,6 +233,9 @@ int main(int argc, char **argv) {
     }
     plat_log("PSP Nav (%s), data dir: %s", plat_name(), g_app.data_dir);
     app_load_data();
+#ifdef __PSP__
+    plat_log("data: %d regions, %d zones, %d landmarks", g_app.nregions, g_app.nzones, g_app.nlm);
+#endif
     fav_load(app_path(FAV_FILE));   /* the user's favourites (gitignored data/user/), if any */
 
     /* sim route: "auto" = data/sim/<zone>.gpx of the zone in view (Stanford's at start, or the zone holding
@@ -247,16 +277,23 @@ int main(int argc, char **argv) {
     if (zone_arg && app_zone_by_id(zone_arg) < 0) app_toast("--zone: unknown zone id");
     travel_index = travel_destination_by_id(travel_arg);
     if (travel_arg && travel_index < 0) app_toast("--travel: unknown destination id");
+    if (!plat_running()) goto shutdown;
     if (travel_index >= 0) {
         start_travel(travel_index, NULL);
     } else if (zone_arg && app_zone_by_id(zone_arg) >= 0) {
         int zi = app_zone_by_id(zone_arg);
         if (have_spawn || (g_app.fix.valid && app_zone_at(g_app.fix.lat, g_app.fix.lon) == zi)) {
+#ifdef __PSP__
+            psp_loading("Loading campus");
+#endif
             g_app.mode = MODE_CAMPUS;
             g_zone = zi;
             world_enter(zi, have_spawn ? spawn : NULL);
         } else arrive_zone(zi);
     } else if (!strcmp(mode, "campus") && g_app.nzones > 0) {
+#ifdef __PSP__
+        psp_loading("Loading campus");
+#endif
         g_app.mode = MODE_CAMPUS;
         g_zone = g_app.fix.valid && app_zone_at(g_app.fix.lat, g_app.fix.lon) >= 0 && !have_spawn ? app_zone_at(g_app.fix.lat, g_app.fix.lon) : 0;
         world_enter(g_zone, have_spawn ? spawn : NULL);
@@ -264,8 +301,25 @@ int main(int argc, char **argv) {
         app_toast("No 3D zone in data");
     }
 
+#ifdef __PSP__
+    psp_loading(NULL);
+#endif
     last = plat_time();
     while (plat_running() && !g_app.quit) {
+#ifdef __PSP__
+        int power = psp_service();
+        if (power < 0) continue;
+        if (power > 0) {
+            last = plat_time();
+            minimap_release();
+            if (gps_backend() == GPS_USB) {
+                memset(&g_app.fix, 0, sizeof(g_app.fix));
+                memset(&g_app.raw, 0, sizeof(g_app.raw));
+                g_app.fix_fresh = 0;
+                gps_start(GPS_USB, &g_app.gps_opts);
+            }
+        }
+#endif
         double now = plat_time();
         uint32_t inj = 0;
         GpsFix f;
@@ -284,6 +338,18 @@ int main(int argc, char **argv) {
         plat_inject_buttons(inj);
         plat_poll_input(&in);
 
+#ifdef __PSP__
+        if (psp_diagnostics(&in)) {
+            if (gps_backend() == GPS_USB) {
+                GpsFix sample;
+                if (gps_update(g_app.now, NULL, 0, &sample)) {
+                    g_app.raw = sample;
+                    smooth_update(&g_app.fix, &sample, g_app.cfg.smoothing);
+                }
+            }
+            continue;
+        }
+#endif
         if (gps_update(g_app.now, &in, g_app.mode == MODE_MAP && !travel_pick_active(), &f)) {
             g_app.raw = f;
             smooth_update(&g_app.fix, &f, g_app.cfg.smoothing);
@@ -304,6 +370,10 @@ int main(int argc, char **argv) {
                 g_app.mode = MODE_CAMPUS;
                 g_zone = map_tp_zone();
                 snd_play(SFX_TP_WARP, 1.0f, 0.0f, 0.0f);
+#ifdef __PSP__
+                psp_loading("Loading campus");
+                map_psp_trim();
+#endif
                 world_enter(g_zone, NULL);
             }
             if (g_app.mode == MODE_MAP) {     /* the sim replays the route of the region in view */
@@ -335,6 +405,10 @@ int main(int argc, char **argv) {
             }
         }
 
+#ifdef __PSP__
+        psp_loading(NULL);
+#endif
+        if (!plat_running() || g_app.quit) break;
         if (!po.headless) {
             if (g_app.mode == MODE_MAP) map_draw();
             else if (g_app.mode == MODE_CAMPUS) world_draw();
@@ -350,9 +424,21 @@ int main(int argc, char **argv) {
         plat_frame_end();
     }
 
+shutdown:
+#ifdef __PSP__
+    psp_loading(NULL);
+    plat_request_quit();
+    plat_log("shutdown: start");
+#endif
     if (g_app.mode == MODE_CAMPUS) world_leave();
     travel_end();
+#ifdef __PSP__
+    plat_log("shutdown: world and Travel drained");
+#endif
     map_shutdown();
+#ifdef __PSP__
+    plat_log("shutdown: map drained");
+#endif
     gps_stop();
     audio_out_stop();
     if (texture_blob) plat_free_aligned(texture_blob);

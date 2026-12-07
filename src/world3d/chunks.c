@@ -2,6 +2,9 @@
 #include "mesh.h"
 #include "grade.h"
 #include "../core/prof.h"
+#ifdef __PSP__
+#include "../platform/psp/hw.h"
+#endif
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -27,15 +30,40 @@ static Vertex sub_vertex(const PSub *s, uint32_t i) {
     return v;
 }
 
+#ifdef __PSP__
+typedef struct { Pak *pak; const char *path; int result; } OpenChunks;
+static void open_chunks(void *arg) {
+    OpenChunks *open = arg;
+    open->result = pak_open(open->pak, open->path, PAK_KIND_CHUNKS);
+}
+#endif
+
 int cc_open(ChunkCache *c, const char *path, int chunk_size, const int range[4], uint32_t budget, char *err, int errn) {
     uint32_t i;
     memset(c, 0, sizeof(*c));
     c->budget = budget;
+#ifdef __PSP__
+    if (psp_low_memory() && c->budget > (5u << 20)) c->budget = 5u << 20;
+#endif
     c->chunk_size = chunk_size > 0 ? chunk_size : 128;
     c->fmt = r_mesh_format();
     c->near_load = 140.0f;
     memcpy(c->range, range, sizeof(c->range));
-    if (pak_open(&c->pak, path, PAK_KIND_CHUNKS) != 0) {
+#ifdef __PSP__
+    OpenChunks open = { .pak = &c->pak, .path = path, .result = -1 };
+    PspIoJob job = {0};
+    if (!plat_running() || psp_io_submit(&job, open_chunks, &open) != 0) {
+        snprintf(err, errn, "chunk loader unavailable");
+        return -1;
+    }
+    psp_io_collect(&job, 1);
+    int result = open.result;
+    uint32_t stage_limit = psp_low_memory() ? 1u << 20 : CHUNK_MAX_BYTES;
+#else
+    int result = pak_open(&c->pak, path, PAK_KIND_CHUNKS);
+    uint32_t stage_limit = CHUNK_MAX_BYTES;
+#endif
+    if (result != 0) {
         snprintf(err, errn, "%s", c->pak.error);
         return -1;
     }
@@ -43,7 +71,7 @@ int cc_open(ChunkCache *c, const char *path, int chunk_size, const int range[4],
     for (i = 0; c->bad && i < c->pak.hdr.count; i++) {
         const PakEntry *e = &c->pak.entries[i];
         /* a corrupt index entry must not size (or wrap) the read buffer: cap it, and no offset overflow */
-        if (e->size < sizeof(ChunkHeader) || e->size > CHUNK_MAX_BYTES || e->offset > 0xffffffffu - e->size) {
+        if (e->size < sizeof(ChunkHeader) || e->size > stage_limit || !pak_entry_readable(&c->pak, e)) {
             c->bad[i] = 1;
             c->nbad++;
             continue;
@@ -59,21 +87,27 @@ int cc_open(ChunkCache *c, const char *path, int chunk_size, const int range[4],
         return -1;
     }
     c->open = 1;
+#ifdef __PSP__
+    plat_log("chunks: index %u, stage %u B, cache budget %u B", c->pak.hdr.count, c->stage_cap, c->budget);
+    psp_memory_log("campus pack");
+#endif
     return 0;
 }
 
-static void bury(ChunkCache *c, WCol *cols) {
+static void bury(ChunkCache *c, WCol *cols, uint32_t bytes) {
     if (!cols) return;
-    if (c->ngrave == (int)(sizeof(c->grave) / sizeof(c->grave[0]))) free(c->grave[--c->ngrave]);   /* never reached: <= WC_SLOTS frees per frame */
+    /* At most WC_SLOTS retirements plus one failed publication per update. */
+    c->grave_bytes += bytes;
     c->grave[c->ngrave++] = cols;
 }
 static void empty_grave(ChunkCache *c) {
     while (c->ngrave > 0) free(c->grave[--c->ngrave]);
+    c->grave_bytes = 0;
 }
 
 static void free_slot(ChunkCache *c, WChunk *w) {
     if (w->vbuf) plat_free_aligned(w->vbuf);
-    bury(c, w->cols);
+    bury(c, w->cols, w->size - w->vbytes);
     c->bytes -= w->size;
     memset(w, 0, sizeof(*w));
 }
@@ -251,7 +285,9 @@ static const uint8_t *parse_subs(const void *blob, ChunkHeader *h, PSubs *ps) {
 }
 
 /* Copy the collider rings out of the blob (one allocation: ring table + points). */
-static int parse_cols(WChunk *w, const uint8_t *p, int count, const PSubs *ps) {
+static int make_room(ChunkCache *c, uint32_t need, int frame, const WChunk *keep);
+
+static int parse_cols(ChunkCache *cache, WChunk *w, const uint8_t *p, int count, const PSubs *ps, int frame) {
     const uint8_t *q = p;
     size_t pts = 0;
     float *xz;
@@ -263,7 +299,9 @@ static int parse_cols(WChunk *w, const uint8_t *p, int count, const PSubs *ps) {
         pts += n;
         q += 4 + 8 * (size_t)n;
     }
-    w->cols = calloc(1, count * sizeof(WCol) + pts * 2 * sizeof(float));
+    uint32_t bytes = count * sizeof(WCol) + pts * 2 * sizeof(float);
+    if (make_room(cache, bytes, frame, w) < 0) return -1;
+    w->cols = calloc(1, bytes);
     if (!w->cols) return -1;
     xz = (float *)(w->cols + count);
     for (i = 0; i < count; i++) {
@@ -290,7 +328,7 @@ static int parse_cols(WChunk *w, const uint8_t *p, int count, const PSubs *ps) {
         p += 4 + 8 * (size_t)n;
     }
     w->ncols = count;
-    return (int)(count * sizeof(WCol) + pts * 2 * sizeof(float));
+    return (int)bytes;
 }
 
 /* A building's collider is copied into every chunk it overlaps, but its mesh lives in one chunk only.
@@ -318,7 +356,8 @@ static float chunk_dist(const ChunkCache *c, int cx, int cz, float x, float z) {
 /* Free memory for `need` more bytes: farthest chunks from the streaming centre first, never one in use
  * this frame. */
 static int make_room(ChunkCache *c, uint32_t need, int frame, const WChunk *keep) {
-    while (c->bytes + need > c->budget) {
+    if (need > c->budget) return -1;
+    while (c->bytes + c->grave_bytes > c->budget - need) {
         int i, best = -1;
         float bd = -1;
         for (i = 0; i < WC_SLOTS; i++) {
@@ -589,7 +628,7 @@ static int build_vbuf(ChunkCache *c, WChunk *w, const PSubs *ps, int keep_near, 
 }
 
 /* Drop the lod 1 ranges of a chunk (it moved away): a smaller copy of [lod0][lod2] per cell. */
-static void strip_near(ChunkCache *c, WChunk *w) {
+static void strip_near(ChunkCache *c, WChunk *w, int frame) {
     uint32_t total = 0, o = 0;
     int k, vs = mesh_vsize(w->fmt);
     char *buf;
@@ -598,6 +637,7 @@ static void strip_near(ChunkCache *c, WChunk *w) {
         const WCell *ce = &w->cell[k];
         total += ce->n_always + ce->n_far + ce->light_always + ce->light_far;
     }
+    if (total && make_room(c, total * vs, frame, w) < 0) return;
     buf = total ? plat_alloc_aligned((size_t)total * vs) : NULL;
     if (total && !buf) return;
     for (k = 0; k < WC_CELLS; k++) {
@@ -646,19 +686,47 @@ static WChunk *free_slot_for(ChunkCache *c, int frame) {
     return &c->slot[best];
 }
 
+#ifdef __PSP__
+static void validate_pending_chunk(void *arg) {
+    ChunkCache *c = arg;
+    const char *error;
+    double start = plat_time();
+    c->pending_valid = chunk_validate(c->stage, c->pend_e->size, &error) == 0;
+    c->pending_validation_us = (unsigned)((plat_time() - start) * 1000000);
+}
+
+static int submit_chunk(ChunkCache *c, const PakEntry *entry) {
+    c->pend_e = entry;
+    c->pending_valid = 0;
+    c->pending_validation_us = 0;
+    return psp_read_then(c->pak.f, entry->offset, c->stage, entry->size, validate_pending_chunk, c);
+}
+#endif
+
 /* Turn a blob that was read into c->stage into a loaded chunk (or upgrade an existing one with lod 1). */
 static int finish(ChunkCache *c, int cx, int cz, uint32_t size, int want_near, int frame) {
-    const char *err = NULL;
     ChunkHeader h;
     PSubs ps;
     const uint8_t *colp;
     WChunk *w = cc_get(c, cx, cz);
     int r;
+#ifdef __PSP__
+    (void)size;
+    if (c->pending_validation_us >= 4000)
+        plat_log("chunk worker validation: %u us", c->pending_validation_us);
+    if (!c->pending_valid) {
+        psp_hw_error("chunk format validation", -1);
+        c->failures++;
+        return -1;
+    }
+#else
+    const char *err = NULL;
     if (chunk_validate(c->stage, size, &err) != 0) {
         plat_log("chunk %d,%d: %s", cx, cz, err);
         c->failures++;
         return -1;
     }
+#endif
     colp = parse_subs(c->stage, &h, &ps);
     if (w) {                                     /* upgrade: rebuild the vertex buffer only */
         if (w->has_near || !want_near) return 0;
@@ -675,15 +743,21 @@ static int finish(ChunkCache *c, int cx, int cz, uint32_t size, int want_near, i
     w->last_used = frame;
     memcpy(w->bmin, h.bmin, sizeof(w->bmin));
     memcpy(w->bmax, h.bmax, sizeof(w->bmax));
-    r = parse_cols(w, colp, h.collider_count, &ps);
-    if (r < 0) { free_slot(c, w); c->failures++; return -1; }
+    r = parse_cols(c, w, colp, h.collider_count, &ps, frame);
+    if (r < 0) { free_slot(c, w); return -2; }
     w->size = (uint32_t)r;
     c->bytes += w->size;
     find_anchors(w, &ps, c->chunk_size, 6, 8.0f, 8.0f, 16, ANCHOR_LANDMARK);
     find_anchors(w, &ps, c->chunk_size, 4, 4.0f, 5.0f, 24, ANCHOR_TREE);
     sample_pavement(w, &ps, c->chunk_size);
     resolve_neighbours(c, w, &ps);
-    if (build_vbuf(c, w, &ps, want_near, frame) != 0) { free_slot(c, w); return -2; }
+    if (build_vbuf(c, w, &ps, want_near, frame) != 0 &&
+        (!want_near || build_vbuf(c, w, &ps, 0, frame) != 0)) {
+        free(w->cols);  /* Never published to physics. */
+        w->cols = NULL;
+        free_slot(c, w);
+        return -2;
+    }
     c->loads++;
     return 0;
 }
@@ -694,11 +768,22 @@ static void mark_bad(ChunkCache *c, const PakEntry *e) {
 }
 
 /* Best next job around (x,z): a missing chunk (nearest first) or a lod 1 upgrade. Returns 0 if none. */
+#ifdef __PSP__
+static void retry_later(ChunkCache *c, const PakEntry *entry) {
+    unsigned i = c->retry_next++ % (sizeof(c->retry) / sizeof(c->retry[0]));
+    c->retry[i].entry = entry;
+    c->retry[i].until = plat_time() + 0.5;
+}
+#endif
+
 static int pick_job(ChunkCache *c, float x, float z, float radius, int *bx, int *bz, const PakEntry **be, int *near) {
     int cs = c->chunk_size, ix, iz, found = 0;
     int cx0 = (int)floorf((x - radius) / cs), cx1 = (int)floorf((x + radius) / cs);
     int cz0 = (int)floorf((z - radius) / cs), cz1 = (int)floorf((z + radius) / cs);
     float best = 1e30f;
+#ifdef __PSP__
+    double now = plat_time();
+#endif
     if (cx0 < c->range[0]) cx0 = c->range[0];
     if (cz0 < c->range[1]) cz0 = c->range[1];
     if (cx1 > c->range[2]) cx1 = c->range[2];
@@ -716,6 +801,12 @@ static int pick_job(ChunkCache *c, float x, float z, float radius, int *bx, int 
                 if (score >= best) continue;
             } else score = d;
             e = pak_find(&c->pak, (uint32_t)(ix + 32768), (uint32_t)(iz + 32768), 0);
+#ifdef __PSP__
+            int cooling = 0;
+            for (unsigned i = 0; i < sizeof(c->retry) / sizeof(c->retry[0]); i++)
+                if (c->retry[i].entry == e && now < c->retry[i].until) { cooling = 1; break; }
+            if (cooling) continue;
+#endif
             if (!e || is_bad(c, e)) continue;   /* hole in the data: just draw what exists */
             best = score; *bx = ix; *bz = iz; *be = e; *near = d < c->near_load; found = 1;
         }
@@ -729,12 +820,30 @@ int cc_stream(ChunkCache *c, float x, float z, float radius, int max_loads, int 
     c->cx_ = x;
     c->cz_ = z;
     empty_grave(c);      /* only called outside a frame (zone entry): nobody holds ring pointers */
+#ifdef __PSP__
+    /* Prime only the spawn vicinity before control is handed to physics. */
+    if (radius > 24) radius = 24;
+    if (max_loads > 4) max_loads = 4;
+    int max_tries = 6;
+#else
+    int max_tries = max_loads + 64;
+#endif
     /* bounded: failures and no-op upgrades also use up tries, so bad data can never spin here */
-    while (done < max_loads && tries++ < max_loads + 64) {
+    while (done < max_loads && tries++ < max_tries) {
         int bx, bz, near, r;
         const PakEntry *e;
         if (!pick_job(c, x, z, radius, &bx, &bz, &e, &near)) break;
+#ifdef __PSP__
+        if (!plat_running()) break;
+        if (submit_chunk(c, e) != 0) break;
+        if (plat_fread_poll(c->pak.f, 1) != (int)e->size) {
+            c->failures++;
+            retry_later(c, e);
+            continue;
+        }
+#else
         if (plat_fread_at(c->pak.f, e->offset, c->stage, e->size) != (int)e->size) { c->failures++; mark_bad(c, e); continue; }
+#endif
         r = finish(c, bx, bz, e->size, near, frame);
         if (r == -1) { mark_bad(c, e); continue; }
         if (r == -2) break;                       /* over budget: try again later */
@@ -756,12 +865,22 @@ int cc_update(ChunkCache *c, float x, float z, float radius, int frame) {
             c->pending = 0;
             c->read_s += t - c->pend_t0;
             prof_begin(PROF_STREAM);
-            if (r != (int)c->pend_e->size) { c->failures++; mark_bad(c, c->pend_e); }
+            if (r != (int)c->pend_e->size) {
+                c->failures++;
+#ifdef __PSP__
+                retry_later(c, c->pend_e);
+#else
+                mark_bad(c, c->pend_e);
+#endif
+            }
             else {
                 /* the player may have moved on: recheck whether lod 1 is still wanted */
                 int near = c->pend_near && chunk_dist(c, c->pend_cx, c->pend_cz, x, z) < c->near_load + STRIP_MARGIN;
                 int fr = finish(c, c->pend_cx, c->pend_cz, c->pend_e->size, near, frame);
                 if (fr == -1) mark_bad(c, c->pend_e);
+#ifdef __PSP__
+                if (fr == -2) retry_later(c, c->pend_e);
+#endif
                 done = fr == 0;
             }
             prof_end(PROF_STREAM);
@@ -781,17 +900,28 @@ int cc_update(ChunkCache *c, float x, float z, float radius, int frame) {
             else if (w->has_near && w->file_near_verts && d > strip_d) { strip_d = d; strip_i = i; }
         }
         if (far_i >= 0) { free_slot(c, &c->slot[far_i]); c->unloads++; }
-        else if (strip_i >= 0) strip_near(c, &c->slot[strip_i]);
+        else if (strip_i >= 0) strip_near(c, &c->slot[strip_i], frame);
     }
     if (!c->pending) {
         int bx, bz, near;
         const PakEntry *e;
         if (pick_job(c, x, z, radius, &bx, &bz, &e, &near)) {
-            if (plat_fread_async(c->pak.f, e->offset, c->stage, e->size) == 0) {
+#ifdef __PSP__
+            int submitted = submit_chunk(c, e);
+#else
+            int submitted = plat_fread_async(c->pak.f, e->offset, c->stage, e->size);
+#endif
+            if (submitted == 0) {
                 c->pending = 1;
-                c->pend_cx = bx; c->pend_cz = bz; c->pend_near = near; c->pend_e = e;
+                c->pend_cx = bx; c->pend_cz = bz; c->pend_near = near;
+#ifndef __PSP__
+                c->pend_e = e;
+#endif
                 c->pend_t0 = plat_time();
-            } else { c->failures++; mark_bad(c, e); }
+            }
+#ifndef __PSP__
+            else { c->failures++; mark_bad(c, e); }
+#endif
         }
     }
     return done;

@@ -2,7 +2,7 @@
 # style profiles in tools/style_profiles/ (docs/CAMPUS_STYLES.md). Facts only: OSM ids from the cached
 # Overpass extract, heights/columns from public descriptions. No simulator code or assets.
 # Lakeside campus: limestone Collegiate Gothic (Deering, Alice Millar) with Victorian University Hall.
-style_profile: campus_collegiate_gothic
+style_profile: campus_u_northwestern
 centre: {lat: 42.053, lon: -87.6755}
 radius_m: 800
 landmarks:

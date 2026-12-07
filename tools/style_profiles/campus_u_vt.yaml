@@ -1,0 +1,28 @@
+# Virginia Tech (Blacksburg): campus-specific look from the Street View/3D reference pass
+# (tools/cache/ref/campus_sv/vt/observations.yaml, colours sampled from imagery; facts only).
+# Inherits campus_collegiate_gothic; the `campus` block overrides the builder defaults with sampled values.
+# Signature trees: oaks, maples; scattered; Duck Pond to the W
+# Distinctive: HOKIE STONE: mottled grey-tan rough limestone on nearly every building - a uniform grey-stone Collegiate Gothic look with steep dark slate roofs.
+# Distinctive: The vast Drillfield oval lawn at the centre, Burruss Hall's towered facade on one side, War Memorial Pylons on the other.
+# Distinctive: Upper Quad: Hokie Stone dorms + older red brick halls with a copper-green-roofed Lane Hall.
+# Distinctive: Rural Appalachian setting; Lane Stadium E, Duck Pond W.
+id: campus_u_vt
+kind: campus_site
+parent: campus_collegiate_gothic
+campus:
+  wall_material: gothic_rubble
+  wall_colour: '#8E8A84'
+  wall_mix:
+  - {material: gothic_rubble, colour: '#8E8A84', weight: 0.8}
+  - {material: brick_red, colour: '#934735', weight: 0.1}
+  - {material: glass_curtain, weight: 0.08}
+  roof_shape: gabled
+  historic_roof_shapes: {hipped: 0.0, gabled: 0.77}
+  flat_roof_material: membrane_roof
+  flat_roof_colour: '#7F7D78'
+  roof_material: slate_roof
+  roof_colour: '#4F5866'
+  palette: {lawn: '#73A04A', park: '#73A04A', oval_lawn: '#73A04A', footway: '#6F6F6E', path: '#6F6F6E', flat_roof: '#33383F'}
+  ground_materials: {footway: concrete_slab, path: concrete_slab}
+  trees: {shade_oak: 0.625, shade_maple: 0.375, tall_spruce: 0.0, arborvitae: 0.0}
+  pitched_max_area_m2: 12000

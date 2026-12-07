@@ -6,18 +6,21 @@ vertex-coloured ground polygons draped a few centimetres over the paint, near LO
 SUB_GROUND submesh as the other line decals: no extra draw calls and no texture memory. They are part
 of the droppable decal tier (zone_style.DECAL_KEYS), so enforce_budget() sheds them first. Each kind is
 capped per chunk so a chunk never gets more than MAX_PER_CHUNK decal patches (art bible: 40).
-Everything is seeded from positions, so builds are reproducible."""
+Suburban zones (thousands of driveways and street trees, close to their pak limit) get a much sparser
+set (SUBURB_CAP: oil on a few driveways, no leaf litter). Patches are small 5-6-gons so a
+draped patch stays a handful of triangles. Everything is seeded from positions, so builds are reproducible."""
 import collections
 import math
 
 import numpy as np
-from shapely.geometry import Point, Polygon
+from shapely.geometry import Point, Polygon, box
 from shapely.ops import unary_union
 
 from zone_detail import vnoise
 
 MAX_PER_CHUNK = 40
-CAP = {"oil_stain": 10, "chalk": 12, "leaf_litter": 18}          # per chunk, sums to MAX_PER_CHUNK
+CAP = {"oil_stain": 5, "chalk": 12, "leaf_litter": 6}           # per chunk (<= MAX_PER_CHUNK)
+SUBURB_CAP = {"oil_stain": 2, "chalk": 0, "leaf_litter": 0}     # suburbs: pak budget (homes <= 160 MB)
 LIFT = {"oil_stain": 0.03, "chalk_pink": 0.04, "chalk_blue": 0.04, "chalk_yellow": 0.04,
         "leaf_litter": 0.03}                                     # above PAINT_LIFT; line decals sit at 0.06
 CHALK_KEYS = ("chalk_pink", "chalk_blue", "chalk_yellow")
@@ -52,15 +55,16 @@ class _Cap:
         return True
 
 
-def oil_stains(parking, driveways, cs, per_m2=1 / 70.0, seed=11):
-    """Dark drip stains: scattered over parking lots (~1 per 70 m2), one or two near the middle of each
-    driveway. -> [Polygon]."""
-    cap = _Cap(cs, CAP["oil_stain"])
+def oil_stains(parking, driveways, cs, per_m2=1 / 110.0, seed=11, suburb=False):
+    """Dark drip stains: scattered over parking lots (~1 per 110 m2), one near the middle of some
+    driveways (40%; suburbs 6%). -> [Polygon]."""
+    cap = _Cap(cs, (SUBURB_CAP if suburb else CAP)["oil_stain"])
+    p_drive = 0.06 if suburb else 0.40
     out = []
     for poly in parking:
         if poly.is_empty or not poly.is_valid:
             continue
-        n = min(24, int(poly.area * per_m2))
+        n = min(4 if suburb else 12, int(poly.area * per_m2))
         if n <= 0:
             continue
         c = poly.centroid
@@ -74,17 +78,18 @@ def oil_stains(parking, driveways, cs, per_m2=1 / 70.0, seed=11):
                 continue
             if not cap.take(x, z):
                 break
-            out.append(_blob(x, z, rng.uniform(0.45, 0.75), rng.uniform(0.3, 0.5), rng.uniform(0, math.pi), rng))
+            out.append(_blob(x, z, rng.uniform(0.45, 0.75), rng.uniform(0.3, 0.5), rng.uniform(0, math.pi), rng, n=6))
             n -= 1
     for poly in driveways:
         if poly.is_empty or not poly.is_valid or poly.area < 12:
             continue
         c = poly.representative_point()
         rng = _rng(c.x, c.y, seed + 1)
-        for _ in range(1 + int(rng.random() < 0.4)):
-            x, z = c.x + rng.uniform(-0.8, 0.8), c.y + rng.uniform(-0.8, 0.8)
-            if poly.contains(Point(x, z).buffer(0.6)) and cap.take(x, z):
-                out.append(_blob(x, z, rng.uniform(0.3, 0.5), rng.uniform(0.2, 0.35), rng.uniform(0, math.pi), rng))
+        if rng.random() >= p_drive:
+            continue
+        x, z = c.x + rng.uniform(-0.8, 0.8), c.y + rng.uniform(-0.8, 0.8)
+        if poly.contains(Point(x, z).buffer(0.6)) and cap.take(x, z):
+            out.append(_blob(x, z, rng.uniform(0.3, 0.5), rng.uniform(0.2, 0.35), rng.uniform(0, math.pi), rng, n=5))
     return out
 
 
@@ -128,28 +133,41 @@ def chalk(walk_u, hotspots, cs, seed=23):
     return out
 
 
-def leaf_litter(trees, cs, keep_out=None, seed=31):
-    """3-5 small, ragged patches of dry leaves scattered under the crown of a broadleaf tree, clipped
-    off roads and buildings. trees: [(kind, x, z, height)]. -> [Polygon]."""
-    cap = _Cap(cs, CAP["leaf_litter"])
+def leaf_litter(trees, cs, keep_out=None, seed=31, suburb=False):
+    """2-3 (suburbs 1-2) small, ragged patches of dry leaves under the crown of some broadleaf trees,
+    clipped off roads and buildings. trees: [(kind, x, z, height)]. -> [Polygon]."""
+    cap = _Cap(cs, (SUBURB_CAP if suburb else CAP)["leaf_litter"])
     out = []
     for kind, x, z, h in trees:
         if kind not in LITTER_KINDS:
             continue
         rng = _rng(x, z, seed)
-        if rng.random() < 0.35:                      # not every tree: some lawns are raked
+        if rng.random() < (0.75 if suburb else 0.6):   # not every tree: some lawns are raked
             continue
-        n = int(rng.integers(3, 6))
+        n = int(rng.integers(1, 3) if suburb else rng.integers(2, 4))
         if not cap.take(x, z, n):
             continue
         R = min(4.0, 0.9 + 0.18 * h)
         for _ in range(n):
             a, d = rng.uniform(0, 2 * math.pi), R * rng.uniform(0.2, 0.95)
             out.append(_blob(x + d * math.cos(a), z + d * math.sin(a), R * rng.uniform(0.16, 0.3),
-                             R * rng.uniform(0.1, 0.2), rng.uniform(0, math.pi), rng, n=6, rough=0.35))
+                             R * rng.uniform(0.1, 0.2), rng.uniform(0, math.pi), rng, n=5, rough=0.35))
     if keep_out is not None and out:
         u = unary_union(out).difference(keep_out)
         return [g for g in getattr(u, "geoms", [u]) if g.geom_type == "Polygon" and g.area > 0.15]
+    return out
+
+
+def split_by_chunk(g, cs):
+    """Pieces of polygon g clipped to each chunk square it overlaps: [((cx, cz), Polygon)]."""
+    minx, minz, maxx, maxz = g.bounds
+    out = []
+    for cx in range(math.floor(minx / cs), math.floor(maxx / cs) + 1):
+        for cz in range(math.floor(minz / cs), math.floor(maxz / cs) + 1):
+            part = g.intersection(box(cx * cs, cz * cs, (cx + 1) * cs, (cz + 1) * cs))
+            for q in getattr(part, "geoms", [part]):
+                if q.geom_type == "Polygon" and q.area > 0.05:
+                    out.append(((cx, cz), q))
     return out
 
 

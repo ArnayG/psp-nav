@@ -1,0 +1,30 @@
+# University of Toronto (St. George): campus-specific look from the Street View/3D reference pass
+# (tools/cache/ref/campus_sv/uoft/observations.yaml, colours sampled from imagery; facts only).
+# Inherits campus_collegiate_gothic; the `campus` block overrides the builder defaults with sampled values.
+# Signature trees: mature maples, oaks, elms; Philosopher's Walk wooded ravine; Queen's Park oaks
+# Distinctive: Oval King's College Circle lawn ringed by Romanesque UC, Knox gothic, and the domed Convocation Hall - the core image.
+# Distinctive: Buff/grey stone gothic and Romanesque with slate roofs and green copper turret caps, embedded in downtown Toronto (towers and CN Tower on the skyline).
+# Distinctive: Robarts Library's massive brutalist concrete form NW; red sandstone Ontario Legislature in Queen's Park directly east.
+# Distinctive: Wrong if: suburban isolated campus, red-tile roofs, no city skyline.
+id: campus_u_uoft
+kind: campus_site
+parent: campus_collegiate_gothic
+campus:
+  wall_material: sandstone_ashlar
+  wall_colour: '#CBBD9C'
+  wall_mix:
+  - {material: sandstone_ashlar, colour: '#CBBD9C', weight: 0.35}
+  - {material: brick_red, colour: '#94503F', weight: 0.25}
+  - {material: brick_buff, colour: '#6E4B3C', weight: 0.15}
+  - {material: concrete, colour: '#BDB4A4', weight: 0.15}
+  - {material: glass_curtain, weight: 0.08}
+  roof_shape: flat
+  historic_roof_shapes: {hipped: 0.07, gabled: 0.49}
+  flat_roof_material: membrane_roof
+  flat_roof_colour: '#6E747D'
+  roof_material: slate_roof
+  roof_colour: '#6D7556'
+  palette: {footway: '#A8A296', path: '#A8A296', flat_roof: '#6E747D'}
+  ground_materials: {footway: concrete_slab, path: concrete_slab}
+  trees: {shade_oak: 0.296, shade_maple: 0.493, tall_spruce: 0.0, arborvitae: 0.0, shade_lean: 0.211}
+  pitched_max_area_m2: 12000

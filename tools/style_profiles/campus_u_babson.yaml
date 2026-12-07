@@ -1,0 +1,28 @@
+# Babson College (Wellesley MA): campus-specific look from the Street View/3D reference pass
+# (tools/cache/ref/campus_sv/babson/observations.yaml, colours sampled from imagery; facts only).
+# Inherits campus_georgian_red_brick; the `campus` block overrides the builder defaults with sampled values.
+# Signature trees: oaks, maples (bright autumn colour), white pines; campus is surrounded by woods
+# Distinctive: Small Georgian red-brick campus with slate roofs and white trim around green quads, embedded in dense woods.
+# Distinctive: The giant Babson Globe in its round brick plaza is the signature landmark.
+# Distinctive: White modern Horn Library/Olin Hall contrast on the west side; low-rise (3-4 storey) everywhere.
+id: campus_u_babson
+kind: campus_site
+parent: campus_georgian_red_brick
+campus:
+  wall_material: brick_flemish
+  wall_colour: '#9A4E3C'
+  wall_mix:
+  - {material: brick_flemish, colour: '#9A4E3C', weight: 0.7}
+  - {material: siding_lap, colour: '#F0EEE8', weight: 0.08}
+  - {material: limestone_ashlar, colour: '#F0EEE8', weight: 0.12}
+  - {material: glass_curtain, weight: 0.05}
+  - {material: stucco, weight: 0.05}
+  roof_shape: gabled
+  historic_roof_shapes: {hipped: 0.91, gabled: 0.0}
+  flat_roof_material: membrane_roof
+  flat_roof_colour: '#E3E3E0'
+  roof_material: slate_roof
+  roof_colour: '#5D6168'
+  palette: {footway: '#6B6C6E', path: '#6B6C6E', flat_roof: '#E3E3E0'}
+  ground_materials: {footway: concrete_slab, path: concrete_slab}
+  trees: {shade_maple: 0.296, shade_oak: 0.493, tall_spruce: 0.0, arborvitae: 0.0, slash_pine: 0.211}

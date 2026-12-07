@@ -1,4 +1,7 @@
 #include "textures.h"
+#ifdef __PSP__
+#include "../platform/psp/hw.h"
+#endif
 #include "../platform/plat.h"
 #include <string.h>
 
@@ -72,6 +75,17 @@ int ptx_parse(PntxSet *set, const void *blob, size_t size) {
 }
 
 void *ptx_load(PntxSet *set, const char *path) {
+#ifdef __PSP__
+    size_t size;
+    void *blob = psp_load_bounded(path, &size, PNTX_MAX_BYTES);
+    memset(set, 0, sizeof(*set));
+    if (blob && ptx_parse(set, blob, size) != 0) {
+        plat_free_aligned(blob);
+        memset(set, 0, sizeof(*set));
+        return NULL;
+    }
+    return blob;
+#else
     PlatFile *f = plat_fopen(path);
     PntxHeader h;
     void *blob = NULL;
@@ -88,6 +102,7 @@ void *ptx_load(PntxSet *set, const char *path) {
     }
     plat_fclose(f);
     return blob;
+#endif
 }
 
 void ptx_expand(const PntxMaterial *m, unsigned level, uint32_t *rgba) {

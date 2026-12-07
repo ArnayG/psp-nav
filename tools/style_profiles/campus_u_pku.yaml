@@ -1,0 +1,28 @@
+# Peking University (Beijing, Yan Yuan): campus-specific look from the Street View/3D reference pass
+# (tools/cache/ref/campus_sv/pku/observations.yaml, colours sampled from imagery; facts only).
+# Inherits campus_chinese_campus; the `campus` block overrides the builder defaults with sampled values.
+# Signature trees: weeping willows round Weiming Lake, Chinese scholar trees, pines, cypresses, ginkgos
+# Distinctive: Classical Chinese garden north campus: Weiming Lake with the grey 13-tier Boya Pagoda, willows, rockeries and pavilions.
+# Distinctive: Traditional palace-style buildings - red lacquer columns, grey or green glazed upturned-eave roofs - unlike any Western campus.
+# Distinctive: South campus is a dense grid of grey-brick and beige-tile 4-6 storey blocks.
+# Distinctive: Grey-brick and grey-granite paving throughout; muted, dusty tones overall.
+id: campus_u_pku
+kind: campus_site
+parent: campus_chinese_campus
+campus:
+  wall_material: concrete
+  wall_colour: '#D3C6AE'
+  wall_mix:
+  - {material: brick_red, colour: '#8C8D8A', weight: 0.3}
+  - {material: brick_buff, colour: '#8C8D8A', weight: 0.25}
+  - {material: concrete, colour: '#D3C6AE', weight: 0.35}
+  - {material: glass_curtain, weight: 0.08}
+  roof_shape: flat
+  historic_roof_shapes: {hipped: 0.49, gabled: 0.0}
+  flat_roof_material: membrane_roof
+  flat_roof_colour: '#A9A8A4'
+  roof_material: clay_tile_roof
+  roof_colour: '#5E6266'
+  palette: {footway: '#8F8E8A', path: '#8F8E8A', plaza: '#8F8E8A', flat_roof: '#A9A8A4'}
+  ground_materials: {footway: brick_paving, path: brick_paving}
+  trees: {shade_maple: 0.423, tall_spruce: 0.0, slash_pine: 0.254, arborvitae: 0.182, shade_lean: 0.141}

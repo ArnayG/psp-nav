@@ -8,36 +8,33 @@
  * so map cells near the camera are clipped on the CPU against the near and side planes (same idea as
  * draw_nearclipped in world.c); far cells are drawn in place from the cached arrays (R_PERSIST). */
 #include "travel.h"
+#include "flight_map.h"
+#ifdef __PSP__
+#include "../platform/psp/hw.h"
+#endif
 #include "tmath.h"
 #include "../app.h"
 #include "../audio/audio_out.h"
 #include "../core/mat.h"
 #include "../ui/ui.h"
+#include "../world3d/daylight.h"
 #include <math.h>
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 
 #define D2R 0.01745329252f
-#define S_DEG 10.0f                 /* units per degree of latitude */
 #define CRUISE_Y 2.4f               /* cruise altitude (cartoon scale) */
-#define X_DEG 8.0f                  /* horizontal units per degree of longitude */
-#define WORLD_WIDTH (360.0f * X_DEG)
-#define WM_HEADER_SIZE 24
-#define WM_MAX_SIZE 300000
+#define WORLD_WIDTH (360.0f * FLIGHT_X_DEG)
 #define NEAR_CLIP_R 34.0f           /* cells closer than this are CPU-clipped */
 #define ZNEAR 0.1f
 #define ZFAR 230.0f
-#define FOG_START 70.0f
-#define FOG_END 200.0f
+#define FOG_START 42.0f
+#define FOG_END 190.0f
+#define GROUND_EXTENT (1.4f * ZFAR)  /* covers the horizontal frustum corners */
 #define TMPV_MAX 6144                /* transient vertices per flush (multiple of 6) */
 #define NCLOUD 90
 #define FADE_S 0.6f
 #define END_HOLD_S 0.5f             /* rollout after touchdown before the fade */
-
-#define COL_OCEAN   RGB(48, 98, 160)
-#define COL_HAZE    RGB(196, 218, 238)
-#define COL_SKY_TOP RGB(64, 124, 206)
 
 /* ------------------------------------------------------------------ labels
  * (the START > Travel picker itself lives in src/ui/picker.c) */
@@ -74,209 +71,56 @@ void travel_label(int index, char *buf, int n) {
 }
 
 /* ------------------------------------------------------------------ world map */
-typedef struct { float bmin[3], bmax[3]; int t0, nt, l0, nl; } WCell;
-static struct {
-    int nx, nz, west, south, version, wraps;
-    float lon0, lat0, q;
-    double xmin, ymin, xmax, ymax;
-    Vertex *tv, *lv;
-    WCell *cell;
-} WM;
+static FlightMap WM;
 
 static void proj(double lat, double lon, float *x, float *z) {
-    *x = (float)((lon - WM.lon0) * X_DEG);
-    *z = (float)(-(lat - WM.lat0) * S_DEG);
+    flight_map_project(&WM, lat, lon, x, z);
 }
 
-static int grid_index(double value, int start, int count) {
-    int i = (int)floor((value - start) / 2);
-    return i < 0 ? 0 : i >= count ? count - 1 : i;
+static void setv(Vertex *v, float x, float y, float z, uint32_t c) {
+    *v = (Vertex){c, x, y, z};
 }
 
-static int cell_of(double lat, double lon) {
-    return grid_index(lat, WM.south, WM.nz) * WM.nx + grid_index(lon, WM.west, WM.nx);
-}
+#ifdef __PSP__
+typedef struct {
+    const uint8_t *buf;
+    size_t size;
+    int result;
+} WorldMapLoad;
 
-static uint32_t land_col(int kind, double lat, double lon) {
-    if (kind == 2) return RGB(176, 180, 166);
-    if (kind == 3) return RGB(72, 132, 198);
-    {   /* US land: greener north-east, tan south-west */
-        float f = (float)((lat - 25.0) / 24.0 * 0.6 + (lon + 125.0) / 58.0 * 0.6);
-        int r, g, b;
-        f = f < 0 ? 0 : f > 1 ? 1 : f;
-        r = (int)(228 + (160 - 228) * f); g = (int)(208 + (198 - 208) * f); b = (int)(150 + (122 - 150) * f);
-        return RGB(r, g, b);
-    }
+static void wm_decode_job(void *arg) {
+    WorldMapLoad *load = arg;
+    if (plat_running()) load->result = flight_map_decode(&WM, load->buf, load->size);
 }
-static uint32_t line_col(int kind) {
-    if (kind == 4) return RGB(236, 244, 252);
-    if (kind == 6) return RGB(160, 30, 30);
-    return RGB(128, 108, 84);
-}
-static void setv(Vertex *v, float x, float y, float z, uint32_t c) { v->x = x; v->y = y; v->z = z; v->abgr = c; }
+#endif
 
-/* pass 0: count per cell; pass 1: write */
-static int wm_walk(const uint8_t *buf, size_t size, int pass) {
-    uint16_t nl = 0;
-    size_t off = WM_HEADER_SIZE;
-    int li, ci;
-    if (buf) memcpy(&nl, buf + 6, 2);
-    for (ci = 0; ci < WM.nx * WM.nz; ci++) {   /* ocean quad under every cell */
-        WCell *c = &WM.cell[ci];
-        if (pass == 0) c->nt += 6;
-        else {
-            double la = WM.south + (ci / WM.nx) * 2, lo = WM.west + (ci % WM.nx) * 2;
-            float x0, z0, x1, z1;
-            Vertex *v = &WM.tv[c->t0];
-            proj(fmax(la, WM.ymin), fmax(lo, WM.xmin), &x0, &z0);
-            proj(fmin(la + 2, WM.ymax), fmin(lo + 2, WM.xmax), &x1, &z1);
-            setv(&v[0], x0, 0, z0, COL_OCEAN); setv(&v[1], x1, 0, z0, COL_OCEAN); setv(&v[2], x1, 0, z1, COL_OCEAN);
-            setv(&v[3], x0, 0, z0, COL_OCEAN); setv(&v[4], x1, 0, z1, COL_OCEAN); setv(&v[5], x0, 0, z1, COL_OCEAN);
-            c->nt = 6;
-        }
-    }
-    for (li = 0; li < nl; li++) {
-        uint8_t kind, geom;
-        uint16_t np;
-        uint32_t bs;
-        size_t p, end;
-        int pi;
-        if (size - off < 8) return -1;
-        kind = buf[off];
-        geom = buf[off + 1];
-        if (geom != 2 && geom != 3) return -1;
-        memcpy(&np, buf + off + 2, 2);
-        memcpy(&bs, buf + off + 4, 4);
-        p = off + 8;
-        if (bs > size - p || (bs & 1)) return -1;
-        end = p + bs;
-        for (pi = 0; pi < np; pi++) {
-            uint16_t cnt;
-            const int16_t *xy;
-            int k;
-            if (end - p < 2) return -1;
-            memcpy(&cnt, buf + p, 2);
-            xy = (const int16_t *)(buf + p + 2);   /* 2-byte aligned: the buffer is 16-byte aligned, offsets even */
-            p += 2 + (size_t)cnt * 4;
-            if (p > end || (geom == 3 ? cnt < 3 || cnt % 3 : cnt < 2)) return -1;
-#define LON(i) (WM.lon0 + xy[2 * (i)] * WM.q)
-#define LAT(i) (WM.lat0 + xy[2 * (i) + 1] * WM.q)
-            if (pass == 0) {
-                for (k = 0; k < cnt; k++)
-                    if (LON(k) < WM.xmin - WM.q || LON(k) > WM.xmax + WM.q ||
-                        LAT(k) < WM.ymin - WM.q || LAT(k) > WM.ymax + WM.q) return -1;
-            }
-            if (geom == 3) {
-                for (k = 0; k + 2 < cnt; k += 3) {
-                    double cla = (LAT(k) + LAT(k + 1) + LAT(k + 2)) / 3, clo = (LON(k) + LON(k + 1) + LON(k + 2)) / 3;
-                    WCell *c = &WM.cell[cell_of(cla, clo)];
-                    int j;
-                    if (pass == 0) { c->nt += 3; continue; }
-                    for (j = 0; j < 3; j++) {
-                        float x, z;
-                        proj(LAT(k + j), LON(k + j), &x, &z);
-                        setv(&WM.tv[c->t0 + c->nt++], x, 0, z, land_col(kind, LAT(k + j), LON(k + j)));
-                    }
-                }
-            } else if (geom == 2) {
-                for (k = 0; k + 1 < cnt; k++) {
-                    WCell *c = &WM.cell[cell_of((LAT(k) + LAT(k + 1)) / 2, (LON(k) + LON(k + 1)) / 2)];
-                    float x, z;
-                    if (pass == 0) { c->nl += 2; continue; }
-                    proj(LAT(k), LON(k), &x, &z);
-                    setv(&WM.lv[c->l0 + c->nl++], x, 0.02f, z, line_col(kind));
-                    proj(LAT(k + 1), LON(k + 1), &x, &z);
-                    setv(&WM.lv[c->l0 + c->nl++], x, 0.02f, z, line_col(kind));
-                }
-            }
-#undef LON
-#undef LAT
-        }
-        if (p != end) return -1;
-        off = end;
-    }
-    return !buf || off == size ? 0 : -1;
-}
-
-static void wm_free(void) {
-    if (WM.tv) plat_free_aligned(WM.tv);
-    if (WM.lv) plat_free_aligned(WM.lv);
-    free(WM.cell);
-    memset(&WM, 0, sizeof(WM));
-}
-
-static int wm_decode(const uint8_t *buf, size_t size) {
-    int i, t = 0, l = 0;
-    uint16_t version = 2;
-    uint32_t span = 180 | (90u << 16);
-    if (buf) {
-        if (size < WM_HEADER_SIZE || size > WM_MAX_SIZE || memcmp(buf, "PNWM", 4)) return -1;
-        memcpy(&version, buf + 4, 2);
-        memcpy(&WM.lon0, buf + 8, 4);
-        memcpy(&WM.lat0, buf + 12, 4);
-        memcpy(&WM.q, buf + 16, 4);
-        memcpy(&span, buf + 20, 4);
-        if (!isfinite(WM.lon0) || !isfinite(WM.lat0) || !(WM.q > 0 && WM.q <= 1)) return -1;
-    }
-    WM.version = version;
-    if (version == 1 && span == 0) {
-        WM.xmin = -127.5; WM.xmax = -65;
-        WM.ymin = 23; WM.ymax = 50.5;
-    } else if (version == 2) {
-        WM.xmin = WM.lon0 - (span & 0xffff); WM.xmax = WM.lon0 + (span & 0xffff);
-        WM.ymin = WM.lat0 - (span >> 16); WM.ymax = WM.lat0 + (span >> 16);
-    } else return -1;
-    if (WM.xmin < -180 || WM.xmax > 180 || WM.xmin >= WM.xmax ||
-        WM.ymin < -90 || WM.ymax > 90 || WM.ymin >= WM.ymax) return -1;
-    WM.wraps = WM.xmin == -180 && WM.xmax == 180;
-    WM.west = 2 * (int)floor(WM.xmin / 2);
-    WM.south = 2 * (int)floor(WM.ymin / 2);
-    WM.nx = (int)ceil((WM.xmax - WM.west) / 2);
-    WM.nz = (int)ceil((WM.ymax - WM.south) / 2);
-    WM.cell = calloc((size_t)WM.nx * WM.nz, sizeof(*WM.cell));
-    if (!WM.cell || wm_walk(buf, size, 0) != 0) return -1;
-    for (i = 0; i < WM.nx * WM.nz; i++) {
-        WCell *c = &WM.cell[i];
-        c->t0 = t; t += c->nt; c->nt = 0;
-        c->l0 = l; l += c->nl; c->nl = 0;
-    }
-    WM.tv = plat_alloc_aligned((size_t)t * sizeof(Vertex));
-    if (l) WM.lv = plat_alloc_aligned((size_t)l * sizeof(Vertex));
-    if (!WM.tv || (l && !WM.lv) || wm_walk(buf, size, 1) != 0) return -1;
-    for (i = 0; i < WM.nx * WM.nz; i++) {
-        WCell *c = &WM.cell[i];
-        int k;
-        c->bmin[0] = c->bmin[2] = 1e9f; c->bmax[0] = c->bmax[2] = -1e9f;
-        c->bmin[1] = 0; c->bmax[1] = 0.05f;
-        for (k = 0; k < c->nt + c->nl; k++) {
-            const Vertex *v = k < c->nt ? &WM.tv[c->t0 + k] : &WM.lv[c->l0 + k - c->nt];
-            if (v->x < c->bmin[0]) c->bmin[0] = v->x;
-            if (v->x > c->bmax[0]) c->bmax[0] = v->x;
-            if (v->z < c->bmin[2]) c->bmin[2] = v->z;
-            if (v->z > c->bmax[2]) c->bmax[2] = v->z;
-        }
-    }
-    plat_cache_flush(WM.tv, (size_t)t * sizeof(Vertex));
-    if (l) plat_cache_flush(WM.lv, (size_t)l * sizeof(Vertex));
-    plat_log("travel: world map %d tri verts, %d line verts (%.0f KB)", t, l, (t + l) * 16 / 1024.0);
-    return 0;
+static int wm_prepare(const uint8_t *buf, size_t size) {
+#ifdef __PSP__
+    PspIoJob job = {0};
+    WorldMapLoad load = { buf, size, -1 };
+    if (psp_io_submit(&job, wm_decode_job, &load) != 0) return -1;
+    psp_io_collect(&job, 1);
+    int result = load.result;
+#else
+    int result = flight_map_decode(&WM, buf, size);
+#endif
+    return result;
 }
 
 static int wm_load(void) {
-    size_t size;
-    uint8_t *buf;
-    int result = -1;
-    wm_free();
-    buf = plat_load_file(app_path("world/world.bin"), &size);
-    if (!buf) buf = plat_load_file(app_path("world/conus.bin"), &size);
-    if (buf) {
-        result = wm_decode(buf, size);
+    static const char *const paths[] = {"world/world.bin", "world/conus.bin"};
+    unsigned i;
+    for (i = 0; i < sizeof(paths) / sizeof(paths[0]); i++) {
+        size_t size;
+        uint8_t *buf = plat_load_file(app_path(paths[i]), &size);
+        int result;
+        if (!buf) continue;
+        result = wm_prepare(buf, size);
         plat_free_aligned(buf);
+        if (result == 0) return 0;
     }
-    if (result == 0) return 0;
     plat_log("travel: world map missing or invalid, flying over the ocean");
-    wm_free();
-    return wm_decode(NULL, 0);
+    return wm_prepare(NULL, 0);
 }
 
 /* ------------------------------------------------------------------ plane model */
@@ -419,6 +263,7 @@ static struct {
     float pos[3], yaw, pitch, roll, last_yaw;
     float eye[3], at[3], off[3], aoff[3];   /* camera = plane + smoothed offsets (no lag at 25 units/s) */
     int cam_init;
+    float next_light_sample;
     float view[16], proj[16], clip[16], planes[6][4];
     Cloud cloud[NCLOUD];
     Vertex runway[12];
@@ -560,7 +405,7 @@ int travel_begin(int from, double from_lat, double from_lon, int dest) {
 void travel_end(void) {
     snd_stop(F.engine);
     F.engine = SFX_INVALID_HANDLE;
-    wm_free();
+    flight_map_free(&WM);
     F.active = 0;
 }
 
@@ -598,6 +443,15 @@ int travel_update(const Input *in, double dt) {
     }
     yaw = heading_between(p, p2, F.yaw);
     memcpy(F.pos, p, sizeof(p));
+    if (F.t >= F.next_light_sample) {
+        int64_t utc = plat_utc_time();
+        if (utc >= 0) {
+            double lon = lon_near(WM.lon0 + p[0] / FLIGHT_X_DEG, 0);
+            double lat = fmax(-90, fmin(90, WM.lat0 - p[2] / FLIGHT_Z_DEG));
+            daylight_update(utc, lat, lon);
+        }
+        F.next_light_sample = F.t + 0.25f;
+    }
     dyaw = fmodf(yaw - F.last_yaw + 540.0f, 360.0f) - 180.0f;
     F.last_yaw = yaw;
     F.yaw = yaw;
@@ -646,17 +500,17 @@ static void vlerp(Vertex *o, const Vertex *a, const Vertex *b, float t) {
     }
     o->abgr = r;
 }
-static const int CLIP_PLANES[5] = {4, 0, 1, 2, 3};   /* near, left, right, bottom, top */
+static const int CLIP_PLANES[] = {4, 0, 1, 2, 3, 5};   /* near, sides, far */
 
-static void clip_tri(const Vertex *t) {
+static void clip_tri(const Vertex *t, int nplanes) {
     Vertex a[10], b[10], *in = a, *out = b, *sw;
     int n = 3, pi, i;
     float d0 = pd(4, &t[0]), d1 = pd(4, &t[1]), d2 = pd(4, &t[2]);
     if (d0 < 0 && d1 < 0 && d2 < 0) return;
     memcpy(a, t, 3 * sizeof(Vertex));
-    for (pi = 0; pi < 5 && n >= 3; pi++) {
+    for (pi = 0; pi < nplanes && n >= 3; pi++) {
         int k = CLIP_PLANES[pi], m = 0;
-        float off = pi == 0 ? -ZNEAR * 0.5f : 0.0f;   /* a little in front of the near plane */
+        float off = pi == 0 ? -ZNEAR * 0.5f : pi == 5 ? -0.1f : 0.0f;  /* stay inside the depth range */
         for (i = 0; i < n; i++) {
             const Vertex *p = &in[i], *q = &in[(i + 1) % n];
             float dp = pd(k, p) + off, dq = pd(k, q) + off;
@@ -692,23 +546,33 @@ static void clip_line(const Vertex *a0, const Vertex *b0) {
     g_ltmp[g_nltmp++] = b;
 }
 
-static float box_dist(const WCell *c, float eye_x) {
+static int near_ground_cell(const FlightMapCell *c, float eye_x) {
     float dx = eye_x < c->bmin[0] ? c->bmin[0] - eye_x : eye_x > c->bmax[0] ? eye_x - c->bmax[0] : 0;
     float dz = F.eye[2] < c->bmin[2] ? c->bmin[2] - F.eye[2] : F.eye[2] > c->bmax[2] ? F.eye[2] - c->bmax[2] : 0;
-    return sqrtf(dx * dx + dz * dz + F.eye[1] * F.eye[1]);
+    return dx * dx + dz * dz < NEAR_CLIP_R * NEAR_CLIP_R;
 }
 
-static void draw_ground_copy(float shift, int lines) {
+typedef struct { float xmin, xmax, zmin, zmax; } GroundBounds;
+
+static void draw_ground_copy(const GroundBounds *bounds, float shift, int lines) {
     float eye_x = F.eye[0] - shift;
-    double lon = WM.lon0 + eye_x / X_DEG, lat = WM.lat0 - F.eye[2] / S_DEG;
-    double rx = ZFAR / X_DEG + 2, rz = ZFAR / S_DEG + 2;
+    double west = WM.lon0 + (bounds->xmin - shift) / FLIGHT_X_DEG - 2;
+    double east = WM.lon0 + (bounds->xmax - shift) / FLIGHT_X_DEG + 2;
+    double south = WM.lat0 - bounds->zmax / FLIGHT_Z_DEG - 2;
+    double north = WM.lat0 - bounds->zmin / FLIGHT_Z_DEG + 2;
     int x0 = 0, x1 = WM.nx - 1, z0 = 0, z1 = WM.nz - 1;
     float plane_d[6], model[16];
+    const Vertex *vertices = lines ? WM.lv : WM.tv;
+    void (*draw)(const Vertex *, int, int) = lines ? r_draw_lines : r_draw_tris;
+    void (*flush)(void) = lines ? ltmp_flush : tmp_flush;
+    int first = 0, n = 0;
     int x, z, k;
-    if (lon + rx < WM.xmin || lon - rx > WM.xmax || lat + rz < WM.ymin || lat - rz > WM.ymax) return;
+    if (!vertices || east < WM.xmin || west > WM.xmax || north < WM.ymin || south > WM.ymax) return;
     if (WM.version == 2) {     /* v2 line parts, like triangles, are cell-local */
-        x0 = grid_index(lon - rx, WM.west, WM.nx); x1 = grid_index(lon + rx, WM.west, WM.nx);
-        z0 = grid_index(lat - rz, WM.south, WM.nz); z1 = grid_index(lat + rz, WM.south, WM.nz);
+        x0 = flight_map_grid_index(west, WM.west, WM.nx);
+        x1 = flight_map_grid_index(east, WM.west, WM.nx);
+        z0 = flight_map_grid_index(south, WM.south, WM.nz);
+        z1 = flight_map_grid_index(north, WM.south, WM.nz);
     }
     mat_identity(model);
     model[12] = shift;
@@ -719,24 +583,32 @@ static void draw_ground_copy(float shift, int lines) {
     }
     for (z = z0; z <= z1; z++) {
         for (x = x0; x <= x1; x++) {
-            const WCell *c = &WM.cell[z * WM.nx + x];
+            const FlightMapCell *c = &WM.cell[z * WM.nx + x];
             int count = lines ? c->nl : c->nt;
-            float d;
+            int start = lines ? c->l0 : c->t0;
+            int near;
             if (!count || !mat_aabb_visible((const float (*)[4])F.planes, c->bmin, c->bmax)) continue;
-            d = box_dist(c, eye_x);
-            if (d > ZFAR) continue;
-            if (lines) {
-                const Vertex *v = &WM.lv[c->l0];
-                if (d < NEAR_CLIP_R) for (k = 0; k < count; k += 2) clip_line(&v[k], &v[k + 1]);
-                else { ltmp_flush(); r_draw_lines(v, count, R_PERSIST); }
+            near = near_ground_cell(c, eye_x);
+            if (n && (near || start != first + n)) {
+                draw(vertices + first, n, R_PERSIST);
+                n = 0;
+            }
+            if (near) {
+                const Vertex *v = vertices + start;
+                if (lines) for (k = 0; k < count; k += 2) clip_line(v + k, v + k + 1);
+                else for (k = 0; k < count; k += 3) clip_tri(v + k, 5);
             } else {
-                const Vertex *v = &WM.tv[c->t0];
-                if (d < NEAR_CLIP_R) for (k = 0; k < count; k += 3) clip_tri(&v[k]);
-                else { tmp_flush(); r_draw_tris(v, count, R_PERSIST); }
+                /* Adjacent far cells share one persistent draw without copying vertices. */
+                if (!n) {
+                    flush();
+                    first = start;
+                }
+                n += count;
             }
         }
     }
-    if (lines) ltmp_flush(); else tmp_flush();
+    if (n) draw(vertices + first, n, R_PERSIST);
+    flush();
     for (k = 0; k < 6; k++) F.planes[k][3] = plane_d[k];
     r_set_model(NULL);
 }
@@ -744,10 +616,31 @@ static void draw_ground_copy(float shift, int lines) {
 static void draw_ground(void) {
     int j, k, center = WM.wraps ? (int)floorf(F.eye[0] / WORLD_WIDTH + 0.5f) : 0;
     int copies = WM.wraps ? 1 : 0;
-    for (j = center - copies; j <= center + copies; j++) draw_ground_copy(j * WORLD_WIDTH, 0);
-    for (k = 0; k < 12; k += 3) clip_tri(&F.runway[k]);
+    float x0 = F.eye[0] - GROUND_EXTENT, x1 = F.eye[0] + GROUND_EXTENT;
+    float z0 = F.eye[2] - GROUND_EXTENT, z1 = F.eye[2] + GROUND_EXTENT;
+    const Vertex ocean[] = {
+        {FLIGHT_WATER, x0, 0, z0}, {FLIGHT_WATER, x1, 0, z0}, {FLIGHT_WATER, x1, 0, z1},
+        {FLIGHT_WATER, x0, 0, z0}, {FLIGHT_WATER, x1, 0, z1}, {FLIGHT_WATER, x0, 0, z1}
+    };
+    GroundBounds bounds = {x1, x0, z1, z0};
+
+    /* Ocean and inland cutouts share one plane under the existing PNWM land mesh. */
+    clip_tri(ocean, 6);
+    clip_tri(ocean + 3, 6);
+    if (!g_ntmp) return;
+    /* The clipped sea gives a tight cell range for the ground in this view. */
+    for (k = 0; k < g_ntmp; k++) {
+        const Vertex *v = &g_tmp[k];
+        if (v->x < bounds.xmin) bounds.xmin = v->x;
+        if (v->x > bounds.xmax) bounds.xmax = v->x;
+        if (v->z < bounds.zmin) bounds.zmin = v->z;
+        if (v->z > bounds.zmax) bounds.zmax = v->z;
+    }
     tmp_flush();
-    for (j = center - copies; j <= center + copies; j++) draw_ground_copy(j * WORLD_WIDTH, 1);
+    for (j = center - copies; j <= center + copies; j++) draw_ground_copy(&bounds, j * WORLD_WIDTH, 0);
+    for (k = 0; k < 12; k += 3) clip_tri(&F.runway[k], 5);
+    tmp_flush();
+    for (j = center - copies; j <= center + copies; j++) draw_ground_copy(&bounds, j * WORLD_WIDTH, 1);
 }
 
 static void draw_clouds(void) {
@@ -812,7 +705,7 @@ static void draw_plane(void) {
             setv(&tri[0], sx, 0.015f, sz, RGBA(0, 0, 0, al));
             setv(&tri[1], sx + cosf(a0) * rad, 0.015f, sz + sinf(a0) * rad * 0.6f, RGBA(0, 0, 0, 0));
             setv(&tri[2], sx + cosf(a1) * rad, 0.015f, sz + sinf(a1) * rad * 0.6f, RGBA(0, 0, 0, 0));
-            clip_tri(tri);
+            clip_tri(tri, 5);
         }
         r_blend(1);
         r_depth(0);
@@ -886,6 +779,7 @@ static void draw_hud(float s) {
 }
 
 void travel_draw(void) {
+    const DaylightState *light;
     float s, alt, pitch, up[3] = {0, 1, 0}, hy, sxh;
     float fx = sinf(F.yaw * D2R), fz = -cosf(F.yaw * D2R);
     if (!F.active) { plat_frame_begin(RGB(0, 0, 0)); return; }
@@ -894,13 +788,15 @@ void travel_draw(void) {
     mat_look_at(F.view, F.eye, F.at, up);
     mat_mul(F.clip, F.proj, F.view);
     mat_frustum_planes(F.clip, F.planes);
-    plat_frame_begin(COL_HAZE);
+    light = daylight_state();
+    plat_frame_begin(light->fog);
+    r_world_light(UINT32_MAX);
     /* sky gradient down to the horizon line */
     d2_begin();
     if (!mat_project(F.clip, F.eye[0] + fx * 2000, F.eye[1], F.eye[2] + fz * 2000, &sxh, &hy, NULL)) hy = SCR_H * 0.3f;
     if (hy > 0) {
         float xy[12] = {0, 0, SCR_W, 0, SCR_W, hy, 0, 0, SCR_W, hy, 0, hy};
-        uint32_t c1[3] = {COL_SKY_TOP, COL_SKY_TOP, COL_HAZE}, c2[3] = {COL_SKY_TOP, COL_HAZE, COL_HAZE};
+        uint32_t c1[3] = {light->sky_top, light->sky_top, light->fog}, c2[3] = {light->sky_top, light->fog, light->fog};
         d2_tri3(xy, c1);
         d2_tri3(xy + 6, c2);
     }
@@ -910,9 +806,10 @@ void travel_draw(void) {
     r_set_model(NULL);
     r_cull(0);
     r_depth(0);
-    r_blend(1);
-    r_fog(1, FOG_START, FOG_END, COL_HAZE);
+    r_blend(0);
+    r_fog(1, FOG_START, FOG_END, light->fog);
     draw_ground();
+    r_blend(1);
     draw_clouds();
     r_depth(1);
     r_blend(0);

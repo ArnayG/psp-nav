@@ -1,0 +1,27 @@
+# University of Waterloo (main campus, Waterloo ON): campus-specific look from the Street View/3D reference pass
+# (tools/cache/ref/campus_sv/waterloo/observations.yaml, colours sampled from imagery; facts only).
+# Inherits campus_midcentury_modern_concrete; the `campus` block overrides the builder defaults with sampled values.
+# Signature trees: maples, spruce and white pine; ash; Laurel Creek riparian woods; geese everywhere
+# Distinctive: Modernist suburban campus: buff/tan 1960s brick and precast boxes with flat roofs, plus newer grey glass-and-metal engineering buildings.
+# Distinctive: The Ring Road loop, big lawns (V1 Green), Laurel Creek greenway and woods; flat to gently rolling.
+# Distinctive: No classical or Gothic landmark. The white cubic Dana Porter Library is the most recognisable building. Canada geese are a running motif.
+# Distinctive: Wrong if: ornate historic buildings, red tile, palms or a dense downtown grid.
+id: campus_u_waterloo
+kind: campus_site
+parent: campus_midcentury_modern_concrete
+campus:
+  wall_material: brick_buff
+  wall_colour: '#C9B18A'
+  wall_mix:
+  - {material: brick_buff, colour: '#C9B18A', weight: 0.4}
+  - {material: brick_red, colour: '#7A4E3E', weight: 0.15}
+  - {material: limestone_ashlar, colour: '#B8B6B3', weight: 0.15}
+  - {material: glass_curtain, colour: '#4C5262', weight: 0.08}
+  roof_shape: flat
+  flat_roof_material: membrane_roof
+  flat_roof_colour: '#8E8E8A'
+  palette: {lawn: '#A19968', park: '#A19968', oval_lawn: '#A19968', footway: '#D1C6C0', path: '#D1C6C0', plaza: '#D1C6C0',
+    flat_roof: '#8E8E8A'}
+  ground_materials: {footway: concrete_slab, path: concrete_slab}
+  trees: {shade_maple: 0.564, tall_spruce: 0.254, live_oak: 0.0, palm: 0.0, slash_pine: 0.182}
+  historic_roof_shapes: {flat: 1.0}

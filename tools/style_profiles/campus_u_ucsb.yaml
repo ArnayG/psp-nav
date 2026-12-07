@@ -1,0 +1,29 @@
+# UC Santa Barbara: campus-specific look from the Street View/3D reference pass
+# (tools/cache/ref/campus_sv/ucsb/observations.yaml, colours sampled from imagery; facts only).
+# Inherits campus_midcentury_modern_concrete; the `campus` block overrides the builder defaults with sampled values.
+# Signature trees: palms (Mexican fan, queen palms), eucalyptus, Monterey cypress, coast live oak; dry golden coastal grass
+# Distinctive: Ocean on three sides: beaches, bluffs and the Campus Lagoon - the coastline is the identity.
+# Distinctive: Beige/peach stucco with red clay tile hip roofs, palms and eucalyptus; Storke Tower's concrete shaft as the vertical.
+# Distinctive: Bike-path network with roundabouts; Isla Vista's dense 2-3 storey stucco apartments with balconies and palms.
+# Distinctive: Wrong if: brick, slate, gothic, deciduous-forest look, no sea.
+id: campus_u_ucsb
+kind: campus_site
+parent: campus_midcentury_modern_concrete
+campus:
+  wall_material: stucco
+  wall_colour: '#E4D3BA'
+  wall_mix:
+  - {material: stucco, colour: '#E4D3BA', weight: 0.4}
+  - {material: brick_red, colour: '#B9573F', weight: 0.1}
+  - {material: concrete_board, colour: '#C9C1B2', weight: 0.25}
+  - {material: glass_curtain, weight: 0.08}
+  - {material: siding_lap, weight: 0.15}
+  roof_shape: flat
+  historic_roof_shapes: {hipped: 0.49, gabled: 0.0}
+  flat_roof_material: membrane_roof
+  flat_roof_colour: '#D6D4CF'
+  roof_material: clay_tile_roof
+  roof_colour: '#B4664E'
+  palette: {footway: '#6E6C6A', path: '#6E6C6A', flat_roof: '#D6D4CF'}
+  ground_materials: {lawn: grass_dry, footway: concrete_slab, path: concrete_slab}
+  trees: {shade_maple: 0.0, tall_spruce: 0.0, live_oak: 0.141, palm: 0.423, shade_lean: 0.254, arborvitae: 0.182}

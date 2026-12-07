@@ -232,8 +232,9 @@ Decals are built by `tools/zone_decals.py` as **opaque vertex-coloured ground po
 quads: chunk meshes carry no alpha (5650 vertex colour on the PSP path) and the world renderer draws
 textured chunks without alpha test, so this needs no engine change, no texture memory and no extra draw call (they join the
 near-LOD ground submesh, 3-4 cm over the paint, under the 6 cm line decals). They are in the droppable
-decal tier (`DECAL_KEYS`, shed first by `enforce_budget`) and capped per chunk (oil 10, chalk 12, leaf
-litter 18 patches = 40): oil drips in parking lots and on driveways, rows of pastel chalk "letters" on
+decal tier (`DECAL_KEYS`, shed first by `enforce_budget`) and capped per chunk (campus: oil 5, chalk 12,
+leaf litter 6 patches; suburbs, which sit at their 160 MB pak limit: oil on ~6% of driveways, 2 per chunk,
+no litter). Patches are 5-6-gons and are split at chunk edges. Oil drips in parking lots and on driveways, rows of pastel chalk "letters" on
 the Main Quad / White Plaza walks, leaf-litter patches under mapped broadleaf trees (off roads and
 buildings), and crosswalk wear as a per-vertex mix of the zebra stripes toward the road colour. Stanford
 cost: +1% near triangles (2726 -> 2752 average per chunk), +0.8% pak. University (lite) zones get none.

@@ -2,7 +2,7 @@
 # style profiles in tools/style_profiles/ (docs/CAMPUS_STYLES.md). Facts only: OSM ids from the cached
 # Overpass extract, heights/columns from public descriptions. No simulator code or assets.
 # Dickson Plaza between Royce Hall and Powell Library: Lombard Romanesque red brick.
-style_profile: campus_spanish_colonial
+style_profile: campus_u_ucla
 centre: {lat: 34.0722, lon: -118.442}
 radius_m: 900
 landmarks:

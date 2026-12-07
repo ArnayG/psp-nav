@@ -2,7 +2,7 @@
 # style profiles in tools/style_profiles/ (docs/CAMPUS_STYLES.md). Facts only: OSM ids from the cached
 # Overpass extract, heights/columns from public descriptions. No simulator code or assets.
 # 1960s brick/concrete campus; Dana Porter, MC and the glass Quantum-Nano Centre.
-style_profile: campus_midcentury_modern_concrete
+style_profile: campus_u_waterloo
 centre: {lat: 43.4705, lon: -80.543}
 radius_m: 900
 landmarks:

@@ -8,6 +8,9 @@
  *  - floats that feed integer conversions or grid indexing must be finite, and chunk coordinates must
  *    lie within +-2^20 m so the streamer's float->int cell and quantization casts cannot overflow. */
 #include "pak.h"
+#ifdef __PSP__
+#include "../platform/psp/hw.h"
+#endif
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -61,7 +64,14 @@ int pak_open(Pak *p, const char *path, int expect_kind) {
         return -1;
     }
     n = p->hdr.count;
-    if (n > PAK_MAX_ENTRIES) return pak_fail(p, "bad pack count", path);
+#ifdef __PSP__
+    p->file_size_hint = psp_file_size(p->f);
+    /* Bound memory per live index before allocating it. Chunk packs need a higher ceiling. */
+    uint32_t max_entries = p->hdr.kind == PAK_KIND_TILES ? 32768u : 65536u;
+#else
+    uint32_t max_entries = PAK_MAX_ENTRIES;
+#endif
+    if (n > max_entries) return pak_fail(p, "bad pack count", path);
     p->entries = plat_alloc_aligned((size_t)n * sizeof(PakEntry) + 16);
     if (!p->entries) return pak_fail(p, "out of memory (pack index)", path);
     if (n && plat_fread_at(p->f, sizeof(PakHeader), p->entries, n * (uint32_t)sizeof(PakEntry)) !=
@@ -97,10 +107,15 @@ const PakEntry *pak_find(const Pak *p, uint32_t k0, uint32_t k1, uint32_t k2) {
 }
 
 /* Size 0 is rejected too: no blob is empty, and a zero-byte read at an offset past EOF would "succeed". */
+int pak_entry_readable(const Pak *p, const PakEntry *e) {
+    return e && p->f && e->size && e->size <= PAK_MAX_BLOB && e->offset <= 0xFFFFFFFFu - e->size &&
+           e->offset >= sizeof(PakHeader) + (uint32_t)p->hdr.count * sizeof(PakEntry) &&
+           (!p->file_size_hint || e->offset + e->size <= p->file_size_hint);
+}
+
 void *pak_read(Pak *p, const PakEntry *e) {
     void *buf;
-    if (!e || !p->f || e->size == 0 || e->size > PAK_MAX_BLOB || e->offset > 0xFFFFFFFFu - e->size ||
-        e->offset < sizeof(PakHeader) + (uint32_t)p->hdr.count * sizeof(PakEntry)) return NULL;
+    if (!pak_entry_readable(p, e)) return NULL;
     buf = plat_alloc_aligned((size_t)e->size + 16);
     if (!buf) return NULL;
     if (plat_fread_at(p->f, e->offset, buf, e->size) != (int)e->size) { plat_free_aligned(buf); return NULL; }
@@ -262,7 +277,11 @@ int hf_load(Heightfield *hf, const char *path, char *err, int errn) {
     size_t n = 0;
     const char *why = NULL;
     memset(hf, 0, sizeof(*hf));
+#ifdef __PSP__
+    hf->mem = psp_load_bounded(path, &n, psp_low_memory() ? 2u << 20 : 4u << 20);
+#else
     hf->mem = plat_load_file(path, &n);
+#endif
     if (!hf->mem) { snprintf(err, errn, "missing %s", path); return -1; }
     memcpy(&hf->h, hf->mem, n >= sizeof(HfHeader) ? sizeof(HfHeader) : n);
     if (hf_check(&hf->h, n, &why) != 0) {

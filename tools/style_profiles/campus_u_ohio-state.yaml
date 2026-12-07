@@ -1,0 +1,29 @@
+# Ohio State University (Columbus): campus-specific look from the Street View/3D reference pass
+# (tools/cache/ref/campus_sv/ohio-state/observations.yaml, colours sampled from imagery; facts only).
+# Inherits campus_big_ten_brick_limestone; the `campus` block overrides the builder defaults with sampled values.
+# Signature trees: mature buckeyes, oaks, maples; Mirror Lake ringed with trees
+# Distinctive: The Oval: huge lawn with a starburst of red-brick paths converging on Thompson Library's tower.
+# Distinctive: Ohio Stadium's horseshoe with rotunda entrance by the river - giant scale.
+# Distinctive: Red brick halls with RED TILE hip roofs plus a few copper-green roofs; Orton Hall's rough stone Romanesque tower.
+# Distinctive: Big flat urban campus; dorm towers south, medical towers west, High St east.
+id: campus_u_ohio-state
+kind: campus_site
+parent: campus_big_ten_brick_limestone
+campus:
+  wall_material: brick_red
+  wall_colour: '#9A4A3A'
+  wall_mix:
+  - {material: brick_red, colour: '#9A4A3A', weight: 0.6}
+  - {material: sandstone_ashlar, colour: '#D8CFBD', weight: 0.1}
+  - {material: brick_buff, colour: '#9A4A3A', weight: 0.05}
+  - {material: glass_curtain, colour: '#C8C4BB', weight: 0.08}
+  - {material: stucco, weight: 0.05}
+  roof_shape: flat
+  historic_roof_shapes: {hipped: 0.63, gabled: 0.0}
+  flat_roof_material: membrane_roof
+  flat_roof_colour: '#BFBCB5'
+  roof_material: clay_tile_roof
+  roof_colour: '#B24A3C'
+  palette: {footway: '#A2543F', path: '#A2543F', flat_roof: '#BFBCB5'}
+  ground_materials: {footway: brick_paving, path: brick_paving}
+  trees: {shade_oak: 0.625, midwest_oak: 0.0, shade_maple: 0.375, tall_spruce: 0.0}
