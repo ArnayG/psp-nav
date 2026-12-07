@@ -10,6 +10,7 @@
 #define COLLIDE_PASSES 4      /* wall resolution passes (stops early): corners between two buildings converge */
 #define MAX_MOVE 0.25f        /* horizontal sub-step length: well under PHYS_RADIUS, so no tunnelling */
 #define MAX_FALL 45.0f
+#define WALK_GRADE 0.8391f     /* tan(40 degrees) */
 #define AUTO_REEL_T 1.0f      /* s: right after firing, the line shortens to rope_target in about this time */
 #define REEL_MAX 16.0f        /* m/s: ...but never faster than this (a 70 m line used to reel at 60 m/s) */
 #define ROPE_CORR 0.3f        /* m: largest rope-constraint position correction per step */
@@ -102,17 +103,23 @@ float phys_mesh_height(const short *dm, int nx, int nz, float x0, float z0, floa
     return u >= v ? ha + (hb - ha) * u + (hc - hb) * v : ha + (hc - hd) * u + (hd - ha) * v;
 }
 
-float phys_floor(const PEnv *e, float x, float z, float y, int *on_roof) {
-    float best = ground(e, x, z);
+static PRoofHit floor_sample(const PEnv *e, float x, float z, float y, float facet_step, int *on_roof) {
+    PRoofHit hit = {ground(e, x, z), 0, 0};
+    float max_y = y + PHYS_STEP;
     int i, roof = 0;
     for (i = 0; i < e->nrings; i++) {
         const PRing *r = e->rings[i];
-        if (!r->has_top || r->top <= best || r->top > y + PHYS_STEP) continue;
+        if (r->has_top != RING_TOP_FLAT || r->top <= hit.y || r->top > max_y) continue;
         if (x < r->x0 - PHYS_FOOT || x > r->x1 + PHYS_FOOT || z < r->z0 - PHYS_FOOT || z > r->z1 + PHYS_FOOT) continue;
-        if (phys_in_ring(r, x, z) || phys_ring_dist(r, x, z) < PHYS_FOOT) { best = r->top; roof = 1; }
+        if (phys_in_ring(r, x, z) || phys_ring_dist(r, x, z) < PHYS_FOOT) { hit.y = r->top; roof = 1; }
     }
+    if (e->roof && e->roof(e->u, x, z, y + facet_step, &hit)) roof = 1;
     if (on_roof) *on_roof = roof;
-    return best;
+    return hit;
+}
+
+float phys_floor(const PEnv *e, float x, float z, float y, int *on_roof) {
+    return floor_sample(e, x, z, y, PHYS_STEP, on_roof).y;
 }
 
 int phys_solid_big(const PEnv *e, float x, float y, float z, float min_size) {
@@ -314,7 +321,13 @@ static void bike_controls(Player *p, const PInput *in, const Tunables *t, const 
     }
     if (v > top) v -= 2.0f * dt;                             /* sprint released: settle back */
     if (p->on_ground) {                                      /* gentle slope effect */
-        float slope = (ground(e, p->pos[0] + fx, p->pos[2] + fz) - ground(e, p->pos[0] - fx, p->pos[2] - fz)) * 0.5f;
+        float slope;
+        if (p->on_roof) {
+            PRoofHit hit = floor_sample(e, p->pos[0], p->pos[2], p->pos[1], PHYS_STEP, NULL);
+            slope = fx * hit.dx + fz * hit.dz;
+        } else {
+            slope = (ground(e, p->pos[0] + fx, p->pos[2] + fz) - ground(e, p->pos[0] - fx, p->pos[2] - fz)) * 0.5f;
+        }
         if (slope > 0.4f) slope = 0.4f;
         if (slope < -0.4f) slope = -0.4f;
         v -= t->gravity * slope * 0.35f * dt;
@@ -339,13 +352,20 @@ static void bike_controls(Player *p, const PInput *in, const Tunables *t, const 
 static void bike_ground_pose(Player *p, const PEnv *e, float dt) {
     float a = p->yaw * DEG2RAD, fx = sinf(a), fz = -cosf(a), want = 0, y = p->pos[1];
     if (p->on_ground) {
-        float gf = phys_floor(e, p->pos[0] + fx * BIKE_FRONT, p->pos[2] + fz * BIKE_FRONT, y, NULL);
-        float gr = phys_floor(e, p->pos[0] - fx * BIKE_REAR, p->pos[2] - fz * BIKE_REAR, y, NULL);
-        if (gf < y - PHYS_STEP) gf = y;
-        if (gr < y - PHYS_STEP) gr = y;
+        float drop_f = PHYS_STEP, drop_r = PHYS_STEP, tilt = 30, gf, gr;
+        if (p->on_roof && e->roof) {
+            /* A tyre can be farther uphill than a regular step even on a walkable facet. */
+            drop_f = fmaxf(drop_f, BIKE_FRONT * WALK_GRADE);
+            drop_r = fmaxf(drop_r, BIKE_REAR * WALK_GRADE);
+            tilt = 40;
+        }
+        gf = floor_sample(e, p->pos[0] + fx * BIKE_FRONT, p->pos[2] + fz * BIKE_FRONT, y, drop_f, NULL).y;
+        gr = floor_sample(e, p->pos[0] - fx * BIKE_REAR, p->pos[2] - fz * BIKE_REAR, y, drop_r, NULL).y;
+        if (gf < y - drop_f) gf = y;
+        if (gr < y - drop_r) gr = y;
         want = atan2f(gf - gr, BIKE_FRONT + BIKE_REAR) / DEG2RAD;
-        if (want > 30) want = 30;
-        if (want < -30) want = -30;
+        if (want > tilt) want = tilt;
+        if (want < -tilt) want = -tilt;
         p->pitch = approach(p->pitch, want, 25.0f, dt);
         {   /* origin height on the line through both contacts; never below the floor at the origin */
             float line = gr + (gf - gr) * BIKE_REAR / (BIKE_FRONT + BIKE_REAR);
@@ -560,22 +580,32 @@ void phys_step(Player *p, const PInput *in, const Tunables *t, const PEnv *e, fl
 
     /* ---- floor: terrain or a roof we were above ---- */
     {
-        float fl = phys_floor(e, p->pos[0], p->pos[2], oy > p->pos[1] ? oy : p->pos[1], &roof);
+        PRoofHit hit = floor_sample(e, p->pos[0], p->pos[2], fmaxf(oy, p->pos[1]), PHYS_STEP, &roof);
+        float grade2 = hit.dx * hit.dx + hit.dz * hit.dz;
+        float fl = hit.y;
+        int snap = (p->on_ground || (p->on_roof && roof)) && p->vel[1] <= 0 &&
+                   !p->attached && p->pos[1] - fl < SNAP_DOWN;
         p->floor_y = fl;
-        if (p->pos[1] <= fl) {
-            p->pos[1] = fl;
-            if (!p->on_ground && p->vel[1] < 0) p->landing_speed = -p->vel[1];
-            if (p->vel[1] < 0) p->vel[1] = 0;
-            if (!p->on_ground && p->gear != GEAR_BIKE && !p->attached) {   /* landing: lose some slide */
-                p->vel[0] *= 0.6f; p->vel[2] *= 0.6f;
+        if (p->pos[1] <= fl || snap) {
+            if (!p->on_ground && !p->on_roof) {
+                if (p->vel[1] < 0) p->landing_speed = -p->vel[1];
+                if (p->gear != GEAR_BIKE && !p->attached) {
+                    p->vel[0] *= 0.6f; p->vel[2] *= 0.6f;
+                }
             }
+            p->pos[1] = fl;
+            if (p->vel[1] < 0) p->vel[1] = 0;
             if (p->zipping) p->zipping = p->attached = 0;
-            p->on_ground = 1;
+            p->on_ground = grade2 <= WALK_GRADE * WALK_GRADE;
             p->on_roof = roof;
-        } else if (p->on_ground && p->vel[1] <= 0 && !p->attached && p->pos[1] - fl < SNAP_DOWN) {
-            p->pos[1] = fl;                     /* follow slopes and small steps down */
-            p->vel[1] = 0;
-            p->on_roof = roof;
+            if (!p->on_ground) {
+                /* Project gravity onto the contact plane. Keep contact during the slide
+                 * while withholding jump, walking traction and bike traction. */
+                float slide = t->gravity * dt / (1 + grade2);
+                p->vel[0] -= slide * hit.dx;
+                p->vel[2] -= slide * hit.dz;
+                p->vel[1] = fminf(0, p->vel[0] * hit.dx + p->vel[2] * hit.dz);
+            }
         } else {
             p->on_ground = 0;
             p->on_roof = 0;

@@ -62,7 +62,8 @@ void   plat_free_aligned(void *p);
 void   plat_cache_flush(const void *p, size_t size); /* PSP: D-cache writeback; desktop: no-op */
 /* Load a whole file into a 16-byte aligned buffer (+1 zero byte). Returns NULL if missing. */
 void  *plat_load_file(const char *path, size_t *size_out);
-/* Write a whole file (create/truncate). 0 = ok. */
+/* Replace a whole file atomically: the data goes to "<path>.tmp", which is renamed over path only once
+ * it is completely written, so a failed or short write leaves the previous file readable. 0 = ok. */
 int    plat_write_file(const char *path, const void *data, size_t size);
 /* Create a directory (parent must exist). 0 = created or already there. */
 int    plat_mkdir(const char *path);

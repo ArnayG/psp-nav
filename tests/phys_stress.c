@@ -53,7 +53,11 @@ static void gather(float x, float z, float r) {
         }
 }
 
-static PEnv env(void) { PEnv e; e.ground = ground_cb; e.u = NULL; e.rings = g_rings; e.nrings = g_nrings; return e; }
+static int roof_cb(void *u, float x, float z, float max_y, PRoofHit *hit) {
+    return cc_roof_sample(u, x, z, max_y, hit);
+}
+
+static PEnv env(void) { return (PEnv){ground_cb, &g_cc, g_rings, g_nrings, roof_cb}; }
 static float frand(void) { return (float)rand() / (float)RAND_MAX; }
 
 enum { F_INSIDE, F_OVERLAP, F_TELEPORT, F_POP, F_UNDER, F_STUCK, F_N };

@@ -33,3 +33,9 @@ landmarks:
 extra_detail_areas:
   - {name: "Tercentenary Theatre", centre: {lat: 42.37425, lon: -71.1166}, radius_m: 90}
   - {name: "Old Yard", centre: {lat: 42.3744, lon: -71.1177}, radius_m: 70}
+sources:
+  - cambridge_gis
+credits:
+  - name: "City of Cambridge GIS"
+    url: "https://github.com/cambridgegis/cambridgegis_data"
+    data: "surveyed building heights and eaves, 2018 flyover (PDDL)"

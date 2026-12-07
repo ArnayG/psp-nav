@@ -34,6 +34,13 @@ typedef struct { int16_t u, v; uint32_t abgr; float x, y, z; } TVertexDisk;     
 #define PNCK_UV_SCALE 256.0f
 typedef struct { char magic[4]; uint16_t version, submesh_count; int16_t cx, cz;
                  uint16_t collider_count, pad; float bmin[3], bmax[3]; } ChunkHeader;              /* 40 */
+#define PNCK_ROOF_MINOR 1
+#define PNCK_ROOF_KEY 1
+#define PNRF_MAX_POINTS 32
+typedef struct { char magic[4]; uint16_t minor, ring_count; uint32_t facet_count; } RoofHeader;
+typedef struct { uint16_t ring; int16_t eave_dm; } RoofRing;
+typedef struct { uint16_t n; int16_t y_dm; int32_t dx, dz; } RoofFacet; /* followed by n int16 x,z pairs */
+
 enum { LOD_ALWAYS = 0, LOD_NEAR = 1, LOD_FAR = 2 };
 typedef struct { uint8_t kind, prim; uint16_t lod; uint32_t vertex_count; } SubMesh;              /* 8 */
 enum { PNCK_VERSION = 2, PNCK_TRI = 3, PNCK_TEX_TRI = 4, PN_MATERIALS = 64, PNCK_MAX_SUBS = 256 };
@@ -54,6 +61,9 @@ PN_STATIC_ASSERT(sizeof(Vertex) == 16, vertex);
 PN_STATIC_ASSERT(sizeof(TVertex) == 24, textured_vertex);
 PN_STATIC_ASSERT(sizeof(TVertexDisk) == 20, textured_disk_vertex);
 PN_STATIC_ASSERT(sizeof(ChunkHeader) == 40, chunk_header);
+PN_STATIC_ASSERT(sizeof(RoofHeader) == 12, roof_header);
+PN_STATIC_ASSERT(sizeof(RoofRing) == 4, roof_ring);
+PN_STATIC_ASSERT(sizeof(RoofFacet) == 12, roof_facet);
 PN_STATIC_ASSERT(sizeof(SubMesh) == 8, submesh);
 PN_STATIC_ASSERT(sizeof(HfHeader) == 28, hf_header);
 

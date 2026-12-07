@@ -47,16 +47,21 @@ void menu_draw(const Menu *m);
 
 /* Sectioned options menu (the map's START menu): action rows, section headers ("DISPLAY", "GPS" ...)
  * and setting rows with a value on the right that LEFT/RIGHT (or CROSS) cycles. UP/DOWN skip headers.
- * A value row may carry a dim note after the value ("Auto" + "evening, 7:42 pm local"). */
-#define OPT_MAX 16
+ * A value row may carry a dim note after the value ("Auto" + "evening, 7:42 pm local").
+ * Rows that do not fit the 480x272 screen scroll: the panel stops growing at OPT_PANEL_MAX_H and a
+ * viewport follows the selection (with a scrollbar), so trailing actions such as Quit stay reachable.
+ * Rows past OPT_MAX are dropped and counted in `overflow` (logged when the menu opens). */
+#define OPT_MAX 24
 enum { OPT_ACTION, OPT_HEADER, OPT_VALUE };
 typedef struct { int kind, id; char label[24], value[24], note[32]; } OptRow;
 typedef struct {
     const char *title;
     OptRow rows[OPT_MAX];
     int n, sel, open;
+    int first;      /* first row in the viewport (kept by opt_open / opt_update) */
+    int overflow;   /* rows dropped since opt_clear because the menu was full */
 } OptMenu;
-void opt_clear(OptMenu *m);   /* empties the rows, keeps sel/open */
+void opt_clear(OptMenu *m);   /* empties the rows, keeps sel/open/first */
 void opt_header(OptMenu *m, const char *label);   /* "" = a plain separator rule */
 void opt_action(OptMenu *m, int id, const char *label);
 void opt_value(OptMenu *m, int id, const char *label, const char *value, const char *note);
@@ -65,6 +70,15 @@ void opt_open(OptMenu *m);
  * or LEFT (*dir = -1); -2 when closed with CIRCLE/START, -1 otherwise. */
 int  opt_update(OptMenu *m, const Input *in, int *dir);
 void opt_draw(const OptMenu *m);
+/* Layout of the fully open menu (src/ui/optmenu.c, no drawing): panel rectangle, the viewport rows
+ * [*first, *end) and the y of each visible row (row_y[i - *first], may be NULL). */
+typedef struct { int x, y, w, h, first, end, rows_y, rows_h, scroll; } OptLayout;
+#define OPT_PANEL_MAX_H (SCR_H - 14 - 4)   /* under the 14 px status bar, 2 px margins */
+#define OPT_ROW_H 14
+#define OPT_HEAD_H 13
+#define OPT_RULE_H 7   /* a header without a label: a plain rule */
+int  opt_row_h(const OptRow *r);
+void opt_layout(const OptMenu *m, OptLayout *L);
 
 /* Top status bar: GPS state on the left, `label` on the right side (may be NULL). Height 14 px. */
 void hud_status_bar(const char *label);

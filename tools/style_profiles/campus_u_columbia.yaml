@@ -27,4 +27,6 @@ campus:
   ground_materials: {footway: brick_paving, path: brick_paving}
   trees: {shade_maple: 1.0, shade_oak: 0.0, arborvitae: 0.0}
   tree_density_per_ha: 24
+  pitched_max_levels: 10
+  pitched_max_height_m: 38
   pitched_max_area_m2: 12000

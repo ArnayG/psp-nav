@@ -38,7 +38,7 @@ COLOURS = {
     "concrete_board": "#B3AFA6", "precast_panel": "#C9C5BC", "rusticated_stone": "#C8C0B0",
     "copper_roof": "#6E9C88", "membrane_roof": "#A9A7A2",
 }
-ROOF_SHAPES = {"flat", "gabled", "hipped", "dome", "pyramidal", "skillion"}
+ROOF_SHAPES = campus_config.ROOF_SHAPES
 NON_HEIGHT_TAGS = ("building:material", "building:colour", "roof:material", "roof:colour", "roof:shape")
 
 
@@ -165,9 +165,19 @@ def materials():
     return {entry["name"]: entry for entry in yaml.safe_load(path.read_text())["materials"]}
 
 
+# OSM colour *names* (roof:colour=black/red/blue) are what a mapper saw, not a paint chip: pure CSS black/red/blue
+# rendered as void-black and signal-red roofs (UGA, compare_final). Names map to weathered real-world tones.
+NAMED_COLOURS = {"black": "#3B3C3E", "red": "#9A4A3B", "darkred": "#7E3B30", "blue": "#566A7C", "darkblue": "#3F4E5E",
+                 "navy": "#3F4E5E", "green": "#5E7A5A", "darkgreen": "#4A5E47", "white": "#DEDCD5", "yellow": "#C9B46A",
+                 "orange": "#B8693F", "brown": "#6E5242", "maroon": "#6E3A32", "purple": "#6A5A6E", "silver": "#AEB0B0",
+                 "gray": "#8A8B8C", "darkgray": "#5E6062", "lightgray": "#B8B8B4", "beige": "#CFC2A4",
+                 "lightbrown": "#9C7E62", "lightgreen": "#86A07C", "tan": "#B9A283", "cream": "#E3DCC8"}
+
+
 def colour(value, fallback):
     try:
-        return np.asarray(ImageColor.getrgb(str(value).replace("grey", "gray"))[:3], float) / 255
+        name = str(value).strip().lower().replace("grey", "gray").replace(" ", "").replace("_", "")
+        return np.asarray(ImageColor.getrgb(NAMED_COLOURS.get(name, name))[:3], float) / 255
     except ValueError:
         return np.asarray(ImageColor.getrgb(fallback), float) / 255
 
@@ -208,7 +218,8 @@ def mixed_wall(tags, style, key, height=None, area=None):
     if not mix:
         return None
     modern = is_modern(tags, style, height)          # (footprint size alone flattens a roof, not its walls)
-    pool = mix if modern else [m for m in mix if m["material"] not in MODERN_MATERIALS] or mix
+    modern_campus = style.get("wall_material") in MODERN_MATERIALS     # concrete campuses: old buildings are concrete too
+    pool = mix if modern or modern_campus else [m for m in mix if m["material"] not in MODERN_MATERIALS] or mix
     weight = [float(m["weight"]) * (3.0 if modern and m["material"] in MODERN_MATERIALS else 1.0) for m in pool]
     u, acc = _unit(key, 8) * sum(weight), 0.0
     for m, w in zip(pool, weight):
@@ -263,7 +274,8 @@ def finish(tags, style, landmark=None, *, key=0, height=None, area=None):
         if picked is not None:                 # the campus's wall mix: brick halls next to stone and concrete
             wall, wall_profile = picked[0], picked[1] or COLOURS.get(picked[0])
             wall_default = COLOURS.get(wall, "#BAB5AB")
-    shape = tags.get("roof:shape") or historic_roof(tags, style, key, height, area)
+    # landmarks keep the campus default (their parametric detail sits on it); others follow the historic mix
+    shape = tags.get("roof:shape") or (style["roof_shape"] if landmark else historic_roof(tags, style, key, height, area))
     shape = {"gable": "gabled", "hip": "hipped"}.get(shape, shape)
     if shape not in ROOF_SHAPES:
         shape = style["roof_shape"]

@@ -80,7 +80,7 @@ def test_collider_rings_split_courtyards():
 @pytest.fixture(scope="module")
 def zone():
     zj = json.load(open(os.path.join(ZDIR, "zone.json")))
-    kind, blobs = F.read_pak(os.path.join(ZDIR, "chunks.pak"))
+    kind, blobs = F.read_chunk_pak(os.path.join(ZDIR, "chunks.pak"))
     return zj, kind, blobs
 
 

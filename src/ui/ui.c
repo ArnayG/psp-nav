@@ -89,81 +89,24 @@ void ui_row_sel(float x, float y, float w, float h, uint32_t accent, int a) {
 }
 
 /* ------------------------------------------------------------------ sectioned options menu */
-void opt_clear(OptMenu *m) { m->n = 0; }
-static OptRow *opt_add(OptMenu *m, int kind, int id, const char *label) {
-    OptRow *r;
-    if (m->n >= OPT_MAX) return NULL;
-    r = &m->rows[m->n++];
-    memset(r, 0, sizeof(*r));
-    r->kind = kind;
-    r->id = id;
-    snprintf(r->label, sizeof(r->label), "%s", label);
-    return r;
-}
-void opt_header(OptMenu *m, const char *label) { opt_add(m, OPT_HEADER, -1, label); }
-void opt_action(OptMenu *m, int id, const char *label) { opt_add(m, OPT_ACTION, id, label); }
-void opt_value(OptMenu *m, int id, const char *label, const char *value, const char *note) {
-    OptRow *r = opt_add(m, OPT_VALUE, id, label);
-    if (!r) return;
-    snprintf(r->value, sizeof(r->value), "%s", value ? value : "");
-    snprintf(r->note, sizeof(r->note), "%s", note ? note : "");
-}
-static int opt_step(const OptMenu *m, int from, int dir) {
-    int i, s = from;
-    for (i = 0; i < m->n; i++) {
-        s = (s + dir + m->n) % m->n;
-        if (m->rows[s].kind != OPT_HEADER) return s;
-    }
-    return from;
-}
-void opt_open(OptMenu *m) {
-    m->open = 1;
-    if (m->sel < 0 || m->sel >= m->n || m->rows[m->sel].kind == OPT_HEADER) m->sel = opt_step(m, -1 + m->n, 1);
-}
-int opt_update(OptMenu *m, const Input *in, int *dir) {
-    int old = m->sel;
-    const OptRow *r;
-    *dir = 0;
-    if (!m->open || m->n == 0) return -1;
-    if (in->pressed & BTN_UP) m->sel = opt_step(m, m->sel, -1);
-    if (in->pressed & BTN_DOWN) m->sel = opt_step(m, m->sel, 1);
-    if (m->sel != old) snd_play(SFX_UI_CLICK, 1.0f, 0.0f, 0.0f);
-    r = &m->rows[m->sel];
-    if (r->kind == OPT_VALUE && (in->pressed & (BTN_LEFT | BTN_RIGHT | BTN_CROSS))) {
-        *dir = (in->pressed & BTN_LEFT) ? -1 : 1;
-        snd_play(SFX_UI_CLICK, 1.0f, 0.0f, 0.0f);
-        return r->id;
-    }
-    if (r->kind == OPT_ACTION && (in->pressed & BTN_CROSS)) {
-        snd_play(SFX_UI_CONFIRM, 1.0f, 0.0f, 0.0f);
-        return r->id;
-    }
-    if (in->pressed & (BTN_CIRCLE | BTN_START)) {
-        snd_play(SFX_UI_BACK, 1.0f, 0.0f, 0.0f);
-        m->open = 0;
-        return -2;
-    }
-    return -1;
-}
-#define OPT_ROW_H 14
-#define OPT_HEAD_H 13
-#define OPT_RULE_H 7   /* a header without a label: a plain rule */
+/* Rows, navigation and layout live in optmenu.c; this is the drawing. */
 void opt_draw(const OptMenu *m) {
-    int i, w = 392, h = 18 + 4 + 16, x, y, iy, a;
+    int i, w, h, x, y, iy, a, dy;
     float k = ui_open_k(m, m->open);
     uint32_t acc = ui_accent(), dim, rule;
+    OptLayout L;
     if (k <= 0.0f || m->n == 0) return;
+    opt_layout(m, &L);
+    dy = (int)((1.0f - k) * 8);
+    w = L.w; h = L.h; x = L.x; y = L.y + dy;
     a = (int)(255 * k);
     dim = ui_alpha(COL_TEXT_DIM, a);
     rule = ui_alpha(RGB(226, 214, 204), a);
-    for (i = 0; i < m->n; i++) h += m->rows[i].kind != OPT_HEADER ? OPT_ROW_H : m->rows[i].label[0] ? OPT_HEAD_H : OPT_RULE_H;
-    x = (SCR_W - w) / 2;
-    y = 14 + (SCR_H - 14 - h) / 2 + (int)((1.0f - k) * 8);
     d2_rect(0, 0, SCR_W, SCR_H, RGBA(0, 0, 0, (int)(110 * k)));
     ui_panel(x, y, w, h, acc, UI_BAR_TOP | UI_SHADOW, a);
     ui_panel_title(x, y, w, m->title ? m->title : "Menu", NULL, acc, a);
-    iy = y + 18 + 3;
-    for (i = 0; i < m->n; i++) {
+    iy = L.rows_y + dy;
+    for (i = L.first; i < L.end; i++) {
         const OptRow *r = &m->rows[i];
         int sel = i == m->sel;
         uint32_t tc = ui_alpha(sel ? acc : COL_TEXT, a);
@@ -196,6 +139,19 @@ void opt_draw(const OptMenu *m) {
             }
         }
         iy += OPT_ROW_H;
+    }
+    if (L.scroll) {   /* the viewport's scrollbar along the right edge (as ui_scrollbar, faded with the panel) */
+        int total = 0, above = 0, th, ty;
+        for (i = 0; i < m->n; i++) {
+            total += opt_row_h(&m->rows[i]);
+            if (i < L.first) above += opt_row_h(&m->rows[i]);
+        }
+        th = L.rows_h * L.rows_h / total;
+        if (th < 10) th = 10;
+        ty = L.rows_y + dy + (total > L.rows_h ? (L.rows_h - th) * above / (total - L.rows_h) : 0);
+        if (ty + th > L.rows_y + dy + L.rows_h) ty = L.rows_y + dy + L.rows_h - th;
+        d2_rect(x + w - 6, L.rows_y + dy, 3, L.rows_h, ui_alpha(RGB(232, 226, 220), a));
+        d2_rect(x + w - 6, ty, 3, th, ui_alpha(mix(acc, COL_PANEL, 0.35f), a));
     }
     iy = y + h - 15;
     d2_rect(x + 6, iy - 2, w - 12, 1, rule);

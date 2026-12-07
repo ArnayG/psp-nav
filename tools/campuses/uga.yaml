@@ -15,7 +15,7 @@ landmarks:
     osm_type: way
     osm_id: 598413258
     type: stadium_bowl
-    parameters: {capacity: 92746}
+    parameters: {tiers: 3, capacity: 92746}
   - name: "Peabody Hall"
     osm_type: way
     osm_id: 41377555

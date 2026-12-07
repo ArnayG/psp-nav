@@ -37,4 +37,11 @@ receiver. `docs/GPSEMU_TESTING.md` covers real-hardware setup.
 - Inspired by Matthew Yu's [Stanford Simulator](https://stanfordsimulator.com). PSP Nav contains none of its code
   or assets; everything here is built from open data. The list of university names and locations is taken from
   its public world map.
+- Campus building data imported from the campus simulators linked on its world map (heights, roofs, colours;
+  no code): [Berkeley Simulator](https://berkeley-simulator.pages.dev) by rikh1l,
+  [Princeton Simulator](https://princetonsimulator.com) by Lester Yu and
+  [Imperial Simulator](https://imperial-simulator.pages.dev) by Kailun Li. Surveyed Cambridge building heights:
+  [City of Cambridge GIS](https://github.com/cambridgegis/cambridgegis_data) (PDDL). Building and roof heights
+  from USGS 3DEP LiDAR point clouds (public domain); London LiDAR © Environment Agency copyright and/or database
+  right (Open Government Licence). Each campus shows its sources on arrival and under START > About / Credits.
 - PSP Nav isn't affiliated with Stanford, any university, or Sony.

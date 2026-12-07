@@ -28,6 +28,6 @@ landmarks:
     osm_type: way
     osm_id: 422876622
     type: stadium_bowl
-    parameters: {roofed: true, capacity: 13800}
+    parameters: {tiers: 3, roofed: true, capacity: 13800}
 extra_detail_areas:
   - {name: "Dickson Plaza / Royce Quad", centre: {lat: 34.07222, lon: -118.44181}, radius_m: 110}

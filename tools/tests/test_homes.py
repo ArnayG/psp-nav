@@ -66,7 +66,7 @@ def load(z):
         pytest.skip(f"run tools/build_zone.py --zone {z} first")
     if z not in _cache:
         zj = json.load(open(os.path.join(zdir(z), "zone.json")))
-        kind, blobs = F.read_pak(os.path.join(zdir(z), "chunks.pak"))
+        kind, blobs = F.read_chunk_pak(os.path.join(zdir(z), "chunks.pak"))
         _cache[z] = (zj, kind, blobs)
     return _cache[z]
 

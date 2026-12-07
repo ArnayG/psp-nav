@@ -21,7 +21,7 @@ landmarks:
     osm_type: way
     osm_id: 126711097
     type: stadium_bowl
-    parameters: {capacity: 65632}
+    parameters: {tiers: 3, capacity: 65632}
   - name: "Torgersen Hall"
     osm_type: relation
     osm_id: 1074689

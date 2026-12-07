@@ -836,7 +836,8 @@ def house(w, d, storeys=1, roof="gable", wall=None, roof_col=None, trim=None, wi
         gx = (x1 + 2.2) if gside == "right" else (x0 - 2.2)     # driveway beside the garage wall
     _texture(near, wall, brick, roof_col, glass, shutter, gd_col, trim, style=style, tile=bool(tile and style == "florida"),
              stone=bool(spec is not None and spec.get("build") == "craftsman"), stoop=stoop)
-    return dict(near=near, far=far, eave=float(eave), ridge=float(ridge), walk_top=float(walk),
+    return dict(near=near, far=far, roof_mesh=rm, wall_eave=float(E1 if wing is not None else eave),
+                eave=float(eave), ridge=float(ridge), walk_top=float(walk),
                 garage_door_x=None if gx is None else float(gx), side_load=sl)
 
 
@@ -1603,5 +1604,5 @@ def footprint_house(poly, storeys=1, roof="gable", wall=None, roof_col=None, tri
     far = _far_box(a0, a1, b0, b1, eave, max(ridge, eave + 0.5), t, ov, wall * 0.5 + lo_col * 0.5, roof_col, window)
     _xf_mesh(far, lambda A, B: (A * ua[0] + B * vb[0], A * ua[1] + B * vb[1]))
     _texture(near, wall, brick, roof_col, glass, shutter, gd_col, trim, style=style, tile=bool(tile), stoop=stoop)
-    return dict(near=near, far=far, eave=float(eave), ridge=float(ridge), walk_top=float(walk), garage_door_x=None,
+    return dict(near=near, far=far, roof_mesh=rm, eave=float(eave), ridge=float(ridge), walk_top=float(walk), garage_door_x=None,
                 garage_pt=layout["garage_pt"])

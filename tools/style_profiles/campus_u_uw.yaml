@@ -27,3 +27,4 @@ campus:
   ground_materials: {footway: brick_paving, path: brick_paving}
   trees: {tall_spruce: 0.395, shade_maple: 0.182, arborvitae: 0.0, broadleaf: 0.423}
   tree_density_per_ha: 34
+  tree_cap: 900

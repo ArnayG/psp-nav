@@ -362,45 +362,61 @@ static void legs_to(Rig *r, const float *f0, const float *f1, float stance) {
 
 /* ------------------------------------------------------------------ animation state */
 
-static AvatarState g_st;
-static double g_last_now = -1;
-static float g_idle_t, g_air_t, g_land_t, g_emote_t, g_blink_t = 2.5f;
-static int g_emote, g_was_ground = 1;
+/* The actor being built (set by avatar_build for the duration of one mesh) and the player's own state. */
+static const AvatarAnim *A;
+static const AvatarLook *g_cur_look;
+static AvatarAnim g_player;
+static int g_player_init;
 
-void avatar_state(const AvatarState *s) { g_st = *s; }
 static const float EMOTE_LEN[AV_EMOTE_COUNT] = {0, 1.3f, 1.5f, 1.1f, 0.55f};
-void avatar_emote(int e) {
-    if (e <= AV_EMOTE_NONE || e >= AV_EMOTE_COUNT) return;
-    g_emote = e;
-    g_emote_t = 0;
-    g_idle_t = 0;
-}
-int avatar_emote_active(void) { return g_emote != AV_EMOTE_NONE; }
 
 static float clamp01(float x) { return x < 0 ? 0 : x > 1 ? 1 : x; }
 static float smooth(float x) { x = clamp01(x); return x * x * (3 - 2 * x); }
 /* 0 -> 1 -> 0 envelope over [0, len] with ramps of `ramp` seconds */
 static float env(float t, float len, float ramp) { return smooth(t / ramp) * smooth((len - t) / ramp); }
 
-static void tick(void) {
-    double now = g_app.now;
-    float dt = g_last_now < 0 ? 0 : (float)(now - g_last_now);
-    int ground = g_st.on_ground || (g_st.speed == 0 && g_st.vy == 0 && !g_st.reach);
-    if (dt < 0 || dt > 0.25f) dt = 1.0f / 30;
-    g_last_now = now;
-    if (g_emote) {
-        g_emote_t += dt;
-        if (g_emote_t >= EMOTE_LEN[g_emote]) g_emote = AV_EMOTE_NONE;
-    }
-    if (ground && !g_was_ground && g_air_t > 0.2f) g_land_t = 0.16f;
-    g_was_ground = ground;
-    g_air_t = ground ? 0 : g_air_t + dt;
-    if (g_land_t > 0) g_land_t -= dt;
-    if (ground && g_st.speed < 0.25f && !g_emote) g_idle_t += dt;
-    else { g_idle_t = 0; }
-    g_blink_t -= dt;
-    if (g_blink_t < -0.12f) g_blink_t = 2.0f + (float)((int)(now * 7.3) % 30) * 0.1f;
+void avatar_anim_reset(AvatarAnim *a) {
+    memset(a, 0, sizeof(*a));
+    a->blink_t = 2.5f;
+    a->was_ground = 1;
+    a->st.on_ground = 1;
 }
+void avatar_anim_input(AvatarAnim *a, const AvatarState *s) { a->st = *s; }
+void avatar_anim_emote(AvatarAnim *a, int e) {
+    if (e <= AV_EMOTE_NONE || e >= AV_EMOTE_COUNT) return;
+    a->emote = e;
+    a->emote_t = 0;
+    a->idle_t = 0;
+}
+float avatar_emote_length(int e) { return e > AV_EMOTE_NONE && e < AV_EMOTE_COUNT ? EMOTE_LEN[e] : 0; }
+
+void avatar_anim_update(AvatarAnim *a, float dt) {
+    int ground = a->st.on_ground || (a->st.speed == 0 && a->st.vy == 0 && !a->st.reach);
+    if (!(dt > 0)) dt = 0;            /* also NaN */
+    if (dt > 5.0f) dt = 5.0f;         /* a long hitch (zone load) still finishes any gesture; bounded */
+    a->t += dt;
+    if (a->t > 3600.0f) a->t -= 3600.0f;   /* keep float precision for the breathing / blink clocks */
+    if (a->emote) {
+        a->emote_t += dt;
+        if (a->emote_t >= EMOTE_LEN[a->emote]) { a->emote = AV_EMOTE_NONE; a->emote_t = 0; }
+    }
+    if (ground && !a->was_ground && a->air_t > 0.2f) a->land_t = 0.16f;
+    a->was_ground = ground;
+    a->air_t = ground ? 0 : a->air_t + dt;
+    if (a->land_t > 0) a->land_t -= dt;
+    if (ground && a->st.speed < 0.25f && !a->emote) a->idle_t += dt;
+    else a->idle_t = 0;
+    a->blink_t -= dt;
+    if (a->blink_t < -0.12f) a->blink_t = 2.0f + (float)((int)(a->t * 7.3f) % 30) * 0.1f;
+}
+
+AvatarAnim *avatar_player(void) {
+    if (!g_player_init) { g_player_init = 1; avatar_anim_reset(&g_player); }
+    return &g_player;
+}
+void avatar_state(const AvatarState *s) { avatar_anim_input(avatar_player(), s); }
+void avatar_emote(int e) { avatar_anim_emote(avatar_player(), e); }
+int avatar_emote_active(void) { return avatar_player()->emote != AV_EMOTE_NONE; }
 
 /* ------------------------------------------------------------------ poses */
 
@@ -418,8 +434,8 @@ static void pose_stand(Rig *r, float t) {
 }
 
 static void pose_walk(Rig *r, float ph, float t) {
-    float ws = g_st.walk_speed > 0 ? g_st.walk_speed : 1.6f, ss = g_st.sprint_speed > ws ? g_st.sprint_speed : 5.5f;
-    float a = clamp01(g_st.speed / ws), s = clamp01((g_st.speed - ws * 1.1f) / (ss - ws * 1.1f));
+    float ws = A->st.walk_speed > 0 ? A->st.walk_speed : 1.6f, ss = A->st.sprint_speed > ws ? A->st.sprint_speed : 5.5f;
+    float a = clamp01(A->st.speed / ws), s = clamp01((A->st.speed - ws * 1.1f) / (ss - ws * 1.1f));
     float stride = (0.21f + 0.17f * s) * a, lift = (0.08f + 0.07f * s) * a;
     float bounce = (0.022f + 0.03f * s) * a, lean = 0.04f + 0.21f * s;
     V3 f[2];
@@ -444,9 +460,9 @@ static void idle_fidget(Rig *r, float t) {
     const float START = 4.0f, LEN = 3.6f, GAP = 4.5f;
     float u, e;
     int which;
-    if (g_idle_t < START) return;
-    u = fmodf(g_idle_t - START, LEN + GAP);
-    which = (int)((g_idle_t - START) / (LEN + GAP)) % 3;
+    if (A->idle_t < START) return;
+    u = fmodf(A->idle_t - START, LEN + GAP);
+    which = (int)((A->idle_t - START) / (LEN + GAP)) % 3;
     if (u > LEN) return;
     e = env(u, LEN, 0.5f);
     if (which == 0) {           /* look around */
@@ -475,9 +491,9 @@ static void idle_fidget(Rig *r, float t) {
 }
 
 static void apply_emote(Rig *r) {
-    float u = g_emote_t, L = EMOTE_LEN[g_emote], e = env(u, L, 0.18f);
+    float u = A->emote_t, L = EMOTE_LEN[A->emote], e = env(u, L, 0.18f);
     V3 h;
-    switch (g_emote) {
+    switch (A->emote) {
     case AV_EMOTE_CHEER: {      /* two fist pumps, a little hop */
         float pump = 0.5f + 0.5f * cosf(u * 2 * PI * 2.2f);
         v_set(h, 0.16f, r->chest[1] + 0.45f + 0.15f * pump, -0.05f);
@@ -516,16 +532,16 @@ static void apply_emote(Rig *r) {
 /* Squash/stretch factor (y scale) from jumps, landings, the cheer hop and stepping out of a car. */
 static float squash(void) {
     float sy = 1.0f;
-    if (g_land_t > 0) sy -= 0.12f * sinf(g_land_t / 0.16f * PI);
-    else if (!g_was_ground && g_st.vy > 1.0f) sy = 1.05f;
-    if (g_emote == AV_EMOTE_STEP_OUT) sy *= 0.82f + 0.18f * smooth(g_emote_t / EMOTE_LEN[AV_EMOTE_STEP_OUT]);
+    if (A->land_t > 0) sy -= 0.12f * sinf(A->land_t / 0.16f * PI);
+    else if (!A->was_ground && A->st.vy > 1.0f) sy = 1.05f;
+    if (A->emote == AV_EMOTE_STEP_OUT) sy *= 0.82f + 0.18f * smooth(A->emote_t / EMOTE_LEN[AV_EMOTE_STEP_OUT]);
     return sy;
 }
 
 /* ------------------------------------------------------------------ build */
 
 static uint32_t look_col(int field) {
-    const AvatarLook *l = &g_look;
+    const AvatarLook *l = g_cur_look;
     switch (field) {
     case AVL_SKIN: return SKIN_C[l->v[AVL_SKIN]];
     case AVL_HAIR_COL: return HAIRC_C[l->v[AVL_HAIR_COL]];
@@ -560,7 +576,7 @@ static void hand_box(const float *el, const float *ha, int fist, uint32_t skin) 
 }
 
 static void build(const Rig *r) {
-    const AvatarLook *l = &g_look;
+    const AvatarLook *l = g_cur_look;
     uint32_t skin = look_col(AVL_SKIN), hair = look_col(AVL_HAIR_COL), top = look_col(AVL_TOP_COL);
     uint32_t legs = look_col(AVL_LEGS), shoes = look_col(AVL_SHOES);
     uint32_t top_dk = scale(top, 0.78f), inner = RGB(233, 228, 216);
@@ -689,7 +705,7 @@ static void build(const Rig *r) {
     head_mesh(skin);
     {
         float fz = -HEAD_RZ * 0.925f - 0.004f, by = 0.058f + 0.022f * r->brow;
-        int blink = g_blink_t < 0;
+        int blink = A->blink_t < 0;
         uint32_t eye = RGB(36, 30, 44), blush = mix(skin, RGB(232, 120, 110), 0.35f), lip = mix(skin, RGB(150, 60, 60), 0.4f);
         for (k = 0; k < 2; k++) {
             float x = k ? 0.05f : -0.05f;
@@ -698,7 +714,7 @@ static void build(const Rig *r) {
             hdecal(x + (k ? 0.004f : -0.004f), by, fz + 0.004f, 0.03f, 0.009f, scale(hair, 0.9f));
             hdecal(k ? 0.088f : -0.088f, -0.04f, fz + 0.012f, 0.022f, 0.013f, blush);
         }
-        hdecal(0, -0.085f, fz + 0.01f, g_emote == AV_EMOTE_CHEER ? 0.03f : 0.026f, g_emote == AV_EMOTE_CHEER ? 0.016f : 0.006f, lip);
+        hdecal(0, -0.085f, fz + 0.01f, A->emote == AV_EMOTE_CHEER ? 0.03f : 0.026f, A->emote == AV_EMOTE_CHEER ? 0.016f : 0.006f, lip);
         hbox(0, -0.025f, fz + 0.002f, 0.016f, 0.026f, 0.018f, scale(skin, 0.94f));   /* nose */
         hbox(-HEAD_RX - 0.008f, -0.01f, 0.01f, 0.014f, 0.035f, 0.025f, skin);        /* ears */
         hbox(HEAD_RX + 0.008f, -0.01f, 0.01f, 0.014f, 0.035f, 0.025f, skin);
@@ -770,8 +786,6 @@ static const Vertex *begin(void) {
     g_which ^= 1;
     g_v = g_buf[g_which];
     g_n = 0;
-    ensure_loaded();
-    tick();
     return g_v;
 }
 static const Vertex *end(int *n, float sy) {
@@ -787,33 +801,33 @@ static const float B_REAR[3] = {0, WHEEL_R, 0.52f}, B_FRONT[3] = {0, WHEEL_R, -0
 static const float B_CRANK[3] = {0, 0.30f, 0.02f}, B_SEAT[3] = {0, 0.93f, 0.22f}, B_BAR[3] = {0, 1.02f, -0.44f};
 #define CRANK_R 0.17f
 
-const Vertex *avatar_mesh(float phase, int *n) {
+static const Vertex *build_walk(float phase, int *n) {
     Rig r;
-    float t = (float)g_app.now;
+    float t = A->t;
     memset(&r, 0, sizeof(r));
     begin();
-    if (g_st.speed > 0.25f) pose_walk(&r, phase, t);
+    if (A->st.speed > 0.25f) pose_walk(&r, phase, t);
     else {
         pose_stand(&r, t);
         idle_fidget(&r, t);
     }
-    if (!g_st.on_ground && g_air_t > 0.08f && g_st.speed >= 0) {   /* small hop: tuck the feet */
+    if (!A->st.on_ground && A->air_t > 0.08f && A->st.speed >= 0) {   /* small hop: tuck the feet */
         int k;
         for (k = 0; k < 2; k++) { r.ft[k][1] += 0.12f; r.ft[k][2] += 0.06f; ik2(r.hip[k], r.ft[k], THIGH, SHIN, KNEE_BEND, r.kn[k]); }
     }
-    if (g_emote) apply_emote(&r);
+    if (A->emote) apply_emote(&r);
     build(&r);
     return end(n, squash());
 }
 
-const Vertex *avatar_pose_mesh(int pose, float phase, int *n) {
+static const Vertex *build_pose(int pose, float phase, int *n) {
     Rig r;
     int k;
-    if (pose == AV_WALK) return avatar_mesh(phase, n);
+    if (pose == AV_WALK) return build_walk(phase, n);
     memset(&r, 0, sizeof(r));
     begin();
     if (pose == AV_RIDE) {
-        int stand = g_st.sprint;   /* out of the saddle on a sprint */
+        int stand = A->st.sprint;   /* out of the saddle on a sprint */
         V3 f[2], hand;
         v_set(r.pelvis, 0, stand ? 1.08f : 0.98f, stand ? 0.08f : 0.20f);
         upper_body(&r, stand ? 0.62f : 0.42f);
@@ -842,9 +856,9 @@ const Vertex *avatar_pose_mesh(int pose, float phase, int *n) {
         v_set(f1, 0.12f, 0.12f, 0.05f - s);
         if (pose == AV_HANG) {
             V3 h0 = {-0.10f, 1.95f, -0.05f}, h1 = {0.10f, 1.95f, -0.05f};
-            if (g_st.reach) {   /* the lead hand points along the line to the anchor */
+            if (A->st.reach) {   /* the lead hand points along the line to the anchor */
                 V3 d;
-                v_sub(d, g_st.anchor, r.sh[1]);
+                v_sub(d, A->st.anchor, r.sh[1]);
                 v_norm(d);
                 v_mad(h1, r.sh[1], d, (UPARM + FOREARM) * 0.97f);
                 v_lerp(h0, h0, h1, 0.6f);
@@ -865,6 +879,18 @@ const Vertex *avatar_pose_mesh(int pose, float phase, int *n) {
     build(&r);
     return end(n, pose == AV_FALL ? 1.05f : 1.0f);
 }
+
+const Vertex *avatar_build(const AvatarAnim *a, const AvatarLook *look, int pose, float phase, int *n) {
+    const Vertex *v;
+    A = a;
+    g_cur_look = look ? look : avatar_look();
+    v = build_pose(pose, phase, n);
+    A = NULL;
+    g_cur_look = NULL;
+    return v;
+}
+const Vertex *avatar_mesh(float phase, int *n) { return avatar_build(avatar_player(), avatar_look(), AV_WALK, phase, n); }
+const Vertex *avatar_pose_mesh(int pose, float phase, int *n) { return avatar_build(avatar_player(), avatar_look(), pose, phase, n); }
 
 /* ------------------------------------------------------------------ bike */
 

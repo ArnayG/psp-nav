@@ -149,6 +149,17 @@ Used for spawn snapping and walking. Points outside the grid get the nearest edg
   "airport": "SFO" }                     // optional: label used by the travel/flight screen
 ```
 
+University zones carry `credits` (written by `tools/campus_sources.py` from the campus yaml):
+
+```json
+"credits": { "toast": "Data: OpenStreetMap, USGS 3DEP, Berkeley Simulator by rikh1l",
+             "lines": ["Map data: OpenStreetMap contributors (ODbL)", "Elevation: USGS 3DEP (public domain)",
+                       "Berkeley Simulator by rikh1l (https://berkeley-simulator.pages.dev): ..."] }
+```
+
+The app shows `toast` for 3.5 s on entering the zone and lists `lines` (up to 10, 159 bytes each) under
+START > About / Credits.
+
 The optional `vehicles` array places parked cars in the zone.
 
 ```json
@@ -386,8 +397,10 @@ is in [0, 1); one triangle can therefore span at most 127 repeats. Integer UVs a
 boundaries. The top row of the tile is v=0. Allow UVs to extend past the unit square
 across a triangle so they interpolate continuously. The engine modulates the tile
 RGB by the vertex's baked light × tint, then applies fog. Materials are opaque.
-Provide plain lod 2 geometry for the far view. When a material is unavailable or
-sampling is disabled, the near triangles draw with their baked vertex colours.
+Provide plain lod 2 geometry for the far view. Without sampling, the near
+triangles modulate their baked vertex colours by the mean RGB of the material's
+base tile. An optional `data/textures/<set>.mean` companion supplies those means
+if the pack is unavailable. IDs without a known mean use their baked vertex colours.
 PNCK v2 allows up to 256 submeshes. The streamer accepts chunk blobs up to 4 MiB.
 
 ## Material set `data/textures/<set>.ptx` (PNTX v1)
@@ -413,5 +426,44 @@ repeat count:
 - The file ends at `file_bytes`, with a 1 MiB maximum. The PSP samples the indexed
   data with a GU 8888 CLUT. The desktop expands each level to RGBA8 at upload.
 - `[gfx] texture_set = default` selects the filename stem. Stems have 1–31 letters,
-  digits, hyphens or underscores. `[gfx] textures = off` disables sampling and loading
-  the set. Sampling defaults to on and can be shed by adaptive quality.
+  digits, hyphens or underscores. `[gfx] textures = off` disables sampling and texture
+  uploads. Sampling defaults to on and can be shed by adaptive quality.
+
+## Chunk collider minor 1 (PNRF roof facets)
+
+A PNCK chunk with roof collision data writes collider minor `1` into the
+previously reserved `pad` field of its header. The PNCK version, key
+`(cx + 32768, cz + 32768, 0)`, and payload layout are unchanged. The
+companion entry lives in the same chunk pack with key
+`(cx + 32768, cz + 32768, 1)`. Old readers select key 0 and retain the
+legacy flat caps. New readers use those caps for minor 0 and for a
+missing, invalid, or unsupported companion.
+
+All fields are little endian. The companion payload is
+
+```
+struct RoofHeader { char magic[4]="PNRF"; u16 minor=1, ring_count; u32 facet_count; }  // 12 B
+repeat ring_count:
+  u16 ring_index; i16 eave_dm;                                                       // 4 B
+repeat facet_count:
+  u16 point_count; i16 y_dm; i32 dx_q16, dz_q16;                                     // 12 B
+  point_count x { i16 x_cm, z_cm; }
+```
+
+- The ring index is zero-based in the PNCK collider list. Each override uses
+  the eave height for the wall and removes the ring's flat floor. Eave height
+  is in decimetres relative to the zone's vertical reference. Zero is valid.
+  Rings without an override keep their existing semantics.
+- Each facet has 3–32 points, forming a convex polygon in counterclockwise
+  `(x,z)` order without a closing duplicate. Coordinates are centimetres from
+  the chunk origin. Polygons are clipped per chunk with up to 1 cm of overlap
+  at edges. A chunk may carry facets whose building mesh lives in another
+  chunk, or ring overrides whose facets lie outside the chunk.
+- `y_dm` is the height in decimetres at the first polygon point. The signed
+  Q16.16 slopes represent metres of vertical rise per horizontal metre.
+  At zone coordinates `(x,z)`, height in metres is
+  `y_dm / 10 + (dx_q16 * (x - x_first) + dz_q16 * (z - z_first)) / 65536`,
+  where `x_first` and `z_first` are the first point converted to zone metres.
+- At load time the runtime indexes the facets by their horizontal bounds in
+  the chunk's existing cell grid. Ground queries use the highest reachable
+  surface. Pitch above 40° produces downhill sliding contact.

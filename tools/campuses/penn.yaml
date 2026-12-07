@@ -31,7 +31,7 @@ landmarks:
     osm_type: way
     osm_id: 665447049
     type: stadium_bowl
-    parameters: {capacity: 52958, horseshoe: false}
+    parameters: {tiers: 3, capacity: 52958, horseshoe: false}
 extra_detail_areas:
   - {name: "College Green", centre: {lat: 39.9519, lon: -75.1938}, radius_m: 100}
   - {name: "The Quad", centre: {lat: 39.9504, lon: -75.1972}, radius_m: 90}

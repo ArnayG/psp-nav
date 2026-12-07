@@ -95,7 +95,7 @@ def install_files(data):
     if "stanford" in manifest["zones"]:
         files.add(PurePosixPath("sim/stanford.gpx"))
     for pattern in ("landmarks.json", "universities.json", "landmarks/*.json", "sim/*.gpx",
-                    "textures/*.ptx", "models/*.pnmd"):
+                    "textures/*.ptx", "textures/*.mean", "models/*.pnmd"):
         files.update(PurePosixPath(p.relative_to(data).as_posix()) for p in data.glob(pattern))
     missing = [name.as_posix() for name in sorted(files) if not (data / name).is_file()]
     if missing:

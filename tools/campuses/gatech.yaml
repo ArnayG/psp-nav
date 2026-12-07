@@ -15,7 +15,7 @@ landmarks:
     osm_type: way
     osm_id: 618966004
     type: stadium_bowl
-    parameters: {capacity: 51913}
+    parameters: {tiers: 3, capacity: 51913}
   - name: "Clough Undergraduate Learning Commons"
     osm_type: relation
     osm_id: 3178622

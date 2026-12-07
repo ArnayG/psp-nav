@@ -100,8 +100,9 @@ static int stop_channel(void)
     return 0;
 }
 
-int audio_out_start(int rate)
+int audio_out_start(int rate, int flags)
 {
+    (void)flags;   /* the launch policy only matters to the SDL backend */
     if (rate != SFX_RATE) return -1;
     if (wanted) return 0;
     if (audio_thread >= 0 && stop_channel() < 0) return -1;

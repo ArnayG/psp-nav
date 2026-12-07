@@ -1,6 +1,7 @@
 # Imperial College London (London, UK): campus look + landmark picks. Public; schema in docs/UNIVERSITIES.md,
 # style profiles in tools/style_profiles/ (docs/CAMPUS_STYLES.md). Facts only: OSM ids from the cached
-# Overpass extract, heights/columns from public descriptions. No simulator code or assets.
+# Overpass extract, heights/columns from public descriptions. Building heights, roofs and colours come from the
+# Imperial Simulator's published data (user decision 2026-12-07; credited below and on arrival), no sim code.
 # South Kensington: Queen's Tower on Queen's Lawn, Royal Albert Hall, Natural History Museum.
 style_profile: campus_u_imperial
 centre: {lat: 51.4985, lon: -0.1755}
@@ -10,7 +11,7 @@ landmarks:
     osm_type: way
     osm_id: 788526940
     type: bell_tower
-    parameters: {height_m: 87, width_m: 10, cap: lantern_dome, wall_material: limestone_ashlar, wall_colour: "#DCD5C4", roof_colour: "#6E9C88"}
+    parameters: {height_m: 87.5, width_m: 15, cap: lantern_dome, wall_material: limestone_ashlar, wall_colour: "#DCD5C4", roof_colour: "#6E9C88"}
     note: "1893 Collcutt tower, Portland stone + red brick, copper lantern"
   - name: "Royal Albert Hall"
     osm_type: way
@@ -21,8 +22,26 @@ landmarks:
   - name: "Natural History Museum"
     osm_type: way
     osm_id: 24436446
-    type: gothic_tower
-    parameters: {height_m: 58, twin: true, cap: spire, romanesque: true, wall_material: limestone_ashlar, wall_colour: "#C9AE8C", roof_colour: "#5E646C"}
-    note: "terracotta Romanesque, twin towers"
+    type: collegiate_gothic_quad
+    parameters: {height_m: 26, wall_material: limestone_ashlar, wall_colour: "#C9AE8C", roof_colour: "#5E646C"}
+    note: "terracotta Romanesque, halls ~26 m. Was gothic_tower 58 m: a tower body is 0.83 x height over the whole
+      footprint, so the 230 m museum rendered as a 48 m slab across the Queen's Lawn view (compare_final)"
 extra_detail_areas:
   - {name: "Queen's Lawn", centre: {lat: 51.4985, lon: -0.1758}, radius_m: 70}
+sources:
+  - {name: imperial_sim, colours: all}
+structures:
+  - {name: "The Albert Memorial", type: memorial, at: {lat: 51.502412, lon: -0.177681}, yaw_deg: 0,
+     parameters: {podium_m: 52, height_m: 54, colour: "#CBC3B0", gilt_colour: "#C9A24A", roof_colour: "#59606A"}}
+  - {name: "Beit Gate", type: gate, at: {lat: 51.499886, lon: -0.178359}, yaw_deg: 6,
+     parameters: {width_m: 9, height_m: 8, depth_m: 3, stone_colour: "#D6CDBA", metal_colour: "#2F3236"}}
+  - {name: "Royal School of Mines entrance", type: gate, at: {lat: 51.499819, lon: -0.175679}, yaw_deg: 7,
+     parameters: {width_m: 11, height_m: 12, depth_m: 3.5, stone_colour: "#D5CDBB", metal_colour: "#3A3A38"}}
+credits:
+  - name: "Imperial Simulator"
+    author: Kailun Li
+    url: "https://imperial-simulator.pages.dev"
+    data: "building heights, roofs and colours (OpenStreetMap; Environment Agency LiDAR, Open Government Licence)"
+  - name: "Environment Agency"
+    toast: "Environment Agency"
+    data: "LiDAR DSM heights, (c) Environment Agency copyright and/or database right (Open Government Licence)"

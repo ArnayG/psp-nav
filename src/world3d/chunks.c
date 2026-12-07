@@ -71,7 +71,10 @@ int cc_open(ChunkCache *c, const char *path, int chunk_size, const int range[4],
     for (i = 0; c->bad && i < c->pak.hdr.count; i++) {
         const PakEntry *e = &c->pak.entries[i];
         /* a corrupt index entry must not size (or wrap) the read buffer: cap it, and no offset overflow */
-        if (e->size < sizeof(ChunkHeader) || e->size > stage_limit || !pak_entry_readable(&c->pak, e)) {
+        unsigned min_size;
+        if (e->k2 != 0 && e->k2 != PNCK_ROOF_KEY) continue;
+        min_size = e->k2 == 0 ? sizeof(ChunkHeader) : sizeof(RoofHeader);
+        if (e->size < min_size || e->size > stage_limit || !pak_entry_readable(&c->pak, e)) {
             c->bad[i] = 1;
             c->nbad++;
             continue;
@@ -107,7 +110,8 @@ static void empty_grave(ChunkCache *c) {
 
 static void free_slot(ChunkCache *c, WChunk *w) {
     if (w->vbuf) plat_free_aligned(w->vbuf);
-    bury(c, w->cols, w->size - w->vbytes);
+    bury(c, w->cols, w->size - w->vbytes);   /* counts the roof grid too until the grave empties: conservative */
+    free(w->roof_grid);                       /* roof queries never hold pointers across frames */
     c->bytes -= w->size;
     memset(w, 0, sizeof(*w));
 }
@@ -133,7 +137,11 @@ WChunk *cc_get(ChunkCache *c, int cx, int cz) {
     return NULL;
 }
 
-int cc_is_paved(ChunkCache *c, float x, float z) {
+static WChunk *get_default(void *u, int cx, int cz) { return cc_get((ChunkCache *)u, cx, cz); }
+
+int cc_is_paved(ChunkCache *c, float x, float z) { return cc_is_paved_via(c, x, z, get_default, c); }
+
+int cc_is_paved_via(ChunkCache *c, float x, float z, WChunk *(*get)(void *u, int cx, int cz), void *u) {
     float scale = (float)WC_SURFACE_GRID / c->chunk_size;
     int gx = (int)floorf(x * scale), gz = (int)floorf(z * scale);
     int x0 = (int)floorf((float)(gx - WC_SURFACE_BORDER) / WC_SURFACE_GRID);
@@ -143,7 +151,7 @@ int cc_is_paved(ChunkCache *c, float x, float z) {
     int cx, cz;
     for (cz = z0; cz <= z1; cz++)
         for (cx = x0; cx <= x1; cx++) {
-            const WChunk *w = cc_get(c, cx, cz);
+            const WChunk *w = get(u, cx, cz);
             int ix = gx - cx * WC_SURFACE_GRID + WC_SURFACE_BORDER;
             int iz = gz - cz * WC_SURFACE_GRID + WC_SURFACE_BORDER;
             int bit = iz * WC_SURFACE_SIDE + ix;
@@ -704,6 +712,130 @@ static int submit_chunk(ChunkCache *c, const PakEntry *entry) {
 #endif
 
 /* Turn a blob that was read into c->stage into a loaded chunk (or upgrade an existing one with lod 1). */
+/* Signed centimetres from the chunk origin. Seams retain a centimetre of overlap;
+ * the query uses its own chunk and the same WC_GRID cells as the mesh. */
+static int roof_cell_axis(float cm, int cs) {
+    int cell = (int)floorf(cm * (WC_GRID / (100.0f * cs)));
+    return cell < 0 ? 0 : cell >= WC_GRID ? WC_GRID - 1 : cell;
+}
+
+static void roof_points(const uint8_t *p, int16_t xz[2 * PNRF_MAX_POINTS], uint16_t n) {
+    memcpy(xz, p + sizeof(RoofFacet), 4 * n);
+}
+
+/* Validate before applying any wall overrides. Keep one packed copy of each plane and
+ * put its byte offset in every cell touched by its bounds. */
+static int parse_roofs(ChunkCache *c, WChunk *w, const uint8_t *blob, uint32_t size, int frame) {
+    RoofHeader h;
+    const uint8_t *rings, *facets;
+    uint32_t counts[WC_CELLS] = {0};
+    uint32_t i, offset, index_count, facet_bytes;
+    int pass, cs = c->chunk_size;
+    uint32_t bytes = 0;
+    if (size < sizeof(h)) return 0;
+    memcpy(&h, blob, sizeof(h));
+    if (memcmp(h.magic, "PNRF", 4) || h.minor != PNCK_ROOF_MINOR ||
+        h.ring_count > (size - sizeof(h)) / sizeof(RoofRing)) return 0;
+    rings = blob + sizeof(h);
+    facets = rings + h.ring_count * sizeof(RoofRing);
+    facet_bytes = size - (uint32_t)(facets - blob);
+    for (i = 0; i < h.ring_count; i++) {
+        RoofRing r;
+        memcpy(&r, rings + i * sizeof(r), sizeof(r));
+        if (r.ring >= w->ncols) return 0;
+    }
+    if (!h.facet_count && !h.ring_count) return 0;
+    for (pass = 0; pass < 2; pass++) {
+        for (i = 0, offset = 0; i < h.facet_count; i++) {
+            RoofFacet f;
+            int16_t xz[2 * PNRF_MAX_POINTS];
+            int j, x, z, x0, z0, x1, z1;
+            if (facet_bytes - offset < sizeof(f)) return 0;
+            memcpy(&f, facets + offset, sizeof(f));
+            if (f.n < 3 || f.n > PNRF_MAX_POINTS ||
+                (facet_bytes - offset - sizeof(f)) / 4 < f.n) return 0;
+            roof_points(facets + offset, xz, f.n);
+            x0 = x1 = xz[0]; z0 = z1 = xz[1];
+            for (j = 0; j < 2 * f.n; j += 2) {
+                x = xz[j]; z = xz[j + 1];
+                if (x < x0) x0 = x;
+                if (x > x1) x1 = x;
+                if (z < z0) z0 = z;
+                if (z > z1) z1 = z;
+                if (!pass) {
+                    int k = (j + 2) % (2 * f.n), l = (j + 4) % (2 * f.n);
+                    if ((int64_t)(xz[k] - x) * (xz[l + 1] - z) -
+                        (int64_t)(xz[k + 1] - z) * (xz[l] - x) <= 0) return 0;
+                }
+            }
+            if (x0 < -1 || z0 < -1 || x1 > 100.0f * cs + 1 || z1 > 100.0f * cs + 1) return 0;
+            x0 = roof_cell_axis(x0 - 1, cs); z0 = roof_cell_axis(z0 - 1, cs);
+            x1 = roof_cell_axis(x1 + 1, cs); z1 = roof_cell_axis(z1 + 1, cs);
+            for (z = z0; z <= z1; z++)
+                for (x = x0; x <= x1; x++) {
+                    uint32_t *next = &counts[z * WC_GRID + x];
+                    if (pass) w->roof_grid[*next] = offset;
+                    (*next)++;
+                }
+            offset += sizeof(f) + 4 * f.n;
+        }
+        if (!pass) {
+            if (offset != facet_bytes) return 0;
+            for (i = 0; i < WC_CELLS; i++) w->roof_cell[i + 1] = w->roof_cell[i] + counts[i];
+            index_count = w->roof_cell[WC_CELLS];
+            if (!index_count) break;
+            bytes = index_count * sizeof(uint32_t) + facet_bytes;
+            if (make_room(c, bytes, frame, w) != 0) return -2;
+            w->roof_grid = malloc(bytes);
+            if (!w->roof_grid) return -2;
+            memcpy(w->roof_grid + index_count, facets, facet_bytes);
+            memcpy(counts, w->roof_cell, sizeof(counts));
+        }
+    }
+    for (i = 0; i < h.ring_count; i++) {
+        RoofRing r;
+        memcpy(&r, rings + i * sizeof(r), sizeof(r));
+        w->cols[r.ring].has_top = RING_TOP_FACETS;
+        w->cols[r.ring].top = r.eave_dm * 0.1f;
+    }
+    return (int)bytes;
+}
+
+int cc_roof_sample(ChunkCache *c, float x, float z, float max_y, PRoofHit *hit) {
+    int cs = c->chunk_size;
+    int cx = (int)floorf(x / cs), cz = (int)floorf(z / cs);
+    WChunk *w = cc_get(c, cx, cz);
+    const uint8_t *facets;
+    int cell, found = 0;
+    uint32_t i;
+    if (!w || !w->roof_grid) return 0;
+    x = (x - (float)cx * cs) * 100;
+    z = (z - (float)cz * cs) * 100;
+    cell = roof_cell_axis(z, cs) * WC_GRID + roof_cell_axis(x, cs);
+    facets = (const uint8_t *)(w->roof_grid + w->roof_cell[WC_CELLS]);
+    for (i = w->roof_cell[cell]; i < w->roof_cell[cell + 1]; i++) {
+        const uint8_t *p = facets + w->roof_grid[i];
+        RoofFacet f;
+        int16_t xz[2 * PNRF_MAX_POINTS];
+        float y, dx, dz;
+        int j, k;
+        memcpy(&f, p, sizeof(f));
+        roof_points(p, xz, f.n);
+        dx = f.dx / 65536.0f; dz = f.dz / 65536.0f;
+        y = f.y_dm * 0.1f + 0.01f * (dx * (x - xz[0]) + dz * (z - xz[1]));
+        if (y <= hit->y || y > max_y) continue;
+        for (j = 0, k = 2 * (f.n - 1); j < 2 * f.n; k = j, j += 2) {
+            int ex = xz[j] - xz[k], ez = xz[j + 1] - xz[k + 1];
+            if (ex * (z - xz[k + 1]) - ez * (x - xz[k]) < -(abs(ex) + abs(ez))) break;
+        }
+        if (j == 2 * f.n) {
+            *hit = (PRoofHit){y, dx, dz};
+            found = 1;
+        }
+    }
+    return found;
+}
+
 static int finish(ChunkCache *c, int cx, int cz, uint32_t size, int want_near, int frame) {
     ChunkHeader h;
     PSubs ps;
@@ -757,6 +889,23 @@ static int finish(ChunkCache *c, int cx, int cz, uint32_t size, int want_near, i
         w->cols = NULL;
         free_slot(c, w);
         return -2;
+    }
+    /* The render data is now resident, so the companion can reuse the staging buffer. */
+    if (h.pad == PNCK_ROOF_MINOR) {
+        const PakEntry *e = pak_find(&c->pak, (uint32_t)(cx + 32768), (uint32_t)(cz + 32768), PNCK_ROOF_KEY);
+        if (e && !c->bad[e - c->pak.entries] &&
+            e->offset >= sizeof(PakHeader) + c->pak.hdr.count * sizeof(PakEntry) &&
+            plat_fread_at(c->pak.f, e->offset, c->stage, e->size) == (int)e->size) {
+            r = parse_roofs(c, w, c->stage, e->size, frame);
+            if (r < 0) {
+                free(w->cols);  /* Never published to physics. */
+                w->cols = NULL;
+                free_slot(c, w);
+                return r;
+            }
+            w->size += (uint32_t)r;
+            c->bytes += (uint32_t)r;
+        }
     }
     c->loads++;
     return 0;

@@ -1,6 +1,7 @@
 # UC Berkeley (California): campus look + landmark picks. Public; schema in docs/UNIVERSITIES.md,
 # style profiles in tools/style_profiles/ (docs/CAMPUS_STYLES.md). Facts only: OSM ids from the cached
-# Overpass extract, heights/columns from public descriptions. No simulator code or assets.
+# Overpass extract, heights/columns from public descriptions. Building heights, roofs and colours come from the
+# Berkeley Simulator's published data (user decision 2026-12-07; credited below and on arrival), no sim code.
 # Beaux-Arts white granite halls under red tile roofs (Doe, Wheeler) around the Campanile, so the red-tile profile; Memorial Stadium at the east edge.
 style_profile: campus_u_berkeley
 centre: {lat: 37.8722, lon: -122.2595}
@@ -15,23 +16,36 @@ landmarks:
     osm_type: relation
     osm_id: 21101411
     type: classical_portico
-    parameters: {columns: 16, height_m: 24, order: corinthian}
+    parameters: {columns: 16, height_m: 29.0, order: corinthian}
+    note: "LiDAR (Berkeley Simulator): hipped, eave 19.4 m, ridge 29.0 m, ~25 deg"
   - name: "Wheeler Hall"
     osm_type: way
     osm_id: 1410826203
     type: classical_portico
     parameters: {columns: 8, height_m: 22, order: ionic}
-  - name: "South Hall"
-    osm_type: way
-    osm_id: 24024509
-    type: chapel
-    parameters: {height_m: 18, spire: false}
-    note: "1873 red brick Second Empire, mansard"
   - name: "California Memorial Stadium"
     osm_type: way
     osm_id: 24025053
     type: stadium_bowl
-    parameters: {capacity: 63000}
+    parameters: {tiers: 3, capacity: 63000}
 extra_detail_areas:
   - {name: "Memorial Glade", centre: {lat: 37.87265, lon: -122.25945}, radius_m: 90}
   - {name: "Sather Gate", centre: {lat: 37.87035, lon: -122.25945}, radius_m: 60}
+sources:
+  - {name: berkeley_sim, colours: none}   # its aerial-derived roof colours wash out the red tile (sbs 01); the style profile owns colour
+# South Hall (1873, red brick Second Empire) is a plain building with its LiDAR hip, not a chapel landmark
+building_overrides:
+  - {osm: w/24024509, height: 21.6, roof_shape: hipped, roof_height: 4.1, wall_colour: "#8A4A36", roof_colour: "#5E6066", note: "South Hall: hip, eave 17.5, ridge 21.6"}
+  - {osm: w/24024353, height: 21.7, roof_shape: hipped, roof_height: 7.1, wall_colour: "#DDD8CD", roof_colour: "#7E6F70", note: "Hearst Memorial Mining: hip, eave 14.6, ridge 21.7"}
+structures:
+  - {name: "Sather Gate", type: gate, at: {lat: 37.87023, lon: -122.25951}, yaw_deg: 0,
+     parameters: {width_m: 12, height_m: 9, depth_m: 2.2, stone_colour: "#D9D3C5", metal_colour: "#4E5A4B"}}
+  - {name: "Hearst Greek Theatre seating", type: amphitheatre, at: {lat: 37.87372, lon: -122.25422}, yaw_deg: uphill,
+     parameters: {inner_radius_m: 14, outer_radius_m: 44, arc_deg: 190, tiers: 14, colour: "#CFC7B5"}}
+  - {name: "The Big C", type: hill_letter, at: {lat: 37.87459, lon: -122.24961}, yaw_deg: 0,
+     parameters: {size_m: 20, stroke_m: 4.6, gap_deg: 80, colour: "#E9BE3E"}}
+credits:
+  - name: "Berkeley Simulator"
+    author: rikh1l
+    url: "https://berkeley-simulator.pages.dev"
+    data: "building heights, LiDAR roof shapes and colours (from OpenStreetMap, USGS 3DEP and USDA NAIP)"

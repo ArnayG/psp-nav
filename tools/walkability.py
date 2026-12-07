@@ -51,7 +51,7 @@ def zone_dir(zone_id):
 def load_colliders(d):
     """-> (zone.json, [(ring ndarray (n,2), top_m)]) deduplicated across chunks."""
     zj = json.load(open(os.path.join(d, "zone.json")))
-    kind, blobs = F.read_pak(os.path.join(d, zj["pak"]))
+    kind, blobs = F.read_chunk_pak(os.path.join(d, zj["pak"]))
     seen, out = set(), []
     for blob in (blobs.values() if isinstance(blobs, dict) else blobs):
         if isinstance(blob, tuple):

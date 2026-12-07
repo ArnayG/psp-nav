@@ -15,7 +15,7 @@ landmarks:
     osm_type: way
     osm_id: 515632965
     type: stadium_bowl
-    parameters: {capacity: 102321}
+    parameters: {tiers: 3, capacity: 102321}
   - name: "Middleton Library"
     osm_type: way
     osm_id: 155026562

@@ -30,6 +30,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
 import prop_colliders  # noqa: E402
+import roof_colliders  # noqa: E402
 import pnfmt as F                                   # noqa: E402
 import zone_osm                                     # noqa: E402
 from fetch_dem import Dem                           # noqa: E402
@@ -142,7 +143,10 @@ class ChunkData:
         self.props = []
         self.prop_cols = []
         self.prop_lights = {}                         # id of daytime triangle array -> night overlay
+        self.night_extra = []                         # [(P, C)] emissive overlays that are always kept (lit pools)
         self.colliders = []                           # (ring, top_m)
+        self.roof_records = {}                        # building identity -> packed facets
+        self.roof_eaves = {}                          # collider identity -> eave metres
         self.tree_pts = []                            # (x, y, z, height, width, kind) for far blobs
         self.far_extra = []                           # [(P, C)] extra lod-2 props (hero props)
         self.tex = []                                 # [(kind, P, C, UV, material)] textured near (landmarks)
@@ -182,9 +186,29 @@ def flat_roof_slab(m, poly, y0, y1, col):
     walls(m, p, y0, y1, col * 0.9)
 
 
-def make_building(rec):
+NIGHT_POINTS = []            # night light points of the zone being built (lights.bin)
+DORM_TYPES = {"dormitory", "residential", "apartments", "hotel"}
+HOUSE_TYPES = {"house", "detached", "semidetached_house", "terrace", "bungalow"}
+ACADEMIC_TYPES = {"university", "college", "school", "office", "commercial", "public", "civic", "government",
+                  "library", "retail", "industrial", "hospital"}
+
+
+def night_profile(tags, house=False):
+    """Which windows are busy after dark: dorms and homes stay lit late, academic and office buildings
+    empty out (zone_lights.PROFILES)."""
+    b = tags.get("building")
+    if house or b in HOUSE_TYPES:
+        return "house"          # homes keep the 40% share their pak budgets were sized for
+    if b in DORM_TYPES or tags.get("residential") or tags.get("amenity") == "dormitory":
+        return "dorm"
+    if b in ACADEMIC_TYPES or tags.get("amenity") in ("university", "college", "school", "library"):
+        return "academic"
+    return "default"
+
+
+def make_building(rec, roof_parts=None):
     """Mesh a building record at rec['level'] -> (P, C baked, walk_top per part)."""
-    m, walks, night = Mesh(), [], Mesh()
+    m, walks, night = Mesh(), [], zone_lights.night_mesh(rec.get("night_profile", "default"))
     rec.pop("night", None)
     finish = rec.get("finish")
     roof_factory = None
@@ -213,9 +237,12 @@ def make_building(rec):
         P, C = m.bake()
         return P, C, walks
     for p in rec["parts"]:
+        roof_triangles = [] if roof_parts is not None else None
         bm, walk, _ = detailed_building(p, rec["base_y"], rec["top_y"], rec["st"], rec["roof_col"], rec["roof"],
                                         level=rec["level"], rooftop_box=rec["boxes"], passages=rec.get("passages"), night=night,
-                                        roof_factory=roof_factory)
+                                        roof_factory=roof_factory, roof_triangles=roof_triangles)
+        if roof_parts is not None:
+            roof_parts.append(roof_triangles)
         m.extend(bm)
         walks.append(walk)
     if len(night):
@@ -316,7 +343,11 @@ def campus_near_caps(chunks, hot_chunks, limit, byte_limit, far_counts):
     for ck, cd in chunks.items():
         fixed = sum(4 + 8 * len(ring) for ring, _ in cd.colliders)
         prop_bytes = sum(4 + 8 * len(ring) for ring, *_ in cd.prop_cols)
-        reserved += 640 + 48 * far_counts[ck] + fixed + prop_bytes
+        roof_bytes = sum(len(r) for records in cd.roof_records.values() for r in records)
+        if roof_bytes or cd.roof_eaves:
+            # Pack index, alignment, companion header and footprint overrides.
+            roof_bytes += 20 + 15 + 12 + 4 * len(cd.roof_eaves)
+        reserved += 640 + 48 * far_counts[ck] + fixed + prop_bytes + roof_bytes
     available = (byte_limit - reserved) // 60
     if available <= 0:
         raise ValueError("Campus chunk allowance cannot hold the reserved far view and colliders")
@@ -463,6 +494,34 @@ def campus_tex(mesh, wall, roof, window=None, walls=()):
 PAINT_TEX_LOD = 256          # cd.paint lod field: lod | material_id * 256 for textured paint
 
 
+def hero_night(h, res, ox, oz, yaw, ty, T, Z, chunks):
+    """Porch and coach lights of a hero house, and its pool lit turquoise (an emissive water overlay plus
+    a soft pool of light on the deck). Positions come from models/hero_house.py in house-local metres."""
+    th = math.radians(yaw)
+    c, s = math.cos(th), math.sin(th)
+    to = lambda x, z: (ox + x * c - z * s, oz + x * s + z * c)       # Mesh.transformed(yaw_deg=yaw)
+    for kind, x, y, z, floor in res.get("lights", []):
+        wx, wz = to(x, z)
+        g = ty + floor if kind == "porch" else float(T.y_at(wx, wz)) + PAINT_LIFT
+        NIGHT_POINTS.append(zone_lights.light_point(kind, wx, ty + y, wz, g))
+    pool = ((h.get("hero") or {}).get("yard") or {}).get("pool")
+    if pool:
+        x0, x1, z0, z1 = (float(v) for v in pool)
+        corners = [to(x0, z0), to(x1, z0), to(x1, z1), to(x0, z1)]
+        cx, cz = to((x0 + x1) / 2, (z0 + z1) / 2)
+        y = float(T.y_at(cx, cz)) + PAINT_LIFT + 0.06
+        m = Mesh()
+        rim, core = zone_common.hexrgb("#2AA6BE"), zone_common.hexrgb("#8AF0F4")
+        for i in range(4):
+            (ax, az), (bx, bz) = corners[i], corners[(i + 1) % 4]
+            m.tri((cx, y, cz), (bx, y, bz), (ax, y, az), (core, rim, rim), out=(0, 1, 0))
+        ck = Z.chunk_of(cx, cz)
+        if ck in chunks:
+            chunks[ck].night_extra.append(zone_lights.unlit(m))
+        NIGHT_POINTS.append(zone_lights.light_point("pool", cx, y + 0.4, cz, y,
+                                                    0.5 * math.hypot(x1 - x0, z1 - z0) + 1.5))
+
+
 def suburb_buildings(sub, S, T, Z, chunks, bfps, landmark_mesh, landmark_cols, churches, polys, report):
     """House models for every planned house (OSM footprints + procedural), plus the suburb props:
     mailboxes, cars, streetlights, stop signs, lanai cages, pond fountains, corn edges, steeples."""
@@ -475,8 +534,8 @@ def suburb_buildings(sub, S, T, Z, chunks, bfps, landmark_mesh, landmark_cols, c
             ox, oz, hyaw = h["hero_origin"]
             fp = h["hero_fp"]
             ty = T.min_under(fp)
-            near = res["near"].transformed(yaw_deg=hyaw, tx=ox, ty=ty, tz=oz)
-            far = res["far"].transformed(yaw_deg=hyaw, tx=ox, ty=ty, tz=oz)
+            placement = dict(yaw_deg=hyaw, tx=ox, ty=ty, tz=oz)
+            hero_night(h, res, ox, oz, hyaw, ty, T, Z, chunks)
         elif h["poly"] is None:
             fp = zone_suburb._rect(h["cx"], h["cz"], h["w"], h["d"], h["yaw"])
             res = H.house(h["w"], h["d"], h["storeys"], h["roof"], wall=h["wall"], roof_col=h["roof_col"], trim=H.TRIM_WHITE,
@@ -485,8 +544,7 @@ def suburb_buildings(sub, S, T, Z, chunks, bfps, landmark_mesh, landmark_cols, c
                           near_max=H.HOME_NEAR_MAX if h["home"] else H.budget(h["src"], S.house_style, h["storeys"],
                                                                               h.get("spec") is not None))
             ty = T.min_under(fp)
-            near = res["near"].transformed(yaw_deg=h["yaw"], tx=h["cx"], ty=ty, tz=h["cz"])
-            far = res["far"].transformed(yaw_deg=h["yaw"], tx=h["cx"], ty=ty, tz=h["cz"])
+            placement = dict(yaw_deg=h["yaw"], tx=h["cx"], ty=ty, tz=h["cz"])
             h["garage_x"] = res.get("garage_door_x")
         else:
             fp = h.get("fp") or h["poly"].simplify(0.6, preserve_topology=True)
@@ -501,8 +559,9 @@ def suburb_buildings(sub, S, T, Z, chunks, bfps, landmark_mesh, landmark_cols, c
                                     layout=h.get("layout"), spec=h.get("spec"),
                                     near_max=H.HOME_NEAR_MAX if h["home"] else H.budget("osm_poly", S.house_style, h["storeys"] or 1,
                                                                                         h.get("spec") is not None))
-            near = res["near"].transformed(tx=c.x, ty=ty, tz=c.y)
-            far = res["far"].transformed(tx=c.x, ty=ty, tz=c.y)
+            placement = dict(tx=c.x, ty=ty, tz=c.y)
+        near = res["near"].transformed(**placement)
+        far = res["far"].transformed(**placement)
         if tex_here(fp.centroid.x, fp.centroid.y):
             P, C, TX = split_tex(near)
         else:
@@ -516,12 +575,19 @@ def suburb_buildings(sub, S, T, Z, chunks, bfps, landmark_mesh, landmark_cols, c
         if near.window_quads:
             rec["night"] = zone_lights.house_windows(near)
         chunks[ck].bld.append(rec)
+        wall_sections = []
         if h.get("hero") is not None:      # one collider per block, each at its own roof height
             import zone_hero
-            for bp, wt in res["blocks"]:
-                colliders_for(chunks, Z, zone_hero._poly_world(h, bp), ty + wt, owner=ck)
+            for (bp, wt), eave in zip(res["blocks"], res["block_eaves"]):
+                refs = []
+                colliders_for(chunks, Z, zone_hero._poly_world(h, bp), ty + wt, owner=ck, track=refs)
+                wall_sections.append((refs, ty + eave))
         else:
-            colliders_for(chunks, Z, fp, ty + res["walk_top"], owner=ck)
+            refs = []
+            colliders_for(chunks, Z, fp, ty + res["walk_top"], owner=ck, track=refs)
+            wall_sections.append((refs, ty + res.get("wall_eave", res["eave"])))
+        roof = res["roof_mesh"].transformed(**placement).arrays()[0]
+        add_roof_colliders(chunks, Z, roof, wall_sections, rec)
         bfps.append(fp)
         n += 1
 
@@ -723,6 +789,25 @@ def colliders_for(chunks, Z, poly, top, owner=None, track=None):
                             track.append((ck, value))
 
 
+def add_roof_colliders(chunks, zone, triangles, wall_sections, owner):
+    by_chunk = roof_colliders.bucket(roof_colliders.facets(triangles), chunks, zone)
+    if not by_chunk:
+        return
+    for refs, eave in wall_sections:
+        for ck, value in refs:
+            chunks[ck].roof_eaves[id(value)] = eave
+    for ck, records in by_chunk.items():
+        chunks[ck].roof_records.setdefault(id(owner), []).extend(records)
+        owner.setdefault("roof_chunks", set()).add(ck)
+
+
+def add_detailed_roof(chunks, zone, roof_meshes, refs, owner):
+    if roof_meshes:
+        triangles = np.concatenate([p for p, _ in roof_meshes])
+        eave = min(y for _, y in roof_meshes)
+        add_roof_colliders(chunks, zone, triangles, [(refs, eave)], owner)
+
+
 def top_value(top):
     """Roof height in metres for the collider; a real roof that rounds to 0 dm would read as
     'unknown', so nudge it to +-0.1 m."""
@@ -813,8 +898,11 @@ def build(zone_id, *, cfg=None, osm=None, dem=None, out_dir=None, pak_limit=None
     # ------------------------------------------------------------ landmarks (first: they remove OSM buildings)
     removed_ids, footprint_cut, paint_suppress = set(), [], set()
     landmark_mesh = Mesh()
-    landmark_lights, landmark_windows = Mesh(), Mesh()
+    landmark_lights, landmark_windows = Mesh(), zone_lights.night_mesh("academic")
+    del NIGHT_POINTS[:]
     landmark_cols = []                 # (polygon, top_m)
+    landmark_roofs = {}                # footprint identity -> (roof meshes, collider refs)
+    landmark_roof_owner = {}
     planter_polys = []                 # low planter rims: colliders, but trees still grow inside
     open_fps = []                      # full footprints whose arcades/passages are walkable (prop exclusion)
     report = {"landmarks": {}}
@@ -842,12 +930,15 @@ def build(zone_id, *, cfg=None, osm=None, dem=None, out_dir=None, pak_limit=None
         landmark_cols.append((shaft, shaft_top))
         # low sandstone base wings around the shaft, from the real footprint
         st = zone_detail.facade_style("campus", PAL["sandstone"], hv["id"], levels=2)
-        base, base_walk, _ = detailed_building(fp.simplify(0.5), gy - 0.4, gy + 12.0, st, PAL["tile_roof"], roof="hip", level=2, night=landmark_windows)
+        roof_meshes = []
+        base, base_walk, _ = detailed_building(fp.simplify(0.5), gy - 0.4, gy + 12.0, st, PAL["tile_roof"], roof="hip",
+                                               level=2, night=landmark_windows, roof_triangles=roof_meshes)
         campus_tex(base, st, PAL["tile_roof"])
         landmark_mesh.extend(base)
         wings = fp.difference(shaft)
         if not wings.is_empty:
             landmark_cols.append((wings, base_walk))
+            landmark_roofs[id(wings)] = (roof_meshes, [])
         lat, lon = Z.proj.inv(c.x, c.y)
         report["landmarks"]["hoover_tower"] = {"x": round(c.x, 2), "z": round(c.y, 2), "yaw": round(yaw, 1),
                                                "lat": float(lat), "lon": float(lon), "tris": len(tower) + len(base),
@@ -934,16 +1025,30 @@ def build(zone_id, *, cfg=None, osm=None, dem=None, out_dir=None, pak_limit=None
                     continue
                 if memchu_fp is not None and sp.area < 400.0 and sp.distance(memchu_fp) < 1.5:
                     continue          # sliver between the court and the church facade: its porch
+                roof_meshes, refs = [], []
                 qm, walk, _ = detailed_building(sp, base_y, base_y + 0.4 + MAIN_QUAD_EAVE_M + 3.0, st, PAL["tile_roof"], roof="hip",
-                                                level=2, edge_level=quad_edge_level, passages=plan["passages"], night=landmark_windows)
+                                                level=2, edge_level=quad_edge_level, passages=plan["passages"], night=landmark_windows,
+                                                roof_triangles=roof_meshes)
                 campus_tex(qm, st, PAL["tile_roof"])
                 landmark_mesh.extend(qm)
                 n_q += len(qm)
                 for cp in solid_minus_passages(sp, plan["passages"]):
                     landmark_cols.append((cp, walk))
+                    landmark_roofs[id(cp)] = (roof_meshes, refs)
             arc_segs += plan["arcade_segs"]
             n_pass += len(plan["passages"])
         arc, posts = quad.arcade_runs(arc_segs, T.y_at)
+        for (ax, az), (bx, bz), (nx, nz), depth in arc_segs:       # a lantern hanging in every arch bay
+            L = math.hypot(bx - ax, bz - az)
+            if L < 2.5:
+                continue
+            nb = max(1, int(round(L / quad.BAY)))
+            for k in range(nb):
+                sm = (k + .5) * L / nb
+                x_ = ax + (bx - ax) / L * sm - nx * float(depth) * 0.45
+                z_ = az + (bz - az) / L * sm - nz * float(depth) * 0.45
+                gy_ = float(T.y_at(x_, z_))
+                NIGHT_POINTS.append(zone_lights.light_point("lantern", x_, gy_ + quad.SPRING + 0.3, z_, gy_ + PAINT_LIFT))
         campus_tex(arc, quad.STONE, quad.ROOF, walls=(quad.STONE_SHADE,))
         landmark_mesh.extend(arc)
         solid_u = unary_union([pc for pc, _ in landmark_cols])
@@ -979,6 +1084,12 @@ def build(zone_id, *, cfg=None, osm=None, dem=None, out_dir=None, pak_limit=None
         report["landmarks"][lm["key"]] = lm["report"]
         if lm["key"] in ("the_claw", "tanner_fountain"):
             paint_suppress.add(lm["report"]["osm_id"])       # the model has its own water
+    if university and Z.cfg.get("structures"):   # gates, seating, fountains OSM has no building for
+        import campus_structures
+        for lm in campus_structures.build(Z.cfg["structures"], T, Z.proj, log):
+            landmark_mesh.extend(lm["mesh"])
+            landmark_cols += list(lm["colliders"])
+            report["landmarks"][lm["key"]] = lm["report"]
 
     # ------------------------------------------------------------ terrain colours (landcover)
     NX, NZ = T.node_xz()
@@ -1231,6 +1342,10 @@ def build(zone_id, *, cfg=None, osm=None, dem=None, out_dir=None, pak_limit=None
     churches = []
     building_features = list(campus_buildings.collect_buildings(polys, getattr(osm, "building_relations", ()))) if university else polys
     pins = {(p["osm_type"], int(p["osm_id"])): p for p in Z.cfg.get("landmarks", [])}
+    if university:      # surveyed / sim heights, roofs, colours; LiDAR roof fits (tools/campus_sources.py)
+        import campus_sources
+        building_features, report["building_sources"] = campus_sources.apply(Z.cfg, building_features, Z.proj, log,
+                                                                             pins, lidar=lidar)
     built_pins = set()
     building_stats = []
     for f in building_features:
@@ -1241,7 +1356,7 @@ def build(zone_id, *, cfg=None, osm=None, dem=None, out_dir=None, pak_limit=None
             spec = next((pins[k] for k in [key, *f.get("aliases", [])] if k in pins), None)
             landmark_tags = f.get("landmark_tags", tg)
             if spec is None and ("parent" not in f or "landmark_tags" in f):
-                measured = lidar.building(outline) if lidar and "building" in tg else None
+                measured = lidar.building(outline) if lidar and "building" in tg and "_src" not in tg else None
                 kind = campus_buildings.landmark_type(landmark_tags, measured)
                 if kind and kind not in ("classical_portico", "collegiate_gothic_quad") and outline.area < 16:
                     kind = None
@@ -1268,7 +1383,7 @@ def build(zone_id, *, cfg=None, osm=None, dem=None, out_dir=None, pak_limit=None
         if g.is_empty or g.area < 6.0:
             continue
         if university:
-            if lidar is not None and (measured is None or "outline" in f):
+            if lidar is not None and (measured is None or "outline" in f) and "_src" not in tg:
                 measured = lidar.building(g)
             total_h, src = campus_buildings.height(tg, campus_style, measured)
             if spec and spec.get("parameters", {}).get("height_m") is not None:
@@ -1383,7 +1498,7 @@ def build(zone_id, *, cfg=None, osm=None, dem=None, out_dir=None, pak_limit=None
             level = 1
         rec = {"parts": parts, "base_y": base_y, "top_y": top_y, "st": st, "roof_col": roof_col, "roof": roof,
                "boxes": roof == "flat" and campus and not university, "level": level, "id": f["id"], "passages": passages,
-               "canopy": btype in ("roof", "carport")}
+               "canopy": btype in ("roof", "carport"), "night_profile": night_profile(tg, house)}
         if university:
             pinned = spec is not None and "osm_id" in spec
             rec.update(finish=finish, landmark=spec, fixed=pinned, collider_refs=[], crown_top=crown_top,
@@ -1414,7 +1529,8 @@ def build(zone_id, *, cfg=None, osm=None, dem=None, out_dir=None, pak_limit=None
             rec["arcade"] = am.bake()
             N_OPEN["arcade_runs"] += len(arc_segs)
         N_OPEN["passages"] += len(passages)
-        P, C, walks = make_building(rec)
+        roof_parts = []
+        P, C, walks = make_building(rec, roof_parts)
         rec["P"], rec["C"], rec["walks"] = P, C, walks
         BTRIS[("campus" if campus else "house" if house else "other", rec["level"])] += len(P)
         BTRIS[("n", "campus" if campus else "house" if house else "other")] += 1
@@ -1422,11 +1538,14 @@ def build(zone_id, *, cfg=None, osm=None, dem=None, out_dir=None, pak_limit=None
         nb += 1
         hsrc[src] += 1
         bfps.append(g)
-        for p, wk in zip(parts, walks):
-            if rec.get("canopy") or minimum >= 2.6:
-                break                          # open canopy (building=roof): walk under it
-            for cp in solid_minus_passages(p, passages):
-                colliders_for(chunks, Z, cp, wk, owner=(cxk, czk), track=rec.get("collider_refs"))
+        for p, wk, roof_meshes in zip(parts, walks, roof_parts):
+            refs = []
+            if minimum < 2.6:
+                for cp in solid_minus_passages(p, passages):
+                    colliders_for(chunks, Z, cp, wk, owner=(cxk, czk), track=refs)
+            if university:
+                rec["collider_refs"].extend(refs)
+            add_detailed_roof(chunks, Z, roof_meshes, refs, rec)
         posts = [r for r in posts if all(Polygon(r).distance(p_) >= 1.6 for p_ in parts)]
         for ring in posts:
             colliders_for(chunks, Z, Polygon(ring), float(T.y_at(*ring[0])) + quad.POST_TOP * min(1.0, (top_y - base_y) / 7.0), owner=(cxk, czk), track=rec.get("collider_refs"))
@@ -1446,10 +1565,16 @@ def build(zone_id, *, cfg=None, osm=None, dem=None, out_dir=None, pak_limit=None
                 pl = plan_openings(pp, paths, arcades=False, max_len=12.0)
                 n_lm_cut += len(pl["passages"])
                 cps += solid_minus_passages(pp, pl["passages"])
+        roof = landmark_roofs.get(id(poly))
         for cp in cps:
-            colliders_for(chunks, Z, cp, top)
+            colliders_for(chunks, Z, cp, top, track=roof[1] if roof else None)
         if not any(poly is pp for pp in planter_polys):
             bfps.append(poly)
+    seen_roofs = set()
+    for meshes, refs in landmark_roofs.values():
+        if id(meshes) not in seen_roofs:
+            add_detailed_roof(chunks, Z, meshes, refs, landmark_roof_owner)
+            seen_roofs.add(id(meshes))
     N_OPEN["landmark_cuts"] += n_lm_cut
     log(f"buildings: {nb}, heights from {dict(hsrc)}, tris by (kind, level) {dict(BTRIS)}  ({time.time() - t0:.0f}s)")
     log(f"openings: {dict(N_OPEN)}")
@@ -1711,17 +1836,22 @@ def build(zone_id, *, cfg=None, osm=None, dem=None, out_dir=None, pak_limit=None
         report["landmark_tris"] += sum(len(rec["decoration"][0]) for cd in chunks.values()
                                        for rec in cd.bld if "decoration" in rec)
 
-    def split_landmark(P, C):
+    def split_landmark(P, C, R=None):
+        if not len(P):
+            return
         cen = P.mean(axis=1)
+        if R is not None:       # lit window panes: both triangles go to the chunk of the pane's centre
+            cen = np.repeat((cen[0::2] + cen[1::2]) / 2, 2, axis=0)
         kx = np.floor(cen[:, 0] / Z.cs).astype(int)
         kz = np.floor(cen[:, 2] / Z.cs).astype(int)
         for ck in set(zip(kx.tolist(), kz.tolist())):
             if ck in chunks:
                 sel = (kx == ck[0]) & (kz == ck[1])
-                yield ck, P[sel], C[sel]
+                yield (ck, P[sel], C[sel]) + (() if R is None else (R[sel],))
 
     floodlights = {ck: (p, c) for ck, p, c in split_landmark(*zone_lights.unlit(landmark_lights))}
-    campus_windows = {ck: (p, c) for ck, p, c in split_landmark(*zone_lights.unlit(landmark_windows))}
+    campus_windows = {it[0]: it[1:] for it in split_landmark(*zone_lights.unlit(landmark_windows))}
+    NIGHT_POINTS.extend(zone_lights.flood_points(zone_lights.unlit(landmark_lights)[0]))
 
     # ------------------------------------------------------------ terrain + budget + encode
     blobs, counts, steps = {}, {}, collections.Counter()
@@ -1849,8 +1979,11 @@ def build(zone_id, *, cfg=None, osm=None, dem=None, out_dir=None, pak_limit=None
         stale = collections.defaultdict(set)
         for rec in dropped_buildings:
             rec["stats"]["budget_dropped"] = True
+            for ck in rec.get("roof_chunks", ()):
+                chunks[ck].roof_records.pop(id(rec))
             for ck, value in rec["collider_refs"]:
                 stale[ck].add(id(value))
+                chunks[ck].roof_eaves.pop(id(value), None)
         for ck, ids in stale.items():
             chunks[ck].colliders = [col for col in chunks[ck].colliders if id(col) not in ids]
 
@@ -1914,13 +2047,19 @@ def build(zone_id, *, cfg=None, osm=None, dem=None, out_dir=None, pak_limit=None
         # Use spare near-budget triangles. Retain complete panes instead of truncating a triangle list.
         near_count = cd.tri_count()
         remaining = max(0, (near_caps[(cx, cz)] if university else cap) - near_count)
-        light_items = []
-        for P_, C_ in lamps + windows:
-            if len(P_) <= remaining:
-                light_items.append((P_, C_))
-                remaining -= len(P_)
+        light_items, window_items = list(cd.night_extra), []
+        for it in lamps + windows:
+            if len(it[0]) <= remaining:
+                (window_items if len(it) > 2 else light_items).append(it)
+                remaining -= len(it[0])
         if light_items:
             subs.append((F.SUB_EMISSIVE, *cat(light_items), 1))
+        if window_items:   # ranked: the runtime draws a prefix of each cell late at night
+            subs.append((F.SUB_WINDOW, *zone_lights.sort_windows(window_items), 1))
+        for P_, _ in lamps:     # every surviving lamp prop gets a light pool, whatever the overlay budget
+            head = P_.reshape(-1, 3).mean(axis=0)
+            NIGHT_POINTS.append(zone_lights.light_point("street", head[0], head[1], head[2],
+                                                        float(T.y_at(head[0], head[2])) + PAINT_LIFT))
         if (cx, cz) in floodlights:
             subs.append((F.SUB_EMISSIVE, *floodlights[(cx, cz)], lm_lod))
         counts[(cx, cz)] = near_count
@@ -1940,8 +2079,14 @@ def build(zone_id, *, cfg=None, osm=None, dem=None, out_dir=None, pak_limit=None
                 for mid in np.unique(TM):
                     sel = TM == mid
                     tex.append((F.SUB_BUILDING, TP[sel], TC[sel], TUV[sel], int(mid)))
-        blobs[F.chunk_key(cx, cz)] = F.encode_chunk_np(cx, cz, subs, cd.colliders + [(r, t) for r, t, *_ in cd.prop_cols],
-                                                       textured=tex)
+        roof_records = [r for records in cd.roof_records.values() for r in records]
+        roof_rings = [(i, cd.roof_eaves[id(col)]) for i, col in enumerate(cd.colliders) if id(col) in cd.roof_eaves]
+        has_roof = bool(roof_records or roof_rings)
+        key = F.chunk_key(cx, cz)
+        if has_roof:
+            blobs[(*key[:2], F.ROOF_KEY)] = roof_colliders.encode(roof_records, roof_rings)
+        blobs[key] = F.encode_chunk_np(cx, cz, subs, cd.colliders + [(r, t) for r, t, *_ in cd.prop_cols],
+                                      textured=tex, collider_minor=F.ROOF_MINOR if has_roof else 0)
     pak = os.path.join(Z.out_dir, "chunks.pak")
     F.write_pak(pak, F.PAK_KIND_CHUNKS, blobs)
     if pak_limit is not None and os.path.getsize(pak) > pak_limit:
@@ -1978,10 +2123,20 @@ def build(zone_id, *, cfg=None, osm=None, dem=None, out_dir=None, pak_limit=None
                 log(f"NOTE: default_spawn {spawn[:2]} is inside a building; using {[x, z]}")
             spawn = [x, z, spawn[2]]
             break
+    if university or (len(Z.cfg.get("default_spawn", [])) < 3 and (sub is None or sub.home is None)):
+        # face open space: the yaw with the longest free sightline (spawn_view), not a wall
+        import spawn_view
+        sx, sz = spawn[0], spawn[1]
+        obst = [Polygon(r) for cd in chunks.values() for r, *_ in list(cd.colliders) + list(getattr(cd, "prop_cols", []))
+                if len(r) >= 3 and Polygon(r).distance(Point(sx, sz)) < 220]
+        yaw, free = spawn_view.sight_yaw(sx, sz, [g if g.is_valid else g.buffer(0) for g in obst])
+        spawn = [spawn[0], spawn[1], yaw]
+        log(f"spawn yaw {yaw:.0f} (free sightline {free:.0f} m)")
     report["default_spawn"] = spawn
     import zone_vehicles
     vehicles = zone_vehicles.validate_placements(Z, chunks, vehicles, log)
-    vehicles += zone_vehicles.public_vehicles(Z, T, chunks, ways, spawn, university, vehicles, log, zone_id)
+    vehicles += zone_vehicles.public_vehicles(Z, T, chunks, ways, spawn, university, vehicles, log, zone_id,
+                                              home_xz=tuple(spawn[:2]) if university else None)
     report["vehicles"] = vehicles
     zj = {
         "id": zone_id, "name": Z.cfg.get("name", zone_id), "format": 1,
@@ -2012,9 +2167,15 @@ def build(zone_id, *, cfg=None, osm=None, dem=None, out_dir=None, pak_limit=None
         zj.update(Z.cfg["atmosphere"])
         if lidar is not None:
             zj["attribution"] += "; USGS 3DEP surface heights (public domain)"
+        import campus_sources                    # arrival toast + START > About/Credits (docs/FORMATS.md)
+        zj["credits"] = campus_sources.credits(Z.cfg, zj["attribution"])
     with open(os.path.join(Z.out_dir, "zone.json"), "w") as f:
         json.dump(zj, f, indent=2, ensure_ascii=False)
         f.write("\n")
+    glow = Z.cfg.get("night_glow") or {}
+    report["night_lights"] = zone_lights.write_lights(os.path.join(Z.out_dir, "lights.bin"), NIGHT_POINTS,
+                                                      glow.get("azimuth", -1), glow.get("strength", 0.35))
+    log(f"night lights: {report['night_lights']} points")
 
     source_record = os.path.join(Z.out_dir, zone_osm.SOURCE_RECORD)
     if osm_source is not None:

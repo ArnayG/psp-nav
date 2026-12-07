@@ -13,7 +13,7 @@ and sim/<zone>.gpx loops along each zone's synthetic paths.  Uses tools/pnfmt.py
 """
 from pathlib import Path
 
-import argparse, json, math, os, shutil, sys
+import argparse, json, math, os, shutil, struct, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import pnfmt as F  # noqa: E402
@@ -410,6 +410,44 @@ def merge_campus_fixture(out):
         dest.write_text(json.dumps(content) + "\n", encoding="utf-8")
 
 
+def pitched_roof_fixture(out):
+    """Three roof shapes and a minor-0 chunk, independent of the production roof emitter."""
+    def rect(x0, z0, x1, z1):
+        return [(x0, z0), (x1, z0), (x1, z1), (x0, z1)]
+
+    def facet(cx, ring, y, dx, dz):
+        return struct.pack("<Hhii", len(ring), round(y * 10), round(dx * 65536), round(dz * 65536)) + b"".join(
+            struct.pack("<hh", (x - cx * 128) * 100, z * 100) for x, z in ring)
+
+    gable = rect(124, 4, 132, 12)
+    hip = rect(38, 44, 50, 52)
+    steep = rect(65, 52, 73, 60)
+    blobs = {F.chunk_key(-1, 0): F.encode_chunk(-1, 0, [], [(rect(-20, 4, -10, 12), 12)])}
+    damaged = F.chunk_key(-2, 0)
+    blobs[damaged] = F.encode_chunk(-2, 0, [], [(rect(-148, 4, -138, 12), 12)], collider_minor=F.ROOF_MINOR)
+    blobs[(*damaged[:2], F.ROOF_KEY)] = struct.pack("<4sHHIHh", b"PNRF", F.ROOF_MINOR, 1, 1, 0, 80)
+    for cx, cols, eaves, planes in [
+        (0, [(gable, 11), (hip, 11), (steep, 13)], [10, 10, 8], [
+            (rect(124, 4, 128, 12), 10, 0.5, 0),
+            ([(38, 44), (50, 44), (46, 48), (42, 48)], 10, 0, 0.5),
+            ([(50, 44), (50, 52), (46, 48)], 10, -0.5, 0),
+            ([(50, 52), (38, 52), (42, 48), (46, 48)], 10, 0, -0.5),
+            ([(38, 52), (38, 44), (42, 48)], 10, 0.5, 0),
+            (steep, 8, 1.25, 0),
+            (rect(43, 49, 45, 51), 16, 0, 0),
+        ]),
+        (1, [(gable, 11)], [10], [(rect(128, 4, 132, 12), 12, -0.5, 0)]),
+    ]:
+        key = F.chunk_key(cx, 0)
+        blobs[key] = F.encode_chunk(cx, 0, [], cols, collider_minor=F.ROOF_MINOR)
+        blobs[(*key[:2], F.ROOF_KEY)] = (
+            struct.pack("<4sHHI", b"PNRF", F.ROOF_MINOR, len(eaves), len(planes))
+            + b"".join(struct.pack("<Hh", i, y * 10) for i, y in enumerate(eaves))
+            + b"".join(facet(cx, *plane) for plane in planes)
+        )
+    F.write_pak(Path(out) / "pitched_roofs.pak", F.PAK_KIND_CHUNKS, blobs)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=os.path.join(ROOT, "data-test"))
@@ -457,6 +495,7 @@ def main():
     many_zones_fixture(out)
     id_boundary_fixture(out)
     merge_campus_fixture(out)
+    pitched_roof_fixture(out)
     os.makedirs(os.path.join(out, "textures"), exist_ok=True)
     shutil.copyfile(os.path.join(ROOT, "data", "textures", "default.ptx"),
                     os.path.join(out, "textures", "default.ptx"))

@@ -1,6 +1,7 @@
 # Princeton University (New Jersey): campus look + landmark picks. Public; schema in docs/UNIVERSITIES.md,
 # style profiles in tools/style_profiles/ (docs/CAMPUS_STYLES.md). Facts only: OSM ids from the cached
-# Overpass extract, heights/columns from public descriptions. No simulator code or assets.
+# Overpass extract, heights/columns from public descriptions. Building heights come from the Princeton
+# Simulator's published data (user decision 2026-12-07; credited below and on arrival), no sim code.
 # Nassau Hall and Cannon Green, Blair Arch, the Chapel, and Cleveland Tower at the Graduate College.
 style_profile: campus_u_princeton
 centre: {lat: 40.3478, lon: -74.659}
@@ -35,3 +36,21 @@ landmarks:
 extra_detail_areas:
   - {name: "Cannon Green", centre: {lat: 40.3483, lon: -74.6592}, radius_m: 80}
   - {name: "Blair Arch", centre: {lat: 40.3475, lon: -74.6613}, radius_m: 60}
+sources:
+  - {name: princeton_sim, colours: none}
+# 2015 NJ LiDAR heights (Princeton Simulator survey); the Chapel, Nassau and Cleveland Tower keep the pins above
+building_overrides:
+  - {osm: w/140418364, height: 50.9, note: "Fine Hall"}
+  - {osm: w/27341529, height: 30.3, note: "Jadwin Gym"}
+  - {osm: w/59268017, height: 29.7, note: "New South"}
+  - {osm: w/59268020, height: 29.1, note: "McCarter Theatre"}
+  - {osm: w/131929874, height: 27.8, note: "Lewis Library"}
+  - {osm: w/59268697, height: 26.3, note: "Frick Chemistry"}
+  - {osm: r/1901893, height: 24.8, note: "Jadwin Hall"}
+  - {osm: w/27341386, height: 24.0, note: "Frist Campus Center"}
+  - {osm: w/141297740, height: 23.3, roof_shape: gabled, roof_colour: "#5E6670", note: "Madison Hall: pitched slate wings"}
+credits:
+  - name: "Princeton Simulator"
+    author: Lester Yu
+    url: "https://princetonsimulator.com"
+    data: "modelled building heights (2015 NJ LiDAR, photographs; OpenStreetMap ODbL)"

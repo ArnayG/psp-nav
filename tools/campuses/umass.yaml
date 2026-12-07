@@ -27,6 +27,6 @@ landmarks:
     osm_type: way
     osm_id: 30698363
     type: stadium_bowl
-    parameters: {roofed: true, capacity: 9493}
+    parameters: {tiers: 3, roofed: true, capacity: 9493}
 extra_detail_areas:
   - {name: "Campus Pond", centre: {lat: 42.3885, lon: -72.5269}, radius_m: 100}

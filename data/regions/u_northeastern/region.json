@@ -1,0 +1,20 @@
+{
+  "id": "u_northeastern",
+  "name": "Northeastern University",
+  "format": 1,
+  "bbox": [
+    -71.11350615902849,
+    42.32171256534085,
+    -71.06489384097152,
+    42.35788743465914
+  ],
+  "data_zooms": [
+    12,
+    14,
+    16
+  ],
+  "min_view_zoom": 11,
+  "max_view_zoom": 19,
+  "pak": "tiles.pak",
+  "attribution": "© OpenStreetMap contributors"
+}

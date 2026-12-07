@@ -169,6 +169,16 @@ float hoops_arc_deg(float dist) {
     return a < 48.0f ? 48.0f : a > 58.0f ? 58.0f : a;
 }
 
+float hoops_shot_elev(const HoopGeom *g, const float p[3]) {
+    float dx = g->rim[0] - p[0], dz = g->rim[2] - p[2], D = sqrtf(dx * dx + dz * dz);
+    float H = g->rim[1] - p[1], el = hoops_arc_deg(D), m;
+    if (!(D > 0.05f)) return HOOPS_MAX_ELEV;
+    /* path slope at the rim = 2H/D - tan(el): ask for at least HOOPS_MIN_DESCENT degrees going down */
+    m = atanf(2.0f * H / D + tanf(HOOPS_MIN_DESCENT * 0.017453293f)) * 57.29578f;
+    if (m > el) el = m;
+    return el > HOOPS_MAX_ELEV ? HOOPS_MAX_ELEV : el;
+}
+
 float hoops_dist(const HoopGeom *g, float x, float z) {
     return sqrtf((x - g->rim[0]) * (x - g->rim[0]) + (z - g->rim[2]) * (z - g->rim[2]));
 }

@@ -125,7 +125,7 @@ static void test_wall_exit(const RuntimeModel *m) {
     float ring[8];
     PRing wall;
     const PRing *walls[] = {&wall};
-    const PEnv env = {NULL, NULL, walls, 1};
+    const PEnv env = {NULL, NULL, walls, 1, NULL};
     Vehicle v;
     vehicle_init(&v, m, &start, &flat);
     if (!vehicle_exit_point(&v, &flat, open)) {
@@ -334,8 +334,41 @@ static uint64_t test_texture_reader(const char *dir) {
         }
         CHECK(valid, "PNTX mip %u expands with the expected palette and pixel order", level);
     }
+    CHECK(set.mean_rgb[1] == UINT32_C(0xff088778), "sparse fixture mean uses base texels and opaque alpha");
     plat_free_aligned(blob);
     return material_mask;
+}
+
+static void test_texture_means(const char *stem) {
+    PntxSet set;
+    uint32_t companion[PN_MATERIALS];
+    char path[512];
+    unsigned id;
+    void *blob;
+    snprintf(path, sizeof(path), "%s.ptx", stem);
+    blob = ptx_load(&set, path);
+    CHECK(blob != NULL, "load materials from %s", path);
+    if (!blob) return;
+    for (id = 1; id <= PN_MATERIALS; id++) {
+        const PntxMaterial *m = &set.material[id];
+        uint32_t expected = 0;
+        if (m->levels) {
+            uint32_t pixels[128 * 64];
+            unsigned shift, n = m->mip[0].width * m->mip[0].height;
+            ptx_expand(m, 0, pixels);
+            expected = UINT32_C(0xff000000);
+            for (shift = 0; shift < 24; shift += 8) {
+                unsigned i, sum = 0;
+                for (i = 0; i < n; i++) sum += (pixels[i] >> shift) & 255;
+                expected |= (uint32_t)lround((double)sum / n) << shift;
+            }
+        }
+        CHECK(set.mean_rgb[id - 1] == expected, "%s material %u mean matches its base tile", stem, id);
+    }
+    snprintf(path, sizeof(path), "%s.mean", stem);
+    CHECK(ptx_load_means(companion, path) == 0 && memcmp(companion, set.mean_rgb, sizeof(companion)) == 0,
+          "%s companion matches all material means", stem);
+    plat_free_aligned(blob);
 }
 
 static void test_mixed_pack(const char *dir, uint64_t material_mask) {
@@ -377,6 +410,7 @@ static void test_mixed_pack(const char *dir, uint64_t material_mask) {
 }
 
 int main(int argc, char **argv) {
+    char path[512];
     if (argc != 2) {
         fprintf(stderr, "Usage: %s <coverage fixture directory>\n", argv[0]);
         return 2;
@@ -385,6 +419,10 @@ int main(int argc, char **argv) {
     test_destinations(argv[1]);
     test_great_circle_edges();
     test_mixed_pack(argv[1], test_texture_reader(argv[1]));
+    snprintf(path, sizeof(path), "%s/panels", argv[1]);
+    test_texture_means(path);
+    test_texture_means("data/textures/default");
+    test_texture_means("data/textures/world");
     printf("Recent modules: %d passed, %d failed\n", passed, failed);
     return failed != 0;
 }

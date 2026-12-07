@@ -13,6 +13,7 @@
 static int g_fail, g_pass;
 int g_tfail, g_tpass;                       /* counters for the other test files */
 void test_phys_all(const char *chunks_path);
+void test_pitched_roofs(const char *path);
 void test_chunk_tops(const char *chunks_path);
 void test_travel_all(const char *test_data, const char *real_data);
 void test_daylight_all(const char *tmpdir);
@@ -23,6 +24,10 @@ void test_hoops_all(void);
 void test_minimap_all(void);
 void test_lm_popup_all(const char *real_data);
 void test_utf8_all(void);
+void test_grade_all(void);
+void test_optmenu_all(void);
+void test_avatar_all(void);
+void test_credits_all(void);
 #define CHECK(c, ...) do { if (c) g_pass++; else { g_fail++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
 #define NEAR(a, b, eps) (fabs((double)(a) - (double)(b)) <= (eps))
 
@@ -115,17 +120,20 @@ static void test_tiles(const char *path, int expect_label) {
 
 static void test_chunks(const char *path, int expect_hole) {
     Pak p;
-    uint32_t i;
+    uint32_t i, chunks = 0;
     long verts = 0, cols = 0;
     if (pak_open(&p, path, PAK_KIND_CHUNKS) != 0) { CHECK(0, "pak_open %s: %s", path, p.error); return; }
     CHECK(pak_open(&(Pak){0}, path, PAK_KIND_TILES) != 0, "kind mismatch rejected");
     for (i = 0; i < p.hdr.count; i++) {
         const PakEntry *e = &p.entries[i];
-        uint8_t *blob = pak_read(&p, e);
+        uint8_t *blob;
         const char *err = "";
         ChunkHeader h;
         const uint8_t *q;
         int s;
+        if (e->k2 != 0) continue;
+        chunks++;
+        blob = pak_read(&p, e);
         if (!blob) { CHECK(0, "chunk read"); continue; }
         CHECK(chunk_validate(blob, e->size, &err) == 0, "chunk invalid: %s", err);
         memcpy(&h, blob, sizeof(h));
@@ -153,7 +161,7 @@ static void test_chunks(const char *path, int expect_hole) {
         plat_free_aligned(blob);
     }
     if (expect_hole) CHECK(pak_find(&p, 2 + 32768, -3 + 32768, 0) == NULL, "test hole chunk absent");
-    printf("  chunks %s: %u chunks, %ld verts, %ld colliders\n", path, p.hdr.count, verts, cols);
+    printf("  chunks %s: %u chunks, %ld verts, %ld colliders\n", path, chunks, verts, cols);
     pak_close(&p);
 }
 
@@ -211,6 +219,7 @@ int main(int argc, char **argv) {
     snprintf(p, sizeof(p), "%s/zones/testzone/chunks.pak", td); test_chunks(p, 1);
     snprintf(p, sizeof(p), "%s/zones/testzone/height.bin", td); test_height(p, 1);
     snprintf(p, sizeof(p), "%s/zones/testzone/chunks.pak", td); test_phys_all(p);
+    snprintf(p, sizeof(p), "%s/pitched_roofs.pak", td); test_chunks(p, 0); test_pitched_roofs(p);
     test_lod_all(td);
     test_daylight_all(td);
     if (argc > 2) {   /* optional: validate real pipeline output too */
@@ -229,6 +238,10 @@ int main(int argc, char **argv) {
     test_minimap_all();
     test_lm_popup_all(argc > 2 ? argv[2] : NULL);
     test_utf8_all();
+    test_grade_all();
+    test_optmenu_all();
+    test_avatar_all();
+    test_credits_all();
     g_pass += g_tpass; g_fail += g_tfail;
     printf("%d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;

@@ -1,10 +1,15 @@
 """Public campus overrides and campus-specific style defaults."""
+from functools import lru_cache
+from numbers import Real
 from pathlib import Path
 import re
 
+from PIL import ImageColor
 import yaml
 
 TOOLS = Path(__file__).resolve().parent
+STYLE_PROFILES = TOOLS / "style_profiles"
+ROOF_SHAPES = {"flat", "gabled", "hipped", "dome", "pyramidal", "skillion"}
 LANDMARK_TYPES = {
     "clock_tower", "bell_tower", "gothic_tower", "dome", "classical_portico",
     "collegiate_gothic_quad", "chapel", "stadium_bowl", "modern_glass_box", "pagoda",
@@ -58,11 +63,154 @@ def budgets(row, pack_bytes):
     return caps
 
 
+# ------------------------------------------------------------------ campus style schema (review 4 #17)
+# The effective (merged) `campus` block every university zone builds from: docs/CAMPUS_STYLES.md.
+# Bounds are generous sanity limits, not taste: they catch typos (14 -> 140 is allowed, 1400 is not).
+MATERIAL_FIELDS = ("wall_material", "roof_material", "window_material", "flat_roof_material")
+COLOUR_FIELDS = ("wall_colour", "roof_colour", "flat_roof_colour", "trim_colour")
+NUMBER_FIELDS = {                   # field: (minimum, maximum)
+    "default_height_m": (0.5, 600), "roof_angle": (0, 80), "modern_after": (1000, 3000),
+    "pitched_max_levels": (0, 200), "pitched_max_height_m": (0, 600), "pitched_max_area_m2": (0, 1e7),
+    "historic_share": (0, 1), "wall_tone_var": (0, 0.5), "roof_tone_var": (0, 0.5),
+    "tree_density_per_ha": (0, 2000), "tree_cap": (0, 100_000),
+}
+MAPPING_FIELDS = ("building_heights_m", "palette", "ground_materials", "trees", "wall_aliases", "roof_aliases",
+                  "material_colours", "historic_roof_shapes")
+GROUND_KEYS = {"lawn", "gravel", "footway", "path", "plaza", "pavers", "sidewalk", "campus_concrete"}
+STYLE_FIELDS = {*STYLE, *MATERIAL_FIELDS, *COLOUR_FIELDS, *NUMBER_FIELDS, *MAPPING_FIELDS, "roof_shape", "wall_mix"}
+
+
+@lru_cache(maxsize=1)
+def material_names():
+    """The world texture set's material names (tools/textures/world/materials.yaml)."""
+    path = TOOLS / "textures" / "world" / "materials.yaml"
+    return frozenset(entry["name"] for entry in yaml.safe_load(path.read_text())["materials"])
+
+
+@lru_cache(maxsize=1)
+def tree_kinds():
+    from models import trees
+    return frozenset(trees._KINDS)
+
+
+def valid_colour(value):
+    if not isinstance(value, str):
+        return False
+    try:
+        ImageColor.getrgb(value.replace("grey", "gray"))
+    except ValueError:
+        return False
+    return True
+
+
+def validate_style(style, where="campus style"):
+    """Check an effective campus style; raise ValueError naming `where` and the offending field."""
+    def fail(field, message):
+        raise ValueError(f"{where}: {field}: {message}")
+
+    def number(field, value, minimum, maximum, integer=False):
+        if isinstance(value, bool) or not isinstance(value, Real) or (integer and int(value) != value):
+            fail(field, f"expected a{'n integer' if integer else ' number'}, got {value!r}")
+        if not minimum <= value <= maximum:
+            fail(field, f"{value!r} is outside [{minimum}, {maximum}]")
+
+    def material(field, value):
+        if not isinstance(value, str) or value not in material_names():
+            fail(field, f"unknown material {value!r} (tools/textures/world/materials.yaml)")
+
+    def colour(field, value):
+        if not valid_colour(value):
+            fail(field, f"invalid colour {value!r}")
+
+    if not isinstance(style, dict):
+        fail("campus", f"expected a mapping, got {type(style).__name__}")
+    unknown = sorted(str(k) for k in style if k not in STYLE_FIELDS)
+    if unknown:
+        fail(unknown[0], "unknown campus style field (docs/CAMPUS_STYLES.md)")
+    for field in MAPPING_FIELDS:
+        if field in style and style[field] is not None and not isinstance(style[field], dict):
+            fail(field, f"expected a mapping, got {type(style[field]).__name__}")
+        for key in (style.get(field) or {}):
+            if not isinstance(key, str):
+                fail(f"{field}.{key!r}", "keys must be strings")
+    for field in MATERIAL_FIELDS:
+        if field in style:
+            material(field, style[field])
+    for field in COLOUR_FIELDS:
+        if field in style and style[field] is not None:
+            colour(field, style[field])
+    for field, (minimum, maximum) in NUMBER_FIELDS.items():
+        if field in style:
+            number(field, style[field], minimum, maximum, integer=field == "tree_cap")
+    if style.get("roof_shape") not in ROOF_SHAPES:
+        fail("roof_shape", f"unknown roof shape {style.get('roof_shape')!r} (one of {sorted(ROOF_SHAPES)})")
+    for kind, value in (style.get("building_heights_m") or {}).items():
+        number(f"building_heights_m.{kind}", value, 0.5, 600)
+    for kind, value in (style.get("palette") or {}).items():
+        colour(f"palette.{kind}", value)
+    for key, value in (style.get("ground_materials") or {}).items():
+        if key not in GROUND_KEYS:
+            fail(f"ground_materials.{key}", f"unknown ground surface (one of {sorted(GROUND_KEYS)})")
+        material(f"ground_materials.{key}", value)
+    for kind, value in (style.get("trees") or {}).items():
+        if kind not in tree_kinds():
+            fail(f"trees.{kind}", "unknown tree kind (tools/models/trees.py)")
+        number(f"trees.{kind}", value, 0, 1000)
+    for field in ("wall_aliases", "roof_aliases"):
+        for name, value in (style.get(field) or {}).items():
+            material(f"{field}.{name}", value)
+    for name, value in (style.get("material_colours") or {}).items():
+        material(f"material_colours.{name}", name)
+        colour(f"material_colours.{name}", value)
+    for shape, value in (style.get("historic_roof_shapes") or {}).items():
+        if shape not in ROOF_SHAPES:
+            fail(f"historic_roof_shapes.{shape}", f"unknown roof shape (one of {sorted(ROOF_SHAPES)})")
+        number(f"historic_roof_shapes.{shape}", value, 0, 1000)
+    mix = style.get("wall_mix")
+    if mix is not None and not isinstance(mix, list):
+        fail("wall_mix", f"expected a list, got {type(mix).__name__}")
+    for i, entry in enumerate(mix or []):
+        field = f"wall_mix[{i}]"
+        if not isinstance(entry, dict):
+            fail(field, f"expected a mapping, got {type(entry).__name__}")
+        extra = sorted(str(k) for k in entry if k not in ("material", "colour", "weight"))
+        if extra:
+            fail(f"{field}.{extra[0]}", "unknown wall_mix field")
+        material(f"{field}.material", entry.get("material"))
+        if entry.get("colour") is not None:
+            colour(f"{field}.colour", entry["colour"])
+        number(f"{field}.weight", entry.get("weight", 0), 0, 1000)
+    return style
+
+
+def _read_profile(profile_id):
+    path = STYLE_PROFILES / f"{profile_id}.yaml"
+    if not path.is_file():
+        raise ValueError(f"campus style {profile_id!r}: no profile {path}")
+    try:
+        data = yaml.safe_load(path.read_text())
+    except yaml.YAMLError as exc:
+        raise ValueError(f"campus style {profile_id!r}: malformed YAML in {path}: {exc}") from None
+    data = {} if data is None else data
+    if not isinstance(data, dict):
+        raise ValueError(f"campus style {profile_id!r}: {path} must be a mapping")
+    parent = data.get("parent")
+    if parent is not None and not isinstance(parent, str):
+        raise ValueError(f"campus style {profile_id!r}: parent: expected a profile id, got {parent!r}")
+    block = data.get("campus") or {}
+    if not isinstance(block, dict):
+        raise ValueError(f"campus style {profile_id!r}: campus: expected a mapping, got {type(block).__name__}")
+    return parent, block
+
+
 def load_style(profile_id, chain=()):
+    """The effective campus style for a profile: builder defaults < parent chain < the profile's `campus`
+    block. Each level is validated as it is merged, so an error names the profile that introduced it."""
     if not profile_id:
         return STYLE
-    if not re.fullmatch(r"[a-z][a-z0-9_-]*", profile_id) or profile_id in chain:
+    if not isinstance(profile_id, str) or not re.fullmatch(r"[a-z][a-z0-9_-]*", profile_id) or profile_id in chain:
         raise ValueError(f"invalid campus style inheritance at {profile_id!r}")
-    path = TOOLS / "style_profiles" / f"{profile_id}.yaml"
-    data = yaml.safe_load(path.read_text()) or {}
-    return merge(load_style(data.get("parent"), (*chain, profile_id)), data.get("campus", {}))
+    parent, block = _read_profile(profile_id)
+    style = merge(load_style(parent, (*chain, profile_id)), block)
+    via = f" (inherited by {' <- '.join(reversed(chain))})" if chain else ""
+    return validate_style(style, f"campus style {profile_id!r}{via}")

@@ -20,12 +20,15 @@ typedef struct {
 
 typedef struct PntxSet {
     PntxMaterial material[PN_MATERIALS + 1];  /* indexed by ID; slot 0 is unused */
+    uint32_t mean_rgb[PN_MATERIALS];          /* opaque ABGR by ID minus one; zero means absent */
 } PntxSet;
 
 /* The views borrow the 16-byte aligned blob. After a failed parse, discard the views. */
 int ptx_parse(PntxSet *set, const void *blob, size_t size);
 /* Returns the owned backing blob on success; release with plat_free_aligned after rendering ends. */
 void *ptx_load(PntxSet *set, const char *path);
+/* Read the optional .mean companion for use when a PNTX pack is unavailable. */
+int ptx_load_means(uint32_t means[PN_MATERIALS], const char *path);
 /* Expand one swizzled level into width * height RGBA8 pixels. */
 void ptx_expand(const PntxMaterial *m, unsigned level, uint32_t *rgba);
 

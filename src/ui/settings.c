@@ -34,7 +34,7 @@ void settings_add(OptMenu *m, double lat, double lon, int camera_first) {
     opt_value(m, SET_LM_POPUPS, "Landmark popups", lp_mode_label(g_app.cfg.lm_popups), NULL);
     opt_header(m, "GPS");
     opt_value(m, SET_GPS, "Source", gps_backend_label(gps_backend()), NULL);
-    opt_header(m, "GAME");   /* camera, look and sound in one section: the campus menu must fit 16 rows / 272 px */
+    opt_header(m, "GAME");   /* camera, look and sound in one section (the campus menu fits 272 px unscrolled; more rows scroll) */
     opt_value(m, SET_CAMERA, "Camera", camera_first ? "First person" : "Third person", NULL);
     opt_action(m, SET_APPEARANCE, "Appearance...");
     snprintf(vol, sizeof(vol), "%d%%", g_app.cfg.volume);

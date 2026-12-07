@@ -14,7 +14,7 @@ static const float BOX[] = {0, 0, 10, 0, 10, 10, 0, 10};
 static PRing g_box = {BOX, 4, 1, 12.0f, 0, 0, 10, 10};
 static const PRing *g_rings[1] = {&g_box};
 static float flat(void *u, float x, float z) { (void)u; (void)x; (void)z; return 0; }
-static PEnv env(void) { PEnv e; e.ground = flat; e.u = NULL; e.rings = g_rings; e.nrings = 1; return e; }
+static PEnv env(void) { return (PEnv){flat, NULL, g_rings, 1, NULL}; }
 
 static int inside_box(const Player *p) { return p->pos[0] > 0 && p->pos[0] < 10 && p->pos[2] > 0 && p->pos[2] < 10 && p->pos[1] < 11.9f; }
 
@@ -353,6 +353,88 @@ void test_chunk_tops(const char *path) {
     cc_close(&c);
 }
 
+static int sample_roof(void *cache, float x, float z, float max_y, PRoofHit *hit) {
+    return cc_roof_sample(cache, x, z, max_y, hit);
+}
+
+void test_pitched_roofs(const char *path) {
+    static ChunkCache c;
+    const int range[] = {-2, 0, 1, 0};
+    char err[128];
+    const PRing *rings[5];
+    PEnv e = {flat, &c, rings, 5, sample_roof};
+    Player p = {0};
+    Tunables t;
+    PInput in = {0};
+    WChunk *w, *old, *damaged;
+    int i, on_roof, sliding = 0, steep_grounded = 0;
+    float peak = 0, pitch = 0;
+    if (cc_open(&c, path, 128, range, 4u << 20, err, sizeof(err)) != 0) {
+        TCHECK(0, "open pitched roof fixture: %s", err);
+        return;
+    }
+    for (i = 1; i <= 5; i++) cc_update(&c, 64, 32, 200, i);
+    w = cc_get(&c, 0, 0);
+    old = cc_get(&c, -1, 0);
+    damaged = cc_get(&c, -2, 0);
+    TCHECK(w && w->ncols == 3 && old && old->ncols == 1 && damaged && damaged->ncols == 1,
+           "stream both minor versions and chunk with a truncated companion");
+    if (!w || w->ncols != 3 || !old || old->ncols != 1 || !damaged || damaged->ncols != 1) {
+        cc_close(&c);
+        return;
+    }
+    for (i = 0; i < w->ncols; i++) rings[i] = &w->cols[i];
+    rings[3] = &old->cols[0];
+    rings[4] = &damaged->cols[0];
+
+    TCHECK(phys_floor(&e, 126, 8, 20, &on_roof) == 11 && on_roof, "west gable plane");
+    TCHECK(phys_floor(&e, 130, 8, 20, NULL) == 11, "east gable plane in neighbouring chunk");
+    TCHECK(fabsf(phys_floor(&e, 127.99f, 8, 20, NULL) - 12) < 0.01f &&
+           phys_floor(&e, 128, 8, 20, NULL) == 12, "continuous gable ridge across chunk seam");
+    TCHECK(phys_floor(&e, 127, 8, 10, &on_roof) == 0 && !on_roof, "no floor above step reach");
+    TCHECK(fabsf(phys_floor(&e, 124.5f, 8, 20, NULL) - 10.25f) < 0.001f, "gable eave uses its plane");
+    TCHECK(phys_floor(&e, 39, 48, 20, NULL) == 10.5f, "hip end plane");
+    TCHECK(phys_floor(&e, 44, 46, 20, NULL) == 11, "hip long plane");
+    TCHECK(phys_floor(&e, 44, 48, 20, NULL) == 12, "hip ridge");
+    TCHECK(phys_floor(&e, 37.8f, 48, 20, NULL) == 0, "replaced legacy cap is absent outside the hip");
+    TCHECK(phys_floor(&e, -15, 8, 20, &on_roof) == 12 && on_roof, "old chunk retains its flat roof");
+    TCHECK(phys_floor(&e, -143, 8, 20, &on_roof) == 12 && on_roof, "invalid companion retains the whole legacy cap");
+    TCHECK(phys_floor(&e, 44, 50, 20, NULL) == 16 && phys_floor(&e, 44, 50, 12, NULL) == 11,
+           "stacked roof planes use the highest reachable surface");
+
+    phys_defaults(&t);
+    phys_reset(&p, 126, 16, 8, 90);
+    p.on_ground = 0;
+    for (i = 0; i < 120 && !p.on_ground; i++) phys_step(&p, &in, &t, &e, PHYS_DT);
+    TCHECK(p.on_ground && p.on_roof && p.pos[1] == 11, "airborne player lands on gable plane");
+
+    phys_reset(&p, 124.5f, 10.25f, 8, 90);
+    phys_set_gear(&p, GEAR_BIKE);
+    in.ay = -1;
+    for (i = 0; i < 125; i++) {
+        phys_step(&p, &in, &t, &e, PHYS_DT);
+        peak = fmaxf(peak, p.pos[1]);
+        pitch = fmaxf(pitch, p.pitch);
+    }
+    TCHECK(p.on_ground && p.on_roof && p.pos[0] > 128 && peak > 11.95f && pitch > 20,
+           "bike pedals over the ridge (x %.2f, max y %.2f, max pitch %.2f)", p.pos[0], peak, pitch);
+
+    phys_set_gear(&p, GEAR_WALK);
+    phys_reset(&p, 70, 17, 56, 0);
+    p.on_ground = 0;
+    in.ay = 0;
+    for (i = 0; i < 240 && !(p.on_ground && p.pos[1] == 0); i++) {
+        phys_step(&p, &in, &t, &e, PHYS_DT);
+        if (p.on_roof) {
+            sliding |= p.vel[0] < -0.1f;
+            steep_grounded |= p.on_ground;
+        }
+    }
+    TCHECK(sliding && !steep_grounded, "steep roof makes contact and slides downhill without traction");
+    TCHECK(p.on_ground && p.pos[1] == 0 && p.pos[0] < 65, "steep slide carries player over the eave");
+    cc_close(&c);
+}
+
 /* Footstep surface cue on the SYNTHETIC test zone only (its path at z = 0 is painted, z = 5 is
  * bare terrain); real zones (test_chunk_tops on the built data zones) have arbitrary paint there. */
 static void test_pavement(const char *path) {
@@ -374,7 +456,7 @@ static void test_chase_corridor(void) {
         {right, 4, 1, 3, 0.72f, -10, 2, 10}
     };
     const PRing *rings[] = {&walls[0], &walls[1]};
-    PEnv e = {flat, NULL, rings, 2};
+    PEnv e = {flat, NULL, rings, 2, NULL};
     ChaseCamera cam = {0};
     const float pivot[] = {0, 1.4f, 0}, rear[] = {0, 0, 1}, side[] = {-1, 0, 0};
     const float corner_scale = 1.85f;
@@ -415,7 +497,7 @@ static void test_chase_arch(void) {
         {prop, 4, 1, 1.6f, -0.18f, 4.12f, 0.18f, 4.14f}
     };
     const PRing *rings[] = {&arch[0], &arch[1], &arch[2]};
-    PEnv e = {flat, NULL, rings, 3};
+    PEnv e = {flat, NULL, rings, 3, NULL};
     ChaseCamera cam = {0};
     const float low[] = {0, 1.4f, 0}, high[] = {0, 2, 0}, rear[] = {0, 0, 1};
     const float grazes_pier[] = {0.65f, 1.4f, 0}, roof[] = {1, 4, 3.5f}, down[] = {0, -1, 0};

@@ -352,11 +352,12 @@ def build(spec, near_max=None, lod_off=()):
                     m.extend(sub)
             top_ridge = max(top_ridge, ridge_of(b))
         info["ridge"] = top_ridge
-        roofs(m)
+        rm = roofs()
+        m.extend(rm)
         details(m)
-        return m
+        return m, rm
 
-    def roofs(m):
+    def roofs():
         rm = Mesh()
         for b in blocks:
             x0, x1, z0, z1, ye, t = b["x0"], b["x1"], b["z0"], b["z1"], b["eave"], b["t"]
@@ -458,7 +459,7 @@ def build(spec, near_max=None, lod_off=()):
                 _vent(rm, (xm, ye + (rg - ye) * 0.42, z0 - 0.05), (0, 0, -1), min(0.42, half * 0.16), trim)
             if lod["caps"] and tile:
                 _cap(rm, (xm, rg, z0 - ov), (xm, rg, zr), rc)
-        m.extend(rm)
+        return rm
 
     def details(m):
         dm = Mesh()
@@ -561,13 +562,13 @@ def build(spec, near_max=None, lod_off=()):
 
     for k in lod_off:
         lod[k] = False
-    near = make()
+    near, rm = make()
     order = ["caps", "rails", "downspouts", "side_windows", "balusters", "vents", "soffits", "lights", "sills", "rakes", "shutters"]
     for k in order:
         if len(near) <= near_max:
             break
         lod[k] = False
-        near = make()
+        near, rm = make()
 
     if TEXTURES:
         _hero_texture(near, C, glass, tile, style)
@@ -596,7 +597,8 @@ def build(spec, near_max=None, lod_off=()):
         pd = (spec.get("porch") or {}).get("depth", 1.75) if spec.get("porch") else 1.75
         q2 = W.P(s, pd + 0.3)
         stoop = (q2[0], q2[2])
-    return dict(near=near, far=far, eave=float(max(b["eave"] for b in blocks)), ridge=float(info["ridge"]),
+    return dict(near=near, far=far, roof_mesh=rm, block_eaves=[float(b["eave"]) for b in blocks],
+                eave=float(max(b["eave"] for b in blocks)), ridge=float(info["ridge"]),
                 walk_top=float(walk_all), blocks=[(pb, float(w_)) for pb, w_ in zip(polys, walk)], footprint=fp,
                 garage_pt=gpt, door_pt=dpt, stoop_pt=stoop, tris=len(near), lod={k: v for k, v in lod.items()},
                 lights=list(info.get("lights", [])))

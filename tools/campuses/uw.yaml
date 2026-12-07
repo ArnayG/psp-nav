@@ -22,7 +22,7 @@ landmarks:
     osm_type: relation
     osm_id: 5636648
     type: stadium_bowl
-    parameters: {capacity: 70083, roofed_sides: true}
+    parameters: {tiers: 3, capacity: 70083, roofed_sides: true}
   - name: "Savery Hall (The Quad)"
     osm_type: way
     osm_id: 26447622

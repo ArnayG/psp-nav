@@ -42,7 +42,8 @@ def campus_osm():
             ET.SubElement(element, "tag", k=k, v=v)
         ways.append(element)
 
-    way([(-7, -7), (7, -7), (7, 7), (-7, 7)], {"building": "university"}, closed=True)
+    way([(-7, -7), (7, -7), (7, 7), (-7, 7)],
+        {"building": "university", "roof:shape": "gabled", "roof:height": "3"}, closed=True)
     way([(-70, 0), (70, 0)], {"highway": "footway"})  # closest point is just outside the building
     way([(-70, 3), (70, 3)], {"highway": "footway", "foot": "private"})
     way([(-70, -25), (70, -25)], {"highway": "residential"})
@@ -134,8 +135,12 @@ def test_build_resume_and_budgets(tmp_path, monkeypatch, campus_osm):
     assert tile_pak.stat().st_size + chunk_pak.stat().st_size <= U.PAK_BUDGET
     tile_kind, tiles = F.read_pak(tile_pak)
     assert tile_kind == F.PAK_KIND_TILES and {key[0] for key in tiles} == {12, 14, 16}
-    chunk_kind, chunks = F.read_pak(chunk_pak)
+    chunk_kind, chunks = F.read_chunk_pak(chunk_pak)
     assert chunk_kind == F.PAK_KIND_CHUNKS and len(chunks) == 4
+    _, entries = F.read_pak(chunk_pak)
+    for key, chunk in chunks.items():
+        assert int.from_bytes(chunk[14:16], "little") == F.ROOF_MINOR
+        assert entries[(*key[:2], F.ROOF_KEY)].startswith(b"PNRF")
     seen_kinds = set()
     near_max, far_max = 0, 0
     for blob in chunks.values():
@@ -261,3 +266,91 @@ def test_publish_night_lights_and_freshness(tmp_path):
     assert published_count() == 0
     (data / "zones" / rid / "lights.bin").unlink()                  # a pack from before the night lights
     assert not U.already_built(data, rid)
+
+
+def test_build_fingerprint_rebuilds_after_inherited_style_change(tmp_path, monkeypatch, campus_osm):
+    """Review 4 #16: a changed parent palette rebuilds the published pack once; an identical rerun reuses it.
+    The tile and zone builders are stubbed (fast, offline); the Overpass extract is cached on the first run."""
+    import build_tiles
+    import build_zone
+    import campus_config
+    import zone_lights
+    from zone_osm import SOURCE_RECORD
+
+    data = tmp_path / "data"
+    data.mkdir()
+    styles, campuses = tmp_path / "style_profiles", tmp_path / "campuses"
+    styles.mkdir()
+    campuses.mkdir()
+    (styles / "family.yaml").write_text("campus:\n  roof_shape: gabled\n  palette: {lawn: '#5E8040'}\n")
+    (styles / "site.yaml").write_text("parent: family\ncampus:\n  wall_colour: '#9B5745'\n")
+    (campuses / "fp-campus.yaml").write_text("style_profile: site\nradius_m: 100\n")
+    row = dict(id="fp-campus", name="Fingerprint University", where="Example", lat=42.1, lon=-71.1,
+               country="GB", abbr="FU", colors=["#A01D30"], airport="TST", airport_ll=[42.2, -71.2])
+    cfg = tmp_path / "schools.yaml"
+    cfg.write_text(json.dumps({"universities": [row]}))
+    monkeypatch.setattr(U, "UNIVERSITIES", cfg)
+    monkeypatch.setattr(U, "CAMPUSES", campuses)
+    monkeypatch.setattr(campus_config, "STYLE_PROFILES", styles)
+    monkeypatch.setattr(oc, "REPO", tmp_path)
+    monkeypatch.setattr(D, "load_dem", lambda *args, **kwargs: D.FlatDem())
+    requests_made, zone_builds = [], []
+
+    def download(query, path, **kwargs):
+        requests_made.append(query)
+        path.write_bytes(campus_osm)
+
+    def build_region(rid, cfg, osm, out_dir):
+        out_dir.mkdir(parents=True)
+        (out_dir / "tiles.pak").write_bytes(b"tiles")
+        (out_dir / "region.json").write_text("{}")
+        return out_dir / "tiles.pak", None
+
+    def build(rid, cfg, osm, dem, out_dir, pak_limit, height_surface):
+        palette = campus_config.load_style(cfg["style_profile"])["palette"]
+        zone_builds.append(palette["lawn"])
+        out_dir.mkdir(parents=True)
+        for name in ("chunks.pak", "height.bin", SOURCE_RECORD):
+            (out_dir / name).write_bytes(palette["lawn"].encode())
+        zone_lights.write_lights(str(out_dir / "lights.bin"), [])
+        (out_dir / "zone.json").write_text(json.dumps({"id": rid, "pak": "chunks.pak", "region": rid}))
+        return {"pak_bytes": 7, "tris_max": 1, "far_view_max": 1}
+
+    monkeypatch.setattr(oc, "_download_overpass", download)
+    monkeypatch.setattr(build_tiles, "build_region", build_region)
+    monkeypatch.setattr(build_zone, "build", build)
+    args = ["--only", "fp-campus", "--cache-dir", str(tmp_path / "cache"), "--read-cache-dir", str(tmp_path / "none")]
+    rid = "u_fp-campus"
+    chunks, stamp = data / "zones" / rid / "chunks.pak", data / "zones" / rid / U.FINGERPRINT
+
+    assert U.main(args) == 0
+    assert zone_builds == ["#5E8040"] and len(requests_made) == 1
+    first = json.loads(stamp.read_text())
+    assert first["inputs"]["style"]["palette"] == {"lawn": "#5E8040"}
+    assert first["inputs"]["campus"]["style_profile"] == "site"
+    assert U.main([*args, "--offline"]) == 0                    # identical inputs: reused
+    assert len(zone_builds) == 1
+
+    (styles / "family.yaml").write_text("campus:\n  roof_shape: gabled\n  palette: {lawn: '#4A7A30'}\n")
+    assert U.main([*args, "--offline"]) == 0                    # parent palette changed: rebuilt once
+    assert zone_builds == ["#5E8040", "#4A7A30"] and chunks.read_bytes() == b"#4A7A30"
+    assert json.loads(stamp.read_text())["sha256"] != first["sha256"]
+    assert U.main([*args, "--offline"]) == 0                    # and reused on the next identical run
+    assert len(zone_builds) == 2 and len(requests_made) == 1
+
+    (campuses / "fp-campus.yaml").write_text("style_profile: site\nradius_m: 120\n")
+    assert U.main([*args, "--offline"]) == 0                    # campus override changed: rebuilt
+    assert len(zone_builds) == 3
+
+    stamp.unlink()                                              # a pack from before fingerprints: rebuilt once
+    assert U.main([*args, "--offline"]) == 0
+    assert len(zone_builds) == 4 and stamp.is_file()
+    stamp.unlink()                                              # ...unless explicitly adopted as current
+    assert U.main([*args, "--offline", "--adopt-unfingerprinted"]) == 0
+    assert len(zone_builds) == 4 and stamp.is_file()
+    assert U.main([*args, "--offline"]) == 0
+    assert len(zone_builds) == 4
+
+    (styles / "family.yaml").write_text("campus:\n  roof_shape: gabled\n  palette: {lawn: 'not a colour'}\n")
+    assert U.main([*args, "--offline"]) == 1                    # an invalid style fails that campus, loudly
+    assert len(zone_builds) == 4

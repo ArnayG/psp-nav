@@ -11,6 +11,7 @@ LAYER_WATER, LAYER_LANDUSE, LAYER_WATERWAY, LAYER_BUILDING, LAYER_ROAD, LAYER_PL
 SUB_TERRAIN, SUB_BUILDING, SUB_GROUND, SUB_TREE, SUB_WATER, SUB_LANDMARK, SUB_PROP, SUB_EMISSIVE = range(1, 9)
 SUB_WINDOW = 9   # lit window panes: plain triangles, LOD 1 only, ordered by how late they stay lit
 CHUNK_VERSION, TRI, TEX_TRI = 2, 3, 4
+ROOF_MINOR, ROOF_KEY = 1, 1
 UV_SCALE = 256    # textured vertices store int16 UVs in 1/256 tile repeats (20 B on disk)
 MAX_CHUNK_SUBMESHES, MAX_CHUNK_BYTES = 256, 4 << 20
 MAX_MATERIALS, MAX_TEXTURE_BYTES = 64, 1 << 20
@@ -51,6 +52,13 @@ def read_pak(path):
         assert off % 16 == 0
         out[(k0, k1, k2)] = data[off:off + size]
     return kind, out
+
+
+def read_chunk_pak(path):
+    """Read the render and legacy collider entries of a chunk pack."""
+    kind, entries = read_pak(path)
+    assert kind == PAK_KIND_CHUNKS
+    return kind, {key: blob for key, blob in entries.items() if key[2] == 0}
 
 
 def chunk_key(cx, cz):
@@ -126,7 +134,7 @@ def abgr(r, g, b, a=255):
     return (a << 24) | (b << 16) | (g << 8) | r
 
 
-def encode_chunk(cx, cz, submeshes, colliders=()):
+def encode_chunk(cx, cz, submeshes, colliders=(), *, collider_minor=0):
     """Plain submeshes: (kind, vertices[, lod]), with (abgr_u32, x, y, z) vertices.
     Textured submeshes: (kind, vertices, 1, material_id), with (u, v, abgr_u32, x, y, z)
     vertices. UVs are in tile repeats. All vertices are in triangle lists.
@@ -145,7 +153,7 @@ def encode_chunk(cx, cz, submeshes, colliders=()):
         raise ValueError("PNCK v2 supports up to 256 submeshes")
     bmin = (min(xs), min(ys), min(zs)) if xs else (0.0, 0.0, 0.0)
     bmax = (max(xs), max(ys), max(zs)) if xs else (0.0, 0.0, 0.0)
-    out = bytearray(struct.pack("<4sHHhhHH6f", b"PNCK", version, len(submeshes), cx, cz, len(colliders), 0, *bmin, *bmax))
+    out = bytearray(struct.pack("<4sHHhhHH6f", b"PNCK", version, len(submeshes), cx, cz, len(colliders), collider_minor, *bmin, *bmax))
     for sm in submeshes:
         kind, verts = sm[0], sm[1]
         lod = sm[2] if len(sm) > 2 else 0
@@ -191,7 +199,7 @@ def encode_chunk(cx, cz, submeshes, colliders=()):
     return bytes(out)
 
 
-def encode_chunk_np(cx, cz, submeshes, colliders=(), textured=()):
+def encode_chunk_np(cx, cz, submeshes, colliders=(), textured=(), *, collider_minor=0):
     """Fast encode_chunk for numpy input (byte-identical output): submeshes = list of
     (kind, P (n,3,3) float, C (n,3) uint32 abgr, lod) or (kind, P, C, 1, material, UV); textured = list of (kind, P, C, UV (n,3,2)
     tile repeats, material id) near-only PNCK v2 submeshes (any present -> chunk version 2)."""
@@ -216,7 +224,7 @@ def encode_chunk_np(cx, cz, submeshes, colliders=(), textured=()):
     version = CHUNK_VERSION if tex else 1
     if version == CHUNK_VERSION and len(subs) + len(tex) > MAX_CHUNK_SUBMESHES:
         raise ValueError("PNCK v2 supports up to 256 submeshes")
-    out = bytearray(struct.pack("<4sHHhhHH6f", b"PNCK", version, len(subs) + len(tex), cx, cz, len(colliders), 0,
+    out = bytearray(struct.pack("<4sHHhhHH6f", b"PNCK", version, len(subs) + len(tex), cx, cz, len(colliders), collider_minor,
                                 *bmin, *bmax))
     dt = np.dtype([("c", "<u4"), ("p", "<f4", 3)])
     for kind, V, C, lod in subs:
@@ -411,6 +419,17 @@ def write_textures(path, tiles):
 def read_textures(path):
     with Path(path).open("rb") as f:
         return decode_textures(f.read(MAX_TEXTURE_BYTES + 1))
+
+
+def write_texture_means(path, tiles):
+    """Write the .mean companion: 64 little-endian opaque ABGR entries, zero for absent IDs."""
+    means = [0] * MAX_MATERIALS
+    for tile in tiles:
+        pixels = [tile.palette[index] for index in tile.levels[0]]
+        n = len(pixels)
+        rgb = [(sum((p >> shift) & 255 for p in pixels) + n // 2) // n for shift in (0, 8, 16)]
+        means[tile.id - 1] = abgr(*rgb)
+    Path(path).with_suffix(".mean").write_bytes(struct.pack(f"<{MAX_MATERIALS}I", *means))
 
 
 # ---------------- heightfield ----------------

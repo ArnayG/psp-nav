@@ -20,6 +20,10 @@ PAK_BUDGET = 30_000_000  # combined tiles.pak + chunks.pak per campus
 OVERPASS_INTERVAL = 15.0
 UNIVERSITIES = oc.TOOLS / "universities.yaml"
 CAMPUSES = oc.TOOLS / "campuses"
+# Bump when the builder's output changes for unchanged inputs (geometry, colours, pack layout), so the next
+# normal run rebuilds every published campus once. The config inputs themselves are fingerprinted.
+BUILDER_VERSION = 1
+FINGERPRINT = "build_fingerprint.json"
 
 
 def overpass_cache_key(region_id, query):
@@ -92,7 +96,8 @@ def university_configs(row, paloalto):
                 origin=[lat, lon], bbox=bbox(radius), polygon=polygon, chunk_size=128, radius_m=radius,
                 terrain_cell_m=4, terrain_mesh_m=16, style="campus", atmosphere=atmosphere,
                 tri_cap=caps["near_triangles"], far_cap=caps["far_triangles"])
-    zone.update({key: row[key] for key in ("airport", "airport_ll", "style_profile", "landmarks", "extra_detail_areas") if key in row})
+    zone.update({key: row[key] for key in ("airport", "airport_ll", "style_profile", "landmarks", "extra_detail_areas",
+                                         "sources", "credits", "building_overrides", "structures") if key in row})
     # Include the heightfield's rectangular chunk grid and a small interpolation margin.
     dem_bbox = bbox(math.ceil(radius / zone["chunk_size"]) * zone["chunk_size"] + 2)
     return region, zone, dem_bbox
@@ -132,7 +137,21 @@ def publish_indexes(data_dir, universities):
     write_json(catalogue_path, catalogue)
 
 
-def build_one(row, paloalto, data_dir, cache, staging, *, force=False, offline=False, catalogue_row=None):
+def build_fingerprint(row, paloalto):
+    """What a published pack was built from (review 4 #16): the effective campus row (catalogue + campus
+    override), its resolved style profile (parents merged and validated), the shared region settings, the
+    pack budget and BUILDER_VERSION. A pack is reused only while this matches."""
+    inputs = json.loads(json.dumps({
+        "builder_version": BUILDER_VERSION, "pak_budget": PAK_BUDGET, "campus": row,
+        "style": campus_config.load_style(row.get("style_profile")),
+        "region": {k: paloalto[k] for k in ("data_zooms", "min_view_zoom", "max_view_zoom")},
+    }, sort_keys=True, default=str))
+    digest = hashlib.sha256(json.dumps(inputs, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    return {"sha256": digest, "inputs": inputs}
+
+
+def build_one(row, paloalto, data_dir, cache, staging, *, force=False, offline=False, catalogue_row=None,
+              adopt=False):
     import build_tiles
     import build_zone
     from university_dem import load_dem
@@ -143,9 +162,17 @@ def build_one(row, paloalto, data_dir, cache, staging, *, force=False, offline=F
     if row.get("zone"):
         print(f"{rid}: uses the full zone {row['zone']!r}")
         return
-    if not force and already_built(data_dir, rid):
+    fingerprint = build_fingerprint(row, paloalto)
+    if not force and already_built(data_dir, rid, fingerprint):
         print(f"{rid}: already built")
         return
+    fingerprint_path = data_dir / "zones" / rid / FINGERPRINT
+    if adopt and not force and not fingerprint_path.is_file() and already_built(data_dir, rid):
+        write_json(fingerprint_path, fingerprint)
+        print(f"{rid}: adopted the existing pack for the current configuration")
+        return
+    if not force and already_built(data_dir, rid):
+        print(f"{rid}: configuration changed since the pack was built (or it has no fingerprint); rebuilding")
     region, zone, dem_bbox = university_configs(row, paloalto)
     if "airport" not in zone:   # the same nearest curated airport as data/universities.json
         import build_universities
@@ -178,6 +205,7 @@ def build_one(row, paloalto, data_dir, cache, staging, *, force=False, offline=F
                       combined_pak_bytes=tiles.stat().st_size + report["pak_bytes"],
                       elevation_source=dem.source)
         write_json(stage / "zone" / "report.json", report)
+        write_json(stage / "zone" / FINGERPRINT, fingerprint)
         publish_staged(stage, data_dir, rid, SOURCE_RECORD)
         combined = report["pak_bytes"] + (data_dir / "regions" / rid / "tiles.pak").stat().st_size
         print(f"{rid}: {combined:,} pak bytes, near max {report['tris_max']}, far max {report['far_view_max']}; {dem.source}")
@@ -189,21 +217,33 @@ def build_one(row, paloalto, data_dir, cache, staging, *, force=False, offline=F
 STAGED_ZONE_FILES = ("chunks.pak", "height.bin", "lights.bin", "report.json")
 
 
-def already_built(data_dir, rid):
+def already_built(data_dir, rid, fingerprint=None):
     """Complete and current: the pack files, the build report and the night lights (packs built before
-    lights.bin existed are rebuilt; the runtime itself still opens them, without pools)."""
+    lights.bin existed are rebuilt; the runtime itself still opens them, without pools). With a fingerprint
+    (build_fingerprint) the published FINGERPRINT must match it too: a pack built from another campus row,
+    style profile or builder version, or from before fingerprints existed, is rebuilt once."""
     zone = data_dir / "zones" / rid
-    return university_ready(data_dir, rid) and (zone / "report.json").is_file() and (zone / "lights.bin").is_file()
+    if not (university_ready(data_dir, rid) and (zone / "report.json").is_file() and (zone / "lights.bin").is_file()):
+        return False
+    if fingerprint is None:
+        return True
+    try:
+        return json.loads((zone / FINGERPRINT).read_text())["sha256"] == fingerprint["sha256"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
 
 
 def publish_staged(stage, data_dir, rid, source_record):
     """Move a staged build into data/. zone.json is removed first and published last, so a run interrupted
     during publication is rebuilt on resume. build_zone always writes lights.bin (possibly with zero points),
-    so a rebuild also replaces a stale copy."""
+    so a rebuild also replaces a stale copy. The build fingerprint goes just before zone.json; a stage without
+    one removes any older fingerprint, so it can never vouch for different contents."""
     (data_dir / "zones" / rid / "zone.json").unlink(missing_ok=True)
+    (data_dir / "zones" / rid / FINGERPRINT).unlink(missing_ok=True)
+    fingerprinted = (FINGERPRINT,) if (stage / "zone" / FINGERPRINT).is_file() else ()
     for subdir, staged, files in (
         ("regions", "region", ("tiles.pak", "region.json")),
-        ("zones", "zone", STAGED_ZONE_FILES + (source_record, "zone.json")),
+        ("zones", "zone", STAGED_ZONE_FILES + (source_record, *fingerprinted, "zone.json")),
     ):
         dest = data_dir / subdir / rid
         dest.mkdir(parents=True, exist_ok=True)
@@ -242,6 +282,9 @@ def main(argv=None):
     selection.add_argument("--retry-failed", action="store_true", help="build only campuses listed in the cache failures file")
     parser.add_argument("--force", action="store_true", help="rebuild outputs using existing downloads")
     parser.add_argument("--offline", action="store_true", help="use cached downloads only")
+    parser.add_argument("--adopt-unfingerprinted", action="store_true",
+                        help="stamp complete packs that predate build fingerprints with the current configuration "
+                             "instead of rebuilding them (only when they are known to be current)")
     parser.add_argument("--stage", choices=("build", "reference", "compare"), default="build")
     parser.add_argument("--cache-dir", type=Path, default=oc.REPO / "build" / "university-cache",
                         help="writable cache for new downloads")
@@ -294,7 +337,7 @@ def main(argv=None):
             try:
                 dem = build_one(by_id[uid], paloalto, data_dir, cache, staging,
                                 force=args.force or uid in pending, offline=args.offline,
-                                catalogue_row=catalogue[uid])
+                                catalogue_row=catalogue[uid], adopt=args.adopt_unfingerprinted)
                 if dem is None:
                     skipped += 1
                 else:

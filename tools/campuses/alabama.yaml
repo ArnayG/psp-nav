@@ -20,7 +20,7 @@ landmarks:
     osm_type: way
     osm_id: 89748161
     type: stadium_bowl
-    parameters: {capacity: 100077}
+    parameters: {tiers: 3, capacity: 100077}
   - name: "President's Mansion"
     osm_type: way
     osm_id: 260951101

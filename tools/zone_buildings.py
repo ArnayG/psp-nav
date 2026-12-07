@@ -351,7 +351,7 @@ def _roof_mean(rm, poly):
 
 
 def detailed_building(poly, base_y, top_y, st, roof_col, roof="flat", level=2, rooftop_box=False, edge_level=None,
-                      passages=None, night=None, roof_factory=None):
+                      passages=None, night=None, roof_factory=None, roof_triangles=None):
     """Facade-detailed building. -> (Mesh, walk_top_y, eave_y).
 
     walk_top_y (used for collider top_dm) is the eave for flat roofs and the plan-area-weighted
@@ -375,7 +375,8 @@ def detailed_building(poly, base_y, top_y, st, roof_col, roof="flat", level=2, r
         walks = []
         for q in _poly_parts(rest):
             if q.area > 1.0:
-                qm, wk, _ = detailed_building(q, base_y, top_y, st, roof_col, roof, level, rooftop_box, edge_level, night=night, roof_factory=roof_factory)
+                qm, wk, _ = detailed_building(q, base_y, top_y, st, roof_col, roof, level, rooftop_box, edge_level, night=night, roof_factory=roof_factory,
+                                                roof_triangles=roof_triangles)
                 m.extend(qm)
                 walks.append((q.area, wk))
         walk = sum(a * w for a, w in walks) / max(1e-6, sum(a for a, _ in walks)) if walks else eave
@@ -408,6 +409,8 @@ def detailed_building(poly, base_y, top_y, st, roof_col, roof="flat", level=2, r
                 sz = min(6.0, math.sqrt(poly.area) * 0.18)
                 from models.prims import box as _box
                 _box(rm, c.x, c.y, sz, sz * 0.7, eave, eave + 1.6, roof_col * 1.12)
+    if roof_triangles is not None:
+        roof_triangles.append((rm.arrays()[0], eave))
     m.extend(rm)
     return m, walk, eave
 

@@ -32,6 +32,12 @@ A campus profile has `kind: campus` (the house-profile loader and tests skip `ca
 | `campus (finish keys)` | also in the builder block: `wall_aliases`/`roof_aliases` (OSM material name -> tile), `flat_roof_material`/`flat_roof_colour` (flat roofs), `material_colours` (colour for an OSM-tagged material other than the main one), `historic_roof_shapes` (`{shape: share}` for untagged low/old buildings, the rest flat; `{flat: 1.0}` keeps old buildings flat), `modern_after` (start year, 1950), `pitched_max_levels` (6), `pitched_max_height_m` (24), `pitched_max_area_m2` (5000), `wall_tone_var` (0.08) / `roof_tone_var` (0.10) per-building tone spread, `trim_colour`, `ground_materials` (lawn, footway, path, plaza, pavers, gravel -> world-set tiles), `trees` (species mix replacing the generic templates), `tree_density_per_ha` (canopy groves on lawns/parks plus trees along walks), `tree_cap` |
 | `optional` | `parapet`, `dormer_share`, `cupola_share`, `portico`, `arcade`, `eave_overhang_m`, `eave_upturn`, `rooftop_tanks`, `rooftop_plant` |
 
+`tools/campus_config.py` validates the effective `campus` block (builder defaults, then each parent, then the
+profile) when a style loads, and a failure names the profile and field: unknown keys, material names outside
+`tools/textures/world/materials.yaml`, roof shapes outside flat/gabled/hipped/dome/pyramidal/skillion, colours
+PIL cannot parse, tree kinds outside tools/models/trees.py, non-mapping blocks and out-of-range numbers. The
+descriptive family blocks above stay free-form.
+
 ### Material names
 
 Profiles name materials by what they are. Names that the campus/suburb texture sets do not have yet should fall back to:

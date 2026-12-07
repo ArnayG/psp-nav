@@ -20,6 +20,29 @@ static int header_ok(const PntxHeader *h) {
            h->bytes >= sizeof(*h) && h->bytes <= PNTX_MAX_BYTES;
 }
 
+static uint32_t texel(const PntxMaterial *m, const PntxLevel *v, unsigned row, unsigned x, unsigned y) {
+    unsigned b = x * m->bits / 8;
+    unsigned off = (y / 8 * row + b / 16 * 16) * 8 + (y % 8) * 16 + b % 16;
+    unsigned index = v->pixels[off];
+    if (m->bits == 4) index = (index >> (4 * (x & 1))) & 15;
+    return m->palette[index];
+}
+
+static uint32_t base_mean(const PntxMaterial *m) {
+    const PntxLevel *v = &m->mip[0];
+    unsigned row = v->stride * m->bits / 8, n = v->width * v->height;
+    unsigned r = 0, g = 0, b = 0, x, y;
+    for (y = 0; y < v->height; y++) {
+        for (x = 0; x < v->width; x++) {
+            uint32_t c = texel(m, v, row, x, y);
+            r += c & 255;
+            g += (c >> 8) & 255;
+            b += (c >> 16) & 255;
+        }
+    }
+    return UINT32_C(0xff000000) | ((b + n / 2) / n << 16) | ((g + n / 2) / n << 8) | (r + n / 2) / n;
+}
+
 int ptx_parse(PntxSet *set, const void *blob, size_t size) {
     PntxHeader h;
     const uint8_t *p = blob;
@@ -70,6 +93,7 @@ int ptx_parse(PntxSet *set, const void *blob, size_t size) {
             if (w > 1) w /= 2;
             if (ht > 1) ht /= 2;
         }
+        set->mean_rgb[r.id - 1] = base_mean(m);
     }
     return rem ? -1 : 0;
 }
@@ -105,16 +129,25 @@ void *ptx_load(PntxSet *set, const char *path) {
 #endif
 }
 
+int ptx_load_means(uint32_t means[PN_MATERIALS], const char *path) {
+    PlatFile *f = plat_fopen(path);
+    uint32_t entries[PN_MATERIALS + 1];
+    size_t bytes = PN_MATERIALS * sizeof(*means);
+    unsigned i;
+    int got;
+    if (!f) return -1;
+    got = plat_fread_at(f, 0, entries, bytes + 1);
+    plat_fclose(f);
+    if (got != (int)bytes) return -1;
+    for (i = 0; i < PN_MATERIALS; i++)
+        if (entries[i] && (entries[i] >> 24) != 255) return -1;
+    memcpy(means, entries, bytes);
+    return 0;
+}
+
 void ptx_expand(const PntxMaterial *m, unsigned level, uint32_t *rgba) {
     const PntxLevel *v = &m->mip[level];
     unsigned row = v->stride * m->bits / 8, x, y;
-    for (y = 0; y < v->height; y++) {
-        for (x = 0; x < v->width; x++) {
-            unsigned b = x * m->bits / 8;
-            unsigned off = (y / 8 * row + b / 16 * 16) * 8 + (y % 8) * 16 + b % 16;
-            unsigned index = v->pixels[off];
-            if (m->bits == 4) index = (index >> (4 * (x & 1))) & 15;
-            *rgba++ = m->palette[index];
-        }
-    }
+    for (y = 0; y < v->height; y++)
+        for (x = 0; x < v->width; x++) *rgba++ = texel(m, v, row, x, y);
 }

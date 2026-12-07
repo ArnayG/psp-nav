@@ -17,8 +17,16 @@ walkable outdoor path, with a public local street or open ground as fallbacks.
 Each successful build publishes `data/regions/u_<id>/` and `data/zones/u_<id>/`.
 It updates `data/manifest.json` and links each ready pair from
 `data/universities.json`. `--data-dir` can redirect all packs and indexes for a
-validation run. A build resumes by skipping complete campuses with a report.
-Use `--force` after editing profiles or staging new inputs.
+validation run. A build resumes by skipping complete campuses whose
+`build_fingerprint.json` (written next to `zone.json`) matches the current inputs:
+the effective campus row (catalogue entry merged with `tools/campuses/<id>.yaml`),
+the resolved style profile with its parents, the shared region settings, the pack
+budget and `BUILDER_VERSION` in `tools/build_universities_zones.py` (bump it when
+the builder's output changes). Editing a campus override or any profile it
+inherits rebuilds that campus once on the next normal run. Packs from before
+fingerprints are rebuilt once; `--adopt-unfingerprinted` stamps them as current
+instead, for packs known to match the checked-in configuration. Use `--force`
+after staging new inputs (downloads are not fingerprinted).
 
 Downloads go to `build/university-cache` by default. `--cache-dir` selects a
 writable cache. `--read-cache-dir` selects a secondary read-only cache and defaults
@@ -75,6 +83,47 @@ material names or texture names from the campus and suburb material manifests.
 Colour values are CSS colour names or quoted RGB hex strings. Missing fields
 inherit the builder defaults. `centre` may also be written as `[lat, lon]`.
 
+
+### Building sources, overrides, structures and credits
+
+`tools/campus_sources.py` runs before the building loop and patches OSM buildings with better data, best
+source first. Matched buildings get OSM-style tags (`height`, `min_height`, `roof:shape`, `roof:height`,
+`roof:colour`, `building:colour`, `building:material`) and a `_src` tag; the report's `building_sources`
+counts each source.
+
+```yaml
+sources:                                  # best first
+  - cambridge_gis                         # City of Cambridge GIS buildings: surveyed top + eave (feet)
+  - {name: berkeley_sim, colours: all}    # tools/sim_import.py: berkeley_sim, princeton_sim, imperial_sim
+building_overrides:                       # hand-checked facts, applied before every source
+  - {osm: w/24024509, height: 21.6, roof_shape: hipped, roof_height: 4.1, wall_colour: "#8A4A36"}
+  - {osm: w/29602186, wall_colour: "#9C5A44", wall_material: brick}   # no height: finish only
+structures:                               # things OSM has no building for (tools/campus_structures.py)
+  - {name: "Sather Gate", type: gate, at: {lat: 37.87023, lon: -122.25951}, yaw_deg: 0, parameters: {width_m: 12}}
+credits:                                  # zone.json `credits`: the arrival toast and START > About / Credits
+  - {name: "Berkeley Simulator", author: rikh1l, url: "https://berkeley-simulator.pages.dev", data: "heights, roofs"}
+lidar_roofs: true                         # default; false skips the 3DEP roof fit
+```
+
+- Matching: by OSM id where the source keeps one (Berkeley, Princeton), else by footprint: best IoU >= 0.5,
+  else the source footprint containing 85% of the OSM one (a house of a terrace drawn as one block), else the
+  area-weighted footprints that tile it. The city survey uses area coverage (>= 50%), skips buildings OSM
+  already gives a `height`, and is ignored where it disagrees with OSM `building:levels`. Its eave/top pair
+  becomes a flat roof (rise < 1.2 m), a pitched roof (rise up to ~50 degrees of the half width, at most
+  10 m), or a flat roof at eave + 0.4 x rise (capped at 6 m) for towers and penthouses over part of a roof.
+- A Berkeley building whose LiDAR tiers have no OSM parts is split into those tiers, clipped to the OSM
+  footprint. Pinned landmarks take a source's roof and colours but are never split, and their `height_m`
+  still wins.
+- `colours`: `none`, `roof` (default) or `all` (walls too, with a matching `building:material` so the
+  texture fits the colour). OSM's own colour and material tags always win.
+- LiDAR: `tools/fetch_lidar.py --only <ids>` reads the public 3DEP point clouds (Entwine copies on AWS),
+  fetching only the octree nodes over the campus, and writes `tools/cache/dem/u_<id>_dsm.tif` / `_dtm.tif`.
+  Every building no source claimed then gets a height and a fitted roof (flat, gabled along the long axis,
+  or hipped; kept only when it explains the surface much better than flat at a 9-55 degree pitch).
+  Where OSM has a `height`, only the fitted pitched roof is used.
+- Structure types: `gate` (piers and a bronze arch), `amphitheatre` (stepped seating; `yaw_deg: uphill`
+  turns it up the slope behind the stage), `hill_letter` (draped on the terrain), `fountain`, `memorial`.
+- Downloads are cached in `tools/cache/sims/<sim>/` and `tools/cache/lidar/` (gitignored).
 
 ## Heights, geometry and materials
 
@@ -155,6 +204,11 @@ tools/.venv/bin/python -m pytest tools/tests/test_campus_fidelity.py tools/tests
 ```
 
 ## Sources and licences
+
+- Campus simulator data (user decision 2026-12-07: imported and published with credit): Berkeley Simulator
+  (rikh1l; OSM, USGS 3DEP, USDA NAIP), Princeton Simulator (Lester Yu; OSM ODbL, 2015 NJ LiDAR) and Imperial
+  Simulator (Kailun Li; OSM, Environment Agency LiDAR). City of Cambridge GIS buildings are PDDL. 3DEP point
+  clouds are public domain. Each campus yaml lists its `credits:`.
 
 - OpenStreetMap supplies both map formats. Each campus uses one Overpass XML extract for both builders. The cache lives under `tools/cache/overpass/`, and identical requests reuse the saved response even with `--force`. Requests within a run start at least 15 seconds apart, including retries. The map already displays **© OpenStreetMap contributors**. Keep that attribution and follow the Open Database License (ODbL 1.0), including applicable share-alike requirements when distributing derived data. [OpenStreetMap copyright and licence](https://www.openstreetmap.org/copyright)
 - U.S. terrain tries the USGS 3DEP bare-earth DEM first. Other campuses request the public 30 m Copernicus GLO-30 tiles over HTTPS. U.S. campuses use the same fallback if 3DEP is unavailable. The downloaded rasters are cached under `tools/cache/dem/`. Missing elevation coverage falls back to flat terrain. The zone metadata records which source was used. [USGS 3DEP public-domain data](https://www.usgs.gov/3d-elevation-program) · [Copernicus DEM on AWS](https://registry.opendata.aws/copernicus-dem/)

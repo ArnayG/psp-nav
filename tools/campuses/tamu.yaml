@@ -21,7 +21,7 @@ landmarks:
     osm_type: relation
     osm_id: 8117457
     type: stadium_bowl
-    parameters: {capacity: 102733}
+    parameters: {tiers: 3, capacity: 102733}
   - name: "Memorial Student Center"
     osm_type: relation
     osm_id: 2083295

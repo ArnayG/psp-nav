@@ -25,6 +25,6 @@ landmarks:
 landmarks_pending:
   - name: "Matthews Arena"
     type: stadium_bowl
-    parameters: {capacity: 4666, roofed: true}
+    parameters: {tiers: 3, capacity: 4666, roofed: true}
 extra_detail_areas:
   - {name: "Centennial Common", centre: {lat: 42.3391, lon: -71.0885}, radius_m: 70}

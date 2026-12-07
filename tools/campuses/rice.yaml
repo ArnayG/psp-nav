@@ -26,6 +26,6 @@ landmarks:
     osm_type: way
     osm_id: 44885334
     type: stadium_bowl
-    parameters: {capacity: 47000}
+    parameters: {tiers: 3, capacity: 47000}
 extra_detail_areas:
   - {name: "Academic Quad", centre: {lat: 29.7186, lon: -95.3998}, radius_m: 110}

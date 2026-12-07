@@ -22,6 +22,8 @@
 #define MAX_D 9.5f
 #define CHARGE_S 0.85f         /* meter 0 -> 1 */
 #define TIMED_S 60.0f
+#define BALL_DT 0.05f          /* longest ball physics sub-step (ball_step splits it further) */
+#define MAX_FRAME_DT 0.25f     /* longer frames (stalls) are charged as this much play time */
 #define SAVE_FILE "user/minigames.json"
 #define SAVE_DIR "user"
 
@@ -82,6 +84,21 @@ static float frand(void) { G.rng = G.rng * 1664525u + 1013904223u; return (G.rng
 static float gauss(void) { return (frand() + frand() + frand() + frand() - 2.0f) * 1.7320508f; }
 
 /* ---- saved best scores (data/user/minigames.json) ---- */
+#define HG_COUNT_MAX 1000000000   /* saved counters: exact integers 0..1e9, anything else reads as 0 */
+#define HG_COORD_MAX 1.0e6        /* hoop x / z, metres from the zone origin */
+#define HG_ELEV_MAX 1.0e4         /* hoop court elevation, metres */
+
+static int sat_inc(int v) { return v < HG_COUNT_MAX ? v + 1 : HG_COUNT_MAX; }
+
+static int counter(const JNode *o, const char *key) {
+    const JNode *n = json_get(o, key);
+    double v;
+    if (!n || n->type != J_NUM) return 0;
+    v = n->num;
+    if (!(v >= 0 && v <= HG_COUNT_MAX) || v != floor(v)) return 0;   /* also rejects NaN */
+    return (int)v;
+}
+
 static void load_best(void) {
     size_t sz;
     char *text = plat_load_file(app_path(SAVE_FILE), &sz);
@@ -91,15 +108,19 @@ static void load_best(void) {
     if (!text) return;
     if (json_parse(&d, text) == 0) {
         o = json_get(d.root, "hoops");
-        G.best_streak = (int)json_num(json_get(o, "best_streak"), 0);
-        G.best_timed = (int)json_num(json_get(o, "best_timed"), 0);
-        G.horse_w = (int)json_num(json_get(o, "horse_wins"), 0);
-        G.horse_l = (int)json_num(json_get(o, "horse_losses"), 0);
+        if (o && o->type == J_OBJ) {
+            G.best_streak = counter(o, "best_streak");
+            G.best_timed = counter(o, "best_timed");
+            G.horse_w = counter(o, "horse_wins");
+            G.horse_l = counter(o, "horse_losses");
+        }
         json_free(&d);
     }
     plat_free_aligned(text);
 }
 
+/* plat_write_file replaces the file atomically (sibling temp file + rename), so a failed or short
+ * write leaves the previous record in place. */
 static void save_best(void) {
     char b[256];
     int len = snprintf(b, sizeof(b),
@@ -107,7 +128,25 @@ static void save_best(void) {
                        "\"horse_wins\": %d, \"horse_losses\": %d } }\n",
                        G.best_streak, G.best_timed, G.horse_w, G.horse_l);
     plat_mkdir(app_path(SAVE_DIR));
-    if (plat_write_file(app_path(SAVE_FILE), b, (size_t)len) != 0) plat_log("hoops: could not save %s", SAVE_FILE);
+    if (len <= 0 || len >= (int)sizeof(b) || plat_write_file(app_path(SAVE_FILE), b, (size_t)len) != 0)
+        plat_log("hoops: could not save %s", SAVE_FILE);
+}
+
+/* One zone.json hoop row: [x, court_y, z, yaw], all finite numbers in range. */
+static int hoop_row(const JNode *it, float out[4]) {
+    const JNode *e;
+    double v[4];
+    int k = 0;
+    if (!it || it->type != J_ARR || it->n != 4) return 0;
+    for (e = it->child; e && k < 4; e = e->next, k++) {
+        if (e->type != J_NUM || !isfinite(e->num)) return 0;
+        v[k] = e->num;
+    }
+    if (k != 4 || !(fabs(v[0]) <= HG_COORD_MAX && fabs(v[2]) <= HG_COORD_MAX && fabs(v[1]) <= HG_ELEV_MAX)) return 0;
+    if (!(fabs(v[3]) <= 3600.0)) return 0;
+    v[3] = fmod(v[3], 360.0);
+    for (k = 0; k < 4; k++) out[k] = (float)v[k];
+    return 1;
 }
 
 /* ---- zone hoops ---- */
@@ -116,6 +155,7 @@ int hg_begin(const char *zone_json, float paint_lift) {
     char *text;
     JDoc d;
     JNode *a, *it;
+    int bad = 0;
     hg_end();
     G.n = 0;
     G.lift = paint_lift;
@@ -125,15 +165,14 @@ int hg_begin(const char *zone_json, float paint_lift) {
     if (json_parse(&d, text) == 0) {
         a = json_get(d.root, "hoops");
         for (it = a && a->type == J_ARR ? a->child : NULL; it && G.n < HG_MAX; it = it->next) {
-            int k;
-            if (it->type != J_ARR || it->n < 4) continue;
-            for (k = 0; k < 4; k++) G.h[G.n][k] = (float)json_num(json_at(it, k), 0);
-            G.n++;
+            if (hoop_row(it, G.h[G.n])) G.n++;
+            else bad++;
         }
         json_free(&d);
     }
     plat_free_aligned(text);
     load_best();
+    if (bad) plat_log("hoops: skipped %d invalid hoop rows", bad);
     if (G.n) plat_log("hoops: %d hoops in this zone", G.n);
     return G.n;
 }
@@ -142,10 +181,11 @@ void hg_end(void) { G.active = 0; G.n = 0; }
 int hg_count(void) { return G.n; }
 int hg_active(void) { return G.active; }
 
-int hg_near(float x, float z) {
+int hg_near(float x, float y, float z) {
     int i, best = -1;
     float bd = HG_REACH * HG_REACH;
     for (i = 0; i < G.n; i++) {
+        if (fabsf(y - G.h[i][1]) > HG_FLOOR_TOL) continue;   /* on a roof / walkway above, or below the court */
         float c = cosf(G.h[i][3] * DEG), s = sinf(G.h[i][3] * DEG);
         float cx = G.h[i][0] - COURT_FRONT * s, cz = G.h[i][2] + COURT_FRONT * c;   /* local (0, COURT_FRONT) */
         float d = (x - cx) * (x - cx) + (z - cz) * (z - cz);
@@ -161,12 +201,25 @@ static void set_hoop(int i) {
     hoops_geom(&G.g, G.lift);
 }
 
+/* Keep a shooter spot in the legal region: MIN_D..MAX_D from the rim centre AND at least FRONT_GAP in
+ * front of it (local z <= rim z - FRONT_GAP). Projects onto that intersection: the radial projection
+ * when it lands in front, else the nearest point on the front line inside the radial band. Every
+ * legal spot keeps the release point >= MIN_D - 0.25 m out, which the ballistic solver can reach. */
+#define FRONT_GAP 0.6f
 static void clamp_spot(float *x, float *z) {
     float dx = *x - G.g.rim[0], dz = *z - G.g.rim[2], d = sqrtf(dx * dx + dz * dz);
-    if (d < 1e-3f) { dz = -1; d = 1; }
-    if (d < MIN_D) { *x = G.g.rim[0] + dx / d * MIN_D; *z = G.g.rim[2] + dz / d * MIN_D; }
-    if (d > MAX_D) { *x = G.g.rim[0] + dx / d * MAX_D; *z = G.g.rim[2] + dz / d * MAX_D; }
-    if (*z > G.g.rim[2] - 0.6f) *z = G.g.rim[2] - 0.6f;      /* stay in front of the board */
+    if (!(d >= 1e-3f)) { dx = 0; dz = -1; d = 1; }        /* on the rim centre (or NaN): straight out */
+    if (d < MIN_D) { dx = dx / d * MIN_D; dz = dz / d * MIN_D; }
+    else if (d > MAX_D) { dx = dx / d * MAX_D; dz = dz / d * MAX_D; }
+    if (dz > -FRONT_GAP) {                                 /* behind the front line: slide along it */
+        float lo = sqrtf(MIN_D * MIN_D - FRONT_GAP * FRONT_GAP), hi = sqrtf(MAX_D * MAX_D - FRONT_GAP * FRONT_GAP);
+        float ax = fabsf(*x - G.g.rim[0]);                 /* keep the side the player was on */
+        float sx = *x - G.g.rim[0] < 0 ? -1.0f : 1.0f;
+        dx = sx * (ax < lo ? lo : ax > hi ? hi : ax);
+        dz = -FRONT_GAP;
+    }
+    *x = G.g.rim[0] + dx;
+    *z = G.g.rim[2] + dz;
 }
 
 static void popup(const char *s, uint32_t c) {
@@ -203,7 +256,7 @@ void hg_start(int i, float x, float z) {
     if (i < 0 || i >= G.n) return;
     set_hoop(i);
     to_local(x, z, &lx, &lz);
-    if (hoops_dist(&G.g, lx, lz) > 6.5f || lz > G.g.rim[2] - 0.6f) { lx = 0; lz = COURT_FRONT - 1.6f; }
+    if (!(hoops_dist(&G.g, lx, lz) <= 6.5f) || lz > G.g.rim[2] - FRONT_GAP) { lx = 0; lz = COURT_FRONT - 1.6f; }
     clamp_spot(&lx, &lz);
     G.sx = lx; G.sz = lz;
     G.active = 1;
@@ -226,8 +279,10 @@ static void release_point(float x, float z, float p[3]) {
 static void shoot(float x, float z, float scale, float aim, int cpu) {
     float p[3], v[3], yaw, el, sp;
     release_point(x, z, p);
-    el = hoops_arc_deg(hoops_dist(&G.g, p[0], p[2]));
-    sp = hoops_ideal_speed(&G.g, p, el, &yaw) * scale;
+    el = hoops_shot_elev(&G.g, p);
+    sp = hoops_ideal_speed(&G.g, p, el, &yaw);
+    if (!(sp > 0)) { el = HOOPS_MAX_ELEV; sp = hoops_ideal_speed(&G.g, p, el, &yaw); }   /* clamp_spot keeps this unreachable */
+    sp *= scale;
     hoops_velocity(sp, el, yaw + aim, v);
     ball_launch(&G.ball, p, v);
     G.phase = P_FLIGHT;
@@ -235,7 +290,7 @@ static void shoot(float x, float z, float scale, float aim, int cpu) {
     G.shooter_cpu = cpu;
     G.shot_d = hoops_dist(&G.g, x, z);
     G.made_counted = G.resolved = 0;
-    if (!cpu) G.shots++;
+    if (!cpu) G.shots = sat_inc(G.shots);
     if (G.mode == M_TIMED) G.timer_on = 1;
 }
 
@@ -276,8 +331,8 @@ static void horse_result(int made) {
         break;
     }
     if (G.letters[0] >= 5 || G.letters[1] >= 5) {
-        if (G.letters[1] >= 5) { G.horse_w++; popup("YOU WIN", COL_OK); }
-        else { G.horse_l++; popup("CPU WINS", COL_WARN); }
+        if (G.letters[1] >= 5) { G.horse_w = sat_inc(G.horse_w); popup("YOU WIN", COL_OK); }
+        else { G.horse_l = sat_inc(G.horse_l); popup("CPU WINS", COL_WARN); }
         save_best();
         G.phase = P_OVER;
         G.t_wait = 0;
@@ -293,12 +348,12 @@ static void resolve(int made) {
         popup(made ? "CPU SCORES" : "CPU MISSES", made ? COL_WARN : COL_TEXT_LIGHT);
     } else if (made) {
         int pts = hoops_points(G.shot_d);
-        G.makes++;
-        G.streak++;
+        G.makes = sat_inc(G.makes);
+        G.streak = sat_inc(G.streak);
         avatar_emote(AV_EMOTE_CHEER);   /* fist pump on every make */
         if (G.streak > G.best_session) G.best_session = G.streak;
         if (G.mode == M_TIMED) {
-            G.score += pts;
+            G.score = G.score <= HG_COUNT_MAX - pts ? G.score + pts : HG_COUNT_MAX;
             snprintf(buf, sizeof(buf), G.ball.swish ? "SWISH +%d" : "+%d", pts);
             popup(buf, pts == 3 ? COL_WARN : COL_OK);
         } else if (G.ball.swish) popup("SWISH!", COL_OK);
@@ -339,6 +394,51 @@ static void step_ball(float dt) {
     }
 }
 
+static void timed_over(void);
+/* Ball in the air (one physics sub-step of h seconds). */
+static void flight_step(float h) {
+    step_ball(h);
+    G.t_flight += h;
+    if (G.ball.bounces > 0 || G.t_flight > 4.0f) {
+        if (!G.resolved) resolve(0);
+        G.t_floor += h;
+    }
+    if (G.phase == P_FLIGHT && G.resolved && (G.t_floor > (G.mode == M_TIMED ? 0.4f : 0.9f) || ball_resting(&G.ball) || G.t_flight > 6.0f)) {
+        G.phase = P_RETURN;
+        G.t_return = 0;
+    }
+    if (G.mode == M_TIMED && G.time_left <= 0 && G.resolved && G.phase != P_OVER) timed_over();
+}
+
+/* The ball rolls back to the next shooter (one sub-step). */
+static void return_step(float h) {
+    float tx, tz, dx, dz, d, want;
+    int cpu_next = G.mode == M_HORSE && (G.turn == T_CPU_SET || G.turn == T_CPU_MATCH);
+    tx = cpu_next ? G.cpu_x : G.sx;
+    tz = cpu_next ? G.cpu_z : G.sz;
+    dx = tx - G.ball.p[0]; dz = tz - G.ball.p[2];
+    d = sqrtf(dx * dx + dz * dz);
+    want = fminf(G.mode == M_TIMED ? 8.0f : 4.5f, 1.0f + d * 1.6f);
+    if (G.ball.p[1] < BALL_R + 0.3f && d > 0.01f) {    /* steer it along the court */
+        float k = 1.0f - expf(-4.0f * h);
+        G.ball.v[0] += (dx / d * want - G.ball.v[0]) * k;
+        G.ball.v[2] += (dz / d * want - G.ball.v[2]) * k;
+    }
+    step_ball(h);
+    G.t_return += h;
+    if (d < 0.6f || G.t_return > 4.0f) hold_ball();
+}
+
+/* The 60 s round is over (and no shot is still in the air). */
+static void timed_over(void) {
+    G.phase = P_OVER;
+    G.t_wait = 0;
+    G.timer_on = 0;
+    snd_play(SFX_AIRPORT_CHIME, 0.8f, 0, 0);
+    if (G.score > G.best_timed) { G.best_timed = G.score; save_best(); popup("NEW BEST", COL_WARN); }
+    else popup("TIME", COL_TEXT_LIGHT);
+}
+
 static void shooter_pos(float *x, float *z) {
     int cpu = G.mode == M_HORSE && (G.phase == P_CPU_WAIT || (G.phase != P_HOLD && G.phase != P_CHARGE && G.shooter_cpu));
     *x = cpu ? G.cpu_x : G.sx;
@@ -348,7 +448,10 @@ static void shooter_pos(float *x, float *z) {
 int hg_update(const Input *in, float dt, float feet[3], float *yaw) {
     float yaw_l;
     if (!G.active) return 0;
-    if (dt > 0.05f) dt = 0.05f;
+    /* dt is the active wall time this frame (bounded against long stalls). The round clock, meter
+     * and movement use all of it; the ball integrates it in sub-steps of at most BALL_DT. */
+    if (!(dt > 0)) dt = 0;
+    if (dt > MAX_FRAME_DT) dt = MAX_FRAME_DT;
     if (G.pop_t > 0) G.pop_t -= dt;
     if (G.note_t > 0) G.note_t -= dt;
     if (in->pressed & BTN_CIRCLE) {
@@ -366,14 +469,7 @@ int hg_update(const Input *in, float dt, float feet[3], float *yaw) {
         G.time_left -= dt;
         if (G.time_left <= 0) {
             G.time_left = 0;
-            if (G.phase != P_FLIGHT || G.resolved) {     /* a shot in the air still counts */
-                G.phase = P_OVER;
-                G.t_wait = 0;
-                G.timer_on = 0;
-                snd_play(SFX_AIRPORT_CHIME, 0.8f, 0, 0);
-                if (G.score > G.best_timed) { G.best_timed = G.score; save_best(); popup("NEW BEST", COL_WARN); }
-                else popup("TIME", COL_TEXT_LIGHT);
-            }
+            if (G.phase != P_FLIGHT || G.resolved) timed_over();   /* a shot in the air still counts */
         }
     }
     switch (G.phase) {
@@ -407,41 +503,14 @@ int hg_update(const Input *in, float dt, float feet[3], float *yaw) {
         if (G.t_wait > 1.3f) shoot(G.cpu_x, G.cpu_z, HOOPS_SWEET_SCALE + gauss() * 0.011f, gauss() * 0.7f, 1);
         break;
     case P_FLIGHT:
-        step_ball(dt);
-        G.t_flight += dt;
-        if (G.ball.bounces > 0 || G.t_flight > 4.0f) {
-            if (!G.resolved) resolve(0);
-            G.t_floor += dt;
+    case P_RETURN: {
+        float left = dt;
+        while (left > 0 && (G.phase == P_FLIGHT || G.phase == P_RETURN)) {
+            float h = left > BALL_DT ? BALL_DT : left;
+            left -= h;
+            if (G.phase == P_FLIGHT) flight_step(h);
+            else return_step(h);
         }
-        if (G.phase == P_FLIGHT && G.resolved && (G.t_floor > (G.mode == M_TIMED ? 0.4f : 0.9f) || ball_resting(&G.ball) || G.t_flight > 6.0f)) {
-            G.phase = P_RETURN;
-            G.t_return = 0;
-        }
-        if (G.mode == M_TIMED && G.time_left <= 0 && G.resolved && G.phase != P_OVER) {
-            G.phase = P_OVER;
-            G.t_wait = 0;
-            G.timer_on = 0;
-            snd_play(SFX_AIRPORT_CHIME, 0.8f, 0, 0);
-            if (G.score > G.best_timed) { G.best_timed = G.score; save_best(); popup("NEW BEST", COL_WARN); }
-            else popup("TIME", COL_TEXT_LIGHT);
-        }
-        break;
-    case P_RETURN: {   /* the ball rolls back to the next shooter */
-        float tx, tz, dx, dz, d, want;
-        int cpu_next = G.mode == M_HORSE && (G.turn == T_CPU_SET || G.turn == T_CPU_MATCH);
-        tx = cpu_next ? G.cpu_x : G.sx;
-        tz = cpu_next ? G.cpu_z : G.sz;
-        dx = tx - G.ball.p[0]; dz = tz - G.ball.p[2];
-        d = sqrtf(dx * dx + dz * dz);
-        want = fminf(G.mode == M_TIMED ? 8.0f : 4.5f, 1.0f + d * 1.6f);
-        if (G.ball.p[1] < BALL_R + 0.3f && d > 0.01f) {    /* steer it along the court */
-            float k = 1.0f - expf(-4.0f * dt);
-            G.ball.v[0] += (dx / d * want - G.ball.v[0]) * k;
-            G.ball.v[2] += (dz / d * want - G.ball.v[2]) * k;
-        }
-        step_ball(dt);
-        G.t_return += dt;
-        if (d < 0.6f || G.t_return > 4.0f) hold_ball();
         break;
     }
     case P_OVER:
@@ -462,6 +531,19 @@ int hg_update(const Input *in, float dt, float feet[3], float *yaw) {
         *yaw = hoop_yaw() + yaw_l + (G.phase == P_HOLD || G.phase == P_CHARGE ? G.aim : 0);
     }
     return 0;
+}
+
+void hg_state(HgState *s) {
+    s->active = G.active;
+    s->mode = G.mode;
+    s->holding = G.phase == P_HOLD || G.phase == P_CHARGE;
+    s->in_flight = G.phase == P_FLIGHT;
+    s->over = G.phase == P_OVER;
+    s->makes = G.makes; s->shots = G.shots; s->streak = G.streak; s->score = G.score;
+    s->time_left = G.time_left;
+    s->spot[0] = G.sx; s->spot[1] = G.sz;
+    s->best_streak = G.best_streak; s->best_timed = G.best_timed;
+    s->horse_wins = G.horse_w; s->horse_losses = G.horse_l;
 }
 
 int hg_arms_up(void) {
@@ -494,6 +576,28 @@ int hg_camera(float dt, float eye[3], float at[3]) {
     memcpy(eye, G.eye, sizeof(G.eye));
     memcpy(at, G.at, sizeof(G.at));
     return 1;
+}
+
+/* ---- the HORSE opponent's actor: its own animation state and outfit, never the player's (avatar.h) ---- */
+static AvatarAnim g_cpu_anim;
+static AvatarLook g_cpu_look;
+static int g_cpu_ready;
+
+void hg_actor_update(float dt) {
+    AvatarState st;
+    if (!g_cpu_ready) {
+        const AvatarLook *you = avatar_look();
+        g_cpu_ready = 1;
+        avatar_look_randomize(&g_cpu_look, 0x5eedu);
+        if (g_cpu_look.v[AVL_TOP_COL] == you->v[AVL_TOP_COL])   /* tell the two apart at a glance */
+            g_cpu_look.v[AVL_TOP_COL] = (unsigned char)((g_cpu_look.v[AVL_TOP_COL] + 1) % avatar_look_field_count(AVL_TOP_COL));
+        avatar_anim_reset(&g_cpu_anim);
+    }
+    if (!G.active || G.mode != M_HORSE) { avatar_anim_reset(&g_cpu_anim); return; }
+    memset(&st, 0, sizeof(st));
+    st.on_ground = 1;
+    avatar_anim_input(&g_cpu_anim, &st);
+    avatar_anim_update(&g_cpu_anim, dt);
 }
 
 /* ---- 3D drawing ---- */
@@ -596,7 +700,7 @@ void hg_draw(const float eye[3], const float planes[6][4]) {
         mat_yaw_translate(m, hoop_yaw() + atan2f(G.g.rim[0] - G.cpu_x, -(G.g.rim[2] - G.cpu_z)) / DEG, w[0], w[1], w[2]);
         if (nearok(planes, w, 0.8f)) {
             r_set_model(m);
-            av = avatar_pose_mesh(G.phase == P_CPU_WAIT ? AV_HANG : AV_WALK, 0, &n);
+            av = avatar_build(&g_cpu_anim, &g_cpu_look, G.phase == P_CPU_WAIT ? AV_HANG : AV_WALK, 0, &n);
             r_draw_tris(av, n, R_PERSIST);
             r_set_model(NULL);
         }

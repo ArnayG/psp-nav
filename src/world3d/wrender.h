@@ -5,7 +5,7 @@
  *   cull     chunk bbox vs far distance and frustum, then each 32 m cell's bbox; LOD per chunk with
  *            hysteresis (lod.h); chunks sorted front to back, cells front to back inside each chunk
  *   submit   one plain range per visible cell (near: lod 0+1, far: lod 0+2), followed by the active
- *            material runs in material order. Missing or disabled materials draw with vertex colour.
+ *            material runs in material order. Unsampled runs apply the material mean when available.
  *            Emissive ranges use the night-only pass.
  *   clip     only cells that come within 1 m of the near plane, or are close (< 40 m) and cross a side
  *            plane, go through the CPU clipper (the PSP GE neither clips at the near plane nor keeps
@@ -28,6 +28,7 @@ float wr_fog_start(const ZoneInfo *z);
 float wr_fog_end(const ZoneInfo *z);
 void  wr_update(ChunkCache *cc, const ZoneInfo *z, float px, float pz, int frame);
 void  wr_set_materials(uint64_t available);
+void  wr_set_material_means(const uint32_t means[PN_MATERIALS]);
 #define WR_NEAR_PAD 1.0f
 void  wr_draw(ChunkCache *cc, const float eye[3], const float planes[6][4], float near_pad, int frame);
 #endif

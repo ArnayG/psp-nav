@@ -145,7 +145,7 @@ def test_landmark_triangles_in_built_pak(built):
     import json
     zj = json.load(open(os.path.join(ZDIR, "zone.json")))
     cs = zj["chunk_size"]
-    _, blobs = F.read_pak(os.path.join(ZDIR, "chunks.pak"))
+    _, blobs = F.read_chunk_pak(os.path.join(ZDIR, "chunks.pak"))
     dt = np.dtype([("c", "<u4"), ("p", "<f4", 3)])
     dtx = np.dtype([("uv", "<i2", 2), ("c", "<u4"), ("p", "<f4", 3)])
 

@@ -4,8 +4,13 @@
 #include "sfx.h"
 
 /* Call from the game thread. SFX_RATE is the only supported rate.
- * Start returns 0 on success or a negative value if audio is unavailable. */
-int audio_out_start(int rate);
+ * Start returns 0 on success or a negative value if audio is unavailable.
+ * flags: AUDIO_OUT_OFFLINE asks the desktop backend to mix into SDL's dummy driver instead of a real
+ * device (the caller's launch policy: hidden-window and headless runs). PN_MUTE=1 implies it. The
+ * caller's SDL_AUDIODRIVER preference is only overridden while the backend starts, then restored.
+ * The PSP backend ignores flags. */
+enum { AUDIO_OUT_DEFAULT = 0, AUDIO_OUT_OFFLINE = 1 };
+int audio_out_start(int rate, int flags);
 void audio_out_stop(void);
 void audio_out_set_volume(float volume); /* 0..1, initially 1 */
 
@@ -121,6 +126,9 @@ SfxHandle snd_play(SfxId id, float vol, float pan, float param)
     SfxHandle handle = audio_next_handle;
     unsigned slot;
     if ((unsigned)id >= SFX_COUNT) return SFX_INVALID_HANDLE;
+#ifdef AUDIO_OUT_TRACE_PLAY
+    AUDIO_OUT_TRACE_PLAY(id);   /* desktop diagnostics only (audio_out_sdl.c) */
+#endif
     /* At most a queue's worth of pending plays and SFX_MAX_VOICES are live. */
     do {
         if (++handle == SFX_INVALID_HANDLE) ++handle;

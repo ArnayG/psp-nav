@@ -70,6 +70,8 @@ typedef struct {
     /* gameplay data */
     WCol *cols;
     int ncols;
+    uint32_t *roof_grid;         /* cell index lists, then the packed facet records */
+    uint32_t roof_cell[WC_CELLS + 1];
     WAnchor anchors[WC_MAX_ANCHORS];   /* landmark tops (kind 6) and treetops (kind 4), found at load */
     int nanchors;
     uint8_t pavement[WC_SURFACE_SIDE * WC_SURFACE_SIDE / 8];
@@ -112,7 +114,11 @@ typedef struct {
 int  cc_open(ChunkCache *c, const char *path, int chunk_size, const int range[4], uint32_t budget, char *err, int errn);
 void cc_close(ChunkCache *c);
 WChunk *cc_get(ChunkCache *c, int cx, int cz);           /* loaded chunk or NULL */
+int  cc_roof_sample(ChunkCache *c, float x, float z, float max_y, PRoofHit *hit);
 int  cc_is_paved(ChunkCache *c, float x, float z);      /* from loaded ground paint */
+/* The same with a caller-supplied chunk lookup (ambient.c memoizes lookups per frame instead of
+ * scanning the WC_SLOTS slots for every probe). */
+int  cc_is_paved_via(ChunkCache *c, float x, float z, WChunk *(*get)(void *u, int cx, int cz), void *u);
 /* Synchronous: load up to max_loads missing chunks within `radius` of (x,z), nearest first (used when
  * entering a zone). Chunks within near_load get their lod 1 detail. Returns loads done. */
 int  cc_stream(ChunkCache *c, float x, float z, float radius, int max_loads, int frame);

@@ -21,7 +21,7 @@ landmarks:
     osm_type: way
     osm_id: 45719890
     type: stadium_bowl
-    parameters: {capacity: 88548}
+    parameters: {tiers: 3, capacity: 88548}
   - name: "Smathers Library (Library East)"
     osm_type: way
     osm_id: 154223625

@@ -26,6 +26,6 @@ landmarks:
     osm_type: way
     osm_id: 1542809955
     type: stadium_bowl
-    parameters: {capacity: 76057}
+    parameters: {tiers: 3, capacity: 76057}
 extra_detail_areas:
   - {name: "Bascom Hill", centre: {lat: 43.0753, lon: -89.4022}, radius_m: 120}

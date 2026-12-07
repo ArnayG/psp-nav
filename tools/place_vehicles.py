@@ -73,7 +73,7 @@ def place(row, paloalto, data_dir, cache, force=False):
     osm = cache.load(rid, region["bbox"])
     ways, _, _, _ = zone_osm.from_osm(osm, zone["bbox"])
     chunks = {}
-    for key, blob in F.read_pak(str(zdir / "chunks.pak"))[1].items():
+    for key, blob in F.read_chunk_pak(str(zdir / "chunks.pak"))[1].items():
         (cx, cz), _, cols = F.decode_chunk(blob)
         chunks[(cx, cz)] = _Chunk(cols)
     T = _Height(zdir / "height.bin")
@@ -122,7 +122,7 @@ def place_zone(zone_id, data_dir):
     else:
         ways, _, _ = zone_osm.load(zone_id, cfg["bbox"])
     chunks = {}
-    for blob in F.read_pak(str(zdir / "chunks.pak"))[1].values():
+    for blob in F.read_chunk_pak(str(zdir / "chunks.pak"))[1].values():
         (cx, cz), _, cols = F.decode_chunk(blob)
         chunks[(cx, cz)] = _Chunk(cols)
     T = _Height(zdir / "height.bin")

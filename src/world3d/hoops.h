@@ -57,6 +57,11 @@ int ball_resting(const Ball *b);   /* on the court and nearly still */
 /* Shot helpers. Aim yaw is a compass angle in the local frame (0 = toward -z, clockwise from
  * above, i.e. direction (sin a, -cos a)). */
 float hoops_arc_deg(float dist);   /* launch elevation used for a shot from dist metres */
+/* Launch elevation the game uses from release point p: hoops_arc_deg, raised for close shots so the
+ * ball still drops into the rim at >= HOOPS_MIN_DESCENT degrees (a flat close shot can't go in). */
+#define HOOPS_MIN_DESCENT 40.0f
+#define HOOPS_MAX_ELEV 75.0f
+float hoops_shot_elev(const HoopGeom *g, const float p[3]);
 /* Launch speed so a ball released at p with elevation elev_deg passes through the rim centre,
  * and the compass yaw toward it. Returns 0 when the rim can't be reached at that angle. */
 float hoops_ideal_speed(const HoopGeom *g, const float p[3], float elev_deg, float *yaw_deg);

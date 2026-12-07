@@ -35,7 +35,8 @@ int r_mesh_format(void) { return 0; /* MESH_F32 */ }
 static int g_async_result = -1, g_async_pending;
 int plat_fread_async(PlatFile *f, uint32_t off, void *dst, uint32_t n) { g_async_result = plat_fread_at(f, off, dst, n); g_async_pending = 1; return g_async_result < 0 ? -1 : 0; }
 int plat_fread_poll(PlatFile *f, int wait) { (void)f; (void)wait; if (!g_async_pending) return -1; g_async_pending = 0; return g_async_result; }
-int plat_write_file(const char *path, const void *d, size_t n) { FILE *f = fopen(path, "wb"); size_t w; if (!f) return -1; w = fwrite(d, 1, n, f); fclose(f); return w == n ? 0 : -1; }
+#include "../src/platform/desktop/file_atomic.h"
+int plat_write_file(const char *path, const void *d, size_t n) { return pn_write_file_atomic(path, d, n, (size_t)-1); }
 #include <sys/stat.h>
 int plat_mkdir(const char *path) { struct stat st; if (stat(path, &st) == 0) return S_ISDIR(st.st_mode) ? 0 : -1; return mkdir(path, 0777) == 0 ? 0 : -1; }
 int64_t plat_utc_time(void) { return (int64_t)time(NULL); }

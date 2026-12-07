@@ -38,3 +38,15 @@ landmarks:
 extra_detail_areas:
   - {name: "Killian Court", centre: {lat: 42.3592, lon: -71.0917}, radius_m: 90}
   - {name: "Kresge Oval", centre: {lat: 42.3582, lon: -71.0944}, radius_m: 90}
+sources:
+  - cambridge_gis
+credits:
+  - name: "City of Cambridge GIS"
+    url: "https://github.com/cambridgegis/cambridgegis_data"
+    data: "surveyed building heights and eaves, 2018 flyover (PDDL)"
+# finishes the survey listed (heights come from the Cambridge GIS survey)
+building_overrides:
+  - {osm: w/29602186, wall_colour: "#9C5A44", wall_material: brick, note: "W7 Baker House: Aalto's wavy brick dorm"}
+  - {osm: w/29585286, wall_colour: "#B7BBBE", wall_material: metal, note: "W79 Simmons Hall: aluminium grid facade"}
+  - {osm: w/24562763, wall_colour: "#8E5A44", wall_material: brick, note: "W15 MIT Chapel: brick cylinder"}
+  - {osm: w/24494029, roof_colour: "#8E9396", note: "W16 Kresge Auditorium: lead-clad shell (OSM dome)"}

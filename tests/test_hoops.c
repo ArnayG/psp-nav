@@ -116,6 +116,26 @@ static void test_meter(void) {
     CHECK(hoops_points(5.9f) == 2 && hoops_points(6.0f) == 3, "2 inside 6 m, 3 beyond");
 }
 
+/* Close-range shots: the game's elevation (hoops_shot_elev) keeps a positive launch speed and a
+ * make from the minimum shooter distance, including the corner of the front boundary. */
+static void test_close(const HoopGeom *g) {
+    static const float SPOT[][2] = {{0, -1.3f}, {1.153f, -0.6f}, {-1.153f, -0.6f}, {0.9f, -0.95f}, {9.48f, -0.6f}};
+    int k;
+    for (k = 0; k < 5; k++) {
+        float x = g->rim[0] + SPOT[k][0], z = g->rim[2] + SPOT[k][1], dx = g->rim[0] - x, dz = g->rim[2] - z;
+        float d = sqrtf(dx * dx + dz * dz), p[3] = {x + dx / d * 0.25f, 2.15f, z + dz / d * 0.25f}, v[3], yaw, el, sp;
+        Ball b;
+        int i;
+        el = hoops_shot_elev(g, p);
+        sp = hoops_ideal_speed(g, p, el, &yaw);
+        CHECK(sp > 0 && el <= HOOPS_MAX_ELEV, "spot %d: ideal launch speed %.2f at %.1f deg", k, sp, el);
+        hoops_velocity(sp * hoops_power_scale(HOOPS_SWEET), el, yaw, v);
+        ball_launch(&b, p, v);
+        for (i = 0; i < 300 && !b.scored; i++) ball_step(&b, g, 1.0f / 60.0f);
+        CHECK(b.scored, "spot %d (%.2f, %.2f): a perfect release goes in", k, SPOT[k][0], SPOT[k][1]);
+    }
+}
+
 void test_hoops_all(void) {
     HoopGeom g;
     hoops_geom(&g, 0.15f);
@@ -124,4 +144,5 @@ void test_hoops_all(void) {
     test_bank(&g);
     test_no_tunnel(&g);
     test_meter();
+    test_close(&g);
 }

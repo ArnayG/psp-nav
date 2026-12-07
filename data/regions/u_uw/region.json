@@ -1,0 +1,20 @@
+{
+  "id": "u_uw",
+  "name": "University of Washington",
+  "format": 1,
+  "bbox": [
+    -122.33567272663535,
+    47.637912565340855,
+    -122.28232727336464,
+    47.67408743465914
+  ],
+  "data_zooms": [
+    12,
+    14,
+    16
+  ],
+  "min_view_zoom": 11,
+  "max_view_zoom": 19,
+  "pak": "tiles.pak",
+  "attribution": "© OpenStreetMap contributors"
+}

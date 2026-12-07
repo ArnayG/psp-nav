@@ -1,8 +1,8 @@
 /* Free-roam player physics: walk, bike and grapple, at a fixed timestep.
  *
  * Pure C with no platform calls, so the desktop unit tests run it directly. The world is described by
- * a PEnv: a ground-height callback (heightfield) and the building collider rings near the player.
- * A ring is a wall below its roof height (`top`) and a floor at `top` (roofs you can stand on);
+ * a PEnv: a terrain callback, a roof facet query, and the building collider rings near the player.
+ * A ring is a wall below `top`. Flat rings also supply a floor at `top`;
  * rings with unknown height (has_top = 0) are walls of unlimited height.
  *
  * Coordinates: zone metres, +x east, +z south, y up; yaw 0 = north (-z), clockwise (compass). */
@@ -19,19 +19,25 @@
 #define BIKE_WHEEL_R 0.36f    /* collision circle round each wheel (tyre radius 0.34 + a little) */
 #define PHYS_BIKE_DEADZONE 0.1f  /* neutral pedal/brake input */
 
+enum { RING_TOP_UNKNOWN, RING_TOP_FLAT, RING_TOP_FACETS };
+
 typedef struct {
     const float *xz;          /* closed ring, interleaved x,z */
     int n;
-    int has_top;
-    float top;                /* roof height (same reference as y) when has_top */
+    int has_top;              /* RING_TOP_*, nonzero when wall height is known */
+    float top;                /* wall height (same reference as y) when has_top */
     float x0, z0, x1, z1;     /* bounding box */
 } PRing;
+
+typedef struct { float y, dx, dz; } PRoofHit;   /* height and horizontal gradient */
 
 typedef struct {
     float (*ground)(void *u, float x, float z);
     void *u;
     const PRing *const *rings;   /* rings near the player (gathered by the caller) */
     int nrings;
+    /* Update hit with the highest facet between hit->y and max_y. Returns 1 if updated. */
+    int (*roof)(void *u, float x, float z, float max_y, PRoofHit *hit);
 } PEnv;
 
 enum { GEAR_WALK, GEAR_BIKE, GEAR_GRAPPLE, GEAR_COUNT };
@@ -59,7 +65,7 @@ typedef struct {
     float yaw;                /* facing, degrees */
     int gear;
     int on_ground;            /* standing on terrain or a roof */
-    int on_roof;              /* standing on a roof */
+    int on_roof;              /* in contact with a roof (including while sliding) */
     float floor_y;            /* floor height under the player at the last step */
     float landing_speed;      /* downward speed at an airborne-to-grounded impact this step */
     /* bike */

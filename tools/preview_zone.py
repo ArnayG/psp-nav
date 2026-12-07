@@ -43,7 +43,7 @@ def load_zone(zone_id, data_dir=None):
     if not data_dir and not os.path.exists(d):      # private overlay zone
         d = os.path.join(ROOT, "data", "private", "zones", zone_id)
     zj = json.load(open(os.path.join(d, "zone.json")))
-    kind, blobs = F.read_pak(os.path.join(d, zj["pak"]))
+    kind, blobs = F.read_chunk_pak(os.path.join(d, zj["pak"]))
     assert kind == F.PAK_KIND_CHUNKS
     return d, zj, blobs
 

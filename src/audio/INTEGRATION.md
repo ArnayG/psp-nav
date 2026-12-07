@@ -17,7 +17,8 @@ SRC     := $(COMMON_SRC) $(wildcard src/platform/desktop/*.c) src/audio/sfx.c sr
 In `src/main.c`, add `#include "audio/audio_out.h"` to the includes. Start audio immediately after the successful `plat_init(&po)` check.
 
 ```c
-    if (audio_out_start(SFX_RATE) < 0) plat_log("audio: unavailable");
+    if (audio_out_start(SFX_RATE, hidden_or_headless ? AUDIO_OUT_OFFLINE : AUDIO_OUT_DEFAULT) < 0)
+        plat_log("audio: unavailable");
 ```
 
 Stop audio immediately before `plat_shutdown()`.

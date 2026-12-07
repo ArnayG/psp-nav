@@ -25,6 +25,7 @@
 #include "chunks.h"
 #include "wrender.h"
 #include "avatar.h"
+#include "avatar_preview.h"
 #include "grade.h"
 #include "phys.h"
 #include "ring_query.h"
@@ -41,6 +42,7 @@
 #include "../ui/settings.h"
 #include "../ui/landmark_popup.h"
 #include "../ui/appearance.h"
+#include "../ui/credits.h"
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -90,10 +92,11 @@ static struct {
     float target[3];
     double next_aim;
     float rope_shot;            /* 0..1 line extension animation after firing */
-    SfxHandle freewheel, rope_creak;
+    SfxHandle rope_creak;
     float step_distance;
     int near_car;               /* parked car in "get in" range, -1 if none */
     int near_hoop;              /* basketball hoop in "shoot hoops" range, -1 if none (hoopgame.c) */
+    AvatarPreview preview;      /* START > Appearance: dedicated camera facing the avatar (avatar_preview.h) */
 } W;
 
 static const char *GEAR_NAME[GEAR_COUNT] = {"Walk", "Bike", "Grapple"};
@@ -115,9 +118,8 @@ static float ground_nl(float x, float z) { return ground(x, z); }
 static void gps_target(float *x, float *z) { geo_zone_fwd(&W.zone->geo, g_app.fix.lat, g_app.fix.lon, x, z); }
 
 static void stop_motion_sounds(void) {
-    snd_stop(W.freewheel);
     snd_stop(W.rope_creak);
-    W.freewheel = W.rope_creak = SFX_INVALID_HANDLE;
+    W.rope_creak = SFX_INVALID_HANDLE;
     drive_stop_sound();
     W.step_distance = 0;
 }
@@ -127,9 +129,14 @@ static void footstep_distance(float dx, float dz, float x, float z, int on_roof)
     W.step_distance += sqrtf(dx * dx + dz * dz);
     while (W.step_distance >= stride) {
         int paved = on_roof || (W.have_chunks && cc_is_paved(&W.cc, x, z));
-        snd_play(SFX_FOOTSTEP, 1.0f, 0.0f, paved ? SFX_SURFACE_CONCRETE : SFX_SURFACE_GRASS);
+        snd_play(SFX_FOOTSTEP, 0.3f,   /* quiet: full-volume steps were grating (user request) */ 0.0f, paved ? SFX_SURFACE_CONCRETE : SFX_SURFACE_GRASS);
         W.step_distance -= stride;
     }
+}
+
+static int roof_cb(void *u, float x, float z, float max_y, PRoofHit *hit) {
+    (void)u;
+    return W.have_chunks && cc_roof_sample(&W.cc, x, z, max_y, hit);
 }
 
 static PEnv env(void) {
@@ -138,6 +145,7 @@ static PEnv env(void) {
     e.u = NULL;
     e.rings = W.rings;
     e.nrings = W.nrings;
+    e.roof = roof_cb;
     return e;
 }
 
@@ -153,7 +161,7 @@ static void gather_rings(float x, float z, float r) {
         const Vehicle *v = drive_car(drive_driving());
         float vx = v ? v->vx : W.P.vel[0], vz = v ? v->vz : W.P.vel[2];
         ring_query_focus(&query, x + 0.2f * vx, z + 0.2f * vz, v ? 3.0f : AV_RADIUS, -INFINITY);
-        if (v || !W.first) {
+        if (v || !W.first || W.preview.active) {
             float yaw = W.cam_yaw * DEG2RAD, d = fmaxf(W.cam_dist + W.cam_extra, 1.2f);
             ring_query_focus(&query, x - sinf(yaw) * d, z + cosf(yaw) * d, CAM_CLEAR, -INFINITY);   /* the chase camera sweeps small props too */
         }
@@ -187,7 +195,7 @@ static void resync(int snap) {
 }
 
 /* START menu: campus actions around the shared settings sections (src/ui/settings.c, as on the map). */
-enum { WM_TO_MAP, WM_RESYNC, WM_TRAVEL, WM_QUIT };
+enum { WM_TO_MAP, WM_RESYNC, WM_TRAVEL, WM_CREDITS, WM_QUIT };
 static void menu_labels(void) {
     double lat = g_app.cfg.fixed_lat, lon = g_app.cfg.fixed_lon;
     if (W.zone) geo_zone_inv(&W.zone->geo, W.px, W.pz, &lat, &lon);   /* Auto time of day: here */
@@ -196,7 +204,7 @@ static void menu_labels(void) {
     opt_action(&W.menu, WM_RESYNC, "Re-sync to GPS");
     opt_action(&W.menu, WM_TRAVEL, "Travel...");
     settings_add(&W.menu, lat, lon, W.first);
-    opt_header(&W.menu, "");
+    opt_action(&W.menu, WM_CREDITS, "About / Credits...");   /* in the separator's place: 16 rows */
     opt_action(&W.menu, WM_QUIT, "Quit");
     W.menu.title = W.zone ? W.zone->name : "Campus";
 }
@@ -235,6 +243,7 @@ void world_enter_ex(int zi, const float *spawn, int flags) {
     int in_zone;
     world_leave();
     memset(&W, 0, sizeof(W));
+    avatar_anim_reset(avatar_player());   /* fresh pose every visit (no carried-over cheer); the outfit stays */
     ui_set_zone(zi);   /* HUD accent: this zone's region / school colour */
     W.first = g_app.cfg.camera_first;
     W.cam_pitch = 16.0f;
@@ -280,8 +289,8 @@ void world_enter_ex(int zi, const float *spawn, int flags) {
         snprintf(zj, sizeof(zj), "%szone.json", W.zone->dir);
         hg_begin(app_path(zj), W.zone->paint_lift_m);
         W.near_hoop = -1;
+        credits_load(app_path(zj));   /* data sources: arrival toast + About / Credits */
     }
-
     am_begin(W.zone, W.have_chunks ? &W.cc : NULL, ground);   /* ambient life: people, birds, flags */
 
     /* spawn: explicit > GPS fix inside this zone > zone default_spawn */
@@ -323,11 +332,12 @@ void world_enter_ex(int zi, const float *spawn, int flags) {
     {
         int i, k, n = 0, known = 0;
         for (i = 0; i < WC_SLOTS; i++)
-            for (k = 0; k < W.cc.slot[i].ncols; k++) { n++; known += W.cc.slot[i].cols[k].has_top; }
+            for (k = 0; k < W.cc.slot[i].ncols; k++) { n++; known += W.cc.slot[i].cols[k].has_top != 0; }
         plat_log("campus: zone %s spawn %.1f,%.1f yaw %.0f (%s), %d chunks %.1f MB, roofs known %d/%d", W.zone->id, W.px,
                  W.pz, W.yaw, W.live ? "live" : "free", W.cc.loads, W.cc.bytes / 1048576.0, known, n);
     }
     menu_labels();
+    credits_arrive();
 }
 
 void world_leave(void) {
@@ -335,6 +345,8 @@ void world_leave(void) {
     ui_set_zone(-1);
     landmark_popup_zone(-1);
     stop_motion_sounds();
+    avp_clear(&W.preview);
+    avatar_anim_reset(avatar_player());
     drive_end();
     hg_end();
     am_end();
@@ -416,6 +428,12 @@ static void consider(float x, float y, float z, float penalty, float *best, floa
     if (sc < *best && anchor_clear(x, y, z)) { *best = sc; *bx = x; *by = y; *bz = z; }
 }
 
+static float anchor_height(const PRing *ring, float x, float z) {
+    PRoofHit hit = {ring->top - PHYS_STEP, 0, 0};
+    if (ring->has_top == RING_TOP_FACETS && cc_roof_sample(&W.cc, x, z, INFINITY, &hit)) return hit.y;
+    return ring->top;
+}
+
 static void find_anchor(void) {
     int dx, dz, i, k, cs = W.zone ? W.zone->chunk_size : 128;
     int ccx = (int)floorf(W.P.pos[0] / cs), ccz = (int)floorf(W.P.pos[2] / cs);
@@ -433,9 +451,11 @@ static void find_anchor(void) {
                 for (k = 0; k < g->n; k++) {
                     int j = k + 1 == g->n ? 0 : k + 1;
                     float ax = g->xz[2 * k], az = g->xz[2 * k + 1], ex = g->xz[2 * j] - ax, ez = g->xz[2 * j + 1] - az;
-                    consider(ax, g->top, az, 0, &best, &bx, &by, &bz);                       /* corner */
-                    if (ex * ex + ez * ez > 8.0f * 8.0f)
-                        consider(ax + ex * 0.5f, g->top, az + ez * 0.5f, 2.0f, &best, &bx, &by, &bz);   /* long edge */
+                    consider(ax, anchor_height(g, ax, az), az, 0, &best, &bx, &by, &bz);   /* corner */
+                    if (ex * ex + ez * ez > 8.0f * 8.0f) {
+                        float x = ax + ex * 0.5f, z = az + ez * 0.5f;
+                        consider(x, anchor_height(g, x, z), z, 2.0f, &best, &bx, &by, &bz); /* long edge */
+                    }
                 }
             }
             for (i = 0; i < w->nanchors; i++)
@@ -577,26 +597,57 @@ static int drive_frame(const Input *in, float fdt, int overlay_open) {
     return WORLD_NONE;
 }
 
+/* Avatar animation runs on gameplay time, once per update and whether or not the actor is drawn: the
+ * player from the last update's motion (seated in a car = standing still), and the HORSE opponent. */
+static void update_actors(float fdt) {
+    AvatarState st;
+    int gear = W.live ? GEAR_WALK : W.P.gear;
+    memset(&st, 0, sizeof(st));
+    st.walk_speed = g_app.cfg.tun.walk_speed;
+    st.sprint_speed = g_app.cfg.tun.sprint_speed;
+    if (drive_driving() < 0) {   /* walk/sprint blend, jumps and landings, the grapple reach */
+        float c = cosf(W.yaw * DEG2RAD), sn = sinf(W.yaw * DEG2RAD), dx = W.P.anchor[0] - W.px, dz = W.P.anchor[2] - W.pz;
+        st.speed = W.speed;
+        st.sprint = gear == GEAR_BIKE ? W.P.bike_v > g_app.cfg.tun.bike_speed * 1.05f : W.speed > st.walk_speed * 1.3f;
+        st.on_ground = W.live || W.P.on_ground || hg_active();
+        st.vy = W.live || hg_active() ? 0 : W.P.vel[1];
+        st.reach = !W.live && W.P.attached;
+        st.anchor[0] = c * dx + sn * dz;      /* world -> model space (inverse of mat_yaw_translate) */
+        st.anchor[1] = W.P.anchor[1] - W.py;
+        st.anchor[2] = -sn * dx + c * dz;
+    } else st.on_ground = 1;
+    avatar_anim_input(avatar_player(), &st);
+    avatar_anim_update(avatar_player(), fdt);
+    hg_actor_update(fdt);
+}
+
 int world_update(const Input *in, double dt, int overlay_open) {
     float fdt = (float)dt, oldx = W.px, oldz = W.pz;
     int orbit_stick, gear = W.P.gear;
     if (!W.active) return WORLD_NONE;
+    update_actors(fdt);
+    if (W.zone) am_update(W.px, W.py, W.pz, W.speed, fdt);   /* ambient life: simulation time, before any early return */
 
+    credits_tick();
+    if (credits_update(in)) return WORLD_NONE;   /* About / Credits panel over the paused menu */
     if (W.menu.open) {
-        static float saved_yaw = -1, saved_dist;
-        int dir, r;
-        if (appearance_update(in)) {   /* outfit picker: the camera swings round to face the avatar, closer */
-            if (saved_yaw < 0) { saved_yaw = W.cam_yaw; saved_dist = W.cam_dist; }
-            W.cam_yaw = wrap360(W.yaw + 160.0f);
-            W.cam_dist = 3.6f;
+        int dir, r, open = appearance_update(in);   /* outfit picker: the preview camera faces the avatar */
+        int was = W.preview.active;
+        if (avp_update(&W.preview, open, W.yaw, &W.cam_yaw, &W.cam_dist, &W.cam_pitch)) {
+            W.cam_init = 0;   /* the gameplay camera resumes from the restored orbit */
+            plat_log("appearance: preview closed, camera restored");
+        } else if (!was && W.preview.active)
+            plat_log("appearance: preview open (%s)", hg_active() ? "hoops" : drive_driving() >= 0 ? "driving" : W.first ? "first person" : "third person");
+        if (open) {   /* the preview boom collides like the chase camera, also from first person */
+            gather_rings(W.px, W.pz, RING_R);
             return WORLD_NONE;
         }
-        if (saved_yaw >= 0) { W.cam_yaw = saved_yaw; W.cam_dist = saved_dist; saved_yaw = -1; }
         r = opt_update(&W.menu, in, &dir);
         if (r == WM_TO_MAP) { W.menu.open = 0; return WORLD_TO_MAP; }
         if (r == WM_RESYNC && drive_driving() >= 0) app_toast("Get out of the car first (" GLYPH_TRIANGLE ")");
         else if (r == WM_RESYNC && live_ok()) { W.live = 1; apply_gear(GEAR_WALK); resync(1); W.menu.open = 0; }
         if (r == WM_TRAVEL) { W.menu.open = 0; return WORLD_TRAVEL; }
+        if (r == WM_CREDITS) credits_open();
         if (r == WM_QUIT) return WORLD_QUIT;
         if (r >= 0) settings_apply(r, dir, &W.first);
         if (W.menu.open) menu_labels();   /* every frame: the Auto clock ticks */
@@ -616,7 +667,7 @@ int world_update(const Input *in, double dt, int overlay_open) {
     if (drive_driving() >= 0) return drive_frame(in, fdt, overlay_open);
     if (hg_active()) return hoops_frame(in, fdt, overlay_open);
     W.near_car = W.live || (W.P.on_ground && !W.P.attached) ? drive_nearest(W.px, W.py, W.pz) : -1;
-    W.near_hoop = W.near_car < 0 && (W.live || (W.P.on_ground && !W.P.attached)) ? hg_near(W.px, W.pz) : -1;
+    W.near_hoop = W.near_car < 0 && (W.live || (W.P.on_ground && !W.P.attached)) ? hg_near(W.px, W.py, W.pz) : -1;
     if (in->pressed & BTN_TRIANGLE) {
         if (W.near_car >= 0) { get_in(); return WORLD_NONE; }
         if (W.near_hoop >= 0) { start_hoops(); return WORLD_NONE; }
@@ -729,11 +780,7 @@ int world_update(const Input *in, double dt, int overlay_open) {
             first = 0;
             steps++;
         }
-        /* No coasting ratchet: the freewheel tick was annoying (user request), so it never starts. */
-        if (W.freewheel != SFX_INVALID_HANDLE) {
-            snd_stop(W.freewheel);
-            W.freewheel = SFX_INVALID_HANDLE;
-        }
+        /* No coasting ratchet: the freewheel tick was annoying (user request), so the bike never starts one. */
         if (!overlay_open && W.P.attached) {
             if (W.rope_creak == SFX_INVALID_HANDLE)    /* resume after closing the menu */
                 W.rope_creak = snd_play(SFX_ROPE_CREAK, 1.0f, 0.0f, W.P.rope_tension);
@@ -767,11 +814,14 @@ int world_update(const Input *in, double dt, int overlay_open) {
 static void setup_camera(void) {
     float a, p, up[3] = {0, 1, 0}, near = ZNEAR;
     float fx, fz, dt = (float)g_app.dt, hs, want_fov, want_extra;
-    int gear = W.live ? GEAR_WALK : W.P.gear, first = W.first;
+    int gear = W.live ? GEAR_WALK : W.P.gear, first, view;
     DriveCam dc;
     int driving = drive_camera(dt, &dc);
+    view = avp_view(&W.preview, W.first, hg_active(), driving);
+    first = view == AVP_VIEW_FIRST;
+    if (view == AVP_VIEW_PREVIEW) driving = 0;   /* the preview orbits the avatar; car camera suspended */
     W.cam_near_pad = WR_NEAR_PAD;
-    if (hg_camera(dt, W.eye, W.at)) {   /* hoops: behind the shooter, facing the hoop */
+    if (view == AVP_VIEW_HOOPS && hg_camera(dt, W.eye, W.at)) {   /* hoops: behind the shooter, facing the hoop */
         W.cam_fov += (60.0f - W.cam_fov) * (1.0f - expf(-3.0f * dt));
         W.cam_yaw = wrap360(atan2f(W.at[0] - W.eye[0], -(W.at[2] - W.eye[2])) / DEG2RAD);
         W.cam_init = 0;
@@ -787,7 +837,6 @@ static void setup_camera(void) {
             W.cam_yaw = wrap360(W.cam_yaw + angdiff(dc.yaw, W.cam_yaw) * (dt > 0 ? k : 1));
             W.cam_pitch += (11.0f - W.cam_pitch) * (1.0f - expf(-3.0f * dt));
         }
-        first = 0;
     }
     a = W.cam_yaw * DEG2RAD;
     p = W.cam_pitch * DEG2RAD;
@@ -798,6 +847,7 @@ static void setup_camera(void) {
     want_fov = 60.0f + (gear != GEAR_WALK && hs > 4 ? (hs - 4) * 1.1f : 0);
     if (want_fov > 74) want_fov = 74;
     want_extra = gear != GEAR_WALK ? (hs * 0.15f > 2.5f ? 2.5f : hs * 0.15f) : 0;
+    if (view == AVP_VIEW_PREVIEW) { want_fov = 60.0f; want_extra = 0; }
     if (driving) { want_fov = fminf(dc.fov, 75.0f); want_extra = dc.dist - W.cam_dist; }
     W.cam_fov += (want_fov - W.cam_fov) * (1.0f - expf(-3.0f * dt));
     W.cam_extra += (want_extra - W.cam_extra) * (1.0f - expf(-3.0f * dt));
@@ -815,6 +865,11 @@ static void setup_camera(void) {
         float k = 1.0f - expf(-(gear == GEAR_WALK ? 14.0f : 9.0f) * dt);
         float lag[3];
         int i;
+        if (view == AVP_VIEW_PREVIEW && drive_driving() >= 0) {   /* the avatar stands beside the car */
+            float feet[3] = {W.px, W.py, W.pz};
+            avp_spot(1, feet, W.yaw, pivot);
+            pivot[1] = ground(pivot[0], pivot[2]) + 1.2f;
+        }
         if (driving) { memcpy(pivot, dc.at, sizeof(pivot)); k = 1.0f - expf(-16.0f * dt); }
         for (i = 0; i < 3; i++) lag[i] = pivot[i] - W.cam_at[i];
         if (!W.cam_init || lag[0] * lag[0] + lag[1] * lag[1] + lag[2] * lag[2] > 30.0f * 30.0f || dt <= 0) {
@@ -865,21 +920,17 @@ static void draw_avatar(void) {
     float m[16];
     int n, pose = AV_WALK, gear = W.live ? GEAR_WALK : W.P.gear;
     const Vertex *v;
-    {   /* animation inputs: walk/sprint blend, jumps and landings, the grapple reach (avatar.h) */
-        AvatarState st;
-        float c = cosf(W.yaw * DEG2RAD), sn = sinf(W.yaw * DEG2RAD), dx = W.P.anchor[0] - W.px, dz = W.P.anchor[2] - W.pz;
-        memset(&st, 0, sizeof(st));
-        st.speed = W.speed;
-        st.walk_speed = g_app.cfg.tun.walk_speed;
-        st.sprint_speed = g_app.cfg.tun.sprint_speed;
-        st.sprint = gear == GEAR_BIKE ? W.P.bike_v > g_app.cfg.tun.bike_speed * 1.05f : W.speed > st.walk_speed * 1.3f;
-        st.on_ground = W.live || W.P.on_ground;
-        st.vy = W.live ? 0 : W.P.vel[1];
-        st.reach = !W.live && W.P.attached;
-        st.anchor[0] = c * dx + sn * dz;      /* world -> model space (inverse of mat_yaw_translate) */
-        st.anchor[1] = W.P.anchor[1] - W.py;
-        st.anchor[2] = -sn * dx + c * dz;
-        avatar_state(&st);
+    /* animation state is advanced in update_actors(); building the mesh only reads it */
+    if (drive_driving() >= 0) {   /* Appearance preview from the car: standing beside it */
+        float feet[3] = {W.px, W.py, W.pz}, spot[3];
+        avp_spot(1, feet, W.yaw, spot);
+        spot[1] = ground(spot[0], spot[2]);
+        v = avatar_pose_mesh(AV_WALK, 0, &n);
+        mat_yaw_translate(m, W.yaw, spot[0], spot[1], spot[2]);
+        r_set_model(m);
+        r_draw_tris(v, n, R_PERSIST);
+        r_set_model(NULL);
+        return;
     }
     if (gear == GEAR_BIKE) {
         model_yaw_roll(m, W.yaw, W.P.pitch, W.P.lean, W.px, W.P.ride_y > W.py ? W.P.ride_y : W.py, W.pz);
@@ -1369,14 +1420,13 @@ void world_draw(void) {
         r_fog(1, wr_fog_start(W.zone), wr_fog_end(W.zone), fog);
         r_world_light(daylight_state()->world_light);
         wr_draw(&W.cc, W.eye, W.planes, W.cam_near_pad, plat_frame_index());
-        if (((!W.first && !W.chase.hide_avatar) || hg_active()) && drive_driving() < 0) {
+        if (avp_avatar_visible(&W.preview, W.first, W.chase.hide_avatar, hg_active(), drive_driving() >= 0)) {
             r_world_light(nl_actor_light(daylight_state()->world_light));   /* readable on a dark street */
             draw_avatar();
             r_world_light(daylight_state()->world_light);
         }
         drive_draw(W.eye, (const float (*)[4])W.planes, W.far_m);
         hg_draw(W.eye, (const float (*)[4])W.planes);
-        am_update(W.px, W.py, W.pz, W.speed);
         am_draw(W.eye, (const float (*)[4])W.planes);
         if (daylight_state()->lights_on) {   /* light pools, lamp glows, the driven car's headlights */
             int dv = drive_driving();
@@ -1436,8 +1486,9 @@ void world_draw(void) {
         else if (W.near_hoop >= 0 && !W.menu.open) hg_prompt();
     }
     draw_hints(gear);
-    if (!appearance_active()) opt_draw(&W.menu);
+    if (!appearance_active() && !credits_is_open()) opt_draw(&W.menu);
     appearance_draw();
+    credits_draw();
     landmark_popup_draw(W.menu.open || hg_active());
     hud_overlays();
     d2_flush();

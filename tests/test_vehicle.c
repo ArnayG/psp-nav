@@ -114,7 +114,7 @@ static void test_collisions(const RuntimeModel *m) {
     static const float xz[] = {-30, -10.01f, 30, -10.01f, 30, -10, -30, -10};
     PRing wall = {xz, 4, 1, 10, -30, -10.01f, 30, -10};
     const PRing *rings[] = {&wall};
-    PEnv env = {NULL, NULL, rings, 1};
+    PEnv env = {NULL, NULL, rings, 1, NULL};
     Vehicle v;
     VehiclePose approach = start;
     int i, hit = 0;
@@ -147,7 +147,7 @@ static void test_overlap_recovery(const RuntimeModel *m) {
     static const float xz[] = {-20, -10, 20, -10, 20, 0.1f, -20, 0.1f};
     const PRing wall = {xz, 4, 1, 10, -20, -10, 20, 0.1f};
     const PRing *rings[] = {&wall};
-    PEnv env = {NULL, NULL, rings, 1};
+    PEnv env = {NULL, NULL, rings, 1, NULL};
     const VehicleInput reverse = {0, 1, 0, 0};
     Vehicle v;
     vehicle_init(&v, m, &start, &env);
@@ -235,7 +235,7 @@ static float cliff(void *u, float x, float z) {
 
 static void test_ground(const RuntimeModel *m) {
     Vehicle v;
-    PEnv env = {slope, NULL, NULL, 0};
+    PEnv env = {slope, NULL, NULL, 0, NULL};
     VehicleInput turn = {1, 0, 0.2f, 0};
     float worst = 0;
     int i, j;
@@ -293,7 +293,7 @@ static void test_exit(const RuntimeModel *m) {
     const PRing prop = {xz, 4, 1, 1, -2, -0.5f, -1.3f, 0.2f};
     const PRing wall = {blocked_xz, 4, 0, 0, -4, -3, -0.95f, 3};
     const PRing *rings[] = {&prop};
-    PEnv env = {NULL, NULL, rings, 1};
+    PEnv env = {NULL, NULL, rings, 1, NULL};
     Vehicle v;
     float p[3] = {0}, x, z;
     vehicle_init(&v, m, &start, &env);
@@ -437,7 +437,7 @@ static void test_profile_crash(const RuntimeModel *m, const VehicleProfile *p) {
     float xz[] = {x - 0.2f, t - 0.4f, x + 0.2f, t - 0.4f, x + 0.2f, t, x - 0.2f, t};
     PRing trunk = {xz, 4, 1, 12, x - 0.2f, t - 0.4f, x + 0.2f, t};
     const PRing *rings[] = {&trunk};
-    PEnv env = {NULL, NULL, rings, 1};
+    PEnv env = {NULL, NULL, rings, 1, NULL};
     VehicleInput full = {1, 0, 0, 0}, away = {1, 0, -1, 0}, back = {0, 1, 0, 0};
     Vehicle v;
     int i, hit = 0;
@@ -626,7 +626,7 @@ static void test_crash_shake_reset(void) {
     static const float xz[] = {-30, -10.1f, 30, -10.1f, 30, -10, -30, -10};
     const PRing wall = {xz, 4, 1, 10, -30, -10.1f, 30, -10};
     const PRing *rings[] = {&wall};
-    const PEnv env = {NULL, NULL, rings, 1};
+    const PEnv env = {NULL, NULL, rings, 1, NULL};
     VehiclePlacement p[2] = {{0}};
     Input in = {0};
     DriveCam camera;

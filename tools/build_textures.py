@@ -105,6 +105,7 @@ def build_set(source, output, procedural=False, include=()):
         tiles.append(indexed_tile(id_, image, entries, mips))
     output.parent.mkdir(parents=True, exist_ok=True)
     F.write_textures(output, tiles)
+    F.write_texture_means(output, tiles)
     return len(tiles)
 
 
@@ -114,11 +115,16 @@ def main():
     parser.add_argument("--out", type=Path, help="output path (default data/textures/<set>.ptx)")
     parser.add_argument("--include-set", action="append", default=[], help="include missing material IDs from another art set")
     parser.add_argument("--procedural", action="store_true", help="generate placeholder tiles for the default set")
+    parser.add_argument("--means-only", action="store_true", help="generate the .mean companion from the existing .ptx")
     args = parser.parse_args()
     if any(not re.fullmatch(r"[a-zA-Z0-9_-]{1,31}", name) for name in [args.set, *args.include_set]):
         parser.error("invalid texture set name")
     output = args.out or ROOT / "data" / "textures" / (args.set + ".ptx")
     try:
+        if args.means_only:
+            F.write_texture_means(output, F.read_textures(output))
+            print(f"{output.with_suffix('.mean')}: generated from {output}")
+            return
         # the placeholder set lives outside tools/textures/ (its ids are not the global art ids)
         base = ROOT / "tools" / ("textures_procedural" if args.procedural else "textures")
         count = build_set(base / args.set, output, args.procedural, include=[base / name for name in args.include_set])

@@ -19,6 +19,7 @@ static struct {
     Adapt ad;
     int last_frame, warm;
     uint64_t materials;
+    uint32_t material_means[PN_MATERIALS];
     const ZoneInfo *light_zone;
     DaylightMode light_mode;
     int light_frame;
@@ -44,6 +45,23 @@ void wr_daylight_sync(const ZoneInfo *z, int frame) {
 void wr_set_materials(uint64_t available) {
     R.materials = available;
     R.ad.textures_visible = R.ad.textures = g_app.cfg.textures && available;
+}
+
+void wr_set_material_means(const uint32_t means[PN_MATERIALS]) {
+    memcpy(R.material_means, means, sizeof(R.material_means));
+}
+
+static uint32_t material_light(uint32_t light, uint32_t mean) {
+    /* The ambient multiplier supplies both world light and tile colour for an unsampled run. */
+    uint32_t tint = UINT32_C(0xff000000);
+    unsigned shift;
+    if (!mean) return light;
+    if (light == UINT32_MAX) return mean;
+    for (shift = 0; shift < 24; shift += 8) {
+        unsigned a = (light >> shift) & 255, b = (mean >> shift) & 255;
+        tint |= ((a * b + 127) / 255) << shift;
+    }
+    return tint;
 }
 
 static float base_far(const ZoneInfo *z) {
@@ -301,7 +319,7 @@ static void submit_tex(const DrawItem *it, const WTexRun *run, uint32_t count, i
     submit(it, run->first, count, 1, sampled);
 }
 
-/* Draws every run of material `id` in visible-cell order; unsampled (vertex colour) runs keep the same
+/* Draws every run of material `id` in visible-cell order; unsampled runs keep the same
  * material order at depth ties (review 3, finding 18), so sampling on/off submits identically. */
 static void draw_material(unsigned id, unsigned words, int sampled) {
     const WTexRun *first = NULL;
@@ -408,9 +426,11 @@ void wr_draw(ChunkCache *cc, const float eye[3], const float planes[6][4], float
     R.ad.textures_visible = (visible & available) != 0;
     if (g_tex_batch.used) {
         unsigned id, bound = 0;
+        uint32_t current_light = light->world_light;
         for (id = 1; id <= PN_MATERIALS; id++) {
             uint64_t bit = wr_material_bit(id);
             unsigned want;
+            uint32_t tint;
             if (!(g_tex_batch.used & bit)) continue;
             want = (enabled & bit) ? id : 0;
             if (want != bound) {
@@ -418,9 +438,15 @@ void wr_draw(ChunkCache *cc, const float eye[3], const float planes[6][4], float
                 if (want) prof_add(PC_TEX_BINDS, 1);
                 bound = want;
             }
+            tint = want ? light->world_light : material_light(light->world_light, R.material_means[id - 1]);
+            if (tint != current_light) {
+                r_world_light(tint);
+                current_light = tint;
+            }
             draw_material(id, words, want != 0);
         }
         if (bound) r_material_bind(0);
+        if (current_light != light->world_light) r_world_light(light->world_light);
     }
     if (have_lights || have_windows) {
         /* Night pass. Lit windows come first in each cell, sorted by the pipeline so that a prefix is a

@@ -22,6 +22,12 @@ static int16_t g_lut[256][3];   /* per-luminance offset: tint + contrast */
 
 static int clamp255(int v) { return v < 0 ? 0 : v > 255 ? 255 : v; }
 
+/* Signed 8.8 fixed-point product scaled back to integer units, rounded toward negative infinity:
+ * floor(v / 256). Written with C99's truncating division instead of `v >> 8`, whose result for a negative
+ * v is implementation-defined; on two's-complement targets with an arithmetic shift (GCC/Clang on
+ * desktop and Allegrex) it gives the same values the shift did, so graded colours are unchanged. */
+static int floor_div256(int v) { return v >= 0 ? v / 256 : -((-v + 255) / 256); }
+
 void grade_set(int preset) {
     const GradeDef *d;
     int l, k;
@@ -68,8 +74,9 @@ uint32_t grade_abgr(uint32_t c) {
     l = (r * 77 + g * 150 + b * 29) >> 8;
     s = DEFS[g_preset].sat;
     o = g_lut[l];
-    r = clamp255(l + (((r - l) * s) >> 8) + o[0]);
-    g = clamp255(l + (((g - l) * s) >> 8) + o[1]);
-    b = clamp255(l + (((b - l) * s) >> 8) + o[2]);
+    /* (channel - L) is negative for every channel below the luminance: floor_div256, not >> 8. */
+    r = clamp255(l + floor_div256((r - l) * s) + o[0]);
+    g = clamp255(l + floor_div256((g - l) * s) + o[1]);
+    b = clamp255(l + floor_div256((b - l) * s) + o[2]);
     return (c & 0xff000000u) | ((uint32_t)b << 16) | ((uint32_t)g << 8) | (uint32_t)r;
 }

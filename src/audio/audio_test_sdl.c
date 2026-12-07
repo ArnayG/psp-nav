@@ -10,7 +10,7 @@ int main(void)
         fputs("Could not configure muted SDL audio\n", stderr);
         return 1;
     }
-    if (audio_out_start(SFX_RATE) < 0) {
+    if (audio_out_start(SFX_RATE, AUDIO_OUT_OFFLINE) < 0) {
         fprintf(stderr, "Could not start SDL audio: %s\n", SDL_GetError());
         return 1;
     }

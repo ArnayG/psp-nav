@@ -5,9 +5,10 @@
 #include "../../core/prof.h"
 #include "../../data/textures.h"
 #include "../../world3d/mesh.h"
+#include "file_atomic.h"
 #include <SDL.h>
-#include <OpenGL/gl.h>
-#include <OpenGL/glext.h>
+#define GL_GLEXT_PROTOTYPES
+#include <SDL_opengl.h>
 #include <stdarg.h>
 #include <time.h>
 #include <sys/stat.h>
@@ -548,12 +549,7 @@ int plat_mkdir(const char *path) {
 }
 
 int plat_write_file(const char *path, const void *data, size_t size) {
-    FILE *f = fopen(path, "wb");
-    size_t w;
-    if (!f) return -1;
-    w = fwrite(data, 1, size, f);
-    fclose(f);
-    return w == size ? 0 : -1;
+    return pn_write_file_atomic(path, data, size, (size_t)-1);   /* temp file + rename */
 }
 
 struct PlatFile { FILE *f; int pending, result; };

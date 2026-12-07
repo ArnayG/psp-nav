@@ -27,3 +27,4 @@ campus:
   ground_materials: {footway: concrete_slab, path: concrete_slab}
   trees: {live_oak: 0.25, shade_oak: 0.6, shade_maple: 0.15, slash_pine: 0.0, sabal: 0.0, broadleaf: 0.211}
   tree_density_per_ha: 34
+  tree_cap: 900

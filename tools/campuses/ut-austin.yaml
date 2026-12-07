@@ -21,7 +21,7 @@ landmarks:
     osm_type: relation
     osm_id: 1639372
     type: stadium_bowl
-    parameters: {capacity: 100119}
+    parameters: {tiers: 3, capacity: 100119}
   - name: "Texas Union"
     osm_type: way
     osm_id: 38607786
@@ -30,3 +30,6 @@ landmarks:
 extra_detail_areas:
   - {name: "Main Mall", centre: {lat: 30.2861, lon: -97.7394}, radius_m: 110}
   - {name: "South Mall", centre: {lat: 30.2848, lon: -97.7394}, radius_m: 100}
+structures:
+  - {name: "Littlefield Fountain", type: fountain, at: {lat: 30.28390, lon: -97.73962}, yaw_deg: 0,
+     parameters: {radius_m: 13, tiers: 1, sculpture_m: 6, colour: "#D8CFBD", water_colour: "#5B90A6", bronze_colour: "#5A5F4C"}}

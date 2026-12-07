@@ -42,6 +42,7 @@ static const uint32_t ACCENT[3][3] = {
 
 /* ---------------------------------------------------------------- state */
 enum { NK_WALK, NK_BIKE, NK_SIT, NK_LAWN, NK_JOG, NK_DOG };
+typedef char am_kinds_match[((int)NK_WALK == (int)AM_WALK && (int)NK_BIKE == (int)AM_BIKE && (int)NK_SIT == (int)AM_SIT && (int)NK_LAWN == (int)AM_LAWN && (int)NK_JOG == (int)AM_JOG && (int)NK_DOG == (int)AM_DOG) ? 1 : -1];
 typedef struct {
     uint32_t skin, top, bottom, shoe, hair, pack, cap;
     uint8_t hair_style, has_pack, has_cap, short_sleeves, shorts, phone;
@@ -81,8 +82,12 @@ static struct {
     int nbench, npicnic, nfount, nflag;
     uint8_t seat_used[MAX_PTS * 6];   /* benches: 2 seats each from 0, picnic tables: 4 each from MAX_PTS * 2 */
     float lift;                      /* zone paint lift: benches stand on the terrain below the paint */
-    int spawn_cool, frames;
+    float age, spawn_t;              /* simulated seconds in the zone; time to the next spawn attempt */
+    int frames, next_kind, upd_start, hold_spawns;
+    float xmin, xmax, zmin, zmax;    /* accepted ambient.json coordinates: the zone's chunk range + a chunk */
     uint32_t rng;
+    AmCounters st;                   /* this update (A.stats keeps the last, peak and total) */
+    AmStats stats;
 } A;
 
 static Vertex g_ov[2][MAX_OV] __attribute__((aligned(16)));
@@ -487,22 +492,130 @@ static void shadow(float x, float y, float z, float r, float sz) {
     for (i = 0; i < 6; i++) btri(c, p[i], p[(i + 1) % 6], 0x50281e1eu);
 }
 
-/* ---------------------------------------------------------------- world queries */
-static float gnd(float x, float z) { return A.ground ? A.ground(x, z) : 0; }
-static int paved(float x, float z) { return A.cc && cc_is_paved(A.cc, x, z); }
-static int loaded(float x, float z) {
-    int cs = A.cc ? A.cc->chunk_size : 128;
-    return A.cc && cc_get(A.cc, (int)floorf(x / cs), (int)floorf(z / cs)) != NULL;
+/* ---------------------------------------------------------------- world queries
+ * Every query of one am_update goes through a small lookup memo (cc_get scans WC_SLOTS slots), and the
+ * collider rings of each chunk are bucketed once into a coarse grid so a probe tests only the rings near
+ * it. The memo is reset at the start of each update (chunks stream between updates); the ring index is
+ * keyed by the chunk's slot, cell and collider array and rebuilt (at most one chunk per update) when the
+ * chunk changes. Fixed static storage: nothing is allocated per frame. */
+#define LK_N 12
+#define RI_N 6                 /* indexed chunks */
+#define RI_G 8                 /* grid cells per chunk side (16 m for 128 m chunks) */
+#define RI_POOL 3072           /* ring references per indexed chunk */
+#define RI_PAD 1.6f            /* largest probe pad + step: rings are listed in every cell their padded bbox touches */
+#define COORD_MAX 1.0e6f       /* beyond this no chunk index is computed (and nothing is loaded) */
+static struct { int cx, cz; WChunk *w; } g_lk[LK_N];
+static int g_nlk, g_lk_next, g_ri_builds;
+typedef struct {
+    const WChunk *w;
+    const WCol *cols;
+    int cx, cz, ncols, ok, stamp;
+    uint16_t start[RI_G * RI_G + 1];
+    uint16_t ref[RI_POOL];
+} RingIndex;
+static RingIndex g_ri[RI_N];
+static int g_ri_stamp;
+
+static WChunk *chunk_at(int cx, int cz) {
+    int i;
+    WChunk *w = NULL;
+    for (i = 0; i < g_nlk; i++)
+        if (g_lk[i].cx == cx && g_lk[i].cz == cz) return g_lk[i].w;
+    for (i = 0; i < WC_SLOTS; i++) {   /* cc_get, counting the slots it visits */
+        A.st.slot_visits++;
+        if (A.cc->slot[i].used && A.cc->slot[i].cx == cx && A.cc->slot[i].cz == cz) { w = &A.cc->slot[i]; break; }
+    }
+    A.st.lookups++;
+    i = g_nlk < LK_N ? g_nlk++ : (g_lk_next++ % LK_N);
+    g_lk[i].cx = cx; g_lk[i].cz = cz; g_lk[i].w = w;
+    return w;
 }
-/* Inside a collider of the chunk at (x, z), grown by `pad` metres (buildings, cars, trunks, bins). */
-static int blocked(float x, float z, float pad) {
-    int cs = A.cc ? A.cc->chunk_size : 128, i;
-    WChunk *w;
-    if (!A.cc) return 0;
-    w = cc_get(A.cc, (int)floorf(x / cs), (int)floorf(z / cs));
-    if (!w) return 1;
+static WChunk *chunk_at_cb(void *u, int cx, int cz) { (void)u; return chunk_at(cx, cz); }
+static int in_range(float x, float z) { return fabsf(x) < COORD_MAX && fabsf(z) < COORD_MAX; }   /* also false for NaN */
+static WChunk *chunk_of(float x, float z) {
+    int cs = A.cc->chunk_size;
+    if (!in_range(x, z)) return NULL;
+    return chunk_at((int)floorf(x / cs), (int)floorf(z / cs));
+}
+
+static int ri_cell(float v, float o, float cs) {
+    int c = (int)floorf((v - o) * (RI_G / cs));
+    return c < 0 ? 0 : c >= RI_G ? RI_G - 1 : c;
+}
+static void ri_build(RingIndex *ix, const WChunk *w, float cs) {
+    int count[RI_G * RI_G], pass, i, gx, gz, total = 0;
+    float ox = w->cx * cs, oz = w->cz * cs;
+    ix->w = w; ix->cols = w->cols; ix->ncols = w->ncols; ix->cx = w->cx; ix->cz = w->cz; ix->ok = 0;
+    if (w->ncols > 0xffff) return;
+    memset(count, 0, sizeof(count));
     for (i = 0; i < w->ncols; i++) {
         const PRing *r = &w->cols[i];
+        int a = ri_cell(r->x0 - RI_PAD, ox, cs), b = ri_cell(r->x1 + RI_PAD, ox, cs);
+        int c = ri_cell(r->z0 - RI_PAD, oz, cs), d = ri_cell(r->z1 + RI_PAD, oz, cs);
+        for (gz = c; gz <= d; gz++) for (gx = a; gx <= b; gx++) count[gz * RI_G + gx]++;
+        total += (b - a + 1) * (d - c + 1);
+        if (total > RI_POOL) return;   /* too many: linear walk for this chunk */
+    }
+    for (pass = 0, ix->start[0] = 0; pass < RI_G * RI_G; pass++) ix->start[pass + 1] = (uint16_t)(ix->start[pass] + count[pass]);
+    memset(count, 0, sizeof(count));
+    for (i = 0; i < w->ncols; i++) {
+        const PRing *r = &w->cols[i];
+        int a = ri_cell(r->x0 - RI_PAD, ox, cs), b = ri_cell(r->x1 + RI_PAD, ox, cs);
+        int c = ri_cell(r->z0 - RI_PAD, oz, cs), d = ri_cell(r->z1 + RI_PAD, oz, cs);
+        for (gz = c; gz <= d; gz++)
+            for (gx = a; gx <= b; gx++) {
+                int k = gz * RI_G + gx;
+                ix->ref[ix->start[k] + count[k]++] = (uint16_t)i;
+            }
+    }
+    ix->ok = 1;
+}
+/* Ring candidates near (x, z) in chunk w: *list = NULL means "all rings 0..n-1". */
+static int ring_candidates(const WChunk *w, float x, float z, const uint16_t **list) {
+    int i, lru = 0;
+    float cs = (float)A.cc->chunk_size;
+    *list = NULL;
+    if (w->ncols < 8) return w->ncols;          /* not worth indexing */
+    for (i = 0; i < RI_N; i++) {
+        RingIndex *ix = &g_ri[i];
+        if (ix->w == w && ix->cols == w->cols && ix->ncols == w->ncols && ix->cx == w->cx && ix->cz == w->cz) {
+            ix->stamp = ++g_ri_stamp;
+            if (!ix->ok) return w->ncols;
+            {
+                int k = ri_cell(z, w->cz * cs, cs) * RI_G + ri_cell(x, w->cx * cs, cs);
+                *list = ix->ref + ix->start[k];
+                return ix->start[k + 1] - ix->start[k];
+            }
+        }
+        if (ix->stamp < g_ri[lru].stamp) lru = i;
+    }
+    if (g_ri_builds > 0) return w->ncols;      /* one build per update keeps the cost flat */
+    g_ri_builds++;
+    A.st.index_builds++;
+    ri_build(&g_ri[lru], w, cs);
+    g_ri[lru].stamp = ++g_ri_stamp;
+    return ring_candidates(w, x, z, list);
+}
+
+static float gnd(float x, float z) { return A.ground ? A.ground(x, z) : 0; }
+static int paved(float x, float z) {
+    if (!A.cc || !in_range(x, z)) return 0;
+    A.st.probes++;
+    return cc_is_paved_via(A.cc, x, z, chunk_at_cb, NULL);
+}
+static int loaded(float x, float z) { return A.cc && chunk_of(x, z) != NULL; }
+/* Inside a collider of the chunk at (x, z), grown by `pad` metres (buildings, cars, trunks, bins). */
+static int blocked(float x, float z, float pad) {
+    int i, n;
+    const uint16_t *list;
+    WChunk *w;
+    if (!A.cc) return 0;
+    w = chunk_of(x, z);
+    if (!w) return 1;
+    n = ring_candidates(w, x, z, &list);
+    for (i = 0; i < n; i++) {
+        const PRing *r = &w->cols[list ? list[i] : i];
+        A.st.ring_tests++;
         if (x < r->x0 - pad || x > r->x1 + pad || z < r->z0 - pad || z > r->z1 + pad) continue;
         if (phys_in_ring(r, x, z)) return 1;
         if (pad > 0 && (phys_in_ring(r, x + pad, z) || phys_in_ring(r, x - pad, z) || phys_in_ring(r, x, z + pad) ||
@@ -514,18 +627,113 @@ static int blocked(float x, float z, float pad) {
 static int walkable(float x, float z) { return paved(x, z) && !blocked(x, z, 0.4f); }
 static int lawn(float x, float z) { return loaded(x, z) && !paved(x, z) && !blocked(x, z, 1.5f); }
 
+/* Segments a-b and c-d cross (proper or touching). */
+static int seg_cross(float ax, float az, float bx, float bz, float cx, float cz, float dx, float dz) {
+    float d1 = (bx - ax) * (cz - az) - (bz - az) * (cx - ax), d2 = (bx - ax) * (dz - az) - (bz - az) * (dx - ax);
+    float d3 = (dx - cx) * (az - cz) - (dz - cz) * (ax - cx), d4 = (dx - cx) * (bz - cz) - (dz - cz) * (bx - cx);
+    return ((d1 > 0) != (d2 > 0) || d1 == 0 || d2 == 0) && ((d3 > 0) != (d4 > 0) || d3 == 0 || d4 == 0) &&
+           !(d1 == 0 && d2 == 0);   /* collinear: treat as not crossing (the distance test catches it) */
+}
+/* Can a figure step from (x0, z0) to (x1, z1)? The segment must cross no collider edge, the end must be
+ * outside every collider and not move closer than `pad` to one, and stay on the paved ground unless it
+ * already left it (recovering). Tested against the rings of both ends' chunks. */
+#define STEP_PAD 0.3f
+static int step_ok_chunk(const WChunk *w, float x0, float z0, float x1, float z1) {
+    int i, n, k;
+    const uint16_t *list;
+    float bx0 = fminf(x0, x1) - STEP_PAD, bx1 = fmaxf(x0, x1) + STEP_PAD, bz0 = fminf(z0, z1) - STEP_PAD, bz1 = fmaxf(z0, z1) + STEP_PAD;
+    n = ring_candidates(w, x1, z1, &list);
+    for (i = 0; i < n; i++) {
+        const PRing *r = &w->cols[list ? list[i] : i];
+        A.st.ring_tests++;
+        if (bx1 < r->x0 || bx0 > r->x1 || bz1 < r->z0 || bz0 > r->z1) continue;
+        if (phys_in_ring(r, x1, z1)) return 0;
+        for (k = 0; k < r->n; k++) {
+            int j = k + 1 == r->n ? 0 : k + 1;
+            if (seg_cross(x0, z0, x1, z1, r->xz[2 * k], r->xz[2 * k + 1], r->xz[2 * j], r->xz[2 * j + 1])) return 0;
+        }
+        {
+            float d1 = phys_ring_dist(r, x1, z1);
+            if (d1 < STEP_PAD && d1 < phys_ring_dist(r, x0, z0)) return 0;
+        }
+    }
+    return 1;
+}
+static int step_ok(float x0, float z0, float x1, float z1) {
+    WChunk *a, *b;
+    if (!A.cc) return 1;
+    if (!in_range(x1, z1)) return 0;
+    a = chunk_of(x0, z0); b = chunk_of(x1, z1);
+    if (!b) return 0;
+    if (!step_ok_chunk(b, x0, z0, x1, z1)) return 0;
+    if (a && a != b && !step_ok_chunk(a, x0, z0, x1, z1)) return 0;
+    return paved(x1, z1) || !paved(x0, z0);
+}
+/* Move toward (x1, z1); a blocked step slides along x or z, else stays. 1 = moved as asked. */
+static int try_move(Npc *n, float x1, float z1) {
+    A.st.steps++;
+    if (step_ok(n->x, n->z, x1, z1)) { n->x = x1; n->z = z1; return 1; }
+    A.st.steps_blocked++;
+    if (step_ok(n->x, n->z, x1, n->z)) n->x = x1;
+    else if (step_ok(n->x, n->z, n->x, z1)) n->z = z1;
+    return 0;
+}
+
 /* ---------------------------------------------------------------- data */
-static int load_points(const JNode *arr, APt *out, int max, int fields) {
-    int n = 0, i;
-    for (i = 0; arr && i < arr->n && n < max; i++) {
-        const JNode *it = json_at(arr, i);
-        out[n].x = (float)json_num(json_at(it, 0), 0);
-        out[n].z = (float)json_num(json_at(it, 1), 0);
-        out[n].a = (float)json_num(json_at(it, 2), 0);
-        out[n].k = fields > 3 ? (int)json_num(json_at(it, 3), 0) : 0;
+/* One ambient.json point list. Each row must be an array of exactly `fields` finite numbers, with the
+ * position inside the zone's chunk range (plus a chunk), and per set: benches/picnic yaw within
+ * +-720 degrees (stored as radians), fountains radius in (0, 50] and kind 0 or 1, flags kind 0 or 1.
+ * Anything else is skipped (and counted). Walks the sibling list directly (json_at is a list walk). */
+enum { PS_SEAT, PS_FOUNT, PS_FLAG };
+static int load_points(const JNode *arr, APt *out, int max, int set, int *rejected) {
+    int n = 0, fields = set == PS_FOUNT ? 4 : 3;
+    const JNode *it;
+    if (!arr || arr->type != J_ARR) return 0;
+    for (it = arr->child; it && n < max; it = it->next) {
+        double v[4];
+        const JNode *f;
+        int i = 0;
+        if (it->type != J_ARR || it->n != fields) { (*rejected)++; continue; }
+        for (f = it->child; f && i < 4; f = f->next, i++) {
+            if (f->type != J_NUM || !isfinite(f->num)) break;
+            v[i] = f->num;
+        }
+        if (i != fields || f) { (*rejected)++; continue; }
+        if (!(v[0] >= A.xmin && v[0] <= A.xmax && v[1] >= A.zmin && v[1] <= A.zmax)) { (*rejected)++; continue; }
+        if (set == PS_SEAT) {
+            if (!(fabs(v[2]) <= 720.0)) { (*rejected)++; continue; }
+            out[n].a = wrapa((float)v[2] * DEG);
+            out[n].k = 0;
+        } else if (set == PS_FOUNT) {
+            if (!(v[2] > 0 && v[2] <= 50.0) || !(v[3] == 0.0 || v[3] == 1.0)) { (*rejected)++; continue; }
+            out[n].a = (float)v[2];
+            out[n].k = (int)v[3];
+        } else {
+            if (!(v[2] == 0.0 || v[2] == 1.0)) { (*rejected)++; continue; }
+            out[n].a = 0;
+            out[n].k = (int)v[2];
+        }
+        out[n].x = (float)v[0];
+        out[n].z = (float)v[1];
         n++;
     }
     return n;
+}
+
+/* Zone seed from the origin: quantized to 1e-5 degree in signed 32-bit integers (in range after the
+ * clamp, so the conversion is defined for western and southern coordinates), mixed as unsigned and never
+ * zero (xorshift has a fixed point at zero). */
+uint32_t am_zone_seed(double lat, double lon) {
+    int32_t qa, qo;
+    uint32_t s;
+    if (!isfinite(lat)) lat = 0;
+    if (!isfinite(lon)) lon = 0;
+    lat = lat < -90 ? -90 : lat > 90 ? 90 : lat;
+    lon = lon < -180 ? -180 : lon > 180 ? 180 : lon;
+    qa = (int32_t)(lat * 1e5);
+    qo = (int32_t)(lon * 1e5);
+    s = 0x9E3779B9u ^ (uint32_t)qa ^ ((uint32_t)qo << 7);
+    return s ? s : 0x6D2B79F5u;
 }
 
 void am_begin(const ZoneInfo *z, ChunkCache *cc, AmGroundFn ground) {
@@ -545,7 +753,16 @@ void am_begin(const ZoneInfo *z, ChunkCache *cc, AmGroundFn ground) {
     A.cc = cc;
     A.ground = ground;
     A.lift = z->paint_lift_m;
-    A.rng = 0x9E3779B9u ^ (uint32_t)(z->origin_lat * 1e5) ^ ((uint32_t)(z->origin_lon * 1e5) << 7);
+    A.rng = am_zone_seed(z->origin_lat, z->origin_lon);
+    {   /* ambient.json points must lie in the zone's chunk range, give or take a chunk */
+        float cs = (float)(z->chunk_size > 0 ? z->chunk_size : 128);
+        A.xmin = (z->chunk_range[0] - 1) * cs; A.zmin = (z->chunk_range[1] - 1) * cs;
+        A.xmax = (z->chunk_range[2] + 2) * cs; A.zmax = (z->chunk_range[3] + 2) * cs;
+        if (A.xmin < -COORD_MAX) A.xmin = -COORD_MAX;
+        if (A.zmin < -COORD_MAX) A.zmin = -COORD_MAX;
+        if (A.xmax > COORD_MAX) A.xmax = COORD_MAX;
+        if (A.zmax > COORD_MAX) A.zmax = COORD_MAX;
+    }
     A.kind = strstr(z->style, "florida") ? ZK_FLORIDA : strstr(z->style, "midwest") || !strcmp(z->category, "home") ? ZK_MIDWEST : ZK_CAMPUS;
     A.squirrels = strstr(z->id, "stanford") != NULL || !strcmp(z->style, "stanford");
     for (i = 0; i < 3; i++) A.accent[i] = HX(ACCENT[A.kind][i]);
@@ -561,13 +778,14 @@ void am_begin(const ZoneInfo *z, ChunkCache *cc, AmGroundFn ground) {
     if (text) {
         JDoc d;
         if (json_parse(&d, text) == 0) {
-            A.nbench = load_points(json_get(d.root, "benches"), A.bench, MAX_PTS, 3);
-            A.npicnic = load_points(json_get(d.root, "picnic"), A.picnic, MAX_PTS, 3);
-            A.nfount = load_points(json_get(d.root, "fountains"), A.fount, 64, 4);
-            A.nflag = load_points(json_get(d.root, "flags"), A.flag, 16, 3);
-            for (i = 0; i < A.nbench; i++) A.bench[i].a *= DEG;
-            for (i = 0; i < A.npicnic; i++) A.picnic[i].a *= DEG;
-            for (i = 0; i < A.nflag; i++) A.flag[i].k = (int)A.flag[i].a;
+            const JNode *fmt = d.root && d.root->type == J_OBJ ? json_get(d.root, "format") : NULL;
+            if (fmt && fmt->type == J_NUM && fmt->num == 1.0) {   /* docs/FORMATS.md: format 1 */
+                A.nbench = load_points(json_get(d.root, "benches"), A.bench, MAX_PTS, PS_SEAT, &A.stats.rejected);
+                A.npicnic = load_points(json_get(d.root, "picnic"), A.picnic, MAX_PTS, PS_SEAT, &A.stats.rejected);
+                A.nfount = load_points(json_get(d.root, "fountains"), A.fount, 64, PS_FOUNT, &A.stats.rejected);
+                A.nflag = load_points(json_get(d.root, "flags"), A.flag, 16, PS_FLAG, &A.stats.rejected);
+                if (A.stats.rejected) plat_log("ambient: %d invalid ambient.json rows skipped", A.stats.rejected);
+            } else plat_log("ambient: %sambient.json: unsupported format, ignored", z->dir);
             json_free(&d);
         }
         plat_free_aligned(text);
@@ -717,20 +935,26 @@ static void free_npc(Npc *n) {
 }
 
 static void populate(int fill) {
-    int want[6] = {0}, have[6] = {0}, i, k, total = 0;
+    int want[6] = {0}, have[6] = {0}, i, j, k, total = 0;
     float dens = 1.0f - 0.75f * A.night;
     if (A.kind == ZK_CAMPUS) { want[NK_WALK] = 6; want[NK_BIKE] = 2; want[NK_SIT] = (A.nbench + A.npicnic) ? 2 : 0; want[NK_LAWN] = 1; }
     else { want[NK_JOG] = 2; want[NK_DOG] = 2; want[NK_WALK] = 1; want[NK_BIKE] = 1; }
     for (k = 0; k < 6; k++) want[k] = (int)(want[k] * dens + 0.5f);
     for (i = 0; i < MAX_NPC; i++) if (A.npc[i].used) { have[A.npc[i].kind]++; total++; }
-    for (k = 0; k < 6; k++) {
+    A.st.populates++;
+    if (fill) A.st.fill_populates++;
+    for (j = 0; j < 6; j++) {
+        /* after the fill: one attempt per call, and the next call starts at the kind after the one tried
+         * (placed or not), so an unplaceable kind cannot starve the kinds behind it */
+        k = fill ? j : (A.next_kind + j) % 6;
         if (have[k] >= want[k] || total >= MAX_NPC) continue;
         for (i = 0; i < MAX_NPC && A.npc[i].used; i++) {}
         if (i == MAX_NPC) return;
+        A.st.spawn_attempts++;
         if (k == NK_SIT) spawn_sitter(&A.npc[i], fill);
         else if (k == NK_LAWN) spawn_lawn_sitter(&A.npc[i], fill);
         else spawn_mover(&A.npc[i], k, fill);
-        if (!fill) return;      /* one spawn attempt per frame keeps the cost flat */
+        if (!fill) { A.next_kind = (k + 1) % 6; return; }
         if (A.npc[i].used) total++;
     }
 }
@@ -775,14 +999,24 @@ static void demo_lineup(float fy) {
 }
 
 /* ---------------------------------------------------------------- update */
+/* Steering replans are the expensive part of an update (up to ten headings, two pavement + collider
+ * probes each), so each update allows at most AM_STEERS_PER_UPDATE of them and AM_STEER_PROBES walkable
+ * probes in all; a mover over the budget keeps its heading and replans on a later update. The NPC loop
+ * starts at a rotating index so the budget is shared fairly. */
+static int g_steers_left, g_steer_probes_left;
+static int steer_walkable(float x, float z) { g_steer_probes_left--; return walkable(x, z); }
 static void steer(Npc *n) {
     static const float TRY[] = {0, 0.4f, -0.4f, 0.8f, -0.8f, 1.3f, -1.3f, 1.9f, -1.9f, 3.14159f};
     float look = n->kind == NK_BIKE ? 5.0f : 2.6f, best = n->yaw;
     int k, flip = rnd() < 0.5f, found = 0;
     float base = n->yaw + n->turn_bias * 0.15f;
+    g_steers_left--;
+    A.st.steers++;
     for (k = 0; k < 10; k++) {
         float a = base + (flip ? -TRY[k] : TRY[k]);
-        if (walkable(n->x + sinf(a) * look, n->z - cosf(a) * look) && walkable(n->x + sinf(a) * look * 0.5f, n->z - cosf(a) * look * 0.5f)) {
+        if (g_steer_probes_left < 2) { n->think = 0.05f; return; }   /* out of budget: finish next time */
+        if (steer_walkable(n->x + sinf(a) * look, n->z - cosf(a) * look) &&
+            steer_walkable(n->x + sinf(a) * look * 0.5f, n->z - cosf(a) * look * 0.5f)) {
             best = a; found = 1;
             break;
         }
@@ -797,7 +1031,12 @@ static void update_npc(Npc *n, float dt) {
     if (d > NPC_DESPAWN_M || (A.cc && !loaded(n->x, n->z))) { free_npc(n); return; }
     if (n->kind == NK_SIT || n->kind == NK_LAWN) { n->phase += dt; return; }
     n->think -= dt;
-    if (n->think <= 0 && !A.demo) { steer(n); n->think = rnd2(0.22f, 0.36f); }
+    if (n->think <= 0 && !A.demo) {
+        if (g_steers_left > 0 && g_steer_probes_left >= 2) {
+            n->think = rnd2(0.22f, 0.36f);
+            steer(n);
+        } else A.st.steers_deferred++;
+    }
     /* avoid the player: veer away when they are ahead and close, slow down when very close */
     {
         float fx = sinf(n->yaw), fz = -cosf(n->yaw), ahead = -(dx * fx + dz * fz), v = n->speed;
@@ -806,9 +1045,9 @@ static void update_npc(Npc *n, float dt) {
             n->want_yaw = n->yaw + (side > 0 ? -0.9f : 0.9f) * (1.0f - d / 4.5f) * 1.6f;
             n->think = 0.4f;
         }
-        if (d < 1.1f) {   /* never stand inside the player */
-            n->x = A.px + dx / (d + 1e-4f) * 1.1f;
-            n->z = A.pz + dz / (d + 1e-4f) * 1.1f;
+        if (d < 1.1f) {   /* never stand inside the player, nor be pushed into a wall or off the path */
+            float nx = A.px + dx / (d + 1e-4f) * 1.1f, nz = A.pz + dz / (d + 1e-4f) * 1.1f;
+            if (A.demo) { n->x = nx; n->z = nz; } else try_move(n, nx, nz);
         }
         if (d < 1.8f && ahead > 0) v *= 0.4f;
         {
@@ -816,8 +1055,13 @@ static void update_npc(Npc *n, float dt) {
             n->yaw = wrapa(n->yaw + (dy > rate ? rate : dy < -rate ? -rate : dy));
         }
         if (A.demo) { n->yaw = n->want_yaw = n->yaw; v = A.demo == 2 ? v : 0; n->phase += n->speed * dt * (n->kind == NK_BIKE ? TWO_PI / 4.2f : n->kind == NK_JOG ? TWO_PI / 1.9f : TWO_PI / 1.35f); }
-        n->x += sinf(n->yaw) * v * dt;
-        n->z -= cosf(n->yaw) * v * dt;
+        if (A.demo) { n->x += sinf(n->yaw) * v * dt; n->z -= cosf(n->yaw) * v * dt; }
+        else if (v * dt > 0 && !try_move(n, n->x + sinf(n->yaw) * v * dt, n->z - cosf(n->yaw) * v * dt)) {
+            /* blocked between the steering probes (a thin wall, a tight bend): turn away and hold the turn */
+            n->want_yaw = n->yaw + (n->turn_bias >= 0 ? 1.2f : -1.2f);
+            if (n->think < 0.4f) n->think = 0.4f;
+            v = 0;
+        }
         n->phase += v * dt * (n->kind == NK_BIKE ? TWO_PI / 4.2f : n->kind == NK_JOG ? TWO_PI / 1.9f : TWO_PI / 1.35f);
         if (d < 62) n->y += (gnd(n->x, n->z) - n->y) * (1.0f - expf(-12.0f * dt));
         if (n->kind == NK_DOG) {   /* the dog trots ahead on its leash, sniffing left and right */
@@ -954,17 +1198,36 @@ static void update_squirrel(Squirrel *s, float dt) {
     }
 }
 
-void am_update(float px, float py, float pz, float speed) {
-    static double last;
-    double now = plat_time();
-    float dt = last > 0 ? (float)(now - last) : 0.033f;
-    int i;
-    last = now;
+/* Spawn schedule, in simulated seconds (it was 2 / 40 / every 7 frames at 60 FPS): first attempt after
+ * AM_START_S, the initial fill until AM_FILL_S with one fill pass per AM_FILL_STEP_S, then one spawn
+ * attempt per AM_RESPAWN_S. At most AM_MAX_PASSES passes per update (a slow frame drops the rest). */
+#define AM_START_S (2.0f / 60.0f)
+#define AM_FILL_S (40.0f / 60.0f)
+#define AM_FILL_STEP_S (1.0f / 60.0f)
+#define AM_RESPAWN_S (7.0f / 60.0f)
+#define AM_MAX_PASSES 3
+
+static void count_peak(void) {
+    AmCounters *p = &A.stats.peak, *t = &A.stats.total, *c = &A.st;
+#define PK(f) do { if (c->f > p->f) p->f = c->f; t->f += c->f; } while (0)
+    PK(probes); PK(lookups); PK(slot_visits); PK(ring_tests); PK(steers); PK(steers_deferred);
+    PK(steps); PK(steps_blocked); PK(index_builds); PK(populates); PK(fill_populates); PK(spawn_attempts);
+#undef PK
+    A.stats.last = *c;
+}
+
+void am_update(float px, float py, float pz, float speed, float dt) {
+    int i, passes;
     if (!A.on) return;
     prof_begin(PROF_AMB);
+    if (!(dt > 0)) dt = 0;          /* also NaN */
     if (dt > 0.1f) dt = 0.1f;
-    if (dt < 0) dt = 0;
+    memset(&A.st, 0, sizeof(A.st));
+    g_nlk = 0; g_ri_builds = 0;     /* chunks may have streamed since the last update */
+    g_steers_left = AM_STEERS_PER_UPDATE;
+    g_steer_probes_left = AM_STEER_PROBES;
     A.t += dt;
+    A.age += dt;
     A.px = px; A.py = py; A.pz = pz; A.pspeed = speed;
     {   /* night from the daylight engine: fewer people after dusk, no birds or squirrels */
         const DaylightState *ds = daylight_state();
@@ -973,24 +1236,66 @@ void am_update(float px, float py, float pz, float speed) {
         if (A.night_override >= 0) A.night = A.night_override;
     }
     A.wind += dt * 0.02f * sinf(A.t * 0.013f);
-    for (i = 0; i < MAX_NPC; i++) if (A.npc[i].used) update_npc(&A.npc[i], dt);
+    for (i = 0; i < MAX_NPC; i++) {
+        Npc *n = &A.npc[(A.upd_start + i) % MAX_NPC];
+        if (n->used) update_npc(n, dt);
+    }
+    A.upd_start = (A.upd_start + 1) % MAX_NPC;
     for (i = 0; i < MAX_FLOCK; i++) if (A.flock[i].used) update_flock(&A.flock[i], dt);
     for (i = 0; i < MAX_SQ; i++) if (A.sq[i].used) update_squirrel(&A.sq[i], dt);
     A.frames++;
-    if (A.demo && A.frames < 8) { if (A.frames == 6) demo_lineup(atan2f(A.px - A.ex, -(A.pz - A.ez))); A.spawn_cool = 1 << 20; }
-    if (A.frames > 2 && A.spawn_cool-- <= 0) {
-        int fill = A.frames < 40;
-        populate(fill);
-        if (A.night < 0.5f) {
-            for (i = 0; i < (A.kind == ZK_CAMPUS ? 3 : 2); i++)
-                if (!A.flock[i].used) { spawn_flock(&A.flock[i]); break; }
-            if (A.squirrels && A.cc)
-                for (i = 0; i < MAX_SQ; i++)
-                    if (!A.sq[i].used) { spawn_squirrel(&A.sq[i]); break; }
+    if (A.demo && A.frames < 8) { if (A.frames == 6) demo_lineup(atan2f(A.px - A.ex, -(A.pz - A.ez))); A.spawn_t = 1e30f; }
+    if (A.age > AM_START_S && !A.hold_spawns) {
+        A.spawn_t -= dt;
+        for (passes = 0; A.spawn_t <= 0 && passes < AM_MAX_PASSES; passes++) {
+            int fill = A.age < AM_FILL_S;
+            populate(fill);
+            if (A.night < 0.5f) {
+                for (i = 0; i < (A.kind == ZK_CAMPUS ? 3 : 2); i++)
+                    if (!A.flock[i].used) { spawn_flock(&A.flock[i]); break; }
+                if (A.squirrels && A.cc)
+                    for (i = 0; i < MAX_SQ; i++)
+                        if (!A.sq[i].used) { spawn_squirrel(&A.sq[i]); break; }
+            }
+            A.spawn_t += fill ? AM_FILL_STEP_S : AM_RESPAWN_S;
         }
-        A.spawn_cool = fill ? 0 : 6;
+        if (A.spawn_t < 0) A.spawn_t = 0;   /* passes dropped on a slow update are not owed */
     }
+    count_peak();
     prof_end(PROF_AMB);
+}
+
+/* ---------------------------------------------------------------- diagnostics / tests */
+const AmStats *am_stats(void) { return &A.stats; }
+void am_hold_spawns(int on) { A.hold_spawns = on; }
+int am_npc_get(int i, AmNpc *out) {
+    const Npc *n;
+    if (i < 0 || i >= MAX_NPC) return 0;
+    n = &A.npc[i];
+    if (out) { out->used = n->used; out->kind = n->kind; out->seat = n->seat; out->x = n->x; out->z = n->z; out->yaw = n->yaw; }
+    return n->used;
+}
+int am_npc_place(int kind, float x, float z, float yaw, float speed) {
+    int i;
+    for (i = 0; i < MAX_NPC && A.npc[i].used; i++) {}
+    if (i == MAX_NPC || !A.on) return -1;
+    {
+        Npc *n = &A.npc[i];
+        memset(n, 0, sizeof(*n));
+        n->used = 1; n->kind = kind; n->seat = -1;
+        n->x = x; n->z = z; n->y = gnd(x, z);
+        n->yaw = n->want_yaw = yaw;
+        n->speed = speed;
+        make_look(&n->look, kind);
+        n->dx = x; n->dz = z; n->dyaw = yaw;
+    }
+    return i;
+}
+int am_points(int set, int i, float *x, float *z, float *a, int *k) {
+    const APt *p = set == 0 ? A.bench : set == 1 ? A.picnic : set == 2 ? A.fount : A.flag;
+    int n = set == 0 ? A.nbench : set == 1 ? A.npicnic : set == 2 ? A.nfount : A.nflag;
+    if (i >= 0 && i < n) { *x = p[i].x; *z = p[i].z; *a = p[i].a; *k = p[i].k; }
+    return n;
 }
 
 /* ---------------------------------------------------------------- draw */

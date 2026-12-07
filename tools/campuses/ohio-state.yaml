@@ -25,6 +25,6 @@ landmarks:
     osm_type: way
     osm_id: 119153498
     type: stadium_bowl
-    parameters: {capacity: 102780, horseshoe: true, rotunda: true}
+    parameters: {tiers: 3, capacity: 102780, horseshoe: true, rotunda: true}
 extra_detail_areas:
   - {name: "The Oval", centre: {lat: 40.0, lon: -83.0135}, radius_m: 150}

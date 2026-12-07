@@ -261,7 +261,9 @@
       "airport_ll": [
         42.3656,
         -71.0096
-      ]
+      ],
+      "region": "u_northeastern",
+      "zone": "u_northeastern"
     },
     {
       "id": "cornell",
@@ -901,7 +903,9 @@
       "airport_ll": [
         47.4502,
         -122.3088
-      ]
+      ],
+      "region": "u_uw",
+      "zone": "u_uw"
     },
     {
       "id": "uga",

@@ -20,6 +20,9 @@ def read_grid(path):
     return pixels, bbox, meta
 
 
+DEBUG = False
+
+
 class HeightSurface:
     def __init__(self, normalized, bbox, source):
         self.values, self.bbox, self.source = normalized, bbox, source
@@ -72,6 +75,78 @@ class ProjectedSurface:
         if len(above) < 3 or len(above) < 0.55 * len(values):
             return None
         return float(np.percentile(above, 78)), self.source
+
+    def samples(self, footprint, inset=0.8):
+        """(x, z, height above ground) of the raster cells inside the footprint (inset from the walls)."""
+        inner = footprint.buffer(-inset)
+        if inner.is_empty:
+            inner = footprint
+        w, s, e, n = inner.bounds
+        i, j = self.x.searchsorted([w, e])
+        k, l = self.z.searchsorted([s, n])
+        if i >= j or k >= l:
+            return None
+        X, Z = np.meshgrid(self.x[i:j], self.z[k:l])
+        inside = shapely.contains_xy(inner, X, Z)
+        H = self.values[k:l, i:j][inside]
+        X, Z = X[inside], Z[inside]
+        ok = np.isfinite(H)
+        return X[ok], Z[ok], H[ok], int(inside.sum())
+
+    def roof(self, footprint):
+        """Height and roof fit of a building from the surface model, or None when the data does not cover it:
+        {height, shape: flat|gabled|hipped, roof_height, pitch_deg}. Gable and hip are fitted as a plane rising
+        from the eaves toward the ridge (the long axis) or toward the middle, and kept only when they explain
+        the heights much better than a flat roof and give a building-like pitch (9-55 degrees)."""
+        got = self.samples(footprint)
+        if got is None:
+            return None
+        x, z, h, n = got
+        above = h >= 1.5
+        if above.sum() < 6 or above.sum() < 0.55 * max(n, 1):
+            return None
+        x, z, h = x[above], z[above], h[above]
+        top = float(np.percentile(h, 78))
+        if len(h) < 24 or footprint.area < 40:
+            return {"height": top, "shape": "flat", "roof_height": None, "pitch_deg": 0.0}
+        if footprint.geom_type != "Polygon":       # multipolygons: one roof plane fit is meaningless
+            return {"height": top, "shape": "flat", "roof_height": None, "pitch_deg": 0.0}
+        from campus_buildings import axes
+        axis, cross = axes(footprint)
+        ring = np.asarray(footprint.exterior.coords)
+        u = np.column_stack([x, z]) @ cross
+        lo, hi = (ring @ cross).min(), (ring @ cross).max()
+        half = (hi - lo) / 2
+        t_gable = np.clip(half - np.abs(u - (lo + hi) / 2), 0, None)
+        t_hip = shapely.distance(footprint.boundary, shapely.points(np.column_stack([x, z])))
+        t_hip = np.minimum(t_hip, half)
+
+        def fit(t):
+            A = np.column_stack([np.ones_like(t), t])
+            keep = np.ones(len(t), bool)
+            for _ in range(2):              # drop chimneys, plant and overhanging trees, then refit
+                coef, *_ = np.linalg.lstsq(A[keep], h[keep], rcond=None)
+                res = h - A @ coef
+                keep = np.abs(res) < max(1.0, 2.5 * np.median(np.abs(res[keep])))
+            return coef, float(np.median(np.abs(res[keep]))), keep.mean()
+
+        base = float(np.median(np.abs(h - np.median(h))))
+        best = None
+        for shape, t in (("gabled", t_gable), ("hipped", t_hip)):
+            (eave, k), mad, kept = fit(t)
+            run = float(t.max()) if len(t) else 0.0
+            rise = k * run
+            pitch = math.degrees(math.atan(max(k, 0)))
+            if DEBUG:
+                print(f"  {shape}: eave {eave:.1f} rise {rise:.1f} pitch {pitch:.0f} mad {mad:.2f} flat {base:.2f} kept {kept:.2f}")
+            if k <= 0 or rise < 1.5 or not 9 <= pitch <= 55 or kept < 0.6 or mad > 0.75 * base:
+                continue
+            if best is None or mad < best[1]:
+                best = (shape, mad, eave, rise, pitch)
+        if best is None:
+            return {"height": top, "shape": "flat", "roof_height": None, "pitch_deg": 0.0}
+        shape, _, eave, rise, pitch = best
+        return {"height": float(eave + rise), "shape": shape, "roof_height": float(rise), "pitch_deg": pitch}
 
     def canopy(self, building_union, excluded, mapped_trees, radius):
         h, w = self.values.shape

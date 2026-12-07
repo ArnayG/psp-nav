@@ -32,7 +32,8 @@ $(BUILD)/obj/%.o: src/%.c
 
 # ---- unit tests: geo / pak / tile / chunk / heightfield / json parsing / free-roam physics ----
 TEST_SRC := tests/test_main.c tests/test_phys.c tests/test_travel.c src/app.c src/travel/destinations.c src/travel/tmath.c src/gps/gps.c src/gps/gps_usb_stub.c src/gps/gps_sim.c src/core/config.c src/core/geo.c src/core/json.c src/core/smooth.c src/data/pak.c \
-            src/world3d/phys.c src/world3d/chase_camera.c src/world3d/chunks.c src/world3d/grade.c tests/plat_stub.c
+            src/world3d/phys.c src/world3d/chase_camera.c src/world3d/chunks.c src/world3d/grade.c tests/plat_stub.c \
+            src/platform/desktop/file_atomic.c
 TEST_SRC += tests/test_daylight.c src/world3d/daylight.c
 TEST_SRC += src/travel/flight_map.c
 TEST_SRC += tests/test_lod.c src/core/prof.c src/world3d/lod.c src/world3d/mesh.c   # render path (LOD, codec, cache)
@@ -42,26 +43,71 @@ TEST_SRC += tests/test_hoops.c src/world3d/hoops.c   # hoops minigame ball physi
 TEST_SRC += tests/test_minimap.c src/ui/minimap_math.c   # minimap transform, edge arrows, zoom
 TEST_SRC += tests/test_lm_popup.c src/ui/lm_trigger.c src/world3d/ring_query.c   # landmark popups: trigger, priority, cooldown, Stanford set
 TEST_SRC += tests/test_utf8.c src/core/utf8.c   # UTF-8 decoding + transliteration for the bitmap font
+TEST_SRC += tests/test_grade.c   # load-time colour grade goldens (src/world3d/grade.c is above)
+TEST_SRC += tests/test_optmenu.c src/ui/optmenu.c   # START options menu: viewport, reachability, overflow
+TEST_SRC += tests/test_avatar.c src/world3d/avatar.c src/world3d/avatar_preview.c   # per-actor avatar animation, Appearance preview
+TEST_SRC += tests/test_credits.c src/ui/credits_data.c   # zone.json data credits (arrival toast, About / Credits)
 $(BUILD)/test_pspnav: $(TEST_SRC) $(wildcard src/*.h src/*/*.h tests/*.h)
 	@mkdir -p $(BUILD)
 	$(CC) -std=c99 -O1 -g -Wall -Wextra -Wno-unused-parameter -D_POSIX_C_SOURCE=200809L -o $@ $(TEST_SRC) -lm
 
-COVERAGE_SRC := tests/test_recent_modules.c tests/plat_stub.c $(filter-out tests/% src/world3d/drive.c src/world3d/vehicle_draw.c,$(TEST_SRC)) src/data/textures.c src/world3d/wrender.c
+COVERAGE_SRC := tests/test_recent_modules.c tests/plat_stub.c $(filter-out tests/% src/world3d/drive.c src/world3d/vehicle_draw.c src/ui/optmenu.c,$(TEST_SRC)) src/data/textures.c src/world3d/wrender.c
 $(BUILD)/test_recent_modules: $(COVERAGE_SRC) $(wildcard src/*.h src/*/*.h)
 	@mkdir -p $(BUILD)
 	$(CC) -std=c99 -O1 -g -Wall -Wextra -Wno-unused-parameter -D_POSIX_C_SOURCE=200809L -o $@ $(COVERAGE_SRC) -lm
+
+# hoops minigame flow (hoopgame.c) through its public API; render / audio calls are stubbed in the test, avatar.c is linked for real
+HOOPGAME_SRC := tests/test_hoopgame.c src/world3d/hoopgame.c src/world3d/hoops.c src/world3d/avatar.c src/core/json.c src/core/mat.c tests/plat_stub.c \
+                src/platform/desktop/file_atomic.c
+$(BUILD)/test_hoopgame: $(HOOPGAME_SRC) $(wildcard src/*.h src/*/*.h src/platform/desktop/*.h)
+	@mkdir -p $(BUILD)
+	$(CC) -std=c99 -O1 -g -Wall -Wextra -Wno-unused-parameter -D_POSIX_C_SOURCE=200809L -o $@ $(HOOPGAME_SRC) -lm
 
 $(BUILD)/test_audio_queue: tests/test_audio_queue.c src/audio/sfx.c $(wildcard src/audio/*.h)
 	@mkdir -p $(BUILD)
 	$(CC) -std=c99 -O1 -g -Wall -Wextra -o $@ tests/test_audio_queue.c src/audio/sfx.c -lm
 
-test: $(BUILD)/test_pspnav $(BUILD)/test_recent_modules $(BUILD)/test_audio_queue
+# SDL backend launch policy (dummy override scoped to startup); only the dummy and disk drivers are used
+$(BUILD)/test_audio_driver: tests/test_audio_driver.c src/audio/audio_out_sdl.c src/audio/sfx.c $(wildcard src/audio/*.h)
+	@mkdir -p $(BUILD)
+	$(CC) -std=c99 -O1 -g -Wall -Wextra -D_POSIX_C_SOURCE=200809L $(shell sdl2-config --cflags) -o $@ \
+		tests/test_audio_driver.c src/audio/audio_out_sdl.c src/audio/sfx.c $(shell sdl2-config --libs) -lm
+
+# ambient life (review 4 #2-6, #19): in-memory chunk fixtures, rendering stubbed
+AMBIENT_TEST_SRC := tests/test_ambient.c tests/plat_stub.c src/world3d/ambient.c src/world3d/chunks.c src/world3d/grade.c src/world3d/phys.c \
+                    src/world3d/lod.c src/world3d/mesh.c src/core/json.c src/core/prof.c src/data/pak.c src/platform/desktop/file_atomic.c
+$(BUILD)/test_ambient: $(AMBIENT_TEST_SRC) $(wildcard src/*.h src/*/*.h)
+	@mkdir -p $(BUILD)
+	$(CC) -std=c99 -O1 -g -Wall -Wextra -Wno-unused-parameter -D_POSIX_C_SOURCE=200809L -o $@ $(AMBIENT_TEST_SRC) -lm
+# the same under UBSan (float-cast-overflow: the zone seed of western/southern origins): make -f Makefile.desktop ambient-ubsan
+$(BUILD)/test_ambient_ubsan: $(AMBIENT_TEST_SRC) $(wildcard src/*.h src/*/*.h)
+	@mkdir -p $(BUILD)
+	$(CC) -std=c99 -O1 -g -Wall -Wextra -Wno-unused-parameter -D_POSIX_C_SOURCE=200809L \
+		-fsanitize=undefined,float-cast-overflow -fno-sanitize-recover=all -o $@ $(AMBIENT_TEST_SRC) -lm
+ambient-ubsan: $(BUILD)/test_ambient_ubsan
+	PN_MUTE=1 $(BUILD)/test_ambient_ubsan $(BUILD)/ambient-test 2>$(BUILD)/ambient-ubsan.log || { grep -v '^ambient: ' $(BUILD)/ambient-ubsan.log; exit 1; }
+.PHONY: ambient-ubsan
+
+# untextured fallback tint (GL readback)
+RENDER_TEST_SRC := tests/test_texture_render.c src/platform/desktop/plat_sdl.c src/data/textures.c src/data/pak.c \
+                   src/world3d/wrender.c src/world3d/daylight.c src/world3d/chunks.c src/world3d/grade.c \
+                   src/world3d/lod.c src/world3d/mesh.c src/core/mat.c src/core/prof.c src/platform/desktop/file_atomic.c
+$(BUILD)/test_texture_render: $(RENDER_TEST_SRC) $(wildcard src/*.h src/*/*.h)
+	@mkdir -p $(BUILD)
+	$(CC) $(CFLAGS) -o $@ $(RENDER_TEST_SRC) $(LDLIBS)
+
+test: $(BUILD)/test_pspnav $(BUILD)/test_recent_modules $(BUILD)/test_audio_queue $(BUILD)/test_hoopgame $(BUILD)/test_audio_driver $(BUILD)/test_ambient $(BUILD)/test_texture_render
 	PN_MUTE=1 tools/.venv/bin/python tools/make_testdata.py --out $(BUILD)/testdata >/dev/null
 	rm -rf $(BUILD)/testdata_public && cp -R $(BUILD)/testdata $(BUILD)/testdata_public && rm -rf $(BUILD)/testdata_public/private
 	PN_MUTE=1 $(BUILD)/test_pspnav $(BUILD)/testdata data
 	tools/.venv/bin/python tests/make_coverage_fixtures.py $(BUILD)/coverage-fixtures
 	PN_MUTE=1 $(BUILD)/test_recent_modules $(BUILD)/coverage-fixtures
 	$(BUILD)/test_audio_queue
+	rm -rf $(BUILD)/hoopgame-test && PN_MUTE=1 $(BUILD)/test_hoopgame $(BUILD)/hoopgame-test
+	$(BUILD)/test_audio_driver $(BUILD)/test_audio_driver.raw
+	PN_MUTE=1 $(BUILD)/test_ambient $(BUILD)/ambient-test 2>/dev/null   # stderr: plat_log chatter
+	PN_MESH16=0 $(BUILD)/test_texture_render $(BUILD)/coverage-fixtures
+	PN_MESH16=1 $(BUILD)/test_texture_render $(BUILD)/coverage-fixtures
 
 autotest: $(TARGET)
 	PN_MUTE=1 tools/.venv/bin/python tools/make_testdata.py --out $(BUILD)/autotest-data >/dev/null
@@ -71,11 +117,24 @@ autotest: $(TARGET)
 	PN_MUTE=1 SDL_AUDIODRIVER=dummy $(TARGET) --headless --data $(BUILD)/autotest-data --gps fixed \
 		--travel testhome --hold cross:25:26 --frames 70
 
+# Gameplay audio cues (review 4 #24): mount the bike, pedal, coast, brake, switch gear, jump twice. The
+# play-request log (PN_SND_LOG, desktop only) must show the gear bell and landings but no freewheel.
+audiotest: $(TARGET)
+	PN_MUTE=1 tools/.venv/bin/python tools/make_testdata.py --out $(BUILD)/autotest-data >/dev/null
+	rm -f $(BUILD)/audiotest.log
+	PN_MUTE=1 SDL_AUDIODRIVER=dummy PN_SND_LOG=$(BUILD)/audiotest.log $(TARGET) --headless --data $(BUILD)/autotest-data \
+		--gps fixed --mode campus --hold square:5:6 --stick 0,-1:10:120 --stick 0,1:200:240 --hold square:250:251 \
+		--hold square:260:261 --hold cross:280:281 --hold cross:330:331 --frames 400 >/dev/null
+	grep -q '^play bike_bell$$' $(BUILD)/audiotest.log
+	grep -q '^play landing$$' $(BUILD)/audiotest.log
+	! grep -q '^play bike_freewheel$$' $(BUILD)/audiotest.log
+	@echo "audiotest: bell and landing cues play, freewheel silent"
+
 # Physics stress test on a built zone (tests/phys_stress.c): bots walk/ride/grapple into buildings and props.
 #   make -f Makefile.desktop phys-stress ZONE=data/private/zones/<zone>
 ZONE ?= data/zones/stanford
 STRESS_SRC := tests/phys_stress.c src/world3d/phys.c src/world3d/chunks.c src/world3d/grade.c src/world3d/lod.c src/world3d/mesh.c src/core/prof.c \
-              src/data/pak.c src/core/json.c tests/plat_stub.c
+              src/data/pak.c src/core/json.c tests/plat_stub.c src/platform/desktop/file_atomic.c
 $(BUILD)/phys_stress: $(STRESS_SRC) $(wildcard src/*/*.h)
 	@mkdir -p $(BUILD)
 	$(CC) -std=c99 -O2 -g -Wall -Wextra -Wno-unused-parameter -D_POSIX_C_SOURCE=200809L -o $@ $(STRESS_SRC) -lm
@@ -86,7 +145,7 @@ phys-stress: $(BUILD)/phys_stress
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: all test autotest clean
+.PHONY: all test autotest audiotest clean
 
 # ---- render-path bench: old vs new triangles, GE estimate, memory, streaming at speed ----
 BENCH_SRC := tests/bench_render.c src/world3d/daylight.c src/world3d/sky.c src/ui/draw2d.c src/world3d/wrender.c src/world3d/chunks.c src/world3d/grade.c src/world3d/lod.c src/world3d/mesh.c \

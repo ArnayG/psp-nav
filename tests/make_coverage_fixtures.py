@@ -56,6 +56,28 @@ def textures(root):
         ]),
     })
 
+    # Two coloured panels with repeat UVs and distinct vertex tints.
+    tiles = []
+    panels = []
+    for i, (id_, entries, rgb, tint) in enumerate((
+        (2, 16, ((130, 165, 190), (154, 185, 206)), (240, 212, 224)),
+        (64, 256, ((174, 115, 82), (200, 137, 102)), (218, 235, 206)),
+    )):
+        colors = tuple(F.abgr(*c) for c in rgb)
+        palette = (colors[0],) + (0,) * (entries - 2) + (colors[1],)
+        indices = bytes((entries - 1) * ((x // 8 + y // 8) % 2) for y in range(32) for x in range(32))
+        tiles.append(F.TextureTile(id_, 32, 32, palette, (indices,)))
+        color = F.abgr(*tint)
+        a, b, c, d = [(u * 4, v * 4, color, (i + u) * 8, v * 8, 8)
+                       for u, v in ((0, 0), (1, 0), (1, 1), (0, 1))]
+        panels.append((F.SUB_BUILDING, [a, b, c, a, c, d], 1, id_))
+    pack = root / "panels.ptx"
+    F.write_textures(pack, tiles)
+    F.write_texture_means(pack, tiles)
+    F.write_pak(root / "panels.pak", F.PAK_KIND_CHUNKS, {
+        F.chunk_key(0, 0): F.encode_chunk(0, 0, panels),
+    })
+
 
 if __name__ == "__main__":
     root = Path(sys.argv[1])

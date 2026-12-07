@@ -31,8 +31,8 @@ def tris(blob, near_only):
 
 
 def main(ref, new):
-    _, A = F.read_pak(ref)
-    _, B = F.read_pak(new)
+    _, A = F.read_chunk_pak(ref)
+    _, B = F.read_chunk_pak(new)
     assert set(A) == set(B), "chunk sets differ"
     bad = 0
     for k in sorted(A):

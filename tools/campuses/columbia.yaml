@@ -10,7 +10,7 @@ landmarks:
     osm_type: way
     osm_id: 274995757
     type: dome
-    parameters: {height_m: 42, width_m: 30, colonnade: false, portico_columns: 10}
+    parameters: {height_m: 42, width_m: 30, colonnade: false, portico_columns: 10, roof_colour: "#A3A29B"}
     note: "granite dome over a 10-column Ionic portico on the steps"
   - name: "Butler Library"
     osm_type: way

@@ -204,7 +204,10 @@ int main(int argc, char **argv) {
     psp_boot_options(argc > 0 ? argv[0] : NULL, hw_diagnostics);
 #endif
     if (plat_init(&po) != 0) return 1;
-    if (audio_out_start(SFX_RATE) < 0) plat_log("audio: unavailable");
+    /* Launch policy: hidden-window and headless runs (screenshots, autotests, agents) never open a real
+     * audio device; the desktop backend mixes them into SDL's dummy driver (PN_MUTE=1 does too). */
+    if (audio_out_start(SFX_RATE, po.hidden || po.headless ? AUDIO_OUT_OFFLINE : AUDIO_OUT_DEFAULT) < 0)
+        plat_log("audio: unavailable");
     if (!po.headless) d2_init();
 #ifdef __PSP__
     while (plat_running()) {
@@ -221,15 +224,25 @@ int main(int argc, char **argv) {
     if (config_load(&g_app.cfg, g_app.config_path) != 0) plat_log("config: %s missing, using defaults", g_app.config_path);
     daylight_mode_set((DaylightMode)g_app.cfg.time_of_day);
     audio_out_set_volume(g_app.cfg.volume / 100.0f);
-    if (g_app.cfg.textures && !po.headless) {   /* headless: no GPU context to upload to */
+    if (!po.headless) {
         static PntxSet set;
         char rel[64];
         const char *path;
         snprintf(rel, sizeof(rel), "textures/%s.ptx", g_app.cfg.texture_set);
         path = app_path(rel);
         texture_blob = ptx_load(&set, path);
-        if (texture_blob) wr_set_materials(r_materials_upload(&set));
-        else plat_log("gfx: missing or invalid texture set %s", path);
+        if (texture_blob) {
+            if (g_app.cfg.textures) wr_set_materials(r_materials_upload(&set));
+            else {
+                plat_free_aligned(texture_blob);
+                texture_blob = NULL;
+            }
+        } else {
+            plat_log("gfx: missing or invalid texture set %s", path);
+            snprintf(rel, sizeof(rel), "textures/%s.mean", g_app.cfg.texture_set);
+            ptx_load_means(set.mean_rgb, app_path(rel));
+        }
+        wr_set_material_means(set.mean_rgb);
     }
     plat_log("PSP Nav (%s), data dir: %s", plat_name(), g_app.data_dir);
     app_load_data();
