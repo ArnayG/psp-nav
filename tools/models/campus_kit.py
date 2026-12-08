@@ -1,0 +1,175 @@
+"""Shared parts for campus landmark models (tools/models/campus_<id>.py, `type: model` landmarks).
+
+A campus model is `fn(poly, ground, body_top, params, stone, roof) -> Mesh` in zone coordinates. The builder has
+already extruded the OSM footprint `poly` to `body_top` (= ground + parameters.height_m) with a flat roof and
+the campus facade, so a model adds what makes the building itself: domes, towers, porticoes, pitched roofs,
+steps. Geometry is our own low-poly build from public facts (heights, column counts, aerial photos); colours are
+hex strings in the landmark parameters.
+
+Frame: `Frame(poly, params)` centres on the footprint and turns local -z to face `front_deg` (compass bearing,
+0 = north, snapped to the nearest footprint axis unless `snap_front: false`); `frame.reach(dir)` is the distance
+from the centre to the footprint edge along a local direction. Build in local metres with y relative to ground,
+then `frame.place(mesh, ground)`.
+"""
+import math
+
+import numpy as np
+from shapely.geometry import LineString, Point
+
+from campus_buildings import Roof, axes
+from models import prims
+from zone_common import Mesh, hexrgb
+
+DARK = hexrgb("#2E3236")
+GLASS = hexrgb("#3E4A55")
+
+
+def col(params, key, default):
+    return hexrgb(params.get(key, default))
+
+
+class Frame:
+    def __init__(self, poly, params):
+        self.poly = poly
+        c = poly.representative_point() if params.get("centre") == "inside" else poly.centroid
+        if params.get("offset_m"):          # [right, back] metres in the local frame, applied after the turn
+            pass
+        axis, _ = axes(poly)
+        want = float(params.get("front_deg", 180.0))
+        if params.get("snap_front", True):
+            base = math.degrees(math.atan2(axis[0], -axis[1])) % 90.0      # compass bearing of the long axis mod 90
+            want = base + round((want - base) / 90.0) * 90.0
+        self.yaw = want % 360.0
+        self.cx, self.cz = c.x, c.y
+        if params.get("offset_m"):
+            r, b = params["offset_m"]
+            fx, fz = self.world_dir(0, -1)
+            rx, rz = self.world_dir(1, 0)
+            self.cx += rx * r - fx * b
+            self.cz += rz * r - fz * b
+
+    def world_dir(self, lx, lz):
+        th = math.radians(self.yaw)
+        return lx * math.cos(th) - lz * math.sin(th), lx * math.sin(th) + lz * math.cos(th)
+
+    def to_world(self, lx, lz):
+        dx, dz = self.world_dir(lx, lz)
+        return self.cx + dx, self.cz + dz
+
+    def reach(self, lx, lz, far=400.0):
+        """Distance from the centre to the footprint boundary along local direction (lx, lz)."""
+        dx, dz = self.world_dir(lx, lz)
+        n = math.hypot(dx, dz)
+        ray = LineString([(self.cx, self.cz), (self.cx + dx / n * far, self.cz + dz / n * far)])
+        hit = self.poly.boundary.intersection(ray)
+        if hit.is_empty:
+            return 0.0
+        pts = [hit] if hit.geom_type == "Point" else [g for g in getattr(hit, "geoms", []) if g.geom_type == "Point"]
+        return max(Point(self.cx, self.cz).distance(p) for p in pts) if pts else 0.0
+
+    def place(self, mesh, ground):
+        return mesh.transformed(yaw_deg=self.yaw, tx=self.cx, ty=ground, tz=self.cz)
+
+
+def colonnade(m, x0, x1, z, n, r, y0, y1, colour, sides=8):
+    for x in np.linspace(x0, x1, n):
+        prims.frustum(m, x, z, r, r * 0.86, y0, y1, sides, colour, cap=False)
+        prims.box(m, x, z, r * 2.5, r * 2.5, y0, y0 + r * 0.8, colour * 0.95)              # base
+        prims.box(m, x, z, r * 2.4, r * 2.4, y1 - r * 0.6, y1, colour * 1.03)              # capital
+
+
+def portico(m, width, z_face, depth, n, col_h, stone, roof=None, pediment=True, y0=0.0, col_r=None):
+    """Columns across x in [-width/2, width/2] standing in front of a facade at local z_face (front = -z), an
+    entablature, and a pediment (or a flat attic). Returns the top y."""
+    r = col_r or min(0.9, max(0.3, width / n / 4.2))
+    zc = z_face - depth + r * 1.4
+    colonnade(m, -width / 2 + r * 1.3, width / 2 - r * 1.3, zc, n, r, y0, y0 + col_h, stone)
+    ent = max(1.2, col_h * 0.16)
+    top = y0 + col_h + ent
+    prims.box(m, 0, z_face - depth / 2, width + 0.6, depth, y0 + col_h, top, stone * 1.04)
+    prims.box(m, 0, z_face - depth / 2, width + 0.2, depth - 0.2, y0, y0 + 0.5, stone * 0.92)          # stylobate
+    if pediment:
+        rise = width * 0.13
+        z0, z1 = z_face - depth - 0.3, z_face
+        prims.gable(m, -width / 2 - 0.3, width / 2 + 0.3, z0, z1, top, top + rise, stone * 1.06,
+                    roof if roof is not None else stone, ridge_axis="z")
+        top += rise
+    return top
+
+
+def drum_dome(m, cx, cz, r, y0, drum_h, dome_h, drum_col, dome_col, n=20, lantern=0.0, lantern_col=None,
+              drum_sides=None):
+    """A drum (optionally n-sided, e.g. 8 for an octagon) with a dome and an optional lantern of radius
+    `lantern` x r. Returns the apex y."""
+    prims.frustum(m, cx, cz, r, r, y0, y0 + drum_h, drum_sides or n, drum_col, cap=False)
+    prims.frustum(m, cx, cz, r * 1.04, r * 1.04, y0 + drum_h - 0.5, y0 + drum_h, drum_sides or n, drum_col * 1.05,
+                  cap=False)
+    prims.dome(m, cx, cz, r, y0 + drum_h, dome_h, n, 4, dome_col)
+    top = y0 + drum_h + dome_h
+    if lantern:
+        lr = r * lantern
+        lc = lantern_col if lantern_col is not None else drum_col
+        prims.frustum(m, cx, cz, lr, lr, top - dome_h * 0.06, top + lr * 1.6, 8, lc, cap=True)
+        prims.frustum(m, cx, cz, lr * 1.1, 0.0, top + lr * 1.6, top + lr * 2.6, 8, dome_col)
+        top += lr * 2.6
+    return top
+
+
+def tower(m, cx, cz, w, d, y0, y1, wall, cap="pyramid", cap_h=None, cap_col=None, belfry=True, yaw=0.0,
+          openings=2):
+    """Square tower from y0 to y1 with dark belfry openings near the top and a cap: pyramid | hip | spire |
+    flat | battlement | dome. Returns the top y."""
+    prims.box(m, cx, cz, w, d, y0, y1, wall, yaw=yaw)
+    if belfry:
+        h = min(6.0, (y1 - y0) * 0.16)
+        for k in range(openings):
+            ox = (k - (openings - 1) / 2) * w / (openings + 0.6)
+            for sx, sz, ex, ez in ((0, -1, 1, 0), (0, 1, 1, 0), (-1, 0, 0, 1), (1, 0, 0, 1)):
+                px = cx + sx * (w / 2 + 0.03) + ex * ox
+                pz = cz + sz * (d / 2 + 0.03) + ez * ox
+                hw = w / (openings + 0.6) * 0.32
+                if sz:
+                    m.quad((px - hw, y1 - h - 1, pz), (px + hw, y1 - h - 1, pz), (px + hw, y1 - 1.2, pz),
+                           (px - hw, y1 - 1.2, pz), DARK, out=(0, 0, sz))
+                else:
+                    m.quad((px, y1 - h - 1, pz - hw), (px, y1 - h - 1, pz + hw), (px, y1 - 1.2, pz + hw),
+                           (px, y1 - 1.2, pz - hw), DARK, out=(sx, 0, 0))
+    cc = cap_col if cap_col is not None else wall
+    ch = cap_h if cap_h is not None else max(w, d) * 0.6
+    prims.box(m, cx, cz, w + 0.6, d + 0.6, y1 - 0.6, y1, wall * 1.06, yaw=yaw)                 # cornice
+    if cap == "pyramid":
+        prims.frustum(m, cx, cz, max(w, d) * 0.72, 0.0, y1, y1 + ch, 4, cc, phase=math.pi / 4 + yaw)
+        return y1 + ch
+    if cap == "hip":
+        prims.frustum(m, cx, cz, max(w, d) * 0.74, max(w, d) * 0.18, y1, y1 + ch, 4, cc, phase=math.pi / 4 + yaw)
+        return y1 + ch
+    if cap == "spire":
+        prims.frustum(m, cx, cz, max(w, d) * 0.62, 0.0, y1, y1 + ch, 8, cc)
+        return y1 + ch
+    if cap == "dome":
+        prims.frustum(m, cx, cz, w * 0.42, w * 0.42, y1, y1 + ch * 0.35, 8, wall)
+        prims.dome(m, cx, cz, w * 0.42, y1 + ch * 0.35, ch * 0.65, 10, 3, cc)
+        return y1 + ch
+    if cap == "battlement":
+        for k in range(4):
+            for s in (-1, 1):
+                prims.box(m, cx + s * (w / 2 - 0.6), cz + (k - 1.5) * d / 4, 1.0, d / 8, y1, y1 + 1.4, wall)
+                prims.box(m, cx + (k - 1.5) * w / 4, cz + s * (d / 2 - 0.6), w / 8, 1.0, y1, y1 + 1.4, wall)
+        for sx in (-1, 1):
+            for sz in (-1, 1):
+                prims.frustum(m, cx + sx * (w / 2 - 0.7), cz + sz * (d / 2 - 0.7), 0.9, 0.0, y1, y1 + ch * 0.5, 4, wall)
+        return y1 + 1.4
+    return y1
+
+
+def body_roof(m, poly, eave, rise, roof_col, wall_col, shape="hipped"):
+    """A pitched roof (zone coords) on the whole footprint above the builder's flat-roofed body."""
+    spec = {"shape": shape, "across": False, "direction": None, "roof_height": rise, "roof_angle": 30}
+    Roof(poly, eave - 0.01, eave + rise, spec).add(m, roof_col, wall_col)
+
+
+def steps(m, width, z0, depth, rise, n, colour):
+    """A flight of n steps in local coords descending toward -z from z0 (top at y=rise)."""
+    for k in range(n):
+        y = rise * (n - k) / n
+        prims.box(m, 0, z0 - depth * (k + 0.5) / n, width, depth / n, y - rise / n - 0.2, y, colour)

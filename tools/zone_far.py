@@ -25,7 +25,7 @@ FAR_TOLS = (1.5, 3.0, 6.0)
 BLOB_CELLS = (36.0, 48.0, 64.0, 128.0)
 BLOB_TRIS = 13
 LANDMARK_LOD0_MAX = 400       # a chunk's landmark pieces up to this many tris are simply drawn always
-FAR_DECORATION_MAX = 360      # a campus landmark's crown (dome, towers, portico) up to this many tris joins its far stand-in
+FAR_DECORATION_MAX = 360      # a campus landmark's crown (dome, towers, portico) joins its far stand-in, its largest faces up to this many tris
 
 
 def _abgr_to_rgb(C):
@@ -106,8 +106,15 @@ def far_building(rec, tol=1.5, box_it=False):
     wall = st.wall * (1 - mix) + st.window * mix
     m = Mesh()
     decoration = rec.get("decoration") if rec.get("landmark") else None
-    if decoration is not None and not 0 < len(decoration[0]) <= FAR_DECORATION_MAX:
+    if decoration is not None and not len(decoration[0]):
         decoration = None
+    elif decoration is not None and len(decoration[0]) > FAR_DECORATION_MAX:
+        # too detailed for the far set: keep its largest faces (dome bands, attic, porch slabs, steps); small
+        # facets (column sides, capitals) vanish in the fog anyway
+        P0 = np.asarray(decoration[0], float).reshape(-1, 3, 3)
+        area = np.linalg.norm(np.cross(P0[:, 1] - P0[:, 0], P0[:, 2] - P0[:, 0]), axis=1)
+        keep = np.sort(np.argsort(-area, kind="stable")[:FAR_DECORATION_MAX])
+        decoration = (decoration[0][keep], decoration[1][keep])
     for p, top in zip(rec["parts"], rec.get("walks") or [rec["top_y"]] * len(rec["parts"])):
         q = _simplify(p, tol, box_it)
         if q is None:

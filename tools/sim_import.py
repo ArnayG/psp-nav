@@ -201,6 +201,22 @@ def imperial_extras(*, offline=False):
 LOADERS = {"berkeley_sim": berkeley, "princeton_sim": princeton, "imperial_sim": imperial}
 
 
+def _plugins():
+    """More sims as one file each: tools/sim_loaders/<name>.py with SIMS = {...} (as above) and LOADERS =
+    {"<name>_sim": fn(*, offline=False) -> records}; fetch() and the loaders share the cache layout."""
+    import importlib
+    root = TOOLS / "sim_loaders"
+    for path in sorted(root.glob("*.py")) if root.is_dir() else []:
+        if path.stem.startswith("_"):
+            continue
+        module = importlib.import_module(f"sim_loaders.{path.stem}")
+        SIMS.update(getattr(module, "SIMS", {}))
+        LOADERS.update(getattr(module, "LOADERS", {}))
+
+
+_plugins()
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--fetch", nargs="*", metavar="SIM", help=f"download (one of {', '.join(SIMS)}; default all)")

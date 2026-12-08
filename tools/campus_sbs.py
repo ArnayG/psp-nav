@@ -1,0 +1,215 @@
+#!/usr/bin/env python3
+"""Reference-vs-render side-by-sides for campus fidelity work (dev tool; reads data/zones/u_<id>/ only).
+
+    tools/.venv/bin/python tools/campus_sbs.py columbia --tag before --data data/zones   # the live pack
+    tools/.venv/bin/python tools/build_universities_zones.py --only columbia --force --offline \
+        --data-dir build/campus-fidelity-data                                             # scratch build
+    tools/.venv/bin/python tools/campus_sbs.py columbia --tag after      # scratch; also sbs_NN (ref|before|after)
+    tools/.venv/bin/python tools/campus_sbs.py columbia --publish        # checked scratch build -> data/
+
+The reference set lives in .orchestrator/ref/campus-fidelity/<id>/ (local only, gitignored) with a views.yaml:
+
+    views:
+      - {file: 01_street_low_steps.jpg, lat: 40.80740, lon: -73.96215, heading: 0, type: street}
+      - {file: 06_aerial_low_from_north.jpg, lat: 40.8116, lon: -73.9621, heading: 180, type: aerial,
+         alt_m: 250, tilt: 60}
+
+`street`: eye 1.7 m above the terrain at lat/lon looking along heading (compass, 0 = north), optional `pitch`
+(degrees up) and `fov`. `aerial`: a Google-3D-style camera alt_m above the terrain, tilted `tilt` degrees from
+straight down. Renders use the app's LOD rule (detail within ~90 m of the eye, far stand-ins beyond) and its
+fog for street views; aerials drop the fog so roofs can be judged.
+"""
+import argparse
+import math
+import sys
+from pathlib import Path
+
+import numpy as np
+import yaml
+from PIL import Image, ImageDraw, ImageOps
+
+TOOLS = Path(__file__).resolve().parent
+sys.path.insert(0, str(TOOLS))
+ROOT = TOOLS.parent
+REF = ROOT / ".orchestrator" / "ref" / "campus-fidelity"
+W, H = 640, 400
+
+
+def render_view(v, zone_dir, out_path, near_m=None):
+    import pnfmt
+    import preview_zone as pz
+    from zone_common import Proj
+
+    _, zone, blobs = pz.load_zone(None, str(zone_dir))
+    hf = pz.HeightField(str(zone_dir))
+    proj = Proj(*zone["origin"])
+    cs = zone["chunk_size"]
+    x, z = map(float, proj.fwd(v["lat"], v["lon"]))
+    ground = hf.sample(x, z)
+    head = math.radians(float(v["heading"]))
+    fx, fz = math.sin(head), -math.cos(head)
+    aerial = v.get("type") == "aerial"
+    if aerial:
+        alt = float(v.get("alt_m", 250))
+        down = math.radians(90 - float(v.get("tilt", 60)))
+        eye = (x, ground + alt, z)
+        target = (x + fx * math.cos(down), eye[1] - math.sin(down), z + fz * math.cos(down))
+        reach = alt / max(math.tan(down), 0.2) * 2.2 + 300
+        rect = (x + min(0, fx * reach) - 450, z + min(0, fz * reach) - 450,
+                x + max(0, fx * reach) + 450, z + max(0, fz * reach) + 450)
+        fog_scale, far, fov = 50.0, 4000.0, float(v.get("fov", 60))
+    else:
+        eye = (x, ground + float(v.get("eye_m", 1.7)), z)
+        pitch = math.radians(float(v.get("pitch", 4)))
+        target = (x + fx * math.cos(pitch), eye[1] + math.sin(pitch), z + fz * math.cos(pitch))
+        far_d = zone["fog_end"] + 20
+        rect = (x - far_d, z - far_d, x + far_d, z + far_d)
+        fog_scale, far, fov = 1.0, None, float(v.get("fov", 85))
+    keys = (pnfmt.chunk_key(cx, cz)
+            for cx in range(math.floor(rect[0] / cs), math.floor(rect[2] / cs) + 1)
+            for cz in range(math.floor(rect[1] / cs), math.floor(rect[3] / cs) + 1))
+    nearby = {k: blobs[k] for k in keys if k in blobs}
+    old = pz.NEAR_M
+    if near_m is not None:
+        pz.NEAR_M = near_m
+    try:
+        P, C, _, mats, uv = pz.gather(nearby, rect=rect, eye=eye, cs=cs, textured=True)
+    finally:
+        pz.NEAR_M = old
+    textures = pz.load_preview_textures()
+    pz.zbuffer(P, C, str(out_path), eye, target, zone, fov=fov, w=W, h=H, far=far, fog_scale=fog_scale,
+               material_ids=mats, texcoords=uv, textures=textures)
+
+
+def panel(path, label):
+    img = Image.new("RGB", (W, H + 20), (24, 28, 36))
+    if path is not None and Path(path).is_file():
+        with Image.open(path) as src:
+            img.paste(ImageOps.fit(src.convert("RGB"), (W, H)), (0, 20))
+    else:
+        ImageDraw.Draw(img).text((20, 40), "missing", fill="white")
+    ImageDraw.Draw(img).text((6, 4), label[:100], fill=(235, 235, 235))
+    return img
+
+
+def combine(panels, out):
+    sheet = Image.new("RGB", (W * len(panels), H + 20))
+    for i, p in enumerate(panels):
+        sheet.paste(p, (W * i, 0))
+    sheet.save(out)
+
+
+SCRATCH = ROOT / "build" / "campus-fidelity-data"
+ZONE_FILES = ("chunks.pak", "height.bin", "lights.bin", "nav.bin", "water.bin", "report.json", "build_fingerprint.json")
+
+
+def publish(campus, src=SCRATCH, dest=ROOT / "data"):
+    """Copy a complete scratch build (build_universities_zones --data-dir build/campus-fidelity-data) into data/:
+    zone.json is removed first and written last, like build_universities_zones.publish_staged."""
+    import shutil
+
+    rid = f"u_{campus}"
+    zs, rs = src / "zones" / rid, src / "regions" / rid
+    need = [zs / f for f in ("zone.json", "chunks.pak", "height.bin", "lights.bin", "report.json")] + \
+           [rs / f for f in ("tiles.pak", "region.json")]
+    missing = [str(p) for p in need if not p.is_file()]
+    if missing:
+        raise SystemExit(f"{rid}: scratch build incomplete, not publishing: {missing}")
+    zd, rd = dest / "zones" / rid, dest / "regions" / rid
+    zd.mkdir(parents=True, exist_ok=True)
+    rd.mkdir(parents=True, exist_ok=True)
+    (zd / "zone.json").unlink(missing_ok=True)
+    for f in ("tiles.pak", "region.json"):
+        shutil.copy2(rs / f, rd / f)
+    for f in ZONE_FILES:
+        if (zs / f).is_file():
+            shutil.copy2(zs / f, zd / f)
+    shutil.copy2(zs / "zone.json", zd / "zone.json")
+    print(f"{rid}: published {zs} -> {zd}")
+
+
+GAME_DATA = ROOT / "build" / "campus-fidelity-game-data"
+
+
+def game_data():
+    """A data dir for desktop captures: links to every entry of data/ plus a config.ini forced to daytime (the
+    user's own data/config.ini is never touched)."""
+    import re as _re
+
+    GAME_DATA.mkdir(parents=True, exist_ok=True)
+    for entry in (ROOT / "data").iterdir():
+        link = GAME_DATA / entry.name
+        if entry.name == "config.ini" or link.exists() or link.is_symlink():
+            continue
+        link.symlink_to(entry)
+    cfg = (ROOT / "data" / "config.ini").read_text() if (ROOT / "data" / "config.ini").is_file() else "[gfx]\n"
+    cfg = _re.sub(r"(?m)^time_of_day\s*=.*\n?", "", cfg)
+    cfg = cfg.replace("[gfx]", "[gfx]\ntime_of_day = day", 1) if "[gfx]" in cfg else cfg + "\n[gfx]\ntime_of_day = day\n"
+    (GAME_DATA / "config.ini").write_text(cfg)
+    return GAME_DATA
+
+
+def game_capture(campus, v, out):
+    """The real desktop build (build/pspnav-desktop) at the view's lat/lon facing its heading, daytime, muted:
+    the chase camera stands a few metres behind the player."""
+    import os
+    import subprocess
+    from zone_common import Proj
+    import json as _json
+
+    zone = _json.loads((ROOT / "data" / "zones" / f"u_{campus}" / "zone.json").read_text())
+    x, z = Proj(*zone["origin"]).fwd(v["lat"], v["lon"])
+    cmd = [str(ROOT / "build" / "pspnav-desktop"), "--data", str(game_data()), "--gps", "fixed", "--zone", f"u_{campus}",
+           "--mode", "campus", "--spawn", f"{float(x):.2f},{float(z):.2f},{float(v['heading']):.1f}", "--frames", "90",
+           "--screenshot", str(out), "--hidden"]
+    subprocess.run(cmd, check=True, cwd=ROOT, env={**os.environ, "PN_MUTE": "1"}, stdout=subprocess.DEVNULL,
+                   stderr=subprocess.DEVNULL, timeout=180)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("campus")
+    ap.add_argument("--tag", default="after", help="before | after | any label")
+    ap.add_argument("--only", default=None, help="comma-separated view file prefixes (e.g. 01,04)")
+    ap.add_argument("--near-m", type=float, default=None, help="override the near-LOD distance (inspection only)")
+    ap.add_argument("--data", default=str(SCRATCH / "zones"),
+                    help="zones root to render (default: the scratch build; data/zones for the live packs)")
+    ap.add_argument("--publish", action="store_true", help="copy the checked scratch build into data/ and exit")
+    ap.add_argument("--game", action="store_true",
+                    help="street views only: capture the published pack with the real desktop build (sbs_game_NN.png)")
+    a = ap.parse_args(argv)
+    if a.publish:
+        return publish(a.campus)
+    ref = REF / a.campus
+    views = yaml.safe_load((ref / "views.yaml").read_text())["views"]
+    zone_dir = Path(a.data) / f"u_{a.campus}"
+    (ref / "renders").mkdir(parents=True, exist_ok=True)
+    only = a.only.split(",") if a.only else None
+    for v in views:
+        stem = Path(v["file"]).stem
+        nn = stem.split("_")[0]
+        if only and nn not in only:
+            continue
+        if a.game:
+            if v.get("type") == "aerial":
+                continue
+            out = ref / "renders" / f"game_{a.tag}_{nn}.png"
+            game_capture(a.campus, v, out)
+            combine([panel(ref / v["file"], f"reference: {stem[:70]}"), panel(out, f"game ({a.tag}): h{v['heading']}")],
+                    ref / f"sbs_game_{a.tag}_{nn}.png")
+            print(f"{a.campus} {nn}: {out}", flush=True)
+            continue
+        out = ref / "renders" / f"{a.tag}_{nn}.png"
+        render_view(v, zone_dir, out, a.near_m)
+        title = f"{v['type']} {v['lat']:.5f},{v['lon']:.5f} h{v['heading']}"
+        combine([panel(ref / v["file"], f"reference: {stem[:70]}"), panel(out, f"ours ({a.tag}): {title}")],
+                ref / f"sbs_{a.tag}_{nn}.png")
+        before, after = ref / "renders" / f"before_{nn}.png", ref / "renders" / f"after_{nn}.png"
+        if before.is_file() and after.is_file():
+            combine([panel(ref / v["file"], f"reference: {stem[:70]}"), panel(before, f"before: {title}"),
+                     panel(after, f"after: {title}")], ref / f"sbs_{nn}.png")
+        print(f"{a.campus} {nn}: {out}", flush=True)
+
+
+if __name__ == "__main__":
+    main()

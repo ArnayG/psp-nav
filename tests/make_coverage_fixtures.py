@@ -1,4 +1,4 @@
-"""Small, deterministic destination and texture fixtures for the desktop coverage tests."""
+"""Deterministic destination, texture and light fixtures for the desktop coverage tests."""
 import json
 from pathlib import Path
 import sys
@@ -80,6 +80,11 @@ def textures(root):
 
 
 if __name__ == "__main__":
+    from zone_lights import MAX_LIGHTS, light_point, write_lights
+
     root = Path(sys.argv[1])
     destinations(root)
     textures(root)
+    near = light_point("street", 10, 4, 0, 0)
+    far = light_point("street", 500, 4, 0, 0)
+    write_lights(root / "capped_lights.bin", [near] * MAX_LIGHTS + [far])

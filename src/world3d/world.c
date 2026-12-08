@@ -30,6 +30,7 @@
 #include "phys.h"
 #include "ring_query.h"
 #include "chase_camera.h"
+#include "camera_geometry.h"
 #include "drive.h"
 #include "hoopgame.h"
 #include "ambient.h"
@@ -1001,6 +1002,14 @@ static void setup_camera(void) {
         for (i = 0; i < 3; i++) dir[i] = desired[i] - pivot[i];
         dist = sqrtf(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
         for (i = 0; i < 3; i++) dir[i] = dist > 1e-4f ? dir[i] / dist : boom[i];
+        /* The camera also collides with the drawn terrain mesh and pitched roofs (as ground() samples it). */
+        CameraGeometry geometry = {W.have_hf ? &W.hf : NULL, W.have_chunks ? &W.cc : NULL, 1,
+                                   W.zone ? W.zone->paint_lift_m : 0.15f};
+        if (W.have_hf && W.hf.h.cell > 0)
+            geometry.terrain_step = (int)((W.zone && W.zone->terrain_mesh_m > 0 ? W.zone->terrain_mesh_m
+                                                                             : 2 * W.hf.h.cell) / W.hf.h.cell + 0.5f);
+        e.u = &geometry;
+        e.camera = camera_geometry_query;
         near = chase_camera_step(&W.chase, &e, pivot, dir, dist, corner_scale, ZNEAR,
                                  gear == GEAR_BIKE ? 1.0f : 0.6f, dt, W.eye);
         W.cam_near_pad = CHASE_NEAR_PAD;
@@ -1156,8 +1165,8 @@ static uint32_t lerp_col(uint32_t a, uint32_t b, float t) {
  * foothills). No depth writes, so the scene simply draws over it. Segments close to the camera's side
  * are skipped (they would cross the near plane, which the GE doesn't clip). */
 static void draw_hills(void) {
-    enum { SEG = 48 };
-    Vertex v[SEG * 6];
+    enum { SEG = 144 };   /* 2.5 deg segments: 48 drew the 13x ripple as a stair-stepped silhouette */
+    static Vertex v[SEG * 6];
     float R = W.far_m * 0.86f, base = ground(W.px, W.pz) - 12.0f, a = W.cam_yaw * DEG2RAD, fx = sinf(a), fz = -cosf(a);
     uint32_t bot = wr_fog_color(W.zone);
     uint32_t top = lerp_col(bot, RGB(96, 128, 112), .42f * daylight_state()->ambient);
@@ -1564,6 +1573,7 @@ void world_draw(void) {
         if (under) r_fog(1, uw_start, uw_end, fog);   /* under water: short blue-green fog */
         else r_fog(1, wr_fog_start(W.zone), wr_fog_end(W.zone), fog);
         r_world_light(daylight_state()->world_light);
+        wr_set_focus(W.eye, W.cam_init ? W.cam_at : W.eye);   /* chase boom (eye -> pivot): canopies in it are skipped */
         wr_draw(&W.cc, W.eye, W.planes, W.cam_near_pad, plat_frame_index());
         if (avp_avatar_visible(&W.preview, W.first, W.chase.hide_avatar, hg_active(), drive_driving() >= 0)) {
             r_world_light(nl_actor_light(daylight_state()->world_light));   /* readable on a dark street */

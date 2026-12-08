@@ -5,7 +5,8 @@ The renderer has no alpha in chunk meshes (vertex colour is 5650 on the PSP path
 vertex-coloured ground polygons draped a few centimetres over the paint, near LOD only, in the same
 SUB_GROUND submesh as the other line decals: no extra draw calls and no texture memory. They are part
 of the droppable decal tier (zone_style.DECAL_KEYS), so enforce_budget() sheds them first. Each kind is
-capped per chunk so a chunk never gets more than MAX_PER_CHUNK decal patches (art bible: 40).
+capped per chunk so a chunk never gets more than MAX_PER_CHUNK decal patches (art bible: 40); cap_by_chunk
+charges every clipped piece to the chunk that renders it.
 Suburban zones (thousands of driveways and street trees, close to their pak limit) get a much sparser
 set (SUBURB_CAP: oil on a few driveways, no leaf litter). Patches are small 5-6-gons so a
 draped patch stays a handful of triangles. Everything is seeded from positions, so builds are reproducible."""
@@ -13,7 +14,7 @@ import collections
 import math
 
 import numpy as np
-from shapely.geometry import Point, Polygon, box
+from shapely.geometry import MultiPolygon, Point, Polygon, box
 from shapely.ops import unary_union
 
 from zone_detail import vnoise
@@ -41,24 +42,9 @@ def _blob(x, z, rx, rz, ang, rng, n=8, rough=0.18):
     return Polygon(np.column_stack([x + px * c - pz * s, z + px * s + pz * c]))
 
 
-class _Cap:
-    """Per-chunk counter (chunk size cs metres)."""
-
-    def __init__(self, cs, limit):
-        self.cs, self.limit, self.n = cs, limit, collections.Counter()
-
-    def take(self, x, z, k=1):
-        ck = (math.floor(x / self.cs), math.floor(z / self.cs))
-        if self.n[ck] + k > self.limit:
-            return False
-        self.n[ck] += k
-        return True
-
-
-def oil_stains(parking, driveways, cs, per_m2=1 / 110.0, seed=11, suburb=False):
+def oil_stains(parking, driveways, per_m2=1 / 110.0, seed=11, suburb=False):
     """Dark drip stains: scattered over parking lots (~1 per 110 m2), one near the middle of some
     driveways (40%; suburbs 6%). -> [Polygon]."""
-    cap = _Cap(cs, (SUBURB_CAP if suburb else CAP)["oil_stain"])
     p_drive = 0.06 if suburb else 0.40
     out = []
     for poly in parking:
@@ -76,8 +62,6 @@ def oil_stains(parking, driveways, cs, per_m2=1 / 110.0, seed=11, suburb=False):
             x, z = rng.uniform(minx, maxx), rng.uniform(minz, maxz)
             if not poly.contains(Point(x, z).buffer(0.9)):
                 continue
-            if not cap.take(x, z):
-                break
             out.append(_blob(x, z, rng.uniform(0.45, 0.75), rng.uniform(0.3, 0.5), rng.uniform(0, math.pi), rng, n=6))
             n -= 1
     for poly in driveways:
@@ -88,19 +72,18 @@ def oil_stains(parking, driveways, cs, per_m2=1 / 110.0, seed=11, suburb=False):
         if rng.random() >= p_drive:
             continue
         x, z = c.x + rng.uniform(-0.8, 0.8), c.y + rng.uniform(-0.8, 0.8)
-        if poly.contains(Point(x, z).buffer(0.6)) and cap.take(x, z):
+        if poly.contains(Point(x, z).buffer(0.6)):
             out.append(_blob(x, z, rng.uniform(0.3, 0.5), rng.uniform(0.2, 0.35), rng.uniform(0, math.pi), rng, n=5))
     return out
 
 
-def chalk(walk_u, hotspots, cs, seed=23):
+def chalk(walk_u, hotspots, seed=23):
     """Sidewalk-chalk notices on the busiest plazas and walks (White Plaza, Main Quad...): each one a
     short row of 'letter' blocks (0.45 x 0.6 m) in one pastel colour, sometimes underlined.
-    walk_u: union of the walkable paint (plaza, footway). -> {chalk key: [Polygon]}."""
+    walk_u: union of the walkable paint (plaza, footway). -> {chalk key: [MultiPolygon row]}."""
     out = {k: [] for k in CHALK_KEYS}
     if walk_u is None or walk_u.is_empty:
         return out
-    cap = _Cap(cs, CAP["chalk"])
     for name, hx, hz, r in hotspots:
         rng = _rng(hx, hz, seed)
         want = 8 if "Plaza" in name or "Quad" in name else 2
@@ -116,27 +99,28 @@ def chalk(walk_u, hotspots, cs, seed=23):
             if not walk_u.contains(Point(x, z).buffer(span / 2 + 0.3)):
                 continue
             underline = rng.random() < 0.5
-            if not cap.take(x, z, n + underline):
-                continue
             key = CHALK_KEYS[int(rng.integers(len(CHALK_KEYS)))]
+            row = []
             for i in range(n):
                 t = (i - (n - 1) / 2) * 0.62
                 cx, cz = x + ux * t, z + uz * t
                 w, h = 0.22 * rng.uniform(0.8, 1.1), 0.30 * rng.uniform(0.8, 1.15)
                 pts = [(-w, -h), (w, -h), (w, h), (-w, h)]
-                out[key].append(Polygon([(cx + px * ux - pz * uz, cz + px * uz + pz * ux) for px, pz in pts]))
+                row.append(Polygon([(cx + px * ux - pz * uz, cz + px * uz + pz * ux) for px, pz in pts]))
             if underline:
                 L, cz0 = span / 2 - 0.2, 0.48
                 pts = [(-L, cz0), (L, cz0), (L, cz0 + 0.1), (-L, cz0 + 0.1)]
-                out[key].append(Polygon([(x + px * ux - pz * uz, z + px * uz + pz * ux) for px, pz in pts]))
+                row.append(Polygon([(x + px * ux - pz * uz, z + px * uz + pz * ux) for px, pz in pts]))
+            out[key].append(MultiPolygon(row))
             want -= 1
     return out
 
 
-def leaf_litter(trees, cs, keep_out=None, seed=31, suburb=False):
+def leaf_litter(trees, keep_out=None, seed=31, suburb=False):
     """2-3 (suburbs 1-2) small, ragged patches of dry leaves under the crown of some broadleaf trees,
     clipped off roads and buildings. trees: [(kind, x, z, height)]. -> [Polygon]."""
-    cap = _Cap(cs, (SUBURB_CAP if suburb else CAP)["leaf_litter"])
+    if suburb and not SUBURB_CAP["leaf_litter"]:
+        return []
     out = []
     for kind, x, z, h in trees:
         if kind not in LITTER_KINDS:
@@ -145,8 +129,6 @@ def leaf_litter(trees, cs, keep_out=None, seed=31, suburb=False):
         if rng.random() < (0.75 if suburb else 0.6):   # not every tree: some lawns are raked
             continue
         n = int(rng.integers(1, 3) if suburb else rng.integers(2, 4))
-        if not cap.take(x, z, n):
-            continue
         R = min(4.0, 0.9 + 0.18 * h)
         for _ in range(n):
             a, d = rng.uniform(0, 2 * math.pi), R * rng.uniform(0.2, 0.95)
@@ -169,6 +151,37 @@ def split_by_chunk(g, cs):
                 if q.geom_type == "Polygon" and q.area > 0.05:
                     out.append(((cx, cz), q))
     return out
+
+
+def cap_by_chunk(decals, cs, chunks=None, *, suburb=False):
+    """Enforce the per-chunk caps on the chunks that will render the pieces, not on source positions.
+    decals: {key: [Polygon | MultiPolygon]}, one entry per patch (a chalk row is one MultiPolygon).
+    Each patch is charged, in every chunk it overlaps (only `chunks`, when given), the polygon pieces
+    split_by_chunk would cut there. A patch that would overflow any of its chunks is dropped whole, so
+    pieces never go missing at a seam. Patches are visited in a stable geometric order (bounds, key, WKB),
+    so the result does not depend on input order. -> {key: [patch]} (same keys)."""
+    limits = SUBURB_CAP if suburb else CAP
+    used = collections.Counter()
+    out = {key: [] for key in decals}
+    patches = sorted(((key, g) for key, geoms in decals.items() for g in geoms),
+                     key=lambda pair: (pair[1].bounds, pair[0], pair[1].wkb))
+    for key, patch in patches:
+        kind = "chalk" if key in CHALK_KEYS else key
+        limit = limits[kind]
+        if not limit:
+            continue
+        charge = collections.Counter(ck for ck, _ in split_by_chunk(patch, cs) if chunks is None or ck in chunks)
+        if any(used[kind, ck] + n > limit for ck, n in charge.items()):
+            continue
+        for ck, n in charge.items():
+            used[kind, ck] += n
+        out[key].append(patch)
+    return out
+
+
+def polygons(geoms):
+    """Flatten capped patches (chalk rows are MultiPolygons) into plain polygons."""
+    return [q for g in geoms for q in getattr(g, "geoms", [g])]
 
 
 def crosswalk_wear(P, base, road_rgb, seed=41):

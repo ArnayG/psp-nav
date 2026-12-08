@@ -55,36 +55,48 @@ def conifer():
 
 
 def palm():
-    """Unit palm (1 m to the crown top): thin trunk (6) + star of 5 drooping fronds (2 tris each) = 16."""
+    """Unit palm (1 m to the crown top): thin trunk (6) + a skirt of dead fronds round the crown shaft (3) +
+    8 arching fronds in two tiers, upper ones lifted and brighter, lower ones drooping and older (2 tris each,
+    a creased blade: base, a raised wide middle, a dropped tip) = 25. Reads as a crown with volume from chase
+    height instead of a flat disc on a pole (visual-glitches 2026-12-07)."""
     m = Mesh()
     _trunk(m, 0.035, 0.86, PAL["palm_trunk"])
     cy = 0.86
-    for k in range(5):
-        a = 2 * math.pi * k / 5
+    skirt = PAL["palm_trunk"] * 0.62 + PAL["frond"] * 0.25
+    ring = [(0.075 * math.cos(a), cy - 0.02, 0.075 * math.sin(a)) for a in (0.4 + k * 2 * math.pi / 3 for k in range(3))]
+    for k in range(3):
+        a, b = ring[k], ring[(k + 1) % 3]
+        m.tri(a, b, (0, cy - 0.13, 0), skirt, out=((a[0] + b[0]) / 2, -0.3, (a[2] + b[2]) / 2), two_sided=True)
+    for k in range(8):
+        upper = k % 2 == 0
+        a = 2 * math.pi * k / 8 + (0.0 if upper else 0.2)
         dx, dz = math.cos(a), math.sin(a)
         px, pz = -dz, dx
-        w, L = 0.07, 0.36
-        base = (0, cy, 0)
-        mid_l = (dx * L * 0.5 + px * w, cy + 0.10, dz * L * 0.5 + pz * w)
-        mid_r = (dx * L * 0.5 - px * w, cy + 0.10, dz * L * 0.5 - pz * w)
-        tip = (dx * L, cy - 0.10, dz * L)
-        m.tri(base, mid_r, mid_l, PAL["frond"], out=(0, 1, 0), two_sided=True)
-        m.tri(mid_l, mid_r, tip, PAL["frond"] * 0.9, out=(0, 1, 0), two_sided=True)
+        L = 0.40 if upper else 0.44
+        w = 0.085 if upper else 0.075
+        lift, drop = (0.13, 0.02) if upper else (0.06, -0.15)
+        col = PAL["frond"] * (1.08 if upper else 0.86)
+        base = (0, cy + 0.02, 0)
+        mid_l = (dx * L * 0.48 + px * w, cy + lift, dz * L * 0.48 + pz * w)
+        mid_r = (dx * L * 0.48 - px * w, cy + lift, dz * L * 0.48 - pz * w)
+        tip = (dx * L, cy + drop, dz * L)
+        m.tri(base, mid_r, mid_l, col, out=(0, 1, 0), two_sided=True)
+        m.tri(mid_l, mid_r, tip, col * 0.92, out=(0, 1, 0), two_sided=True)
     return m
 
 
 def oak():
-    """Unit valley/coast live oak: short trunk (6) + broad, flat-topped dark canopy: 5-sided ring
-    to an apex (5) and to a low underside point (5) = 16. Wider than tall (width_scale ~1.6)."""
+    """Unit valley/coast live oak (width_scale ~1.6): short trunk (6) + a broad rounded crown in two lobes, a
+    4-sided cushion dome (16) and a lower offset side lobe (8) = 30. The old single flat cone read as a dark
+    umbrella from chase height (visual-glitches 2026-12-07)."""
     m = Mesh()
-    _trunk(m, 0.05, 0.40, PAL["trunk"] * 0.85)
-    cy, r = 0.55, 0.36
-    ring = [(r * math.cos(a), cy + 0.05 * math.sin(3 * a), r * math.sin(a)) for a in np.arange(5) * 2 * math.pi / 5]
-    c1, c2 = PAL["oak"], PAL["oak"] * 1.12
-    for k in range(5):
-        a, b = ring[k], ring[(k + 1) % 5]
-        m.tri(a, b, (0.04, 1.0, -0.03), c2 if k % 2 else c1, out=((a[0] + b[0]) / 2, 0.5, (a[2] + b[2]) / 2))
-        m.tri(a, b, (0, 0.34, 0), c1 * 0.85, out=((a[0] + b[0]) / 2, -1.0, (a[2] + b[2]) / 2))
+    _trunk(m, 0.05, 0.42, PAL["trunk"] * 0.85)
+    c1, c2 = PAL["oak"], PAL["oak"] * 1.14
+    _dome(m, 0.03, -0.02, 0.56, 0.34, 0.40, 4, [c1, c2, c1 * 1.05], c1 * 0.8, c2 * 1.08, under=0.45, phase=0.3,
+          lumps=0.1, seed=0.9)
+    side = Mesh()
+    _crown(side, 0.53, 0.22, 0.80, 0.40, 4, [c2, c1 * 1.08], c1 * 0.78, phase=0.6, lumps=0.12, seed=2.1)
+    m.extend(side.transformed(tx=-0.17, tz=0.09))
     return m
 
 

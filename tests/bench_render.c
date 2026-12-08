@@ -81,17 +81,18 @@ int r_mesh_format(void) { return MESH_S16; }
 void r_draw_mesh(const void *v, int n, int fmt, const float o[3], const float s[3]) { (void)v; (void)fmt; (void)o; (void)s; count_submission(0); g_verts += n; if (g_tint == UINT32_MAX) g_full_light_verts += n; }
 void r_draw_tris(const Vertex *v, int n, int flags) { (void)v; (void)flags; count_submission(0); g_verts += n; if (g_tint == UINT32_MAX) g_full_light_verts += n; }
 void r_material_bind(unsigned id) { g_bound = id; g_binds[id]++; }
-void r_draw_material_mesh(const void *v, int n, int fmt, const float o[3], const float s[3]) { count_submission(1); g_verts += n; }
-void r_draw_material_tris(const TVertex *v, int n) {
+int r_draw_material_mesh(const void *v, int n, int fmt, const float o[3], const float s[3]) { count_submission(1); g_verts += n; return n; }
+int r_draw_material_tris(const TVertex *v, int n) {
     int i;
     count_submission(1);
     g_verts += n;
-    if (!g_bound) return;
+    if (!g_bound) return n;
     g_clipped_tex_verts += n;
     for (i = 0; i < n; i++) {
         float u = v[i].x - v[i].u, t = 16.0f - v[i].y - v[i].v;
         if (fabsf(u - roundf(u)) > 0.003f || fabsf(t - roundf(t)) > 0.003f) g_bad_clip_uv = 1;
     }
+    return n;
 }
 void r_set_model(const float *m) { (void)m; }
 struct PlatFile { FILE *f; int pending, result; double done_t; };

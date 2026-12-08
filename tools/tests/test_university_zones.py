@@ -312,6 +312,105 @@ def test_publish_night_lights_and_freshness(tmp_path):
     assert not U.already_built(data, rid)
 
 
+def _snapshot(root):
+    return {str(path.relative_to(root)): path.read_bytes() for path in sorted(root.rglob("*")) if path.is_file()}
+
+
+def _staged_pack(root, *, nav=True, extra=(), drop=(), source="source.json"):
+    """A complete stage (region + zone) for publish_staged, minus `drop`, plus `extra` zone files."""
+    from zone_nav import KIND_WALK, write_nav
+    import zone_lights as L
+
+    for sub, files in (("region", ("tiles.pak", "region.json")),
+                       ("zone", ("chunks.pak", "height.bin", "report.json", source, "zone.json", *extra))):
+        (root / sub).mkdir(parents=True, exist_ok=True)
+        for name in files:
+            (root / sub / name).write_bytes(root.name.encode())
+    L.write_lights(str(root / "zone" / "lights.bin"), [])
+    if nav:
+        write_nav(root / "zone" / "nav.bin", [(0, 0), (2, 0)], {0: 0, 1: 0}, {}, [(0, 1, KIND_WALK, 2, 0)], False)
+    for name in drop:
+        (root / name).unlink()
+    return root
+
+
+def test_publish_swaps_whole_pack_and_never_breaks_the_live_one(tmp_path):
+    """Publication validates the stage first and swaps whole directories: an incomplete or corrupt stage
+    leaves the previous pack byte for byte; a stage without nav.bin drops the old graph (review 5 #5) but
+    keeps files the build does not produce (ambient.json, water.bin from their own tools)."""
+    data, rid = tmp_path / "data", "u_swap"
+    U.publish_staged(_staged_pack(tmp_path / "first", extra=("water.bin",)), data, rid, "source.json")
+    zone = data / "zones" / rid
+    (zone / "ambient.json").write_text("{}")
+    assert U.navigation_outcome(zone) == "graph" and U.university_ready(data, rid)
+    before = _snapshot(data)
+    broken = {
+        "no_lights": dict(drop=("zone/lights.bin",)),
+        "no_source": dict(drop=("zone/source.json",)),
+        "no_tiles": dict(drop=("region/tiles.pak",)),
+        "no_zone_json": dict(drop=("zone/zone.json",)),
+    }
+    for name, kwargs in broken.items():
+        with pytest.raises(ValueError, match="incomplete staged build"):
+            U.publish_staged(_staged_pack(tmp_path / name, **kwargs), data, rid, "source.json")
+        assert _snapshot(data) == before, name
+    corrupt = _staged_pack(tmp_path / "corrupt_nav")
+    (corrupt / "zone" / "nav.bin").write_bytes((corrupt / "zone" / "nav.bin").read_bytes()[:-4])
+    with pytest.raises(ValueError, match="navigation"):
+        U.publish_staged(corrupt, data, rid, "source.json")
+    assert _snapshot(data) == before
+
+    U.publish_staged(_staged_pack(tmp_path / "second", nav=False), data, rid, "source.json")
+    assert not (zone / "nav.bin").exists() and U.navigation_outcome(zone) == "absent"
+    assert (zone / "ambient.json").read_text() == "{}" and (zone / "water.bin").read_bytes() == b"first"
+    assert (zone / "chunks.pak").read_bytes() == b"second"
+    assert sorted(p.name for p in zone.parent.iterdir()) == [rid]           # no .new / .old left behind
+
+    # A publication interrupted between its two renames is recovered before the next build looks.
+    zone.replace(zone.with_name(f".{rid}.old"))
+    U._recover_swap(zone)
+    assert (zone / "chunks.pak").read_bytes() == b"second"
+
+
+def test_failed_campus_build_leaves_the_published_pack_untouched(tmp_path, monkeypatch, capsys):
+    """A build that raises, or returns an incomplete stage, must not touch data/zones/<rid>."""
+    config = tmp_path / "universities.yaml"
+    config.write_text(json.dumps({"universities": [{"id": "alpha"}]}))
+    from zone_osm import SOURCE_RECORD
+
+    data = tmp_path / "data"
+    U.publish_staged(_staged_pack(tmp_path / "published", source=SOURCE_RECORD), data, "u_alpha", SOURCE_RECORD)
+    before = _snapshot(data / "zones") | _snapshot(data / "regions")
+    monkeypatch.setattr(U, "UNIVERSITIES", config)
+    monkeypatch.setattr(U.campus_config, "campus_row", lambda row, directory: row)
+    monkeypatch.setattr(U, "publish_indexes", lambda *a: None)
+    monkeypatch.setattr(U, "campus_pack_totals", lambda *a: {"available": 0, "total_pak_bytes": 0})
+    monkeypatch.setattr(U, "pending_fingerprint", lambda row, *a, **k: {"sha256": "new"})
+
+    def crash(row, paloalto, stage, *args, **kwargs):
+        (stage / "zone").mkdir(parents=True)
+        (stage / "zone" / "chunks.pak").write_bytes(b"half written")
+        raise RuntimeError("campus_config exploded mid-build")
+
+    def incomplete(row, paloalto, stage, *args, **kwargs):
+        _staged_pack(stage, drop=("zone/lights.bin",), source=SOURCE_RECORD)
+        return "3DEP", False, "built"
+
+    args = ["--only", "alpha", "--jobs", "1", "--cache-dir", str(tmp_path / "cache"), "--data-dir", str(data)]
+    for build in (crash, incomplete):
+        monkeypatch.setattr(U, "build_one", build)
+        assert U.main(args) == 1
+        assert _snapshot(data / "zones") | _snapshot(data / "regions") == before, build.__name__
+    assert "0 succeeded, 0 skipped, 1 failed" in capsys.readouterr().out
+
+    def complete(row, paloalto, stage, *args, **kwargs):            # the same path publishes a good stage
+        _staged_pack(stage, source=SOURCE_RECORD)
+        return "3DEP", False, "built"
+
+    monkeypatch.setattr(U, "build_one", complete)
+    assert U.main(args) == 0 and (data / "zones" / "u_alpha" / "chunks.pak").read_bytes() == b"u_alpha"
+
+
 def test_build_fingerprint_rebuilds_after_inherited_style_change(tmp_path, monkeypatch, campus_osm):
     """Review 4 #16: a changed parent palette rebuilds the published pack once; an identical rerun reuses it.
     The tile and zone builders are stubbed (fast, offline); the Overpass extract is cached on the first run."""
@@ -319,6 +418,7 @@ def test_build_fingerprint_rebuilds_after_inherited_style_change(tmp_path, monke
     import build_zone
     import campus_config
     import zone_lights
+    from zone_nav import KIND_WALK, write_nav
     from zone_osm import SOURCE_RECORD
 
     data = tmp_path / "data"
@@ -339,6 +439,8 @@ def test_build_fingerprint_rebuilds_after_inherited_style_change(tmp_path, monke
     monkeypatch.setattr(oc, "REPO", tmp_path)
     monkeypatch.setattr(D, "load_dem", lambda *args, **kwargs: D.FlatDem())
     requests_made, zone_builds = [], []
+    current_version = U.BUILDER_VERSION
+    with_navigation = True
 
     def download(query, path, **kwargs):
         requests_made.append(query)
@@ -357,6 +459,9 @@ def test_build_fingerprint_rebuilds_after_inherited_style_change(tmp_path, monke
         for name in ("chunks.pak", "height.bin", SOURCE_RECORD):
             (out_dir / name).write_bytes(palette["lawn"].encode())
         zone_lights.write_lights(str(out_dir / "lights.bin"), [])
+        if U.BUILDER_VERSION == current_version and with_navigation:
+            write_nav(out_dir / "nav.bin", [(0, 0), (2, 0)], {0: 0, 1: 0}, {},
+                      [(0, 1, KIND_WALK, 2, 0)], False)
         (out_dir / "zone.json").write_text(json.dumps({"id": rid, "pak": "chunks.pak", "region": rid}))
         return {"pak_bytes": 7, "tris_max": 1, "far_view_max": 1}
 
@@ -367,9 +472,22 @@ def test_build_fingerprint_rebuilds_after_inherited_style_change(tmp_path, monke
     rid = "u_fp-campus"
     chunks, stamp = data / "zones" / rid / "chunks.pak", data / "zones" / rid / U.FINGERPRINT
 
+    monkeypatch.setattr(U, "BUILDER_VERSION", 1)
     assert U.main(args) == 0
-    assert zone_builds == ["#5E8040"] and len(requests_made) == 1
+    nav = stamp.with_name("nav.bin")
+    assert not nav.exists()
+    monkeypatch.setattr(U, "BUILDER_VERSION", current_version)
+    assert U.main([*args, "--offline"]) == 0
+    assert zone_builds == ["#5E8040", "#5E8040"] and len(requests_made) == 1
+    zone_builds.pop(0)
     first = json.loads(stamp.read_text())
+    assert first["navigation"] == "graph" and nav.exists()
+    contents = nav.read_bytes()
+    nav.write_bytes(contents[:-1])
+    assert not U.already_built(data, rid, first)
+    nav.unlink()
+    assert not U.already_built(data, rid, first)
+    nav.write_bytes(contents)
     assert first["inputs"]["style"]["palette"] == {"lawn": "#5E8040"}
     assert first["inputs"]["campus"]["style_profile"] == "site"
     assert U.main([*args, "--offline"]) == 0                    # identical inputs: reused
@@ -395,6 +513,14 @@ def test_build_fingerprint_rebuilds_after_inherited_style_change(tmp_path, monke
     assert U.main([*args, "--offline"]) == 0
     assert len(zone_builds) == 4
 
+    # A campus with no usable source can publish and reuse a pack without a graph.
+    nav.unlink()
+    with_navigation = False
+    assert U.main([*args, "--offline"]) == 0
+    assert json.loads(stamp.read_text())["navigation"] == "absent" and not nav.exists()
+    assert U.main([*args, "--offline"]) == 0
+    assert len(zone_builds) == 5
+
     (styles / "family.yaml").write_text("campus:\n  roof_shape: gabled\n  palette: {lawn: 'not a colour'}\n")
     assert U.main([*args, "--offline"]) == 1                    # an invalid style fails that campus, loudly
-    assert len(zone_builds) == 4
+    assert len(zone_builds) == 5

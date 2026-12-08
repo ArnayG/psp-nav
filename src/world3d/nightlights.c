@@ -7,6 +7,8 @@
 #include <string.h>
 
 #define NL_MAX_LIGHTS 16384
+#define NL_XZ_LIMIT 100000.0f
+#define NL_Y_LIMIT 10000.0f
 #define CAND_MAX 256
 #define POOL_MAX 20          /* nearest lights that get a ground pool */
 #define GLOW_MAX 32          /* nearest lights that get a halo (farther ones are a few pixels anyway) */
@@ -39,9 +41,10 @@ static struct {
     float glow_az, glow_k;
     Vertex out[VERT_MAX];
     int nout, last_verts;
+    int overflow, clipped_tris, omitted_pools, omitted_halos;
     int accept;              /* 1: the current light is inside every clip plane, tri() skips clipping */
     const float (*planes)[4];
-} N = {NULL, 0, -1, .35f};
+} N = {.glow_az = -1, .glow_k = .35f};
 
 /* Pool heights are a pure function of the light and the zone's static heightfield: sample them once. */
 #define PCACHE 64
@@ -82,7 +85,8 @@ int nl_parse(const void *blob, uint32_t size) {
         NightLight *l = &N.v[i];
         l->x = rdf(r); l->y = rdf(r + 4); l->z = rdf(r + 8); l->ground = rdf(r + 12);
         l->kind = r[16]; l->radius_dm = r[17]; l->pad[0] = l->pad[1] = 0;
-        if (!(fabsf(l->x) < 1e5f && fabsf(l->y) < 1e4f && fabsf(l->z) < 1e5f && fabsf(l->ground) < 1e4f) ||
+        if (!(fabsf(l->x) < NL_XZ_LIMIT && fabsf(l->y) < NL_Y_LIMIT &&
+              fabsf(l->z) < NL_XZ_LIMIT && fabsf(l->ground) < NL_Y_LIMIT) ||
             l->kind >= NL_KINDS || (i && l->x < N.v[i - 1].x)) {   /* sorted by x for the range search */
             nl_free();
             return -1;
@@ -108,6 +112,11 @@ int nl_count(void) { return N.n; }
 const NightLight *nl_get(int i) { return i >= 0 && i < N.n ? &N.v[i] : NULL; }
 void nl_city_glow(float *azimuth, float *strength) { *azimuth = N.glow_az; *strength = N.glow_k; }
 int nl_last_verts(void) { return N.last_verts; }
+void nl_last_budget(int *clipped_tris, int *omitted_pools, int *omitted_halos) {
+    *clipped_tris = N.clipped_tris;
+    *omitted_pools = N.omitted_pools;
+    *omitted_halos = N.omitted_halos;
+}
 
 uint32_t nl_actor_light(uint32_t world_light) {
     static const float LIFT_RGB[3] = {196, 204, 232};   /* cool moonlit fill: readable, still "night" */
@@ -143,6 +152,8 @@ static uint32_t abgr(const CV *v) {
 static void tri(const CV *a, const CV *b, const CV *c) {
     CV pa[9], pb[9], *in = pa, *out = pb;
     int n = 3, k, j;
+    if (N.overflow) return;
+    if (!N.accept) N.clipped_tris++;
     pa[0] = *a; pa[1] = *b; pa[2] = *c;
     for (k = N.accept ? 5 : 0; k < 5 && n >= 3; k++) {
         float d[9];
@@ -150,10 +161,12 @@ static void tri(const CV *a, const CV *b, const CV *c) {
         for (j = 0; j < n; j++) inside += (d[j] = plane_d(k == 0 ? 4 : k - 1, &in[j])) >= 0;
         if (inside == n) continue;
         if (!inside) return;
-        for (j = 0; j < n && m < 8; j++) {
+        /* Strict sign changes add no duplicate vertex at an on-plane point, so a convex input grows by at
+         * most one vertex per plane (3 + 5 <= 9); the bound only guards against float non-convexity. */
+        for (j = 0; j < n && m < 9; j++) {
             int q = (j + 1) % n;
             if (d[j] >= 0) out[m++] = in[j];
-            if ((d[j] < 0) != (d[q] < 0) && m < 9) {
+            if (((d[j] < 0 && d[q] > 0) || (d[j] > 0 && d[q] < 0)) && m < 9) {
                 float t = d[j] / (d[j] - d[q]);
                 CV *o = &out[m++];
                 o->x = in[j].x + (in[q].x - in[j].x) * t;
@@ -167,7 +180,8 @@ static void tri(const CV *a, const CV *b, const CV *c) {
         n = m;
         { CV *t = in; in = out; out = t; }
     }
-    if (n < 3 || N.nout + 3 * (n - 2) > VERT_MAX) return;
+    if (n < 3) return;
+    if (N.nout + 3 * (n - 2) > VERT_MAX) { N.overflow = 1; return; }
     for (j = 1; j + 1 < n; j++) {
         const CV *v[3] = {&in[0], &in[j], &in[j + 1]};
         int q;
@@ -261,6 +275,15 @@ static void begin(const float planes[6][4]) {
     N.planes = planes;
     N.nout = 0;
     N.accept = 0;
+    N.overflow = 0;
+}
+
+/* Tentative vertices stay in the frame buffer only if the whole clipped effect fits. */
+static int commit_effect(int start) {
+    if (!N.overflow) return 1;
+    N.nout = start;
+    N.overflow = 0;
+    return 0;
 }
 
 static void flush(void) {
@@ -285,7 +308,7 @@ void nl_draw(const float eye[3], const float planes[6][4], NlGround ground) {
     static struct { float d; int i; } cand[CAND_MAX];
     float reach = KINDS[NL_FLOOD].glow_range, night = ds->night;
     int lo = 0, hi = N.n, nc = 0, i, k;
-    N.last_verts = 0;
+    N.last_verts = N.clipped_tris = N.omitted_pools = N.omitted_halos = 0;
     if (!N.n || !ds->lights_on || night <= 0) return;
     while (lo < hi) {   /* first light with x >= eye.x - reach */
         int mid = (lo + hi) / 2;
@@ -309,20 +332,28 @@ void nl_draw(const float eye[3], const float planes[6][4], NlGround ground) {
         const NightLight *l = &N.v[cand[i].i];
         const Kind *kd = &KINDS[l->kind];
         float f = fade(cand[i].d, kd->pool_range) * night, y, pr;
+        int start = N.nout, simple = cand[i].d > POOL_SIMPLE_M;
         if (f <= 0) continue;
         y = l->ground + LIFT;
         pr = l->radius_dm ? l->radius_dm * .1f : kd->pool_r;
         N.accept = sphere_inside(l->x, y, l->z, pr + 3.0f);   /* terrain and rim heights may differ from the stored floor */
-        pool(cand[i].i, l->x, y, l->z, pr, kd->pr, kd->pg, kd->pb, f, ground, kd->use_ground, cand[i].d > POOL_SIMPLE_M);
+        pool(cand[i].i, l->x, y, l->z, pr, kd->pr, kd->pg, kd->pb, f, ground, kd->use_ground, simple);
+        if (!commit_effect(start)) {
+            if (!simple)
+                pool(cand[i].i, l->x, y, l->z, pr, kd->pr, kd->pg, kd->pb, f, ground, kd->use_ground, 1);
+            if (simple || !commit_effect(start)) N.omitted_pools++;
+        }
         k++;
     }
     for (i = 0, k = 0; i < nc && k < GLOW_MAX; i++) {
         const NightLight *l = &N.v[cand[i].i];
         const Kind *kd = &KINDS[l->kind];
         float f = kd->glow_r > 0 ? fade(cand[i].d, kd->glow_range) * night : 0;
+        int start = N.nout;
         if (f <= 0) continue;
         N.accept = sphere_inside(l->x, l->y, l->z, kd->glow_r * 3 + .5f);   /* glow grows to 3x when far */
         glow(eye, l->x, l->y, l->z, kd->glow_r, kd->gr, kd->gg, kd->gb, f);
+        if (!commit_effect(start)) N.omitted_halos++;
         k++;
     }
     N.accept = 0;

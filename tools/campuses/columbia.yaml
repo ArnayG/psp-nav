@@ -6,23 +6,30 @@ style_profile: campus_u_columbia
 centre: {lat: 40.8077, lon: -73.9621}
 radius_m: 700
 landmarks:
+  # Campus-fidelity pass (2026-12-07): own low-poly models in tools/models/campus_columbia.py from Google 3D aerials
+  # (reference only) and public facts. height_m is the flat-roofed body the builder extrudes; the model adds the rest.
   - name: "Low Memorial Library"
     osm_type: way
     osm_id: 274995757
-    type: dome
-    parameters: {height_m: 42, width_m: 30, colonnade: false, portico_columns: 10, roof_colour: "#A3A29B"}
-    note: "granite dome over a 10-column Ionic portico on the steps"
+    type: model
+    parameters: {model: columbia.low_library, height_m: 21, front_deg: 209, wall_material: limestone_ashlar,
+                 wall_colour: "#D3CBBA", roof_colour: "#BDB5A4", dome_colour: "#A9A699", dome_rise_m: 8.5,
+                 portico_columns: 10}
+    note: "Greek-cross limestone, square attic, three stepped rings and a low granite-grey saucer dome (apex ~41 m); 10 Ionic columns, flat attic, Low Steps"
   - name: "Butler Library"
     osm_type: way
     osm_id: 274995721
-    type: classical_portico
-    parameters: {columns: 14, height_m: 31, order: ionic}
+    type: model
+    parameters: {model: columbia.butler, height_m: 30, front_deg: 29, wall_material: limestone_ashlar,
+                 wall_colour: "#D6CEBD", roof_colour: "#BDB7AA", columns: 14, base_m: 6.5, column_m: 13}
+    note: "limestone, 14 Ionic columns over a rusticated base facing South Lawn, attic storey above, flat roof"
   - name: "St. Paul's Chapel"
     osm_type: way
     osm_id: 274995768
-    type: chapel
-    parameters: {height_m: 35, dome: true, spire: false}
-    note: "brick + limestone, Guastavino dome"
+    type: model
+    parameters: {model: columbia.st_pauls, height_m: 15, front_deg: 29, wall_material: brick_red, wall_colour: "#B27A5C",
+                 roof_colour: "#7E9C88", dome_colour: "#8E8F70"}
+    note: "salmon brick + limestone Latin cross, copper gables, octagonal drum, Guastavino dome with lantern"
   - name: "Hamilton Hall"
     osm_type: relation
     osm_id: 10036618
@@ -31,3 +38,28 @@ landmarks:
 extra_detail_areas:
   - {name: "Low Plaza / Steps", centre: {lat: 40.80772, lon: -73.96234}, radius_m: 90}
   - {name: "South Lawn", centre: {lat: 40.807, lon: -73.9624}, radius_m: 80}
+building_overrides:
+  - {osm: w/274995755, wall_material: limestone_ashlar, wall_colour: "#CFC7B6", note: "Kent Hall: pale limestone under copper (Google 3D)"}
+  - {osm: w/274995731, wall_material: brick_red, wall_colour: "#7E4636", note: "Furnald Hall: dark red brick, limestone trim (Street View on Broadway)"}
+structures:
+  - {name: "Alma Mater", type: statue, at: {lat: 40.80786, lon: -73.96215}, yaw_deg: 209,
+     parameters: {plinth_m: 1.6, figure_m: 3.2, plinth_colour: "#B9B2A4", colour: "#6E6A4E"}}
+osm_edits:
+  # Low Library's OSM building parts (flat 20/25 m tiers and a 32 m dome tinted gold) would poke through the model
+  - {remove: w/901695414}
+  - {remove: w/901695415}
+  - {remove: w/901695416}
+  # Low Plaza is red brick herringbone with grey granite bands (Google 3D), not a park lawn
+  - {retag: r/10170445, tags: {leisure: null, surface: brick}}
+  # NYC parks and the campus gardens are lawn and trees on a paved city campus
+  - {retag_where: {match: {leisure: [park, garden]}, unless: [highway], tags: {landuse: grass}}}
+  - {retag_where: {match: {landuse: recreation_ground}, tags: {landuse: grass}}}
+  # Upper West Side apartment blocks around the campus: buff and tan brick, some red-brown and grey stone, flat roofs
+  - {retag_buildings: {outside: "amenity=university", types: ["yes", apartments, residential, commercial, retail, house, church],
+                       unless: ["building:material", "building:colour"], tags: {"roof:shape": flat},
+                       mix: [{weight: 6, tags: {"building:material": brick, "building:colour": "#B49C7E"}},
+                             {weight: 2, tags: {"building:material": brick, "building:colour": "#9A6B55"}},
+                             {weight: 2, tags: {"building:material": stone, "building:colour": "#C8BFAE"}},
+                             {weight: 1, tags: {"building:material": brick, "building:colour": "#C9B596"}}]}}
+  # Broadway / Amsterdam / the cross streets: sidewalks to the building line instead of grass verges
+  - {sidewalks: {width_m: 5.0, surface: concrete, within_m: 720, roads: [primary, secondary, tertiary, residential, unclassified]}}

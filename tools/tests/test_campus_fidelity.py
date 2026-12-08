@@ -114,7 +114,8 @@ def test_landmark_detection_and_original_geometry():
     assert B.landmark_type({"building": "yes"}) is None
     p = box(-8, -6, 8, 6)
     for kind in C.LANDMARK_TYPES - {"stadium_bowl"}:
-        shape = L.detail(p, 0, 10, 20, {"type": kind, "parameters": {"colonnade": True}}, np.ones(3), np.ones(3) * 0.6)
+        params = {"colonnade": True, **({"model": "columbia.low_library"} if kind == "model" else {})}
+        shape = L.detail(p, 0, 10, 20, {"type": kind, "parameters": params}, np.ones(3), np.ones(3) * 0.6)
         assert len(shape) >= 10
         assert np.isfinite(shape.arrays()[0]).all()
     stadium = L.stadium_outline(box(-45, -30, 45, 30))

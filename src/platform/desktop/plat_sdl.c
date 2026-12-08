@@ -505,13 +505,15 @@ void r_material_bind(unsigned id) {
     glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
 }
 
-void r_draw_material_tris(const TVertex *v, int n) {
+int r_draw_material_tris(const TVertex *v, int n) {
     glInterleavedArrays(GL_T2F_C4UB_V3F, 0, v);
     glDrawArrays(GL_TRIANGLES, 0, n);
+    return n;
 }
 
-void r_draw_material_mesh(const void *v, int n, int fmt, const float o[3], const float s[3]) {
+int r_draw_material_mesh(const void *v, int n, int fmt, const float o[3], const float s[3]) {
     static TVertex decoded[1536];
+    int total = n;
     if (fmt == MESH_TF32) r_draw_material_tris(v, n);
     else {
         const char *p = v;
@@ -524,6 +526,7 @@ void r_draw_material_mesh(const void *v, int n, int fmt, const float o[3], const
             n -= count;
         }
     }
+    return total;
 }
 
 void r_font_texture(const uint32_t *rgba) {

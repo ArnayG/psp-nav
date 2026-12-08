@@ -125,7 +125,7 @@ static int water(void *u, float x, float z, PWater *w) {
     }
     return 0;
 }
-static PEnv env(void) { PEnv e = {ground, NULL, NULL, 0, NULL, water}; return e; }
+static PEnv env(void) { PEnv e = {.ground = ground, .water = water}; return e; }
 
 static void steps(Player *p, PInput *in, const Tunables *t, const PEnv *e, int n) {
     int i;

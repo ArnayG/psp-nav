@@ -55,6 +55,11 @@ typedef struct {
     /* Water at (x,z): 1 and *w filled, 0 when dry. NULL = no water anywhere. Only the player's physics
      * uses it (cars ride the terrain: phys_floor ignores water). */
     int (*water)(void *u, float x, float z, PWater *w);
+    /* Camera-only surfaces (camera_geometry.c: the drawn terrain mesh and pitched roof faces), applied
+     * after the rings by phys_sphere_cast / phys_clearance. dir != NULL: a sweep of `radius` from p,
+     * returns min(best, contact distance), 0 for a start in contact. dir == NULL: returns min(best,
+     * distance from p). NULL = rings only. */
+    float (*camera)(void *u, const float p[3], const float dir[3], float best, float radius);
 } PEnv;
 
 enum { GEAR_WALK, GEAR_BIKE, GEAR_GRAPPLE, GEAR_COUNT };
@@ -120,10 +125,10 @@ float phys_floor(const PEnv *e, float x, float z, float y, int *on_roof);
 int   phys_solid(const PEnv *e, float x, float y, float z);
 /* Like phys_solid but ignores rings whose bounding box is smaller than min_size m. */
 int   phys_solid_big(const PEnv *e, float x, float y, float z, float min_size);
-/* Sweep along a unit direction against the solid ring extrusions. Returns contact distance, or
- * length if clear. Initial overlap returns zero. The caller supplies the broadphase candidates. */
+/* Sweep along a unit direction against solid rings and optional camera surfaces.
+ * Returns contact distance, length if clear, or zero for initial overlap. */
 float phys_sphere_cast(const PEnv *e, const float origin[3], const float dir[3], float length, float radius);
-/* Distance to the closest solid ring extrusion, capped at limit. */
+/* Distance to the closest ring extrusion or camera surface, capped at limit. */
 float phys_clearance(const PEnv *e, const float point[3], float limit);
 /* Push a circle at (x,z) (feet height y) out of walls. Returns 1 if moved; (nx,nz) = push direction. */
 int   phys_collide(const PEnv *e, float *x, float *z, float y, float radius, float *nx, float *nz);

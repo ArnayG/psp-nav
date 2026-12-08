@@ -12,7 +12,8 @@
 float chase_camera_step(ChaseCamera *cam, const PEnv *e, const float pivot[3], const float dir[3],
                         float desired, float corner_scale, float normal_near, float avatar_min,
                         float dt, float eye[3]) {
-    float hit = phys_sphere_cast(e, pivot, dir, desired, CAST_RADIUS);
+    float radius = fmaxf(CAST_RADIUS, (MIN_NEAR + CHASE_NEAR_PAD + NEAR_MARGIN) * corner_scale);
+    float hit = phys_sphere_cast(e, pivot, dir, desired, radius);
     int blocked = hit < desired, i;
     float safe = blocked ? fmaxf(0, hit - WALL_MARGIN) : desired;
     float near, clearance;

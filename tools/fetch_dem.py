@@ -16,6 +16,7 @@ small JSON sidecar with the grid georeference.
     tools/.venv/bin/python tools/fetch_dem.py [--zone stanford] [--res 2.0] [--force]
 """
 import argparse
+import hashlib
 import json
 import math
 import os
@@ -99,17 +100,17 @@ def _read_tile(path):
     return a, float(tp[3]) - float(tp[0]) * sx, float(tp[4]) + float(tp[1]) * sy, float(sx), float(sy)
 
 
-def fetch_from_tiles(zone_id, bbox, force=False, *, paths=None, tile_dir=None):
+def fetch_from_tiles(zone_id, bbox, force=False, *, paths=None, tile_dir=None, request=None):
     """Use staged 3DEP tiles first, with Copernicus as the download fallback."""
     try:
-        return _crop_tiles(zone_id, bbox, paths=paths, tile_dir=tile_dir)
+        return _crop_tiles(zone_id, bbox, paths=paths, tile_dir=tile_dir, request=request)
     except (DownloadError, requests.RequestException, ValueError, KeyError) as exc:
         output = dem_paths(zone_id) if paths is None else paths
         cache = Path(tile_dir or TILE_DIR).parent / "dem"
-        return _fetch_copernicus(zone_id, bbox, output, cache, exc)
+        return _fetch_copernicus(zone_id, bbox, output, cache, exc, request=request)
 
 
-def _fetch_copernicus(zone_id, bbox, paths, cache, failure):
+def _fetch_copernicus(zone_id, bbox, paths, cache, failure, *, request=None):
     from university_dem import load_copernicus
 
     print(f"3DEP unavailable ({type(failure).__name__}), trying Copernicus")
@@ -124,12 +125,14 @@ def _fetch_copernicus(zone_id, bbox, paths, cache, failure):
     array = dem.sample(lat[:, None], lon[None, :]).astype(np.float32)
     tif, meta = paths
     _save_dem(tif, meta, array, {"bbox": list(bbox), "width": width, "height": height,
-                                 "res_m": 30, "source": dem.source})
+                                 "res_m": 30, "source": dem.source}, request)
     print(f"  -> {Path(tif).name} using {dem.source}")
     return tif, meta
 
 
-def _save_dem(tif, meta, array, metadata):
+def _save_dem(tif, meta, array, metadata, request=None):
+    if request is not None:
+        metadata["request"] = request
     with cache_lock(meta):
         with atomic_path(tif) as pending:
             tifffile.imwrite(pending, array)
@@ -139,7 +142,7 @@ def _save_dem(tif, meta, array, metadata):
             pending.write_text(json.dumps(metadata, indent=1))
 
 
-def _crop_tiles(zone_id, bbox, *, paths, tile_dir):
+def _crop_tiles(zone_id, bbox, *, paths, tile_dir, request):
     """Crop (and mosaic, if the bbox straddles a degree line) whole 3DEP 1/3" tiles to bbox."""
     tif, meta = dem_paths(zone_id) if paths is None else paths
     lon0, lat0, lon1, lat1 = bbox
@@ -174,33 +177,101 @@ def _crop_tiles(zone_id, bbox, *, paths, tile_dir):
     _save_dem(tif, meta, out, {"bbox": [w_, s_, e_, n_], "width": int(out.shape[1]),
                                "height": int(out.shape[0]), "res_m": round(sy * 110574, 2),
                                "tiles": names,
-                               "source": "USGS 3DEP 1/3 arc-second DEM (staged 1x1 degree tiles, cropped locally)"})
+                               "source": "USGS 3DEP 1/3 arc-second DEM (staged 1x1 degree tiles, cropped locally)"},
+              request)
     print(f"  -> {tif} {out.shape[1]}x{out.shape[0]} px from {names}, elev {np.nanmin(out):.1f}..{np.nanmax(out):.1f} m")
     return tif, meta
 
 
+def _dem_request(zone_id, res_m):
+    if not math.isfinite(res_m) or res_m <= 0:
+        raise ValueError("DEM resolution must be positive and finite")
+    zone = load_zone(zone_id)
+    source = zone.get("dem_source", "export")
+    pad = PAD_DEG * (3 if source == "tiles" else 1)
+    w, s, e, n = zone["bbox"]
+    # Staged tiles are cropped at their native resolution, so res_m is not part of a tiles request.
+    return {"bbox": [w - pad, s - pad, e + pad, n + pad], "res_m": None if source == "tiles" else res_m,
+            "source": source}
+
+
+def _legacy_matches(metadata, request):
+    """A pair written before requests were recorded: keep it (no refetch) while its own record shows the
+    same source family and export resolution, and its grid covers the requested box to within a pixel.
+    Copernicus fallback data stands in for either source."""
+    if "Copernicus" not in metadata.get("source", ""):
+        tiles = "tiles" in metadata
+        if tiles != (request["source"] == "tiles"):
+            return False
+        if not tiles and abs(float(metadata["res_m"]) - float(request["res_m"])) > 1e-6:
+            return False
+    w, s, e, n = metadata["bbox"]
+    px, py = (e - w) / metadata["width"], (n - s) / metadata["height"]
+    rw, rs, re_, rn = request["bbox"]
+    return w <= rw + px and s <= rs + py and e >= re_ - px and n >= rn - py
+
+
+def _recorded_res(meta):
+    """The resolution the cached pair was requested at (legacy export pairs: their res_m), else 2 m."""
+    try:
+        metadata = json.loads(Path(meta).read_text())
+        if "request" in metadata:
+            res_m = float(metadata["request"]["res_m"])
+        elif "exportImage" in metadata.get("source", ""):
+            res_m = float(metadata["res_m"])
+        else:
+            return 2.0
+        return res_m if math.isfinite(res_m) and res_m > 0 else 2.0
+    except (OSError, ValueError, KeyError, TypeError):
+        return 2.0
+
+
+def _cached_dem(tif, meta, request):
+    """(metadata, array) when the cached pair answers `request` and the TIFF reads as a sane grid."""
+    try:
+        metadata = json.loads(Path(meta).read_text())
+        recorded = metadata.get("request")
+        if recorded is None:
+            if not _legacy_matches(metadata, request):
+                return None
+        elif recorded != request:
+            return None
+        w, s, e, n = metadata["bbox"]
+        if not all(map(math.isfinite, (w, s, e, n))) or not (w < e and s < n):
+            return None
+        array = tifffile.imread(tif)
+        if (array.ndim == 2 and min(array.shape) >= 2
+                and array.shape == (metadata["height"], metadata["width"])
+                and np.any((array >= -100) & (array <= 9000))):
+            return metadata, array
+    except (OSError, ValueError, TypeError, KeyError, IndexError):
+        pass
+    return None
+
+
 def fetch(zone_id, res_m=2.0, force=False):
     tif, meta = dem_paths(zone_id)
-    if os.path.exists(tif) and os.path.exists(meta) and not force:
-        return tif, meta
-    z = load_zone(zone_id)
-    if z.get("dem_source", "export") == "tiles":
-        lon0, lat0, lon1, lat1 = z["bbox"]
-        pad = PAD_DEG * 3
-        return fetch_from_tiles(zone_id, (lon0 - pad, lat0 - pad, lon1 + pad, lat1 + pad), force)
-    lon0, lat0, lon1, lat1 = z["bbox"]
-    lon0 -= PAD_DEG; lat0 -= PAD_DEG; lon1 += PAD_DEG; lat1 += PAD_DEG
-    bbox = (lon0, lat0, lon1, lat1)
-    from osm_common import _bbox_tag
+    request = _dem_request(zone_id, res_m)
+    with cache_lock(tif):
+        if not force and _cached_dem(tif, meta, request) is not None:
+            return tif, meta
+        return _fetch_dem(zone_id, tif, meta, request, force)
 
-    export = Path(CACHE) / "dem" / f"export_{zone_id}_{_bbox_tag((*bbox, res_m))}.tif"
+
+def _fetch_dem(zone_id, tif, meta, request, force):
+    bbox = tuple(request["bbox"])
+    res_m = request["res_m"]
+    if request["source"] == "tiles":
+        return fetch_from_tiles(zone_id, bbox, force, paths=(tif, meta), request=request)
+    key = hashlib.sha256(json.dumps((*bbox, float(res_m))).encode()).hexdigest()[:16]
+    export = Path(CACHE) / "dem" / f"export_{zone_id}_{key}.tif"
     try:
         arr = fetch_export(bbox, res_m, output=export, force=force)
     except (DownloadError, requests.RequestException, ValueError) as exc:
-        return _fetch_copernicus(zone_id, bbox, (tif, meta), export.parent, exc)
+        return _fetch_copernicus(zone_id, bbox, (tif, meta), export.parent, exc, request=request)
     h, w = arr.shape
     _save_dem(tif, meta, arr, {"bbox": list(export_bbox(bbox, arr.shape, export)), "width": w, "height": h, "res_m": res_m,
-                               "source": "USGS 3DEP Bare Earth DEM (exportImage)", "url": URL})
+                               "source": "USGS 3DEP Bare Earth DEM (exportImage)", "url": URL}, request)
     print(f"  -> {tif}  elev {np.nanmin(arr):.1f}..{np.nanmax(arr):.1f} m")
     return tif, meta
 
@@ -306,14 +377,22 @@ class Dem(DemGrid):
     def __init__(self, zone_id, *, paths=None):
         """The zone's cached DEM (fetched on demand), or explicit (tif, meta) paths."""
         tif, meta = dem_paths(zone_id) if paths is None else paths
-        if paths is None and not all(os.path.exists(path) for path in (tif, meta)):
-            fetch(zone_id)
-        with open(meta) as f:
-            metadata = json.load(f)
+        if paths is None:
+            with cache_lock(tif):
+                request = _dem_request(zone_id, _recorded_res(meta))
+                pair = _cached_dem(tif, meta, request)
+                if pair is None:
+                    _fetch_dem(zone_id, tif, meta, request, False)
+                    pair = _cached_dem(tif, meta, request)
+                if pair is None:
+                    raise ValueError(f"{zone_id}: invalid generated DEM")
+                metadata, array = pair
+        else:
+            metadata = json.loads(Path(meta).read_text())
+            array = tifffile.imread(tif)
         self.source = metadata.get("source", "USGS 3DEP (public domain)")
-        array = tifffile.imread(tif)
         bbox = metadata["bbox"]
-        if "exportImage" in self.source:   # older metadata stored the requested box, not the served extent
+        if "request" not in metadata and "exportImage" in self.source:
             bbox = export_bbox(bbox, array.shape, tif)
         super().__init__(array, bbox)
 

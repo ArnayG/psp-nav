@@ -8,6 +8,7 @@ import hashlib
 import json
 import math
 import multiprocessing
+import os
 import tempfile
 import time
 from pathlib import Path
@@ -26,7 +27,7 @@ UNIVERSITIES = oc.TOOLS / "universities.yaml"
 CAMPUSES = oc.TOOLS / "campuses"
 # Bump when the builder's output changes for unchanged inputs (geometry, colours, pack layout), so the next
 # normal run rebuilds every published campus once. The config inputs themselves are fingerprinted.
-BUILDER_VERSION = 1
+BUILDER_VERSION = 2   # 2: served DEM extent and nav.bin generation (review 5)
 FINGERPRINT = "build_fingerprint.json"
 
 
@@ -174,12 +175,14 @@ def pending_fingerprint(row, paloalto, data_dir, *, force, adopt):
         print(f"{rid}: uses the full zone {row['zone']!r}")
         return
     fingerprint = build_fingerprint(row, paloalto)
+    for subdir in ("regions", "zones"):
+        _recover_swap(data_dir / subdir / rid)
     if not force and already_built(data_dir, rid, fingerprint):
         print(f"{rid}: already built")
         return
     fingerprint_path = data_dir / "zones" / rid / FINGERPRINT
     if adopt and not force and not fingerprint_path.is_file() and already_built(data_dir, rid):
-        write_json(fingerprint_path, fingerprint)
+        write_json(fingerprint_path, {**fingerprint, "navigation": navigation_outcome(fingerprint_path.parent)})
         print(f"{rid}: adopted the existing pack for the current configuration")
         return
     if not force and already_built(data_dir, rid):
@@ -200,6 +203,9 @@ def build_one(row, paloalto, stage, catalogue_row, airports, fingerprint, jobs, 
         zone["airport"], zone["airport_ll"] = build_universities.nearest_airport(
             *zone["origin"], airports)
     osm = cache.load(rid, region["bbox"])
+    if row.get("osm_edits"):       # per-campus OSM corrections (tools/campus_osm_edits.py)
+        import campus_osm_edits
+        osm = campus_osm_edits.apply(osm, row["osm_edits"], tuple(zone["origin"]))
     tiles, _ = build_tiles.build_region(rid, cfg=region, osm=osm, out_dir=stage / "region")
     caps = campus_config.budgets(row, PAK_BUDGET)
     tile_bytes = tiles.stat().st_size
@@ -224,7 +230,7 @@ def build_one(row, paloalto, stage, catalogue_row, airports, fingerprint, jobs, 
     report.update(pack_budget=caps, tile_pak_bytes=tile_bytes, combined_pak_bytes=combined,
                   elevation_source=dem.source)
     write_json(stage / "zone" / "report.json", report)
-    write_json(stage / "zone" / FINGERPRINT, fingerprint)
+    write_json(stage / "zone" / FINGERPRINT, {**fingerprint, "navigation": navigation_outcome(stage / "zone")})
     message = (f"{rid}: {combined:,} pak bytes, near max {report['tris_max']}, "
                f"far max {report['far_view_max']}; {dem.source}")
     return dem.source, getattr(dem, "download_failed", False), message
@@ -238,8 +244,30 @@ def _init_campus_worker(cache):
 def _campus_worker(build_args):
     return build_one(*build_args, cache=_worker_cache)
 
-# zone assets published from the staging directory; zone.json goes last (it marks the zone complete)
+# zone assets every staged build must contain (publish_staged validates them before publishing)
 STAGED_ZONE_FILES = ("chunks.pak", "height.bin", "lights.bin", "report.json")
+
+
+def navigation_outcome(zone):
+    """What the build left in zone/nav.bin: "graph", "empty" (a valid file without walkable edges) or
+    "absent" (no usable source). Recorded in the fingerprint so a pack missing its expected graph rebuilds."""
+    from zone_nav import CHAIN, HDR, MAGIC, NODE, VERSION
+
+    try:
+        with (zone / "nav.bin").open("rb") as file:
+            header = file.read(HDR.size)
+            size = os.fstat(file.fileno()).st_size
+    except FileNotFoundError:
+        return "absent"
+    if len(header) != HDR.size:
+        raise ValueError("truncated navigation header")
+    magic, version, _, nodes, edges, vertices, _ = HDR.unpack(header)
+    if magic != MAGIC or version != VERSION:
+        raise ValueError("invalid navigation header")
+    payload_end = HDR.size + nodes * NODE.size + edges * CHAIN.size + 2 * vertices
+    if size != payload_end + (-payload_end % 4):
+        raise ValueError("navigation file size does not match its header")
+    return "graph" if nodes and edges else "empty"
 
 
 def already_built(data_dir, rid, fingerprint=None):
@@ -253,28 +281,79 @@ def already_built(data_dir, rid, fingerprint=None):
     if fingerprint is None:
         return True
     try:
-        return json.loads((zone / FINGERPRINT).read_text())["sha256"] == fingerprint["sha256"]
+        built = json.loads((zone / FINGERPRINT).read_text())
+        if built["sha256"] != fingerprint["sha256"]:
+            return False
+        # "absent" is a completed outcome (no usable source); otherwise the published graph must match.
+        expected = built["navigation"]
+        return expected == "absent" or expected == navigation_outcome(zone)
     except (OSError, ValueError, KeyError, TypeError):
         return False
 
 
+# Build products the publisher never carries over from the old pack when the new stage lacks them: a
+# graph or fingerprint from another build must not outlive its pack (review 5 #5).
+NOT_CARRIED = ("nav.bin", FINGERPRINT)
+
+
+def _validate_stage(stage, source_record):
+    """Raise (before anything live changes) unless the stage holds a complete pack."""
+    required = [stage / "region" / name for name in ("tiles.pak", "region.json")]
+    required += [stage / "zone" / name for name in (*STAGED_ZONE_FILES, source_record, "zone.json")]
+    missing = [str(path.relative_to(stage)) for path in required if not path.is_file() or not path.stat().st_size]
+    if missing:
+        raise ValueError(f"incomplete staged build, not published: missing or empty {', '.join(missing)}")
+    navigation_outcome(stage / "zone")          # a staged nav.bin must be well formed (raises ValueError)
+
+
+def _recover_swap(dest):
+    """A publication interrupted between its two renames left the old pack at .<rid>.old: put it back."""
+    old = dest.with_name(f".{dest.name}.old")
+    if old.exists() and not dest.exists():
+        old.replace(dest)
+
+
+def _swap_dir(staged, dest, keep):
+    """Replace directory dest with the staged one plus dest's files that the stage lacks (except `keep` says
+    no), by renaming whole directories: the live pack is never emptied file by file."""
+    import shutil
+
+    new, old = dest.with_name(f".{dest.name}.new"), dest.with_name(f".{dest.name}.old")
+    shutil.rmtree(new, ignore_errors=True)
+    shutil.rmtree(old, ignore_errors=True)
+    def link(src, dst):                    # hard links on one filesystem (no copy), else a copy
+        try:
+            os.link(src, dst)
+        except OSError:
+            shutil.copy2(src, dst)
+
+    shutil.copytree(staged, new, copy_function=link)
+    if dest.is_dir():
+        for item in dest.iterdir():
+            if not (new / item.name).exists() and keep(item.name):
+                if item.is_dir():
+                    shutil.copytree(item, new / item.name, copy_function=link)
+                else:
+                    link(item, new / item.name)
+        dest.replace(old)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    new.replace(dest)
+    shutil.rmtree(old, ignore_errors=True)
+
+
 def publish_staged(stage, data_dir, rid, source_record):
-    """Move a staged build into data/. zone.json is removed first and published last, so a run interrupted
-    during publication is rebuilt on resume. build_zone always writes lights.bin (possibly with zero points),
-    so a rebuild also replaces a stale copy. The build fingerprint goes just before zone.json; a stage without
-    one removes any older fingerprint, so it can never vouch for different contents."""
-    (data_dir / "zones" / rid / "zone.json").unlink(missing_ok=True)
-    (data_dir / "zones" / rid / FINGERPRINT).unlink(missing_ok=True)
-    fingerprinted = (FINGERPRINT,) if (stage / "zone" / FINGERPRINT).is_file() else ()
-    fingerprinted = (("nav.bin",) if (stage / "zone" / "nav.bin").is_file() else ()) + fingerprinted  # zone_nav
-    for subdir, staged, files in (
-        ("regions", "region", ("tiles.pak", "region.json")),
-        ("zones", "zone", STAGED_ZONE_FILES + (source_record, *fingerprinted, "zone.json")),
-    ):
+    """Publish a staged build. The stage is validated first (complete pack, well-formed nav.bin); on any
+    failure the live pack is left exactly as it was. Each of data/regions/<rid> and data/zones/<rid> is then
+    replaced as a whole directory (two renames): the new zone directory holds every staged file (pack,
+    lights, report, nav, water, ambient, source record, fingerprint, zone.json) plus the old pack's files
+    the build does not produce (ambient.json or water.bin written by their own tools), except a stale
+    nav.bin or fingerprint (NOT_CARRIED). build_zone always writes lights.bin, so a rebuild replaces a stale
+    copy; a stage without a fingerprint leaves none behind, so nothing vouches for different contents."""
+    _validate_stage(stage, source_record)
+    for subdir, staged in (("regions", "region"), ("zones", "zone")):
         dest = data_dir / subdir / rid
-        dest.mkdir(parents=True, exist_ok=True)
-        for filename in files:
-            (stage / staged / filename).replace(dest / filename)
+        _recover_swap(dest)
+        _swap_dir(stage / staged, dest, keep=lambda name: subdir == "regions" or name not in NOT_CARRIED)
 
 
 def campus_pack_totals(data_dir, universities):

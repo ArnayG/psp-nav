@@ -8,12 +8,13 @@ Returns plain Python features with geometry projected later by the zone builder:
   polygons:  list of dict(id, kind='way'|'rel', tags, geom=shapely Polygon/MultiPolygon in (lon, lat))
   trees:     list of dict(id, tags, lat, lon)
 """
+import hashlib
 import json
 import os
 from pathlib import Path
 
 import overpass
-from downloads import cache_lock
+from downloads import atomic_path, cache_lock
 from shapely.geometry import LineString, MultiPolygon, Polygon
 from shapely.ops import linemerge, polygonize, unary_union
 
@@ -161,39 +162,49 @@ FURNITURE_FILTERS = [
 ]
 
 
+def _furniture_query(bbox):
+    w, s, e, n = bbox
+    body = "\n".join(f"  node{flt}({s},{w},{n},{e});" for flt in FURNITURE_FILTERS)
+    return f"[out:json][timeout:180];\n(\n{body}\n);\nout;"
+
+
 def load_nodes(zone_id, bbox, force=False):
     """Tagged furniture/POI nodes (lamps, benches, bike parking, bins, fountains, crossings,
     artworks) in the zone bbox, from a second cached Overpass query.
     -> list of dict(id, tags, lat, lon)."""
-    path = os.path.join(CACHE, f"osm_zone_{zone_id}_nodes.json")
-    if os.path.exists(path) and not force:
-        raw = json.load(open(path))
-    else:
-        w, s, e, n = bbox
-        body = "\n".join(f"  node{flt}({s},{w},{n},{e});" for flt in FURNITURE_FILTERS)
-        q = f"[out:json][timeout:180];\n(\n{body}\n);\nout;"
-        raw, last = None, None
-        for attempt in range(3):
-            for url in ENDPOINTS:
-                try:
-                    print(f"overpass nodes: {url} (attempt {attempt + 1})")
-                    r = requests.post(url, data={"data": q}, headers=UA, timeout=240)
-                    if r.status_code == 200 and r.content.lstrip().startswith(b"{"):
-                        raw = r.json()
-                        break
-                    last = f"HTTP {r.status_code}: {r.text[:200]}"
-                except requests.RequestException as ex:
-                    last = str(ex)
-                time.sleep(5)
-            if raw is not None:
-                break
-        if raw is None:
-            raise RuntimeError(f"Overpass failed: {last}")
-        os.makedirs(CACHE, exist_ok=True)
-        with open(path, "w") as f:
-            json.dump(raw, f)
+    query = _furniture_query(bbox)
+    key = hashlib.sha256(query.encode()).hexdigest()[:16]
+    path = Path(CACHE) / f"osm_zone_{zone_id}_nodes_{key}.json"
+    if force or not path.is_file():
+        with cache_lock(path):
+            if force or not path.is_file():
+                if force or not _adopt_legacy_nodes(zone_id, bbox, path):
+                    overpass.CLIENT.download(query, path, headers=UA, log=print, bbox=bbox,
+                                             query_for_bbox=_furniture_query, json_output=True)
+    with path.open() as f:
+        raw = json.load(f)
     return [{"id": el["id"], "tags": el.get("tags", {}), "lat": el["lat"], "lon": el["lon"]}
             for el in raw["elements"] if el["type"] == "node"]
+
+
+def _adopt_legacy_nodes(zone_id, bbox, path):
+    """Reuse a furniture cache from before query-keyed names (osm_zone_<id>_nodes.json) when it passes the
+    shared Overpass validation (no remark, so not a partial result) and every node lies in the bbox, so
+    offline builds keep working. A partial or foreign file is ignored and the query runs again."""
+    legacy = Path(CACHE) / f"osm_zone_{zone_id}_nodes.json"
+    if not legacy.is_file():
+        return False
+    w, s, e, n = bbox
+    try:
+        raw = overpass._read_json(legacy)
+        if not all(el["type"] == "node" and w <= el["lon"] <= e and s <= el["lat"] <= n
+                   for el in raw["elements"]):
+            return False
+    except (OSError, ValueError, KeyError, TypeError, overpass._OverpassFailure):
+        return False
+    with atomic_path(path) as pending:
+        pending.write_bytes(legacy.read_bytes())
+    return True
 
 
 # ---------------------------------------------------------------- local .osm.pbf source (private places)

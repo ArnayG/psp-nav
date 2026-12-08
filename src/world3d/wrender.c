@@ -168,8 +168,70 @@ static int g_nclip;
 static const float (*g_planes)[4];
 static float g_near_pad;
 
+/* Tree canopies in the camera's way (wr_set_focus): sway triangles with a corner (or centre) within FOCUS_CLEAR
+ * of the eye -> target segment are skipped, so a chase camera inside or behind a canopy sees the player, not a
+ * dark-green slab filling the view. */
+#define FOCUS_CLEAR 1.6f
+#define FOCUS_TRI_R 3.0f      /* cap on a triangle's own radius in the test */
+#define FOCUS_REACH 0.75f     /* the boom from the eye up to this share of the way to the player */
+static float g_focus[2][3];
+static int g_focus_on, g_tree_hide;
+
+void wr_set_focus(const float eye[3], const float target[3]) {
+    memcpy(g_focus[0], eye, sizeof(g_focus[0]));
+    int k;
+    for (k = 0; k < 3; k++) g_focus[1][k] = eye[k] + (target[k] - eye[k]) * FOCUS_REACH;
+    g_focus_on = 1;
+}
+
+static float focus_d2(float x, float y, float z) {
+    const float *a = g_focus[0], *b = g_focus[1];
+    float ab[3] = {b[0] - a[0], b[1] - a[1], b[2] - a[2]}, ap[3] = {x - a[0], y - a[1], z - a[2]};
+    float l2 = ab[0] * ab[0] + ab[1] * ab[1] + ab[2] * ab[2], t = 0, d[3];
+    int k;
+    if (l2 > 1e-6f) {
+        t = (ap[0] * ab[0] + ap[1] * ab[1] + ap[2] * ab[2]) / l2;
+        t = t < 0 ? 0 : t > 1 ? 1 : t;
+    }
+    for (k = 0; k < 3; k++) d[k] = ap[k] - ab[k] * t;
+    return d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+}
+
+/* Does the focus segment come within FOCUS_CLEAR of the box? (slab test against the grown box) */
+static int focus_hits_box(const float bmin[3], const float bmax[3]) {
+    float t0 = 0, t1 = 1;
+    int k;
+    for (k = 0; k < 3; k++) {
+        float o = g_focus[0][k], d = g_focus[1][k] - o, lo = bmin[k] - FOCUS_CLEAR - FOCUS_TRI_R, hi = bmax[k] + FOCUS_CLEAR + FOCUS_TRI_R;
+        if (fabsf(d) < 1e-6f) { if (o < lo || o > hi) return 0; continue; }
+        {
+            float a = (lo - o) / d, b = (hi - o) / d;
+            if (a > b) { float t = a; a = b; b = t; }
+            if (a > t0) t0 = a;
+            if (b < t1) t1 = b;
+            if (t0 > t1) return 0;
+        }
+    }
+    return 1;
+}
+
+static int tri_in_focus(float x0, float y0, float z0, float x1, float y1, float z1, float x2, float y2, float z2) {
+    /* the triangle's bounding sphere (radius capped: big canopy faces right over the boom count, a whole crown
+     * beside the player does not) against the boom capsule */
+    float cx = (x0 + x1 + x2) / 3, cy = (y0 + y1 + y2) / 3, cz = (z0 + z1 + z2) / 3, r2 = 0, r;
+    float d0 = (x0 - cx) * (x0 - cx) + (y0 - cy) * (y0 - cy) + (z0 - cz) * (z0 - cz);
+    float d1 = (x1 - cx) * (x1 - cx) + (y1 - cy) * (y1 - cy) + (z1 - cz) * (z1 - cz);
+    float d2 = (x2 - cx) * (x2 - cx) + (y2 - cy) * (y2 - cy) + (z2 - cz) * (z2 - cz);
+    r2 = d0 > d1 ? d0 : d1;
+    r2 = r2 > d2 ? r2 : d2;
+    r = sqrtf(r2);
+    r = FOCUS_CLEAR + (r < FOCUS_TRI_R ? r : FOCUS_TRI_R);
+    return focus_d2(cx, cy, cz) < r * r;
+}
+
 static void count_draw(uint32_t count, int textured, int sampled) {
     int tris = count / 3;
+    if (!tris) return;
     if (textured) prof_add(PC_TEX_DRAWS, 1);
     if (sampled) prof_add(PC_TEX_TRIS, tris);
     prof_add(PC_TRIS, tris);
@@ -179,7 +241,7 @@ static void count_draw(uint32_t count, int textured, int sampled) {
 static void clip_flush(int textured, int sampled) {
     if (!g_nclip) return;
     r_set_model(NULL);                 /* clipped output is in zone metres */
-    if (textured) r_draw_material_tris(g_clip.tex, g_nclip);
+    if (textured) g_nclip = r_draw_material_tris(g_clip.tex, g_nclip);
     else r_draw_tris(g_clip.plain, g_nclip, 0);
     count_draw(g_nclip, textured, sampled);
     g_nclip = 0;
@@ -204,7 +266,7 @@ static float plane_d(int k, float x, float y, float z) {
 
 static void draw_run(const WChunk *w, const char *src, uint32_t n, int textured, int sampled) {
     if (n < 3) return;
-    if (textured) r_draw_material_mesh(src, (int)n, w->tex_fmt, w->mo, w->ms);
+    if (textured) n = r_draw_material_mesh(src, (int)n, w->tex_fmt, w->mo, w->ms);
     else r_draw_mesh(src, (int)n, w->fmt, w->mo, w->ms);
     count_draw(n, textured, sampled);
 }
@@ -261,12 +323,17 @@ static void draw_clipped(const WChunk *w, const char *base, uint32_t count, int 
         for (i = 0; i + 2 < n; i += 3) {
             float d[5][3];
             int k, j, mask = 0, culled = 0, close = 0;
+            if (g_tree_hide)
+                culled = textured ? tri_in_focus(tv[i].x, tv[i].y, tv[i].z, tv[i + 1].x, tv[i + 1].y, tv[i + 1].z,
+                                                 tv[i + 2].x, tv[i + 2].y, tv[i + 2].z)
+                                  : tri_in_focus(v[i].x, v[i].y, v[i].z, v[i + 1].x, v[i + 1].y, v[i + 1].z,
+                                                 v[i + 2].x, v[i + 2].y, v[i + 2].z);
             for (j = 0; j < 3; j++) {
                 d[0][j] = textured ? plane_d(0, tv[i + j].x, tv[i + j].y, tv[i + j].z)
                                    : plane_d(0, v[i + j].x, v[i + j].y, v[i + j].z);
                 if (d[0][j] < sdepth) close = 1;
             }
-            for (k = 0; k < (close ? 5 : 1); k++) {
+            for (k = 0; k < (close ? 5 : 1) && !culled; k++) {
                 int in = 0;
                 if (k) for (j = 0; j < 3; j++)
                     d[k][j] = textured ? plane_d(k, tv[i + j].x, tv[i + j].y, tv[i + j].z)
@@ -356,19 +423,22 @@ static void draw_sway(const DrawItem *it) {
     const char *pairs = (const char *)w->sway + (size_t)c->sway_first * 2 * vs;
     double t0 = g_sway_prof ? plat_time() : 0;   /* cost of the sway itself: clipping is not counted */
     float s = sway_cell_weight(g_sway_t, (c->bmin[0] + c->bmax[0]) * 0.5f, (c->bmin[2] + c->bmax[2]) * 0.5f);
+    int hide = g_focus_on && focus_hits_box(c->bmin, c->bmax);   /* a canopy in the camera's way: CPU path */
     char *dst;
     g_sway_verts += n;
 #ifdef __PSP__
     /* the GE blends: unclipped cells in one morph draw; clipped cells decode the pairs blended (in place of
      * the plain decode the clipper does anyway) and send their unclipped runs as morph draws */
     if (g_sway_prof) g_sway_cpu += plat_time() - t0;
-    if (!it->clip) {
+    if (!it->clip && !hide) {
         r_draw_mesh_morph(pairs, (int)n, w->fmt, w->mo, w->ms, 0.5f + 0.5f * s);
         count_draw(n, 0, 0);
     } else {
         g_clip_pairs = 1;
         g_clip_sway = s;
+        g_tree_hide = hide;
         draw_clipped(w, pairs, n, vs, it->side_depth, 0, 0);
+        g_tree_hide = 0;
         g_clip_pairs = 0;
         g_sway_cpu_verts += n;
     }
@@ -385,8 +455,10 @@ static void draw_sway(const DrawItem *it) {
     plat_cache_flush(dst, bytes);
     g_sway_cpu_verts += n;
     if (g_sway_prof) g_sway_cpu += plat_time() - t0;
-    if (it->clip) draw_clipped(w, dst, n, vs, it->side_depth, 0, 0);
+    g_tree_hide = hide;
+    if (it->clip || hide) draw_clipped(w, dst, n, vs, it->side_depth, 0, 0);
     else draw_run(w, dst, n, 0, 0);
+    g_tree_hide = 0;
 }
 
 /* Only complete, unclipped spans can use the immutable PSP lists. */
@@ -395,8 +467,9 @@ static void submit_tex(const DrawItem *it, const WTexRun *run, uint32_t count, i
     const WChunk *w = it->w;
     if (sampled && !it->clip && w->tex_calls && count <= R_DRAW_MAX_VERTICES) {
         unsigned index = run->call_first + runs - 1;
-        r_draw_material_call((const char *)w->tex_calls + index * R_MATERIAL_CALL_BYTES, w->tex_fmt, w->mo, w->ms);
-        prof_add(PC_TEX_CALLS, 1);
+        count = r_draw_material_call((const char *)w->tex_calls + index * R_MATERIAL_CALL_BYTES,
+                                     count, mesh_tvsize(w->tex_fmt), w->tex_fmt, w->mo, w->ms);
+        if (count) prof_add(PC_TEX_CALLS, 1);
         count_draw(count, 1, sampled);
         return;
     }

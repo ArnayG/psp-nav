@@ -115,13 +115,14 @@ struct PntxSet;
  * stay live until the backend has finished rendering. Material 0 disables texturing. */
 uint64_t r_materials_upload(const struct PntxSet *set);
 void r_material_bind(unsigned id);
-void r_draw_material_mesh(const void *v, int n, int fmt, const float o[3], const float s[3]);
-void r_draw_material_tris(const TVertex *v, int n);
+/* Returns the number of vertices submitted. */
+int r_draw_material_mesh(const void *v, int n, int fmt, const float o[3], const float s[3]);
+int r_draw_material_tris(const TVertex *v, int n);
 #ifdef __PSP__
 /* Aligned storage for one non-indexed draw and return, built during chunk load. */
 #define R_MATERIAL_CALL_BYTES 32
 void r_build_material_call(void *list, const void *v, int n, int fmt);
-void r_draw_material_call(const void *list, int fmt, const float o[3], const float s[3]);
+int r_draw_material_call(const void *list, int n, int stride, int fmt, const float o[3], const float s[3]);
 /* MESH_S16 morph pairs (two vertices per drawn vertex) blended by the GE: (1 - t) * first + t * second
  * (GU_VERTICES(2), sceGuMorphWeight). Persistent, flushed memory; replaces the model matrix like r_draw_mesh. */
 void r_draw_mesh_morph(const void *pairs, int n, int fmt, const float o[3], const float s[3], float t);

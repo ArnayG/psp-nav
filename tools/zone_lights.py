@@ -1,5 +1,6 @@
 """Night-only overlays for zone geometry. All colours are authored without sun shading."""
 import hashlib
+from collections import defaultdict
 import math
 import struct
 
@@ -128,18 +129,52 @@ def sort_windows(items):
 
 # ---------------------------------------------------------------- lights.bin (docs/FORMATS.md)
 KINDS = {"street": 0, "lantern": 1, "coach": 2, "porch": 3, "flood": 4, "pool": 5}
+# PNLT limits checked by nl_parse in src/world3d/nightlights.c.
+MAX_LIGHTS = 16384
+COORD_LIMITS = (100000, 10000, 100000, 10000)
+CAP_AREA_M = 128
+
+
+def _check_coordinates(coordinates, source):
+    if not all(abs(v) < limit and abs(np.float32(v)) < limit for v, limit in zip(coordinates, COORD_LIMITS)):
+        raise ValueError(f"{source}: invalid coordinates {coordinates}")
 
 
 def light_point(kind, x, y, z, ground, radius=0.0):
-    return (float(x), float(y), float(z), float(ground), KINDS[kind], int(min(255, max(0, round(radius * 10)))))
+    point = tuple(map(float, (x, y, z, ground)))
+    _check_coordinates(point, f"{kind} night light")
+    return (*point, KINDS[kind], int(min(255, max(0, round(radius * 10)))))
+
+
+def _cap_lights(lights):
+    """Give each occupied grid square a share before keeping denser samples."""
+    if len(lights) <= MAX_LIGHTS:
+        return lights
+    areas = defaultdict(list)
+    for light in sorted(lights):
+        x, _, z = light[:3]
+        areas[math.floor(x / CAP_AREA_M), math.floor(z / CAP_AREA_M)].append(light)
+    ranked = [(rank, area, light) for area, sampling in areas.items() for rank, light in enumerate(sampling)]
+    return [light for _, _, light in sorted(ranked)[:MAX_LIGHTS]]
 
 
 def write_lights(path, lights, glow_azimuth=-1.0, glow_strength=0.35):
     """Night light points sorted by x: 'PNLT' u16 version 1, u16 0, u32 count, f32 glow azimuth (< 0 = all
     round), f32 glow strength 0..1, then 20-byte records f32 x, y, z, ground, u8 kind, u8 radius (dm), u16 0."""
-    lights = sorted(lights, key=lambda l: l[0])
+    lights = list(lights)
+    for i, light in enumerate(lights):
+        _check_coordinates(light[:4], f"{path}: night light {i}")
+        kind, radius = light[4:]
+        if kind not in KINDS.values() or not 0 <= radius <= 255:
+            raise ValueError(f"{path}: night light {i} has invalid kind/radius {(kind, radius)}")
+    lights = sorted(_cap_lights(lights), key=lambda light: light[0])
+    if (glow_azimuth is not None and not math.isfinite(glow_azimuth)) or not math.isfinite(glow_strength):
+        raise ValueError(f"{path}: non-finite city glow")
     az = -1.0 if glow_azimuth is None or glow_azimuth < 0 else float(glow_azimuth) % 360.0
-    out = bytearray(struct.pack("<4sHHIff", b"PNLT", 1, 0, len(lights), az, float(min(1, max(0, glow_strength)))))
+    # An azimuth just below 360 can round to 360 in the file.
+    az32 = np.float32(az)
+    out = bytearray(struct.pack("<4sHHIff", b"PNLT", 1, 0, len(lights), az32 if az32 < 360 else 0,
+                                float(min(1, max(0, glow_strength)))))
     for x, y, z, g, kind, r in lights:
         out += struct.pack("<ffffBBH", x, y, z, g, kind, r, 0)
     with open(path, "wb") as f:

@@ -16,7 +16,19 @@ METAL = hexrgb("#8F713D")
 BODY_FRACTION = {
     "clock_tower": 0.74, "bell_tower": 0.75, "gothic_tower": 0.83,
     "dome": 0.58, "chapel": 0.56, "pagoda": 0.47,
+    "model": 1.0,      # campus-specific models (tools/models/campus_<id>.py): height_m is the body; the model adds the rest
 }
+
+
+def campus_model(name):
+    """`parameters.model: "<campus>.<name>"` -> the builder in tools/models/campus_<campus>.py MODELS."""
+    import importlib
+
+    campus, _, key = str(name).partition(".")
+    module = importlib.import_module(f"models.campus_{campus.replace('-', '_')}")
+    if key not in module.MODELS:
+        raise ValueError(f"unknown campus model {name!r}")
+    return module.MODELS[key]
 
 
 def dimensions(poly, params):
@@ -94,6 +106,10 @@ def stadium_roof(mesh, poly, eave, top, colour, tiers):
 def detail(poly, ground, body_top, top, spec, stone, roof):
     """Return the elements above and around the facade. The shared shell owns walkable openings."""
     kind, params = spec["type"], spec.get("parameters", {})
+    if kind == "model":
+        # fn(poly, ground, body_top, params, stone, roof) -> Mesh in zone coordinates (everything above or
+        # around the flat-roofed body the builder extrudes to height_m)
+        return campus_model(params["model"])(poly, ground, body_top, params, stone, roof)
     p, w, d, yaw = dimensions(poly, params)
     if min(w, d) <= 0:
         raise ValueError("landmark dimensions must be positive")

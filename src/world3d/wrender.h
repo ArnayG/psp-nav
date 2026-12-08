@@ -31,4 +31,6 @@ void  wr_set_materials(uint64_t available);
 void  wr_set_material_means(const uint32_t means[PN_MATERIALS]);
 #define WR_NEAR_PAD 1.0f
 void  wr_draw(ChunkCache *cc, const float eye[3], const float planes[6][4], float near_pad, int frame);
+/* Before wr_draw: tree (sway) triangles near the eye -> target segment are skipped (camera inside a canopy). */
+void  wr_set_focus(const float eye[3], const float target[3]);
 #endif

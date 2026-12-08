@@ -45,4 +45,6 @@ void nl_draw_car(const float eye[3], const float body[16], const float bmin[3], 
 uint32_t nl_actor_light(uint32_t world_light);
 /* Vertices drawn by the last nl_draw + nl_draw_car (perf counter). */
 int  nl_last_verts(void);
+/* Triangles sent through clipping and complete effects omitted for lack of vertex space. */
+void nl_last_budget(int *clipped_tris, int *omitted_pools, int *omitted_halos);
 #endif

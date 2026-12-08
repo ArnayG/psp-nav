@@ -6,6 +6,7 @@ import mapbox_earcut
 import numpy as np
 import yaml
 from shapely.geometry import Polygon
+from colours import parse_rgb
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -56,8 +57,7 @@ SUN = sun_vector()
 
 
 def hexrgb(h):
-    h = h.lstrip("#")
-    return np.array([int(h[i:i + 2], 16) for i in (0, 2, 4)], dtype=np.float64) / 255.0
+    return np.array(parse_rgb(h), dtype=np.float64) / 255.0
 
 
 def tri_normals(P):

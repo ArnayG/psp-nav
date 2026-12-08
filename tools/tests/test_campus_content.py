@@ -15,8 +15,7 @@ sys.path.insert(0, str(TOOLS))
 import campus_config  # noqa: E402
 PROFILES = sorted((TOOLS / "style_profiles").glob("campus_*.yaml"))
 CATALOGUE = {u["id"]: u for u in yaml.safe_load(open(TOOLS / "universities.yaml"))["universities"]}
-LANDMARK_TYPES = {"clock_tower", "bell_tower", "gothic_tower", "dome", "classical_portico",
-                  "collegiate_gothic_quad", "chapel", "stadium_bowl", "modern_glass_box", "pagoda"}
+LANDMARK_TYPES = campus_config.LANDMARK_TYPES        # incl. "model" (tools/models/campus_<id>.py)
 HEX = re.compile(r"^#[0-9A-Fa-f]{6}$")
 
 
@@ -94,3 +93,44 @@ def test_building_tone_varies_but_tags_win():
     assert len(cols) > 20
     tagged = cb.finish({"building": "university", "building:colour": "#336699"}, style, key=3)["wall_col"]
     assert np.allclose(tagged, np.array([0x33, 0x66, 0x99]) / 255)
+
+
+@pytest.mark.parametrize("cid", sorted(CATALOGUE))
+def test_campus_models_resolve(cid):
+    """Every `type: model` landmark names a builder that exists, and every model structure too."""
+    import campus_landmarks
+    import campus_structures  # noqa: F401
+    cfg = _load(TOOLS / "campuses" / f"{cid}.yaml")
+    for lm in cfg.get("landmarks") or []:
+        if lm["type"] == "model":
+            assert callable(campus_landmarks.campus_model(lm["parameters"]["model"]))
+    for st in cfg.get("structures") or []:
+        if st["type"] == "model":
+            import importlib
+            campus, _, key = st["parameters"]["model"].partition(".")
+            assert key in importlib.import_module(f"models.campus_{campus.replace('-', '_')}").STRUCTURES
+
+
+def test_osm_edits_apply():
+    from shapely.geometry import LineString, Polygon
+    import campus_osm_edits
+    from osm_common import Feature, OsmData
+    road = Feature("way", 1, {"highway": "primary"}, LineString([(-73.965, 40.807), (-73.960, 40.807)]))
+    bld = Feature("way", 2, {"building": "yes"}, Polygon([(-73.9630, 40.8072), (-73.9625, 40.8072),
+                                                           (-73.9625, 40.8076), (-73.9630, 40.8076)]))
+    park = Feature("way", 3, {"leisure": "park"}, Polygon([(-73.9640, 40.8060), (-73.9635, 40.8060),
+                                                           (-73.9635, 40.8064), (-73.9640, 40.8064)]))
+    osm = OsmData([], [road], [bld, park])
+    out = campus_osm_edits.apply(osm, [
+        {"retag": "w/2", "tags": {"roof:shape": "flat"}},
+        {"retag_where": {"match": {"leisure": "park"}, "tags": {"landuse": "grass"}}},
+        {"retag_buildings": {"types": ["yes"], "mix": [{"weight": 1, "tags": {"building:colour": "#B49C7E"}}]}},
+        {"area": {"area:highway": "pedestrian", "surface": "brick"}, "ring": [[40.8, -73.96], [40.8, -73.959], [40.801, -73.959]]},
+        {"sidewalks": {"width_m": 4, "within_m": 800, "roads": ["primary"]}},
+    ], (40.807, -73.962), log=lambda *a: None)
+    tags = {f.osm_id: f.tags for f in out.areas}
+    assert tags[2]["roof:shape"] == "flat" and tags[2]["building:colour"] == "#B49C7E"
+    assert tags[3]["landuse"] == "grass"
+    assert any(t.get("_edit") == "sidewalks" for t in tags.values())
+    assert any(t.get("surface") == "brick" for t in tags.values())
+    assert osm.areas[0].tags == {"building": "yes"}          # the cached extract is left alone

@@ -175,9 +175,11 @@ static void horizon_glow(const DaylightState *d, const float clip[16], float yaw
                 (uint32_t)(r > 255 ? 255 : r);
     }
     for (i = 0; i < GLOW_STEPS; i++) {
-        float h0 = 46 + 40 * dusk, x0 = xs[i], x1 = xs[i + 1], y0 = ys[i], y1 = ys[i + 1];
+        float h0 = 46 + 40 * dusk, x0, x1, y0, y1;
         uint32_t black = UINT32_C(0xff000000);
-        if (!ok[i] || !ok[i + 1] || x1 < -40 || x0 > SCR_W + 40) continue;
+        if (!ok[i] || !ok[i + 1]) continue;
+        x0 = xs[i]; x1 = xs[i + 1]; y0 = ys[i]; y1 = ys[i + 1];
+        if (x1 < -40 || x0 > SCR_W + 40) continue;
         d2_tri3((float[]){x0, y0 - h0, x1, y1 - h0, x1, y1}, (uint32_t[]){black, black, cs[i + 1]});
         d2_tri3((float[]){x0, y0 - h0, x1, y1, x0, y0}, (uint32_t[]){black, cs[i + 1], cs[i]});
         d2_tri3((float[]){x0, y0, x1, y1, x1, y1 + 14}, (uint32_t[]){cs[i], cs[i + 1], black});

@@ -1401,7 +1401,8 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
             hot = unary_union([Point(hx, hz).buffer(r * 0.8) for _, hx, hz, r in zone_detail.HOTSPOTS])
             paint["curb"] += zone_detail.curbs(road_u, hot.intersection(univ_u) if univ_u is not None else hot)
         paint["stall_line"] += zone_detail.stall_lines(parking_polys, road_u)
-        paint["oil_stain"] += zone_decals.oil_stains(parking_polys, paint["driveway"], Z.cs, suburb=S.suburb)
+        oil = {"oil_stain": zone_decals.oil_stains(parking_polys, paint["driveway"], suburb=S.suburb)}
+        paint["oil_stain"] += zone_decals.cap_by_chunk(oil, Z.cs, chunks, suburb=S.suburb)["oil_stain"]
 
     paint_trees = {}
     for key, geoms in paint.items():
@@ -1414,7 +1415,9 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
             paint_trees[key] = (parts, shapely.STRtree(parts))
     if S.campus and not university:              # sidewalk chalk on the busiest plazas and walks
         walk_ = [p for k in ("plaza", "footway") if k in paint_trees for p in paint_trees[k][0]]
-        for key, gs in zone_decals.chalk(unary_union(walk_) if walk_ else None, zone_detail.HOTSPOTS, Z.cs).items():
+        chalk = zone_decals.chalk(unary_union(walk_) if walk_ else None, zone_detail.HOTSPOTS)
+        for key, gs in zone_decals.cap_by_chunk(chalk, Z.cs, chunks).items():
+            gs = zone_decals.polygons(gs)
             if gs:
                 paint_trees[key] = (gs, shapely.STRtree(gs))
     log(f"paint classes: {sorted(paint_trees)}  ({time.time() - t0:.0f}s)")
@@ -1955,8 +1958,9 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
     log(f"trees: {dict(nt)} (wood {n_wood}, oak savanna {n_oak}, campus groves {n_ct}, Palm Drive palms {added_palms})  ({time.time() - t0:.0f}s)")
     if not university:                         # leaf litter under mapped broadleaf trees (droppable decal tier)
         litter = zone_decals.leaf_litter([(k, x, z, h) for (k, x, z, h, _, proc), bad in zip(tree_pts, inside)
-                                          if not bad and not proc], Z.cs, unary_union([road_free, bld_u]),
+                                          if not bad and not proc], unary_union([road_free, bld_u]),
                                           suburb=S.suburb)
+        litter = zone_decals.cap_by_chunk({"leaf_litter": litter}, Z.cs, chunks, suburb=S.suburb)["leaf_litter"]
         for ck, g in (piece for g0 in litter for piece in zone_decals.split_by_chunk(g0, Z.cs)):
             P_ = T.drape(g, PAINT_LIFT + zone_decals.LIFT["leaf_litter"]) if ck in chunks else ()   # clipped per chunk
             if len(P_):

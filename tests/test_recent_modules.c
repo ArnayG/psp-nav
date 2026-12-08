@@ -3,7 +3,11 @@
 #include "../src/travel/destinations.h"
 #include "../src/travel/tmath.h"
 #include "../src/ui/picker.h"
+#include "../src/ui/draw2d.h"
+#include "../src/platform/psp/draw_account.h"
+#include "../src/world3d/daylight.h"
 #include "../src/world3d/mesh.h"
+#include "../src/world3d/nightlights.h"
 #include "../src/world3d/vehicle.h"
 #include "../src/world3d/wrender.h"
 #include <math.h>
@@ -125,7 +129,7 @@ static void test_wall_exit(const RuntimeModel *m) {
     float ring[8];
     PRing wall;
     const PRing *walls[] = {&wall};
-    const PEnv env = {NULL, NULL, walls, 1, NULL, NULL};
+    const PEnv env = {.rings = walls, .nrings = 1};
     Vehicle v;
     vehicle_init(&v, m, &start, &flat);
     if (!vehicle_exit_point(&v, &flat, open)) {
@@ -272,17 +276,44 @@ static void record_triangle(uint32_t color, int n, unsigned material) {
 
 void r_set_model(const float *m) { (void)m; }
 
+static int additive, sky_columns, pool_vertices, halo_vertices;
+void r_blend_add(int on) { additive = on; }
+void r_blend(int on) { (void)on; }
+void r_depth(int on) { (void)on; }
+void r_fog(int on, float start, float end, uint32_t abgr) { (void)on; (void)start; (void)end; (void)abgr; }
+void d2_begin(void) {}
+void d2_flush(void) {}
+void d2_rect(float x, float y, float w, float h, uint32_t c) { (void)x; (void)y; (void)w; (void)h; (void)c; }
+void d2_tri(float x0, float y0, float x1, float y1, float x2, float y2, uint32_t c) {
+    (void)x0; (void)y0; (void)x1; (void)y1; (void)x2; (void)y2; (void)c;
+}
+void d2_tri3(const float *xy, const uint32_t *c) {
+    int i;
+    (void)c;
+    if (!additive) return;
+    for (i = 0; i < 6; i++) CHECK(isfinite(xy[i]), "horizon vertex has valid projection");
+    sky_columns++;
+}
+
 void r_material_bind(unsigned id) {
     if (id <= PN_MATERIALS) bind_count[id]++;
     bound_material = id;
 }
 
 void r_draw_tris(const Vertex *v, int n, int flags) {
+    int i;
     (void)flags;
+    if (additive) {
+        for (i = 0; i < n; i++) {
+            if (v[i].y < 1) pool_vertices++;
+            else halo_vertices++;
+        }
+        return;
+    }
     record_triangle(v[0].abgr, n, bound_material);
 }
 
-void r_draw_material_tris(const TVertex *v, int n) {
+int r_draw_material_tris(const TVertex *v, int n) {
     int i;
     sampled_draws += bound_material != 0;
     CHECK(n > 0 && n % 3 == 0, "draw contains complete triangles");
@@ -290,6 +321,7 @@ void r_draw_material_tris(const TVertex *v, int n) {
         if (bound_material && sampled_count < 3) sampled_x[sampled_count++] = v[i].x;
         record_triangle(v[i].abgr, 3, bound_material);
     }
+    return n;
 }
 
 void r_draw_mesh(const void *v, int n, int fmt, const float o[3], const float s[3]) {
@@ -297,9 +329,9 @@ void r_draw_mesh(const void *v, int n, int fmt, const float o[3], const float s[
     if (fmt == MESH_F32) r_draw_tris(v, n, 0);
 }
 
-void r_draw_material_mesh(const void *v, int n, int fmt, const float o[3], const float s[3]) {
+int r_draw_material_mesh(const void *v, int n, int fmt, const float o[3], const float s[3]) {
     CHECK(fmt == MESH_TF32, "test renderer receives float textured vertices");
-    if (fmt == MESH_TF32) r_draw_material_tris(v, n);
+    return fmt == MESH_TF32 ? r_draw_material_tris(v, n) : 0;
 }
 
 static uint64_t test_texture_reader(const char *dir) {
@@ -409,6 +441,95 @@ static void test_mixed_pack(const char *dir, uint64_t material_mask) {
     cc_close(&cache);
 }
 
+static void test_horizon_projection(void) {
+    const ZoneInfo zone = {0};
+    /* w = sin(az) + .8 cos(az), and the projected x/y stay centred.
+     * Five endpoints fail projection, leaving seven complete columns. */
+    const float clip[16] = {[3] = 1, [7] = -2, [11] = -.8f};
+    daylight_mode_set(DAYLIGHT_NIGHT);
+    daylight_update(0, 0, 0);
+    wr_draw_sky(&zone, clip, -20, 0);
+    CHECK(sky_columns == 7 * 4, "only fully projected horizon columns emit triangles (%d)", sky_columns);
+}
+
+static void test_night_budget(void) {
+    enum { LIGHTS = 32 };
+    unsigned char blob[20 + 20 * LIGHTS] = {'P', 'N', 'L', 'T', 1, 0};
+    const float glow_y = 4;
+    const float flat_eye[] = {0, 2, -7}, far_eye[] = {0, 2, -35};
+    int frame, i, peak = 0, max_clipped = 0, saw_full_caps = 0, saw_omission = 0;
+    daylight_mode_set(DAYLIGHT_NIGHT);
+    daylight_update(0, 0, 0);
+    for (i = 0; i < LIGHTS; i++) memcpy(blob + 20 + i * 20 + 4, &glow_y, sizeof(glow_y));
+    for (frame = -1; frame < 17; frame++) {
+        float shift = -.4f + .05f * frame;
+        float side = frame < 0 ? 20 : 4.6f;
+        const float planes[6][4] = {
+            {.7071f, -.7071f, 0, (side + shift) * .7071f}, {-1, 0, 0, side - shift},
+            {0, 0, 1, side + shift}, {0, 0, -1, side - shift}, {0, 1, 0, 10}, {0, -1, 0, 10},
+        };
+        int full_pool, simple_pool, halo, clipped, dropped_pools, dropped_halos, nfull, nsimple;
+        blob[8] = 1;
+        CHECK(nl_parse(blob, sizeof(blob)) == 1, "load single night-light reference");
+        pool_vertices = halo_vertices = 0;
+        nl_draw(flat_eye, planes, NULL);
+        full_pool = pool_vertices;
+        halo = halo_vertices;
+        pool_vertices = halo_vertices = 0;
+        nl_draw(far_eye, planes, NULL);
+        simple_pool = pool_vertices;
+
+        blob[8] = LIGHTS;
+        CHECK(nl_parse(blob, sizeof(blob)) == LIGHTS, "load dense night-light fixture");
+        pool_vertices = halo_vertices = 0;
+        nl_draw(flat_eye, planes, NULL);
+        nl_last_budget(&clipped, &dropped_pools, &dropped_halos);
+        CHECK(nl_last_verts() == pool_vertices + halo_vertices && nl_last_verts() <= 2400,
+              "night draw fits its clipped vertex budget");
+        CHECK(halo > 0 && halo_vertices == (LIGHTS - dropped_halos) * halo, "halos submit whole meshes");
+        for (nfull = 20 - dropped_pools; nfull >= 0; nfull--) {
+            nsimple = 20 - dropped_pools - nfull;
+            if (pool_vertices == nfull * full_pool + nsimple * simple_pool) break;
+        }
+        CHECK(full_pool > simple_pool && simple_pool > 0 && nfull >= 0, "pools submit whole meshes");
+        saw_full_caps |= !dropped_pools && !dropped_halos;
+        saw_omission |= dropped_halos > 0 || dropped_pools > 0;
+        if (nl_last_verts() > peak) peak = nl_last_verts();
+        if (clipped > max_clipped) max_clipped = clipped;
+    }
+    CHECK(saw_full_caps && saw_omission && peak > 2000 && max_clipped > 0,
+          "pan exercises budget omissions and clipping (%d vertices, %d clipped triangles)", peak, max_clipped);
+    printf("Night-light pan: peak %d vertices, %d triangles sent through clipping, full caps %d\n",
+           peak, max_clipped, saw_full_caps);
+    nl_free();
+    daylight_mode_set(DAYLIGHT_AUTO);
+}
+
+static void test_psp_draw_account(void) {
+    unsigned direct[4] = {0}, calls[4] = {0}, direct_drops = 0, call_drops = 0;
+    int i;
+    const int strides[] = {12, 16, 24};
+    for (i = 0; i < 3; i++) {
+        int d = psp_account_draw(1, 21, strides[i], direct, &direct_drops);
+        int c = psp_account_draw(1, 21, strides[i], calls, &call_drops);
+        CHECK(d == 21 && c == d, "accepted direct and call spans report all vertices");
+        d = psp_account_draw(0, 21, strides[i], direct, &direct_drops);
+        c = psp_account_draw(0, 21, strides[i], calls, &call_drops);
+        CHECK(d == 0 && c == d, "full command list reports no submitted vertices");
+    }
+    CHECK(!memcmp(direct, calls, sizeof(direct)) && direct[1] == 21 && direct[2] == 21 && direct[3] == 21 &&
+          direct_drops == 3 && call_drops == direct_drops, "both submission paths charge the same stride and drops");
+}
+
+static void test_capped_light_file(const char *dir) {
+    char path[512];
+    int n;
+    snprintf(path, sizeof(path), "%s/capped_lights.bin", dir);
+    n = nl_load(path);
+    CHECK(n == 16384 && nl_get(n - 1)->x == 500, "runtime accepts a capped writer file and retains the sparse area");
+    nl_free();
+}
+
 int main(int argc, char **argv) {
     char path[512];
     if (argc != 2) {
@@ -423,6 +544,10 @@ int main(int argc, char **argv) {
     test_texture_means(path);
     test_texture_means("data/textures/default");
     test_texture_means("data/textures/world");
+    test_night_budget();
+    test_capped_light_file(argv[1]);
+    test_horizon_projection();
+    test_psp_draw_account();
     printf("Recent modules: %d passed, %d failed\n", passed, failed);
     return failed != 0;
 }

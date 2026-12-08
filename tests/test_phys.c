@@ -1,6 +1,7 @@
 /* Free-roam physics tests: rope constraint, roof landing, wall sliding, no tunnelling, chunk roof heights. */
 #include "../src/world3d/phys.h"
 #include "../src/world3d/chase_camera.h"
+#include "../src/world3d/camera_geometry.h"
 #include "../src/world3d/chunks.h"
 #include <math.h>
 #include <stdio.h>
@@ -14,7 +15,7 @@ static const float BOX[] = {0, 0, 10, 0, 10, 10, 0, 10};
 static PRing g_box = {BOX, 4, 1, 12.0f, 0, 0, 10, 10};
 static const PRing *g_rings[1] = {&g_box};
 static float flat(void *u, float x, float z) { (void)u; (void)x; (void)z; return 0; }
-static PEnv env(void) { return (PEnv){flat, NULL, g_rings, 1, NULL, NULL}; }
+static PEnv env(void) { return (PEnv){.ground = flat, .rings = g_rings, .nrings = 1}; }
 
 static int inside_box(const Player *p) { return p->pos[0] > 0 && p->pos[0] < 10 && p->pos[2] > 0 && p->pos[2] < 10 && p->pos[1] < 11.9f; }
 
@@ -364,12 +365,41 @@ static int sample_roof(void *cache, float x, float z, float max_y, PRoofHit *hit
     return cc_roof_sample(cache, x, z, max_y, hit);
 }
 
+static int camera_roof(void *u, float x, float z, float max_y, PRoofHit *hit) {
+    const CameraGeometry *geometry = u;
+    return sample_roof((void *)geometry->chunks, x, z, max_y, hit);
+}
+
+static void test_gable_camera(ChunkCache *c, const PRing *ring) {
+    CameraGeometry geometry = {NULL, c, 1, 0};
+    const PRing *rings[] = {ring};
+    const PEnv e = {.ground = flat, .u = &geometry, .rings = rings, .nrings = 1, .roof = camera_roof, .camera = camera_geometry_query};
+    const float rear[] = {0, 0, 1};
+    int i;
+    for (i = -4; i <= 4; i++) {
+        ChaseCamera cam = {0};
+        float pivot[] = {128.0f + i * 0.25f, 11, 0}, eye[3];
+        float a = -i * 0.02f, dir[] = {sinf(a), 0, cosf(a)};
+        float near = chase_camera_step(&cam, &e, pivot, dir, 10, 1.8f, .5f, .6f, PHYS_DT, eye);
+        TCHECK(eye[2] < 3.8f && near < .2f, "orbit catches gable above the eave at seam offset %d", i);
+        TCHECK(phys_clearance(&e, eye, 1) >= (near + CHASE_NEAR_PAD) * 1.8f,
+               "gable leaves room for padded near-plane corners");
+        pivot[1] = 12.5f;
+        TCHECK(phys_sphere_cast(&e, pivot, dir, 10, .25f) == 10, "orbital ray clears the ridge");
+    }
+    TCHECK(phys_sphere_cast(&e, (float[]){128, 14, 8}, (float[]){0, -1, 0}, 6, .25f) < 1.8f,
+           "descending camera contacts the pitched surface at the seam");
+    TCHECK(phys_clearance(&e, (float[]){128, 11, 3.8f}, 1) < .21f &&
+           phys_sphere_cast(&e, (float[]){128, 11, 8}, rear, 3, .25f) == 0,
+           "gable face reduces eye clearance and detects a start inside the roof");
+}
+
 void test_pitched_roofs(const char *path) {
     static ChunkCache c;
     const int range[] = {-2, 0, 1, 0};
     char err[128];
     const PRing *rings[5];
-    PEnv e = {flat, &c, rings, 5, sample_roof, NULL};
+    PEnv e = {.ground = flat, .u = &c, .rings = rings, .nrings = 5, .roof = sample_roof};
     Player p = {0};
     Tunables t;
     PInput in = {0};
@@ -393,6 +423,7 @@ void test_pitched_roofs(const char *path) {
     for (i = 0; i < w->ncols; i++) rings[i] = &w->cols[i];
     rings[3] = &old->cols[0];
     rings[4] = &damaged->cols[0];
+    test_gable_camera(&c, rings[0]);
 
     TCHECK(phys_floor(&e, 126, 8, 20, &on_roof) == 11 && on_roof, "west gable plane");
     TCHECK(phys_floor(&e, 130, 8, 20, NULL) == 11, "east gable plane in neighbouring chunk");
@@ -463,7 +494,7 @@ static void test_chase_corridor(void) {
         {right, 4, 1, 3, 0.72f, -10, 2, 10}
     };
     const PRing *rings[] = {&walls[0], &walls[1]};
-    PEnv e = {flat, NULL, rings, 2, NULL, NULL};
+    PEnv e = {.ground = flat, .rings = rings, .nrings = 2};
     ChaseCamera cam = {0};
     const float pivot[] = {0, 1.4f, 0}, rear[] = {0, 0, 1}, side[] = {-1, 0, 0};
     const float corner_scale = 1.85f;
@@ -504,7 +535,7 @@ static void test_chase_arch(void) {
         {prop, 4, 1, 1.6f, -0.18f, 4.12f, 0.18f, 4.14f}
     };
     const PRing *rings[] = {&arch[0], &arch[1], &arch[2]};
-    PEnv e = {flat, NULL, rings, 3, NULL, NULL};
+    PEnv e = {.ground = flat, .rings = rings, .nrings = 3};
     ChaseCamera cam = {0};
     const float low[] = {0, 1.4f, 0}, high[] = {0, 2, 0}, rear[] = {0, 0, 1};
     const float grazes_pier[] = {0.65f, 1.4f, 0}, roof[] = {1, 4, 3.5f}, down[] = {0, -1, 0};
@@ -527,6 +558,54 @@ static void test_chase_arch(void) {
     TCHECK(phys_sphere_cast(&e, inside, rear, 9, 0.25f) == 0, "initial overlap reports immediate contact");
 }
 
+static float camera_ground(void *u, float x, float z) {
+    const CameraGeometry *g = u;
+    const Heightfield *h = g->heightfield;
+    return phys_mesh_height(h->dm, h->h.nx, h->h.nz, h->h.x0, h->h.z0, h->h.cell, g->terrain_step, x, z);
+}
+
+static void test_chase_ridge(void) {
+    int16_t dm[21 * 21] = {0};
+    Heightfield h = {.h = {.nx = 21, .nz = 21, .cell = 1}, .dm = dm};
+    CameraGeometry geometry = {&h, NULL, 1, 0};
+    const float wall[] = {10.4f, 4, 10.5f, 4, 10.5f, 8, 10.4f, 8};
+    const PRing ring = {wall, 4, RING_TOP_FLAT, 4, 10.4f, 4, 10.5f, 8};
+    const PRing *rings[] = {&ring};
+    const PEnv e = {.ground = camera_ground, .u = &geometry, .rings = rings, .nrings = 1, .camera = camera_geometry_query};
+    const float pivot[] = {6, 1.5f, 6}, straight[] = {1, 0, 0};
+    const float aspect = 480.0f / 272, tangent = .6f, desired = 9;
+    float scale = sqrtf(1 + tangent * tangent * (1 + aspect * aspect));
+    int j, fps;
+    for (j = 0; j < 21; j++) dm[j * 21 + 9] = 27;
+    TCHECK(camera_ground(&geometry, 6, 6) == 0 && camera_ground(&geometry, 15, 6) == 0,
+           "terrain ridge fixture has clear endpoints");
+    TCHECK(phys_sphere_cast(&e, pivot, straight, desired, .25f) < 3,
+           "first ridge contact shortens the boom ahead of the wall");
+    for (fps = 20; fps <= 60; fps += 40) {
+        ChaseCamera cam = {0};
+        float closest = desired;
+        int f;
+        for (f = 0; f <= fps * 4; f++) {
+            float t = (float)f / fps;
+            float a = fmaxf(0, 1 - fabsf(t - 1)) * 1.57079633f;
+            float dir[] = {sinf(a), 0, cosf(a)}, eye[3];
+            float near = chase_camera_step(&cam, &e, pivot, dir, desired, scale, .5f, .6f, 1.0f / fps, eye);
+            int x, y;
+            closest = fminf(closest, cam.distance);
+            TCHECK(eye[1] > camera_ground(&geometry, eye[0], eye[2]), "eye above drawn ridge at %d FPS", fps);
+            for (x = -1; x <= 1; x += 2)
+                for (y = -1; y <= 1; y += 2) {
+                    float px = eye[0] - near * dir[0] + x * near * tangent * aspect * dir[2];
+                    float pz = eye[2] - near * dir[2] - x * near * tangent * aspect * dir[0];
+                    float py = eye[1] + y * near * tangent;
+                    TCHECK(py > camera_ground(&geometry, px, pz) && !phys_solid(&e, px, py, pz),
+                           "near-plane corner clears terrain and wall at %d FPS", fps);
+                }
+        }
+        TCHECK(closest < 3 && cam.distance > desired - .02f, "pull-in and recovery at %d FPS", fps);
+    }
+}
+
 void test_phys_all(const char *chunks_path) {
     test_rope();
     test_roof();
@@ -535,5 +614,6 @@ void test_phys_all(const char *chunks_path) {
     test_glitches();
     test_chase_corridor();
     test_chase_arch();
+    test_chase_ridge();
     if (chunks_path) { test_chunk_tops(chunks_path); test_pavement(chunks_path); }
 }

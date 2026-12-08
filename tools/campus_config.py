@@ -4,8 +4,8 @@ from numbers import Real
 from pathlib import Path
 import re
 
-from PIL import ImageColor
 import yaml
+from colours import parse_rgb
 
 TOOLS = Path(__file__).resolve().parent
 STYLE_PROFILES = TOOLS / "style_profiles"
@@ -13,6 +13,7 @@ ROOF_SHAPES = {"flat", "gabled", "hipped", "dome", "pyramidal", "skillion"}
 LANDMARK_TYPES = {
     "clock_tower", "bell_tower", "gothic_tower", "dome", "classical_portico",
     "collegiate_gothic_quad", "chapel", "stadium_bowl", "modern_glass_box", "pagoda",
+    "model",     # parameters.model: "<campus>.<name>" in tools/models/campus_<campus>.py
 }
 STYLE = {
     "default_height_m": 10,
@@ -76,7 +77,7 @@ NUMBER_FIELDS = {                   # field: (minimum, maximum)
 }
 MAPPING_FIELDS = ("building_heights_m", "palette", "ground_materials", "trees", "wall_aliases", "roof_aliases",
                   "material_colours", "historic_roof_shapes")
-GROUND_KEYS = {"lawn", "gravel", "footway", "path", "plaza", "pavers", "sidewalk", "campus_concrete"}
+GROUND_KEYS = {"terrain", "lawn", "gravel", "footway", "path", "plaza", "pavers", "sidewalk", "campus_concrete"}
 STYLE_FIELDS = {*STYLE, *MATERIAL_FIELDS, *COLOUR_FIELDS, *NUMBER_FIELDS, *MAPPING_FIELDS, "roof_shape", "wall_mix"}
 
 
@@ -97,7 +98,7 @@ def valid_colour(value):
     if not isinstance(value, str):
         return False
     try:
-        ImageColor.getrgb(value.replace("grey", "gray"))
+        parse_rgb(value)
     except ValueError:
         return False
     return True

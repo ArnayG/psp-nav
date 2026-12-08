@@ -78,4 +78,24 @@ void test_utf8_all(void) {
     for (i = 0; buf[i]; i++) if ((unsigned char)buf[i] == 0xC3) CHECK((unsigned char)buf[i + 1] == 0xA9, "no split e-acute");
     utf8_fit(buf, sizeof(buf), "Plain text", 40);
     CHECK(!strcmp(buf, "Plain text"), "ASCII unchanged");
+    {
+        const char *ligature = "\xc3\x86" "BCD";
+        int capacity, cells;
+        for (capacity = 0; capacity <= 4; capacity++)
+            for (cells = 0; cells <= 3; cells++) {
+                char guarded[6];
+                int j, dots = capacity < 3 ? capacity - 1 : 2;
+                if (dots > cells) dots = cells;
+                memset(guarded, 'X', sizeof(guarded));
+                utf8_fit(guarded + 1, capacity, ligature, cells);
+                CHECK(guarded[0] == 'X' && guarded[1 + capacity] == 'X', "fit stays within %d bytes", capacity);
+                if (capacity) {
+                    for (j = 0; j < dots; j++) CHECK(guarded[1 + j] == '.', "suffix fits %d cells", cells);
+                    CHECK(guarded[1 + dots] == '\0' && utf8_display_len(guarded + 1) <= cells,
+                          "fit emits whole glyphs within %d cells", cells);
+                }
+            }
+        utf8_fit(buf, sizeof(buf), ligature, 4);
+        CHECK(!strcmp(buf, "\xc3\x86.."), "keep the complete expanding ligature when it fits");
+    }
 }

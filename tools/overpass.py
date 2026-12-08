@@ -2,6 +2,7 @@
 
 import json
 import math
+import re
 import time
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
@@ -20,7 +21,6 @@ ENDPOINTS = (
 )
 OSM_TYPES = ("node", "way", "relation")
 MIN_TILE_EDGE_M = 250
-RUNTIME_ERROR = b"runtime error"
 
 
 @dataclass
@@ -62,10 +62,16 @@ def _xml_elements(path):
             depth += 1
             continue
         if depth == 2:
-            if element.tag == "remark":
-                _check_remark(element.text)
+            if element.tag in ("remark", "error"):
+                _check_remark("".join(element.itertext()))
             if element.tag in OSM_TYPES:
+                if not re.fullmatch(r"-?[0-9]+", element.get("id", "")):
+                    raise _OverpassFailure("invalid OSM XML element ID")
+                if not re.fullmatch(r"[0-9]+", element.get("version", "0")):
+                    raise _OverpassFailure("invalid OSM XML element version")
                 yield element
+            elif element.tag not in ("remark", "error", "note", "meta", "bounds"):
+                raise _OverpassFailure(f"unexpected OSM XML element {element.tag!r}")
             root.remove(element)
         depth -= 1
 
@@ -76,8 +82,13 @@ def _read_json(path):
     if not isinstance(data, dict):
         raise _OverpassFailure("expected an Overpass JSON object")
     _check_remark(data.get("remark"))
+    _check_remark(data.get("error"))
     if not isinstance(data.get("elements"), list):
         raise _OverpassFailure("expected an Overpass elements list")
+    for element in data["elements"]:
+        if (not isinstance(element, dict) or element.get("type") not in OSM_TYPES
+                or type(element.get("id")) is not int or type(element.get("version", 0)) is not int):
+            raise _OverpassFailure("invalid Overpass JSON element")
     return data
 
 
@@ -144,23 +155,14 @@ class Overpass:
                 delay = retry_after(response.headers.get("Retry-After"))
                 raise _OverpassFailure(f"HTTP {status}", timeout=status in (408, 504),
                                        delay=delay, status=status)
-            runtime_error = False
-            tail = b""
             with out.open("wb") as handle:
                 for chunk in response.iter_content(1 << 20):
                     handle.write(chunk)
-                    if not runtime_error:
-                        sample = tail + chunk
-                        runtime_error = RUNTIME_ERROR in sample.lower()
-                        tail = sample[1 - len(RUNTIME_ERROR):]
         if json_output:
             _read_json(out)
         else:
             for _ in _xml_elements(out):
                 pass
-        # Parse first so timeout remarks keep their existing split behavior.
-        if runtime_error:
-            raise _OverpassFailure("Overpass response contains a runtime error")
 
     def _download(self, query, out, *, headers, before_request, attempts, json_output, log,
                   can_split, preferred_url):
@@ -171,8 +173,8 @@ class Overpass:
             while remaining:
                 now = time.monotonic()
                 url = min((url for url in self.health if url in remaining),
-                          key=lambda url: (url != preferred_url,
-                                           max(0, self.health[url].ready_at - now), -self.health[url].score))
+                          key=lambda url: (max(0, self.health[url].ready_at - now),
+                                           url != preferred_url, -self.health[url].score))
                 preferred_url = None
                 health = self.health[url]
                 delay = health.ready_at - now
@@ -207,10 +209,6 @@ class Overpass:
                     return
             if saw_timeout:
                 raise _QueryTimeout(f"Overpass query timed out; last response: {last}")
-            if attempt + 1 < attempts:
-                delay = backoff(attempt)
-                log(f"overpass: retrying in {delay:.1f} s")
-                time.sleep(delay)
         raise DownloadError(f"all Overpass mirrors failed; last response: {last}")
 
     def download(self, query, out, *, headers, log, bbox=None, query_for_bbox=None,

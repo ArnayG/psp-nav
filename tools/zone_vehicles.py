@@ -225,13 +225,27 @@ def validate_placements(z, chunks, placements, log):
 
 def public_vehicles(Z, T, chunks, ways, spawn, lite, existing, log, zone_id="", extra_rings=(), home_xz=None):
     """The zone's `vehicles:` list (and the university default) -> placements. Cars keep clear of
-    where the app starts you (spawn, the home arrival point and the camera line: spawn_view)."""
+    where the app starts you. Filter existing campus placements in place once arrival is known."""
+    keep = spawn_view.arrival_keepout(spawn, home_xz) if lite else (spawn[0], spawn[1])
+    taken = []
+    if lite:
+        allowed = []
+        for rec in existing:
+            fp = footprint(rec["model"], rec["x"], rec["z"], rec["yaw_deg"], 0.3)
+            if fp.intersects(keep):
+                log(f"WARNING: vehicle {rec['model']!r}: placement overlaps campus arrival; skipped")
+                continue
+            allowed.append(rec)
+            taken.append(fp)
+        existing[:] = allowed
     specs = Z.cfg.get("vehicles")
     if specs is None and lite:
         mid = MODELS[zlib.crc32(str(zone_id).encode()) % len(MODELS)]
         specs = [{"model": mid, "near_spawn": True}]
     if not specs:
         return []
+    if not lite:
+        taken = [footprint(v["model"], v["x"], v["z"], v["yaw_deg"], 0.3) for v in existing]
     rings = []
     rings.extend(Polygon(r) for r, _ in extra_rings if len(r) >= 3)
     for cd in chunks.values():
@@ -243,9 +257,6 @@ def public_vehicles(Z, T, chunks, ways, spawn, lite, existing, log, zone_id="", 
             if len(r) >= 3:
                 rings.append(Polygon(r))
     roads = _road_lines(Z, ways)
-    # university arrivals: the full keep-out; elsewhere (deliberate placements) the plain 6 m rule
-    keep = spawn_view.arrival_keepout(spawn, home_xz) if lite else (spawn[0], spawn[1])
-    taken = [footprint(v["model"], v["x"], v["z"], v["yaw_deg"], 0.3) for v in existing]
     out = []
     for spec in specs:
         model = spec.get("model")
@@ -277,7 +288,11 @@ def public_vehicles(Z, T, chunks, ways, spawn, lite, existing, log, zone_id="", 
         if rec is None or clear_placement(Z, chunks, rec, taken) is None:
             log(f"WARNING: vehicle {model!r}: no clear spot found; skipped")
             continue
-        taken.append(footprint(model, rec["x"], rec["z"], rec["yaw_deg"], 0.3))
+        padded = footprint(model, rec["x"], rec["z"], rec["yaw_deg"], 0.3)
+        if lite and padded.intersects(keep):
+            log(f"WARNING: vehicle {model!r}: placement overlaps campus arrival; skipped")
+            continue
+        taken.append(padded)
         out.append(rec)
         log(f"vehicle {model}: at ({rec['x']:.1f}, {rec['z']:.1f}) yaw {rec['yaw_deg']:.0f}")
     return out

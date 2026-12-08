@@ -66,7 +66,51 @@ def _top(y):
     return 0.1 if t == 0.0 else t
 
 
+LANAI_DOOR = 1.0                             # screen door gap in the middle of the cage's back wall (m)
+
+
+def lanai_walls(ring, t=FENCE_T, door=LANAI_DOOR):
+    """The three screen walls of a lanai cage as thin rectangles inside its footprint `ring` (as rect():
+    p0-p1 is the house side, left open because the house wall closes it), with a door gap in the back
+    wall (p2-p3), so the pool inside is reachable and swimmable. A solid box would keep you out of it."""
+    (x0, z0), (x1, z1), (x2, z2), (x3, z3) = ring
+    out = []
+
+    def strip(ax, az, bx, bz, ix, iz):
+        # wall along a->b, thickness t towards the inside direction (ix, iz) (unit)
+        return [(ax, az), (bx, bz), (bx + ix * t, bz + iz * t), (ax + ix * t, az + iz * t)]
+
+    def unit(dx, dz):
+        L = math.hypot(dx, dz) or 1.0
+        return dx / L, dz / L
+
+    ux, uz = unit(x0 - x1, z0 - z1)                # from the +x side towards the -x side
+    vx, vz = unit(x1 - x2, z1 - z2)                # from the back towards the house
+    out.append(strip(x1, z1, x2, z2, ux, uz))      # +x side
+    out.append(strip(x3, z3, x0, z0, -ux, -uz))    # -x side
+    L = math.hypot(x2 - x3, z2 - z3)
+    g = min(door, max(0.0, L - 2 * t)) / 2
+    mx, mz = (x2 + x3) / 2, (z2 + z3) / 2
+    bx, bz = unit(x3 - x2, z3 - z2)                # along the back wall, p2 -> p3
+    if g > 0:
+        out.append(strip(x2, z2, mx - bx * g, mz - bz * g, vx, vz))
+        out.append(strip(mx + bx * g, mz + bz * g, x3, z3, vx, vz))
+    else:
+        out.append(strip(x2, z2, x3, z3, vx, vz))
+    return out
+
+
 def add(chunks, Z, mesh, owner, ring, top, kind, report):
+    if kind == "lanai" and len(ring) == 4:         # hollow cage with a door, not a solid box
+        for wall in lanai_walls(ring):
+            _add(chunks, Z, mesh, owner, wall, top)
+    else:
+        _add(chunks, Z, mesh, owner, ring, top)
+    counts = report.setdefault("prop_colliders", {})
+    counts[kind] = counts.get(kind, 0) + 1
+
+
+def _add(chunks, Z, mesh, owner, ring, top):
     xs = [p[0] for p in ring]
     zs = [p[1] for p in ring]
     poly = Polygon(ring)
@@ -80,8 +124,6 @@ def add(chunks, Z, mesh, owner, ring, top, kind, report):
                 if not hasattr(cd, "prop_cols"):
                     cd.prop_cols = []
                 cd.prop_cols.append(record)
-    counts = report.setdefault("prop_colliders", {})
-    counts[kind] = counts.get(kind, 0) + 1
 
 
 def prune(chunks):

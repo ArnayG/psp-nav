@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
-from shapely.geometry import box
+from shapely.geometry import MultiPolygon, box
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -42,6 +42,34 @@ def test_prop_collider_requires_surviving_owner_mesh():
     PC.prune(chunks)
     assert owner.prop_cols == [original[0]]
     assert neighbor.prop_cols == []
+
+
+def test_lanai_collider_is_a_hollow_cage_with_a_door():
+    from shapely.geometry import Point, Polygon
+    zone = Zone("synthetic", {"origin": [0, 0], "bbox": [-0.01, -0.01, 0.01, 0.01], "chunk_size": 64})
+    cd = ChunkData()
+    chunks = {(0, 0): cd}
+    for yaw in (0, 37):
+        cd.prop_cols = []
+        ring = PC.rect(20, 30, 10, 7, yaw)
+        report = {}
+        PC.add(chunks, zone, np.zeros((1, 3, 3)), (0, 0), ring, 3.2, "lanai", report)
+        assert report["prop_colliders"] == {"lanai": 1}
+        walls = [Polygon(r) for r, *_ in cd.prop_cols]
+        assert len(walls) == 4 and all(w.area < 1.5 for w in walls)
+        outer = Polygon(ring)
+        assert all(outer.buffer(1e-6).contains(w) for w in walls)
+        th = np.radians(yaw)
+
+        def at(lx, lz):  # cage-local -> world, as PC.rect
+            return Point(20 + lx * np.cos(th) - lz * np.sin(th), 30 + lx * np.sin(th) + lz * np.cos(th))
+
+        assert not any(w.contains(at(0, 0)) for w in walls)              # the pool inside is open
+        assert not any(w.intersects(at(0, 3.45)) for w in walls)         # screen door, back wall middle
+        assert not any(w.intersects(at(0, -3.45)) for w in walls)        # house side left to the house
+        assert any(w.contains(at(4.95, 0)) for w in walls)               # side screens
+        assert any(w.contains(at(-4.95, 0)) for w in walls)
+        assert any(w.contains(at(3.0, 3.45)) for w in walls)             # back wall beside the door
 
 
 @pytest.mark.parametrize("textured", [
@@ -123,3 +151,86 @@ def test_baked_colliders_reject_authored_parked_overlap():
     assert [car["x"] for car in out] == [12]
     hero = {"model": model, "x": 8, "z": 8, "yaw_deg": 0, "variant": "default"}
     assert validate_placements(zone, chunks, [hero], lambda _: None) == []
+
+
+def test_campus_keepout_filters_explicit_and_preplanned_vehicles():
+    from zone_vehicles import public_vehicles
+
+    model = "mercedes_190d"
+    zone = Zone("synthetic", {"origin": [0, 0], "bbox": [-0.01, -0.01, 0.01, 0.01], "chunk_size": 32,
+                              "vehicles": [{"model": model, "at": p} for p in
+                                           ([16, 25, 90], [20, 16, 0], [24, 16, 0])]})
+    existing = [{"model": model, "x": 16, "z": 12, "yaw_deg": 0, "variant": "default"}]
+    out = public_vehicles(zone, None, {(0, 0): ChunkData()}, [], [16, 16, 0], True, existing, lambda _: None)
+    assert not existing
+    assert [(car["x"], car["z"]) for car in out] == [(24, 16)]
+
+
+def test_campus_palette_validation_matches_baked_colours():
+    import campus_config
+    from zone_style import Style
+
+    overrides = {"lawn": "navy", "footway": "#abc"}
+    style = campus_config.validate_style({**campus_config.STYLE, "palette": overrides})
+    palette = Style("campus", pal_over=style["palette"]).pal
+    np.testing.assert_array_equal(palette["lawn"] * 255, [0, 0, 128])
+    np.testing.assert_array_equal(palette["footway"] * 255, [170, 187, 204])
+    for invalid in ("#notrgb", "#abcd"):
+        with pytest.raises(ValueError, match=r"palette\.lawn"):
+            campus_config.validate_style({**campus_config.STYLE, "palette": {"lawn": invalid}})
+        with pytest.raises(ValueError):
+            Style("campus", pal_over={"lawn": invalid})
+
+
+def test_night_light_writer_caps_overflow_and_rejects_invalid_points_before_export(tmp_path):
+    from struct import unpack_from
+    from zone_lights import MAX_LIGHTS, light_point, write_lights
+
+    path = tmp_path / "lights.bin"
+    valid = light_point("street", 50, 4, -5, 0)
+    distant = light_point("street", 500, 4, -5, 0)
+    assert write_lights(path, [valid] * MAX_LIGHTS + [distant]) == MAX_LIGHTS
+    before = path.read_bytes()
+    assert unpack_from("<I", before, 8) == (MAX_LIGHTS,)
+    assert unpack_from("<f", before, len(before) - 20) == (500.0,)
+    write_lights(path, [distant] + [valid] * MAX_LIGHTS)
+    assert path.read_bytes() == before
+    for x in (float("nan"), 100000, 99999.9999):
+        with pytest.raises(ValueError, match="street night light"):
+            light_point("street", x, 4, -5, 0)
+        with pytest.raises(ValueError, match="night light 1"):
+            write_lights(path, [valid, (x, *valid[1:])])
+        assert path.read_bytes() == before
+
+
+def test_decal_caps_charge_pieces_to_all_destination_chunks():
+    """Review 5 #21: caps count the clipped pieces in the chunks that render them, whole patches only."""
+    from collections import Counter
+    import zone_decals as D
+
+    chunks = {(0, 0), (0, 1), (1, 0), (1, 1)}
+    walk = box(5, 5, 15, 15)
+    hotspots = [("Plaza", x, z, 1.5) for x in (9.5, 10.5) for z in (9.5, 10.5)]
+    chalk = D.chalk(walk, hotspots)
+    leaves = D.leaf_litter([("oak", x, z, 9) for x in np.linspace(8, 12, 8) for z in np.linspace(8, 12, 8)])
+    crossing = box(9.7, 9.7, 10.3, 10.3)                 # one patch, a piece in each of four chunks
+    groups = {"chalk": {**chalk, "chalk_blue": chalk["chalk_blue"] + [crossing]},
+              "leaf_litter": {"leaf_litter": leaves + [crossing]}}
+    for kind, group in groups.items():
+        capped = D.cap_by_chunk(group, 10, chunks)
+        pieces = [(ck, key, q) for key, gs in capped.items() for g in gs for ck, q in D.split_by_chunk(g, 10)]
+        counts = Counter(ck for ck, _, _ in pieces)
+        assert set(counts) == chunks and max(counts.values()) == D.CAP[kind]
+        assert all(q.equals(q.intersection(box(10 * x, 10 * z, 10 * x + 10, 10 * z + 10))) for (x, z), _, q in pieces)
+        reversed_group = {k: list(reversed(v)) for k, v in reversed(list(group.items()))}
+        assert D.cap_by_chunk(reversed_group, 10, chunks) == capped          # input order does not matter
+    assert all(isinstance(row, MultiPolygon) for rows in chalk.values() for row in rows)   # rows stay whole
+
+    # A patch that would overflow one of its chunks is dropped whole, even where the other chunk has room.
+    full = [box(1 + i, 1, 1.6 + i, 1.6) for i in range(D.CAP["leaf_litter"])]
+    seam, east = box(9.5, 3, 10.5, 3.6), box(12, 3, 12.6, 3.6)
+    capped = D.cap_by_chunk({"leaf_litter": full + [seam, east]}, 10, chunks)["leaf_litter"]
+    assert seam not in capped and east in capped and len(capped) == len(full) + 1
+    # Pieces in chunks that are not built cost nothing.
+    assert seam in D.cap_by_chunk({"leaf_litter": full + [seam]}, 10, {(1, 0)})["leaf_litter"]
+    assert D.polygons([MultiPolygon([full[0], full[1]]), full[2]]) == full[:3]

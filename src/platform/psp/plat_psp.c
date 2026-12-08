@@ -4,6 +4,7 @@
  * buffer (272 KB) + the 128x128 8888 minimap render target (64 KB) = 1424 KiB. World material textures
  * use the remaining eDRAM (624 KiB) when they fit. */
 #include "hw.h"
+#include "draw_account.h"
 #include "../../core/prof.h"
 #include "../../ui/draw2d.h"
 #include "../../data/textures.h"
@@ -1138,15 +1139,16 @@ void r_cull(int on) {
     else sceGuDisable(GU_CULL_FACE);
 }
 
-static void draw(int prim, int fmt, const void *v, int stride, int n, int flags, int step) {
+static int draw(int prim, int fmt, const void *v, int stride, int n, int flags, int step) {
     const char *p = v;
     int max = R_DRAW_MAX_VERTICES - (R_DRAW_MAX_VERTICES % step);
+    int drawn = 0;
     while (n >= step) {
         int k = n > max ? max : n;
         const void *src = p;
         k -= k % step;
         int bytes = (flags & R_PERSIST) ? 0 : k * stride;
-        if (!list_room(bytes + DRAW_COMMAND_BYTES)) { dropped_draws++; return; }
+        if (!psp_account_draw(list_room(bytes + DRAW_COMMAND_BYTES), k, stride, submitted, &dropped_draws)) break;
         if (!(flags & R_PERSIST)) {
             /* sceGuGetMemory returns the uncached alias from sceGuStart. */
             void *copy = sceGuGetMemory(bytes);
@@ -1154,11 +1156,11 @@ static void draw(int prim, int fmt, const void *v, int stride, int n, int flags,
             src = copy;
         }
         sceGumDrawArray(prim, fmt | GU_TRANSFORM_3D, k, 0, src);
-        int bucket = stride == 8 ? 0 : stride == 12 ? 1 : stride == 16 ? 2 : 3;
-        submitted[bucket] += k;
+        drawn += k;
         p += k * stride;
         n -= k;
     }
+    return drawn;
 }
 
 void r_draw_tris(const Vertex *v, int n, int flags) {
@@ -1275,9 +1277,9 @@ static void material_mesh_state(int fmt, const float o[3], const float s[3]) {
     material_uv_scale(fmt == MESH_T16);
 }
 
-void r_draw_material_mesh(const void *v, int n, int fmt, const float o[3], const float s[3]) {
+int r_draw_material_mesh(const void *v, int n, int fmt, const float o[3], const float s[3]) {
     material_mesh_state(fmt, o, s);
-    draw(GU_TRIANGLES, material_vtype(fmt), v, mesh_tvsize(fmt), n, R_PERSIST, 3);
+    return draw(GU_TRIANGLES, material_vtype(fmt), v, mesh_tvsize(fmt), n, R_PERSIST, 3);
 }
 
 void r_build_material_call(void *list, const void *v, int n, int fmt) {
@@ -1292,16 +1294,18 @@ void r_build_material_call(void *list, const void *v, int n, int fmt) {
     memcpy(list, uncached, bytes);
 }
 
-void r_draw_material_call(const void *list, int fmt, const float o[3], const float s[3]) {
-    if (!list_room(256)) return;
+int r_draw_material_call(const void *list, int n, int stride, int fmt, const float o[3], const float s[3]) {
+    /* Same accounting as draw(): a full list drops the span (counted), nothing is emitted. */
+    if (!psp_account_draw(list_room(DRAW_COMMAND_BYTES), n, stride, submitted, &dropped_draws)) return 0;
     material_mesh_state(fmt, o, s);
     sceGumUpdateMatrix();
     sceGuCallList(list);
+    return n;
 }
 
-void r_draw_material_tris(const TVertex *v, int n) {
+int r_draw_material_tris(const TVertex *v, int n) {
     material_uv_scale(0);
-    draw(GU_TRIANGLES, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF, v, sizeof(TVertex), n, 0, 3);
+    return draw(GU_TRIANGLES, GU_TEXTURE_32BITF | GU_COLOR_8888 | GU_VERTEX_32BITF, v, sizeof(TVertex), n, 0, 3);
 }
 void r_font_texture(const uint32_t *rgba) {
     memcpy(g_font, rgba, sizeof(g_font));

@@ -116,6 +116,14 @@ def test_mirror_rotation_and_cooldown(tmp_path, monkeypatch, clock):
     (b'{"message": "Service unavailable"}', True),
     (b"<osm><error>Runtime Error: database unavailable</error></osm>", False),
     (b'{"elements": [], "error": "Runtime Error: database unavailable"}', True),
+    (b"<osm><remark>Runtime Error: database unavailable</remark></osm>", False),
+    (b'{"elements": [], "remark": "Runtime Error: database unavailable"}', True),
+    (b"<osm><node lat='0' lon='0'/></osm>", False),
+    (b"<osm><way id='bad'/></osm>", False),
+    (b'{"elements": [null]}', True),
+    (b'{"elements": [{"type": "node"}]}', True),
+    (b'{"elements": [{"type": "node", "id": true}]}', True),
+    (b'{"elements": [{"type": "unexpected", "id": 17}]}', True),
 ])
 def test_http_200_error_penalizes_mirror_without_caching(tmp_path, monkeypatch, clock, body, json_output):
     out = tmp_path / "osm"
@@ -142,6 +150,36 @@ def test_http_200_error_penalizes_mirror_without_caching(tmp_path, monkeypatch, 
     assert failed_mirror.ready_at > clock[0][0]
     assert out.read_bytes() == valid
     assert list(tmp_path.iterdir()) == [out]
+
+
+@pytest.mark.parametrize(("body", "json_output"), [
+    (b'<osm><node id="1" lat="0" lon="0"><tag k="name" v="Runtime Error Cafe"/></node></osm>', False),
+    (b'{"elements": [{"type": "node", "id": 1, "tags": {"name": "Runtime Error Cafe"}}]}', True),
+])
+def test_overpass_feature_name_is_not_a_diagnostic(tmp_path, monkeypatch, clock, body, json_output):
+    calls = []
+    monkeypatch.setattr(requests, "post", lambda url, **kw: calls.append(url) or Reply(body=body))
+    out = tmp_path / "osm"
+    overpass.CLIENT.download("query", out, headers={}, log=lambda _: None, json_output=json_output)
+    assert calls == [MIRRORS[0]] and out.read_bytes() == body
+
+
+def test_split_child_uses_ready_alternate(tmp_path, monkeypatch, clock):
+    calls = []
+
+    def post(url, data, **kwargs):
+        calls.append(url)
+        if len(calls) == 1:
+            return Reply(504, headers={"Retry-After": "60"})
+        return Reply(body=EMPTY_XML)
+
+    monkeypatch.setattr(requests, "post", post)
+    query = str
+    out = tmp_path / "osm"
+    overpass.CLIENT.download(query(BBOX), out, headers={}, log=lambda _: None, bbox=BBOX, query_for_bbox=query)
+    assert calls == [MIRRORS[0], MIRRORS[1], MIRRORS[1]]
+    assert not clock[1]
+    assert ET.parse(out).getroot().tag == "osm"
 
 
 @pytest.mark.parametrize("status", [502, 504])
@@ -190,7 +228,6 @@ def test_gateway_errors_split_recursively_to_minimum_tile_size(tmp_path, monkeyp
         requested.append((url, bounds))
         assert width >= 250
         if width >= 500:
-            assert url == MIRRORS[0]
             return Reply(status)
         leaves.append((url, bounds))
         if fail_at_floor and url == MIRRORS[0]:
@@ -209,9 +246,9 @@ def test_gateway_errors_split_recursively_to_minimum_tile_size(tmp_path, monkeyp
     successful_leaves = []
     for index in range(16):
         tile = (round(index * 0.00225, 6), 0, round((index + 1) * 0.00225, 6), 0.0025)
-        successful_leaves.append((MIRRORS[0], tile))
-        if fail_at_floor:
-            successful_leaves.append((MIRRORS[1], tile))
+        if fail_at_floor and index == 0:
+            successful_leaves.append((MIRRORS[0], tile))
+        successful_leaves.append((MIRRORS[int(fail_at_floor)], tile))
     assert leaves == successful_leaves
     assert len(requested) == 15 + len(leaves)
     assert ET.parse(out).getroot().tag == "osm"
@@ -236,6 +273,74 @@ def test_json_split_from_overpass_runtime_remark(tmp_path, monkeypatch, clock):
         ("node", 5), ("way", 1), ("way", 2),
     ]
     assert (tmp_path / "osm_zone_sample.json").is_file()
+
+
+def test_furniture_caches_only_clean_merged_leaves(tmp_path, monkeypatch, clock):
+    monkeypatch.setattr(zone_osm, "CACHE", tmp_path)
+    client = overpass.Overpass(MIRRORS[:1])
+    monkeypatch.setattr(overpass, "CLIENT", client)
+    calls = []
+
+    def post(url, data, **kwargs):
+        query = data["data"]
+        calls.append(query)
+        parent = query == zone_osm._furniture_query(BBOX)
+        ident = 99 if parent else len(calls)
+        payload = {"elements": [{"type": "node", "id": ident, "lat": 1.0, "lon": 2.0}]}
+        if parent:
+            payload["remark"] = "runtime error: Query timed out"
+        return Reply(body=json.dumps(payload).encode())
+
+    monkeypatch.setattr(requests, "post", post)
+    result = zone_osm.load_nodes("test", BBOX)
+    assert [n["id"] for n in result] == [2, 3]
+    cached, = tmp_path.glob("*.json")
+    published = json.loads(cached.read_text())
+    assert "remark" not in published and [n["id"] for n in published["elements"]] == [2, 3]
+    assert zone_osm.load_nodes("test", BBOX) == result
+    assert len(calls) == 3
+    zone_osm.load_nodes("test", (4, 0, 8, 2))
+    assert len(calls) == 4 and len(list(tmp_path.glob("*.json"))) == 2
+
+
+def test_furniture_adopts_clean_legacy_cache_only(tmp_path, monkeypatch, clock):
+    """Offline builds keep a pre-review-5 furniture cache that validates; a partial one is fetched again."""
+    monkeypatch.setattr(zone_osm, "CACHE", tmp_path)
+    monkeypatch.setattr(overpass, "CLIENT", overpass.Overpass(MIRRORS[:1]))
+    calls = []
+    fresh = {"elements": [{"type": "node", "id": 7, "lat": 1.0, "lon": 2.0}]}
+    monkeypatch.setattr(requests, "post", lambda url, **kw: calls.append(url) or Reply(body=json.dumps(fresh).encode()))
+    legacy = tmp_path / "osm_zone_test_nodes.json"
+    legacy.write_text(json.dumps({"elements": [{"type": "node", "id": 5, "lat": 1.0, "lon": 2.0}]}))
+    assert [n["id"] for n in zone_osm.load_nodes("test", BBOX)] == [5] and not calls
+    for cached in tmp_path.glob("osm_zone_test_nodes_*.json"):
+        cached.unlink()
+    legacy.write_text(json.dumps({"remark": "runtime error: Query timed out", "elements": [
+        {"type": "node", "id": 5, "lat": 1.0, "lon": 2.0}]}))
+    assert [n["id"] for n in zone_osm.load_nodes("test", BBOX)] == [7] and len(calls) == 1
+
+
+def test_zone_dem_keeps_matching_legacy_pair(tmp_path, monkeypatch):
+    """A DEM pair from before request records stays in use while it covers the request (no refetch)."""
+    zone = {"bbox": [-5.3, 52.4, -5.299, 52.401]}
+    monkeypatch.setattr(fetch_dem, "CACHE", tmp_path)
+    monkeypatch.setattr(fetch_dem, "load_zone", lambda zone_id: zone)
+    exports = []
+    monkeypatch.setattr(fetch_dem, "fetch_export", lambda bbox, res_m, **kw: exports.append(res_m) or np.ones((3, 4), np.float32))
+    tif, meta = map(Path, fetch_dem.dem_paths("sample"))
+    request = fetch_dem._dem_request("sample", 2.0)
+    tifffile.imwrite(tif, np.full((3, 4), 5, np.float32))
+    meta.write_text(json.dumps({"bbox": request["bbox"], "width": 4, "height": 3, "res_m": 2.0,
+                                "source": "USGS 3DEP Bare Earth DEM (exportImage)"}))
+    fetch_dem.fetch("sample")
+    assert not exports and np.all(fetch_dem.Dem("sample").a == 5)
+    fetch_dem.fetch("sample", 4)                                  # another resolution: refetched
+    assert exports == [4]
+    meta.write_text(json.dumps({"bbox": request["bbox"], "width": 4, "height": 3, "res_m": 2.0,
+                                "source": "USGS 3DEP Bare Earth DEM (exportImage)"}))
+    zone["bbox"] = [-5.2, 52.4, -5.199, 52.401]                   # moved zone: the legacy box no longer covers it
+    fetch_dem.fetch("sample")
+    assert exports == [4, 2.0]
 
 
 def test_failed_refresh_preserves_cache_and_query_marker(tmp_path, monkeypatch, clock):
@@ -351,6 +456,40 @@ def test_3dep_export_reuses_campus_cache_key(tmp_path, monkeypatch, clock):
         assert float(dem.sample(52.4005, -5.2995)) == pytest.approx(12)
     assert calls == [fetch_dem.URL]
     assert (tmp_path / f"3dep_sample_{osm_common._bbox_tag(bbox)}.tif").is_file()
+
+
+def test_zone_dem_cache_tracks_request_and_recovers_corrupt_tiff(tmp_path, monkeypatch):
+    zone = {"bbox": [-5.3, 52.4, -5.299, 52.401]}
+    monkeypatch.setattr(fetch_dem, "CACHE", tmp_path)
+    monkeypatch.setattr(fetch_dem, "load_zone", lambda zone_id: zone)
+    exports = []
+
+    def export(bbox, res_m, **kwargs):
+        exports.append((bbox, res_m))
+        return np.full((3, 4), len(exports), dtype=np.float32)
+
+    monkeypatch.setattr(fetch_dem, "fetch_export", export)
+    tif, meta = map(Path, fetch_dem.fetch("sample"))
+    assert json.loads(meta.read_text())["request"]["bbox"] != json.loads(meta.read_text())["bbox"]
+    fetch_dem.fetch("sample")
+    assert len(exports) == 1
+    zone["bbox"] = [-5.2, 52.4, -5.199, 52.401]
+    fetch_dem.fetch("sample")
+    assert len(exports) == 2 and exports[1][0] != exports[0][0]
+    fetch_dem.fetch("sample", 4)
+    assert len(exports) == 3 and exports[2] == (exports[1][0], 4)
+    tif.write_bytes(tif.read_bytes()[:-20])
+    dem = fetch_dem.Dem("sample")
+    assert len(exports) == 4 and np.all(dem.a == 4)
+    fetch_dem.fetch("sample", 4)
+    assert len(exports) == 4
+
+    zone["dem_source"] = "tiles"
+    monkeypatch.setattr(fetch_dem, "_read_tile", lambda path: (np.ones((100, 100)), -6, 53, .01, .01))
+    monkeypatch.setattr(fetch_dem, "fetch_tile", lambda name, **kwargs: name)
+    fetch_dem.fetch("sample", 4)
+    assert json.loads(meta.read_text())["request"]["source"] == "tiles"
+    assert np.all(fetch_dem.Dem("sample").a == 1)
 
 
 def test_retry_failed_only_and_keeps_failures_outside_partial_run(tmp_path, monkeypatch, capsys):

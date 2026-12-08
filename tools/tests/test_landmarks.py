@@ -17,7 +17,8 @@ sys.path.insert(0, TOOLS)
 import pnfmt as F  # noqa: E402
 
 CACHE = os.path.join(TOOLS, "cache")
-HAVE_CACHE = all(os.path.exists(os.path.join(CACHE, f)) for f in ("osm_zone_stanford.json", "dem_stanford.tif"))
+DEM = tuple(os.path.join(CACHE, f"dem_stanford.{ext}") for ext in ("tif", "json"))
+HAVE_CACHE = all(os.path.exists(path) for path in (os.path.join(CACHE, "osm_zone_stanford.json"), *DEM))
 ZDIR = os.path.join(os.path.dirname(TOOLS), "data", "zones", "stanford")
 HAVE_DATA = os.path.exists(os.path.join(ZDIR, "chunks.pak"))
 TRI_LIMIT = 6000
@@ -40,7 +41,7 @@ def built():
     x0, z1 = proj.fwd(s, w)
     x1, z0 = proj.fwd(n, e)
     cr = (int(math.floor(x0 / cs)), int(math.floor(z0 / cs)), int(math.floor(x1 / cs)), int(math.floor(z1 / cs)))
-    T = Terrain(Dem("stanford"), proj, cr, cs, cfg.get("terrain_cell_m", 4))
+    T = Terrain(Dem("stanford", paths=DEM), proj, cr, cs, cfg.get("terrain_cell_m", 4))
     _, polys, _ = zone_osm.load("stanford", cfg["bbox"])
     for f in polys:
         f["xz"] = shapely.transform(f["geom"], lambda a: np.column_stack([(a[:, 0] - proj.lon0) * proj.kx,

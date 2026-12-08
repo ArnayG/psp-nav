@@ -67,30 +67,28 @@ int utf8_display_len(const char *s) {
 
 void utf8_fit(char *dst, int n, const char *src, int max_cells) {
     const char *p = src, *cut = src;   /* cut: end of the prefix that leaves room for ".." */
-    int cells = 0, len;
+    int cells = 0, len, dots;
     char g[4];
     if (n <= 0) return;
     if (max_cells < 1) { dst[0] = 0; return; }
+    dots = max_cells < 2 ? max_cells : 2;
+    if (dots > n - 1) dots = n - 1;
     while (*p) {
         const char *q = p;
         int w = utf8_glyphs(utf8_next(&q), g);
         if (cells + w > max_cells || q - src > n - 1) break;
         cells += w;
         p = q;
-        if (cells <= (max_cells - 2 < 1 ? 1 : max_cells - 2) && q - src <= n - 3) cut = q;
+        if (cells <= max_cells - dots && q - src <= n - 1 - dots) cut = q;
     }
     if (!*p) {                          /* it all fits */
         len = (int)(p - src);
-        memcpy(dst, src, (size_t)len); dst[len] = 0;
+        memmove(dst, src, (size_t)len); dst[len] = 0;
         return;
     }
     len = (int)(cut - src);
-    if (len < 1 && *src) {              /* at least one whole character */
-        const char *q = src;
-        utf8_next(&q);
-        len = (int)(q - src) <= n - 3 ? (int)(q - src) : 0;
-    }
-    memcpy(dst, src, (size_t)len);
-    while (len > 1 && dst[len - 1] == ' ') len--;
-    dst[len] = '.'; dst[len + 1] = '.'; dst[len + 2] = 0;
+    while (len > 0 && src[len - 1] == ' ') len--;
+    memmove(dst, src, (size_t)len);
+    memset(dst + len, '.', (size_t)dots);
+    dst[len + dots] = 0;
 }

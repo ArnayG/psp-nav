@@ -195,6 +195,20 @@ static float solid_dist_sq(const PRing *r, const float p[3], float dy) {
     return dy * dy + (phys_in_ring(r, p[0], p[2]) ? 0 : ring_dist_sq(r, p[0], p[2]));
 }
 
+/* Camera queries: a point inside a pitched building (in a facet-topped ring, under its roof) is inside the
+ * solid, like a point below a flat ring top. The rings alone stop at the eave. */
+static int under_pitched_roof(const PEnv *e, const float p[3]) {
+    PRoofHit hit = {p[1], 0, 0};
+    int i;
+    if (!e->roof) return 0;
+    for (i = 0; i < e->nrings; i++) {
+        const PRing *r = e->rings[i];
+        if (r->has_top == RING_TOP_FACETS && p[1] >= r->top && phys_in_ring(r, p[0], p[2]))
+            return e->roof(e->u, p[0], p[2], INFINITY, &hit);
+    }
+    return 0;
+}
+
 float phys_clearance(const PEnv *e, const float p[3], float limit) {
     float best = limit * limit;
     int i;
@@ -210,7 +224,8 @@ float phys_clearance(const PEnv *e, const float p[3], float limit) {
         d = solid_dist_sq(r, p, dy);
         if (d < best) best = d;
     }
-    return sqrtf(best);
+    if (!e->camera) return sqrtf(best);
+    return best > 0 && under_pitched_roof(e, p) ? 0 : e->camera(e->u, p, NULL, sqrtf(best), 0);
 }
 
 /* Entry root of |offset + dir * t|^2 = radius^2. Use the product of the roots to avoid
@@ -285,7 +300,8 @@ float phys_sphere_cast(const PEnv *e, const float p[3], const float v[3], float 
             }
         }
     }
-    return best;
+    if (!e->camera || best <= 0) return best;
+    return under_pitched_roof(e, p) ? 0 : e->camera(e->u, p, v, best, radius);
 }
 
 /* Is this ring a wall for feet at height y? Above (or just below) its roof it is not. */

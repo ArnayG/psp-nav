@@ -19,7 +19,7 @@ from shapely import affinity
 from models import prims
 from zone_common import Mesh, hexrgb
 
-TYPES = {"gate", "amphitheatre", "hill_letter", "fountain", "memorial"}
+TYPES = {"gate", "amphitheatre", "hill_letter", "fountain", "memorial", "statue", "model"}
 
 
 def _c(params, key, default):
@@ -147,6 +147,33 @@ def memorial(p):
     cols.append((sbox(-w / 2, -w / 2, w / 2, w / 2), y0))
     return m, cols
 
+def statue(p):
+    """A figure on a stepped plinth (Alma Mater, a founder's statue): bronze figure as a tapered block + head."""
+    m, cols = Mesh(), []
+    pw, ph = float(p.get("plinth_w_m", 2.4)), float(p.get("plinth_m", 1.8))
+    fh = float(p.get("figure_m", 2.6))
+    stone, bronze = _c(p, "plinth_colour", "#BDB5A6"), _c(p, "colour", "#5E5C46")
+    prims.box(m, 0, 0, pw * 1.5, pw * 1.5, 0, 0.4, stone * 0.95)
+    prims.box(m, 0, 0, pw, pw, 0.4, ph, stone)
+    if p.get("seated", True):
+        prims.box(m, 0, 0.1, pw * 0.7, pw * 0.75, ph, ph + fh * 0.45, bronze)                 # throne + lap
+        prims.frustum(m, 0, 0.2, pw * 0.26, pw * 0.18, ph + fh * 0.45, ph + fh * 0.85, 6, bronze)
+    else:
+        prims.frustum(m, 0, 0, pw * 0.22, pw * 0.16, ph, ph + fh * 0.85, 6, bronze)
+    prims.frustum(m, 0, 0.2 if p.get("seated", True) else 0, pw * 0.11, pw * 0.08, ph + fh * 0.85, ph + fh, 6, bronze)
+    cols.append((sbox(-pw * 0.75, -pw * 0.75, pw * 0.75, pw * 0.75), ph))
+    return m, cols
+
+
+def campus_model(p):
+    """`parameters.model: "<campus>.<name>"` -> STRUCTURES[name](parameters) in tools/models/campus_<campus>.py,
+    returning (Mesh in local metres, [(shapely polygon, top_m)])."""
+    import importlib
+
+    campus, _, key = str(p["model"]).partition(".")
+    module = importlib.import_module(f"models.campus_{campus.replace('-', '_')}")
+    return module.STRUCTURES[key](p)
+
 
 def build(specs, T, proj, log=print):
     """-> [{key, mesh, colliders, remove_ids, report}] placed in zone coordinates (build_zone landmark list)."""
@@ -180,6 +207,10 @@ def build(specs, T, proj, log=print):
             continue
         elif kind == "fountain":
             m, cols = fountain(p)
+        elif kind == "statue":
+            m, cols = statue(p)
+        elif kind == "model":
+            m, cols = campus_model(p)
         else:
             m, cols = memorial(p)
         placed = [(affinity.translate(affinity.rotate(g, yaw, origin=(0, 0)), ox, oz), gy + top)
