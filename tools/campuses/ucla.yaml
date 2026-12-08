@@ -6,24 +6,30 @@ style_profile: campus_u_ucla
 centre: {lat: 34.0722, lon: -118.442}
 radius_m: 900
 landmarks:
+  # Campus-fidelity pass (2026-12-07): own low-poly models in tools/models/campus_ucla.py from Google 3D aerials
+  # (reference only) and public facts. height_m is the body the builder extrudes; the model adds the rest.
   - name: "Royce Hall"
     osm_type: way
     osm_id: 422876632
-    type: bell_tower
-    parameters: {height_m: 36, twin: true, cap: pyramid, arcade: true}
-    note: "twin towers modelled on Sant'Ambrogio"
+    type: model
+    parameters: {model: ucla.royce_hall, body_windows: false, front_grade_m: 6.6, height_m: 21.6, front_deg: 180, wall_material: brick_red, wall_colour: "#D0CCCB",
+                 roof_colour: "#A8624C", tower_gap_m: 22, tower_w_m: 8, tower_m: 31, cap_m: 4.2, roof_rise_m: 3.5, portal_extra_m: 2.3}
+    note: "twin campanili (Sant'Ambrogio), triple-arched portal and gallery, front-wing arcade, red tile. Heights above the
+      quad from photo 06 (tower cornice 31 m, wing eave 15 m, portal eave 17 m); the quad is 6.6 m above the base (hillside)"
   - name: "Powell Library"
     osm_type: way
     osm_id: 422876626
-    type: dome
-    parameters: {height_m: 39, width_m: 18, octagonal: true}
-    note: "octagonal domed rotunda"
+    type: model
+    parameters: {model: ucla.powell, body_windows: false, front_grade_m: 1.0, height_m: 17, front_deg: 0, wall_material: brick_red, wall_colour: "#D0CCCB",
+                 roof_colour: "#A8624C", drum_r_m: 9.5, drum_m: 10, drum_roof_m: 4.5, lantern_m: 4, lantern_cap_m: 3}
+    note: "octagonal drum with arched windows, tiled octagonal roof and arcaded lantern over the rotunda (~36.5 m)"
   - name: "Kerckhoff Hall"
     osm_type: way
     osm_id: 422876581
-    type: collegiate_gothic_quad
-    parameters: {height_m: 26}
-    note: "Tudor Gothic"
+    type: model
+    parameters: {model: ucla.kerckhoff, body_windows: false, height_m: 18, front_deg: 90, wall_material: limestone_ashlar,
+                 wall_colour: "#CEC5B5", roof_colour: "#8E5A46", roof_rise_m: 6}
+    note: "Tudor/Collegiate Gothic in cream cast stone, steep gables, crenellated bay with pinnacles"
   - name: "Pauley Pavilion"
     osm_type: way
     osm_id: 422876622
@@ -31,3 +37,44 @@ landmarks:
     parameters: {tiers: 3, roofed: true, capacity: 13800}
 extra_detail_areas:
   - {name: "Dickson Plaza / Royce Quad", centre: {lat: 34.07222, lon: -118.44181}, radius_m: 110}
+# North campus Romanesque halls: red brick under red clay tile hips (Google 3D), not grey slabs; Ackerman cream concrete
+building_overrides:
+  # brick_red walls are textured with a tile that already averages ~(200,153,132), the pinkish tan of the photos,
+  # while the tint assumes a grey (0.8) mean: near-grey wall colours land on the photo brick, brick-coloured ones go orange
+  - {osm: w/422876575, roof_shape: hipped, wall_material: brick_red, wall_colour: "#BEB9B7", roof_colour: "#A8624C", note: "Kaplan Hall (Humanities, 1929)"}
+  - {osm: w/422876599, roof_shape: hipped, wall_material: brick_red, wall_colour: "#BCB6B4", roof_colour: "#A8624C", note: "Moore Hall (1931)"}
+  - {osm: w/422876582, height: 21, roof_shape: hipped, roof_height: 4, wall_material: brick_red, wall_colour: "#BEB9B7", roof_colour: "#A8624C", note: "Kinsey Pavilion: 4 storeys under tile"}
+  - {osm: w/422876541, roof_shape: hipped, wall_material: brick_red, wall_colour: "#BDB8B5", roof_colour: "#A8624C", note: "Dodd Hall"}
+  - {osm: w/422876631, roof_shape: hipped, wall_material: brick_red, wall_colour: "#BEB9B7", roof_colour: "#A8624C", note: "Rolfe Hall"}
+  - {osm: w/422876580, roof_shape: hipped, wall_material: brick_red, wall_colour: "#BEB9B7", roof_colour: "#A8624C", note: "Kaufman Hall (Women's Gym, 1932)"}
+  - {osm: w/422876570, roof_shape: hipped, wall_material: brick_red, wall_colour: "#BEB9B7", roof_colour: "#A8624C", note: "Haines Hall"}
+  - {osm: r/6287586, wall_material: brick_red, wall_colour: "#BCB6B4", note: "Fowler Museum: brick, mostly flat white roofs"}
+  - {osm: w/422876518, wall_material: concrete_board, wall_colour: "#D8D2C6", note: "Ackerman Union: cream concrete"}
+structures:
+  - {name: "Janss Steps", type: model, at: {lat: 34.07221, lon: -118.44278}, yaw_deg: 270,
+     parameters: {model: ucla.janss_steps, width_m: 16, length_m: 84, rise_m: 13, flights: 5, colour: "#B47F6B", landing_colour: "#C9C0B2"}}
+osm_edits:
+  # the parks are lawn (Dickson Courts, Wilson Plaza)
+  - {retag_where: {match: {leisure: [park, garden]}, unless: [highway], tags: {landuse: grass}}}
+  # the sloping lawns either side of Janss Steps between the quad and Wilson Plaza (Google 3D; unmapped in OSM)
+  - {area: {landuse: grass}, ring: [[34.07285, -118.44292], [34.07285, -118.44408], [34.07160, -118.44408], [34.07160, -118.44292]],
+     note: "Janss slope lawns"}
+  # Ackerman / Kerckhoff: the patio and the passage between them are concrete, not grass (Street View 04)
+  - {area: {"area:highway": pedestrian, surface: concrete}, ring: [[34.07095, -118.44465], [34.07095, -118.44330],
+     [34.07005, -118.44330], [34.07005, -118.44465]], note: "Ackerman / Kerckhoff patio and Westwood Plaza north"}
+  # Janss Steps: a 16 m brick flight, not a footway line
+  - {retag: w/179397901, tags: {width: 15, surface: brick}}
+  - {retag: w/1528954541, tags: {width: 15, surface: brick}}
+  - {retag: w/1528954542, tags: {width: 15, surface: brick}}
+  - {retag: w/1528954543, tags: {width: 15, surface: brick}}
+  - {retag: w/1528954544, tags: {width: 15, surface: brick}}
+  # Royce's front loggia is drawn by the ucla.royce_hall model (cream piers, dark arches). The walks mapped under it
+  # would also make the building opener cut a generic brick pier-and-lintel arcade in front of it; layer 1 (it is
+  # under the building's roof) keeps them out of that cutter but leaves them in the nav graph
+  - {retag: w/128137520, tags: {layer: "1"}}
+  - {retag: w/231693971, tags: {layer: "1"}}
+  - {retag: w/810616297, tags: {layer: "1"}}
+tree_free:
+  # Royce Quad: open lawns between Royce's loggia and Powell's north front, Janss Steps to Haines (Google 3D 07)
+  - {name: "Royce Quad lawns", ring: [[34.07240, -118.44280], [34.07240, -118.44140], [34.07198, -118.44140],
+                                      [34.07198, -118.44280]]}

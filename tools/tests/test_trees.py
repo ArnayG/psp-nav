@@ -11,7 +11,7 @@ import style_profile as SPf  # noqa: E402
 import zone_suburb as ZS  # noqa: E402
 from models import trees  # noqa: E402
 
-MAX_TRIS = {"oak": 30, "palm": 25, "shade_maple": 45, "shade_oak": 45, "shade_lean": 19, "tall_spruce": 18, "arborvitae": 15}
+MAX_TRIS = {"oak": 30, "live_oak": 30, "palm": 25, "shade_maple": 45, "shade_oak": 45, "shade_lean": 19, "tall_spruce": 18, "arborvitae": 15}
 
 
 @pytest.mark.parametrize("kind", sorted(trees._KINDS))

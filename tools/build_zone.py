@@ -45,6 +45,7 @@ import zone_props                                   # noqa: E402
 from build_workers import DEFAULT_JOBS, positive_jobs, worker_limit
 import campus_buildings
 import campus_config
+import campus_facade
 import campus_ground
 import campus_landmarks
 import zone_suburb                                  # noqa: E402
@@ -55,6 +56,7 @@ from zone_buildings import (PathIndex, building_mesh, collider_rings, detailed_b
 from zone_common import ROOT, Mesh, Proj, load_zone_cfg, pack_abgr, shade, stable_rand   # noqa: E402
 from zone_common import material_id, materials   # noqa: E402
 import zone_common   # noqa: E402
+import zone_buildings   # noqa: E402
 from zone_style import (DECAL_KEYS, NEUTRAL_ROOFS, NEUTRAL_WALLS, PAINT_PRIORITY, PAL, HOUSEY,   # noqa: E402
                         area_paint, building_height, landcover, line_paint, parse_len, water_kind)
 from zone_terrain import Terrain                    # noqa: E402
@@ -240,11 +242,41 @@ def make_building(rec, roof_parts=None):
             walks.append(y1)
         P, C = m.bake()
         return P, C, walks
-    for p in rec["parts"]:
+    fac = rec.get("facade")
+    eaves = rec["eaves"] = []
+    for pi, p in enumerate(rec["parts"]):
         roof_triangles = [] if roof_parts is not None else None
-        bm, walk, _ = detailed_building(p, rec["base_y"], rec["top_y"], rec["st"], rec["roof_col"], rec["roof"],
-                                        level=rec["level"], rooftop_box=rec["boxes"], passages=rec.get("passages"), night=night,
-                                        roof_factory=roof_factory, roof_triangles=roof_triangles)
+        near = fac is not None and (rec["level"] >= 3 or (fac["cls"] == "curtain" and rec["level"] == 0))
+        doors = []
+        if near:                # street-level facade detail (tools/campus_facade.py): doors on the path side
+            doors = fac["doors"].get(pi)
+            if doors is None:
+                doors = fac["doors"][pi] = fac["index"].doors(p, fac["cls"] in ("georgian", "beaux_arts")) if p.area >= 60 else []
+        hidden = (rec.get("hidden") or {}).get(pi)
+        blocked = ([hidden] if hidden is not None else []) + [g_ for g_, ylo, _ in (rec.get("hidden_y") or {}).get(pi, [])
+                                                              if ylo <= rec["base_y"] + 1.0]
+        for g_ in blocked if doors else ():   # no door into a party wall
+            doors = [d for d in doors if not shapely.contains_xy(g_, d[0] + d[2] * 0.6, d[1] + d[3] * 0.6)]
+        rec["st"].door_gaps = campus_facade.door_spans(p, doors, fac["cls"]) if near else None
+        rec["st"].hidden = hidden
+        rec["st"].hidden_y = (rec.get("hidden_y") or {}).get(pi)
+        bm, walk, eave = detailed_building(p, rec["base_y"], rec["top_y"], rec["st"], rec["roof_col"], rec["roof"],
+                                           level=rec["level"], rooftop_box=rec["boxes"], passages=rec.get("passages"), night=night,
+                                           roof_factory=roof_factory, roof_triangles=roof_triangles,
+                                           ground_y=rec.get("floor_y"))
+        rec["st"].hidden = rec["st"].hidden_y = None
+        eaves.append(eave)
+        if fac is not None:
+            campus_facade.emit_flat_sink(bm, rec["st"])
+        if near:
+            if fac.get("base_col") is not None:
+                campus_facade.recolour_base(bm, rec["st"], campus_facade.string_course_y(rec["base_y"], eave, rec["st"]),
+                                            fac["base_col"])
+            em = campus_facade.extras(p, rec["base_y"], eave, rec["st"], dict(fac, doors=doors),
+                                      y_at=fac["y_at"], roof=rec["roof"])
+            campus_facade.STATS[fac["cls"]] += len(em)
+            campus_facade.STATS["doors"] += len(doors)
+            bm.extend(em)
         if roof_parts is not None:
             roof_parts.append(roof_triangles)
         m.extend(bm)
@@ -254,9 +286,14 @@ def make_building(rec, roof_parts=None):
     if finish is not None:
         _, colours, _ = m.arrays()
         roof_faces = np.all(np.isclose(colours, rec["roof_col"]), axis=(1, 2))
-        spacing = rec["st"].spacing if rec["level"] == 1 else None
-        P, C, used, textured = campus_buildings.finish_mesh(m, finish, rec["st"].window, roof_faces,
-                                                            window_spacing=spacing)
+        spacing = rec["st"].spacing if rec["level"] == 1 or getattr(rec["st"], "ribbon", False) else None
+        P, C, used, textured = campus_buildings.finish_mesh(
+            m, finish, rec["st"].window, roof_faces, window_spacing=spacing,
+            trim_colour=rec["st"].trim if fac is not None else None,
+            base_colour=fac.get("base_col") if fac is not None else None,
+            plain_colours=campus_facade.PLAIN_COLOURS if fac is not None else (),
+            bay_colour=getattr(rec["st"], "bay", None) if rec["level"] == 1 else None,
+            bay_spacing=rec["st"].spacing, bay_floor=rec["st"].floor_h)
         rec["textured"], rec["textured_mask"] = textured, used
     else:
         P, C = m.bake()
@@ -264,9 +301,93 @@ def make_building(rec, roof_parts=None):
         positions, colours = rec["decoration"]
         P, C = np.concatenate([P, positions]), np.concatenate([C, colours])
     if rec.get("arcade") is not None and len(rec["arcade"][0]):
-        P = np.concatenate([P.reshape(-1, 3, 3), rec["arcade"][0]])
-        C = np.concatenate([C, rec["arcade"][1]])
+        aP, aC = rec["arcade"]
+        if rec.get("hidden"):           # the facade over an arcade on a party wall goes with the wall
+            keep = ~zone_buildings.hidden_wall_mask(aP, unary_union(rec["parts"]), unary_union(list(rec["hidden"].values())))
+            aP, aC = aP[keep], aC[keep]
+        P = np.concatenate([P.reshape(-1, 3, 3), aP])
+        C = np.concatenate([C, aC])
     return P, C, walks
+
+
+def clean_footprint(g, w=0.02):
+    """Footprint polygons without zero-width slits, spikes and slivers (< 2w wide): a ring that runs out along an
+    edge and back (OSM, or a footprint split) draws two coincident opposite walls that z-fight. -> [Polygon]."""
+    if not g.is_valid:
+        g = shapely.make_valid(g)
+    g = g.buffer(w, join_style="mitre", mitre_limit=10.0).buffer(-2 * w, join_style="mitre", mitre_limit=10.0)
+    g = g.buffer(w, join_style="mitre", mitre_limit=10.0)       # closing (slits) then opening (spikes)
+    return [p for p in zone_osm.iter_polygons(g) if p.area > 0.5]
+
+
+PARTY_Y_TOL = 0.3       # m: a neighbour covers a wall when it starts no higher and reaches at least this close to its eave
+
+
+def party_walls(chunks):
+    """Drop the walls that face into a neighbouring building (zone_buildings.visible_pieces): terraces, college
+    ranges and building:part splits otherwise draw two coincident opposite faces per shared wall, which z-fight in
+    the 16-bit depth buffer, and walls buried inside a taller neighbour cost triangles nobody sees. Sets
+    rec['hidden'][part] for every part with a covered stretch and re-meshes those records.
+    -> (records re-meshed, triangles saved)."""
+    items = []
+    for cd in chunks.values():
+        for rec in cd.bld:
+            if rec.get("canopy") or not rec.get("eaves") or len(rec["eaves"]) != len(rec["parts"]):
+                continue
+            bowl = (rec.get("landmark") or {}).get("type") == "stadium_bowl"
+            deco = rec.get("landmark") and rec.get("decoration") is not None and len(rec["decoration"][0])
+            for pi, (p, e, wk) in enumerate(zip(rec["parts"], rec["eaves"], rec.get("walks") or rec["eaves"])):
+                if p.geom_type == "Polygon" and p.is_valid and p.area > 1.0:
+                    far_top = max(wk if deco else rec.get("crown_top", wk), rec["base_y"] + 2.5)   # zone_far.far_building
+                    # a grounded neighbour starts at the lowest terrain under it, so below the terrain along the
+                    # shared wall: only a raised part (building:part min_height) must start below this wall
+                    base = -1e9 if rec.get("min_h", 0) < 0.5 else rec["base_y"]
+                    # a stadium bowl is hollow: it covers only the walls on its own outline (a 0.35 m rim strip)
+                    cover = p.intersection(p.boundary.buffer(zone_buildings.PARTY_PROBE + 0.1)) if bowl else p
+                    items.append((p, rec["base_y"], e, rec, pi, far_top, base, cover))
+    if len(items) < 2:
+        return 0, 0
+    tree = shapely.STRtree([it[0] for it in items])
+    todo = {}
+    for i, (p, base, eave, rec, pi, far_top, _, _) in enumerate(items):
+        ring = p.boundary.buffer(zone_buildings.PARTY_PROBE + 0.05)        # courtyard rings too
+        allc = [j for j in tree.query(ring) if j != i]
+        cand = [j for j in allc if items[j][6] <= base + PARTY_Y_TOL]
+        near = [items[j][7] for j in cand if items[j][2] >= eave - PARTY_Y_TOL]
+        # neighbours covering only part of this wall's height (a raised building:part over a lower range, a lower
+        # neighbour against a taller one): cut that band out of the wall (zone_buildings.cut_covered)
+        part_cov = []
+        for j in allc:
+            if items[j][6] <= base + PARTY_Y_TOL and items[j][2] >= eave - PARTY_Y_TOL:
+                continue
+            ylo, yhi = max(items[j][6], base), min(items[j][2], eave)
+            if yhi - ylo > 0.5 and items[j][7].intersection(ring).area >= 0.5:
+                part_cov.append((items[j][7], ylo, yhi))
+        if part_cov:
+            for g_, _, _ in part_cov:
+                shapely.prepare(g_)
+            rec.setdefault("hidden_y", {})[pi] = part_cov
+            todo[id(rec)] = rec
+        far = [items[j][7] for j in cand if items[j][5] >= far_top - PARTY_Y_TOL]
+        if far:              # the far stand-in (zone_far) has its own wall tops
+            hf = unary_union(far)
+            if hf.intersection(ring).area >= 0.5:
+                shapely.prepare(hf)
+                rec.setdefault("hidden_far", {})[pi] = hf
+        if not near:
+            continue
+        hidden = unary_union(near)
+        if hidden.intersection(ring).area < 0.5:
+            continue
+        shapely.prepare(hidden)
+        rec.setdefault("hidden", {})[pi] = hidden
+        todo[id(rec)] = rec
+    saved = 0
+    for rec in todo.values():
+        n0 = len(rec["P"])
+        rec["P"], rec["C"], rec["walks"] = make_building(rec)
+        saved += n0 - len(rec["P"])
+    return len(todo), saved
 
 
 def enforce_budget(cd, cap, repaint, *, simplify_fixed=False):
@@ -288,7 +409,7 @@ def enforce_budget(cd, cap, repaint, *, simplify_fixed=False):
     if over() and repaint is not None:
         cd.paint = repaint()
         steps.append("decals")
-    for target in (1, None, 0):
+    for target in (2, 1, None, 0):        # 3 -> 2 drops campus street-level extras (tools/campus_facade.py)
         if not over():
             break
         if target is None:
@@ -338,6 +459,77 @@ def fit_campus_near(cd, cap):
     return steps + ["campus_trim"], dropped
 
 
+def campus_near_bytes(cd):
+    """Upper estimate of a fitted chunk's near bytes: 60 per triangle, 48 for the ones known to be untextured
+    (trees, props, the plain part of buildings)."""
+    plain = sum(len(P) for P, _ in cd.trees + cd.trees_proc) + sum(len(P) for P, _, _ in cd.props)
+    for r in cd.bld:
+        mask = r.get("textured_mask")
+        plain += len(r["P"]) - (int(np.count_nonzero(mask)) if mask is not None and len(mask) == len(r["P"]) else 0)
+    return 60 * cd.tri_count() - 12 * plain
+
+
+def _fit_snapshot(cd):
+    return (list(cd.props), list(cd.trees_proc), list(cd.trees), list(cd.paint), list(cd.bld),
+            [(r, r["level"], r["P"], r["C"], r.get("textured"), r.get("textured_mask"), r.get("night")) for r in cd.bld])
+
+
+def _fit_restore(cd, snap):
+    cd.props, cd.trees_proc, cd.trees, cd.paint, cd.bld = (list(v) for v in snap[:5])
+    for r, level, P, C, tex, mask, night in snap[5]:
+        r.update(level=level, P=P, C=C)
+        for key, value in (("textured", tex), ("textured_mask", mask), ("night", night)):
+            if value is None:
+                r.pop(key, None)
+            else:
+                r[key] = value
+
+
+def night_bytes(ck, cd, cap, extra_windows=None, extra_lights=None):
+    """Bytes the encoder adds for a chunk's night overlays: the always-kept emissive pools and floodlights, plus the
+    lamp heads and window panes it packs into the spare near triangles up to `cap` (48 bytes per plain triangle)."""
+    always = sum(len(P) for P, _ in cd.night_extra) + len((extra_lights or {}).get(ck, ((),))[0])
+    optional = sum(len(cd.prop_lights[id(P)][0]) for P, _, _ in cd.props if id(P) in cd.prop_lights)
+    optional += sum(len(r["night"][0]) for r in cd.bld if "night" in r)
+    optional += len((extra_windows or {}).get(ck, ((),))[0])
+    return 48 * (always + min(optional, max(0, cap - cd.tri_count())))
+
+
+def fit_campus_chunks(chunks, hot_chunks, cap, pak_limit, far_sizes, extra_windows=None, extra_lights=None):
+    """Fit every campus chunk to its share of the pack allowance. The first pass allocates at a conservative 60
+    bytes per near triangle and trims by rebuilding whole buildings, so it lands well under the allowance; a second
+    pass hands the measured slack to the chunks that were trimmed and refits them from their untrimmed state.
+    -> ({chunk: (actions, dropped)}, {chunk: near cap})"""
+    caps = campus_near_caps(chunks, hot_chunks, cap, pak_limit, far_sizes)
+    snaps = {ck: _fit_snapshot(cd) for ck, cd in chunks.items()} if pak_limit is not None else {}
+    demand = {ck: cd.tri_count() for ck, cd in chunks.items()}
+    result = {ck: fit_campus_near(cd, caps[ck]) for ck, cd in chunks.items()}
+    if pak_limit is None:
+        return result, caps
+    budget = campus_near_caps.available_bytes
+    margin = int(0.015 * pak_limit)
+    for _ in range(3):
+        # the slack must leave room for what the encoder adds later (night overlays fill the spare cap)
+        used = sum(campus_near_bytes(cd) + night_bytes(ck, cd, caps[ck], extra_windows, extra_lights)
+                   for ck, cd in chunks.items())
+        slack = budget - used - margin
+        trimmed = {ck: demand[ck] - chunks[ck].tri_count() for ck in chunks
+                   if demand[ck] > chunks[ck].tri_count() and caps[ck] < cap}
+        if slack < 0.01 * pak_limit or not trimmed:
+            break
+        per_tri = used / max(1, sum(cd.tri_count() for cd in chunks.values()))
+        k = min(1.0, slack / per_tri / max(1, sum(trimmed.values())))
+        for ck, short in trimmed.items():
+            cd = chunks[ck]
+            _fit_restore(cd, snaps[ck])
+            caps[ck] = min(cap, caps[ck] + max(1, int(short * k)))
+            result[ck] = fit_campus_near(cd, caps[ck])
+    return result, caps
+
+
+CAMPUS_CHUNK_M = 128.0
+
+
 def campus_near_caps(chunks, hot_chunks, limit, byte_limit, far_counts):
     if byte_limit is None:
         return dict.fromkeys(chunks, limit)
@@ -353,20 +545,28 @@ def campus_near_caps(chunks, hot_chunks, limit, byte_limit, far_counts):
             roof_bytes += 20 + 15 + 12 + 4 * len(cd.roof_eaves)
         reserved += 640 + 48 * far_counts[ck] + fixed + prop_bytes + roof_bytes
     available = (byte_limit - reserved) // 60
+    campus_near_caps.available_bytes = byte_limit - reserved
     if available <= 0:
         raise ValueError("Campus chunk allowance cannot hold the reserved far view and colliders")
 
     # Water-fill by actual demand. Give detail areas a greater share of the byte budget.
     demand = {ck: min(limit, max(128, cd.tri_count())) for ck, cd in chunks.items()}
+    # Outlying chunks (beyond 600 m of the campus core, usually town or fields) get a smaller share.
+    def weight(ck):
+        if ck in hot_chunks:
+            return 1.35
+        d = math.hypot((ck[0] + 0.5) * CAMPUS_CHUNK_M, (ck[1] + 0.5) * CAMPUS_CHUNK_M)
+        return 1.0 if d < 600 else 0.75
+    w = {ck: weight(ck) for ck in chunks}
     lo, hi = 0, limit
     while lo < hi:
         mid = (lo + hi + 1) // 2
-        total = sum(min(want, mid * (1.35 if ck in hot_chunks else 1)) for ck, want in demand.items())
+        total = sum(min(want, mid * w[ck]) for ck, want in demand.items())
         if total <= available:
             lo = mid
         else:
             hi = mid - 1
-    return {ck: min(limit, int(lo * (1.35 if ck in hot_chunks else 1))) for ck in chunks}
+    return {ck: min(limit, int(lo * w[ck])) for ck in chunks}
 
 
 def university_spawn(Z, ways, building_union, water):
@@ -398,6 +598,21 @@ def university_spawn(Z, ways, building_union, water):
         raise ValueError("University has no walkable arrival point")
     log("NOTE: no mapped walkable path or local street; using the closest open ground")
     return nearest_points(origin, area)[1]
+
+
+def box_mean(grid, k):
+    """Mean of each node's k x k neighbourhood (edge-clamped), for sampling every k-th node: point-sampling the
+    landcover at the 32 m far grid aliased lawn/dirt boundaries into hard diagonal colour edges (visual-glitches,
+    user report 2026-12-07)."""
+    if k <= 1:
+        return grid
+    r = k // 2
+    g = np.pad(grid, ((r, r), (r, r), (0, 0)), mode="edge")
+    c = np.cumsum(np.cumsum(g, 0), 1)
+    c = np.pad(c, ((1, 0), (1, 0), (0, 0)))
+    n = 2 * r + 1
+    out = c[n:, n:] - c[:-n, n:] - c[n:, :-n] + c[:-n, :-n]
+    return out / (n * n)
 
 
 def skirts(TF, cx, cz, node_abgr, depth=2.0):
@@ -954,7 +1169,9 @@ class ChunkPainter:
                 if len(Pp):
                     Pp[..., 1] -= FAR_DROP
                     base = np.broadcast_to(self.palette[key][None, None, :] * shade(Pp)[:, None, None], (len(Pp), 3, 3))
-                    out.append((F.SUB_WATER if key in WATER_KINDS else F.SUB_GROUND, Pp, pack_abgr(base)))
+                    if self.university and key not in WATER_KINDS:     # the far terrain's broad colour drift
+                        base = base * (1.0 + 0.08 * zone_detail.vnoise(Pp[..., 0], Pp[..., 2], 70.0, seed=41))[..., None]
+                    out.append((F.SUB_WATER if key in WATER_KINDS else F.SUB_GROUND, Pp, pack_abgr(np.clip(base, 0, 1))))
         return out
 
     def build_chunk(self, task):
@@ -1021,8 +1238,9 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
             if gm.get(key):
                 CAMPUS_PAINT_MAT[key] = gm[key]
         CAMPUS_PAINT_MAT["lawn_paint"] = gm.get("lawn", "grass")
-        CAMPUS_LAWN = gm.get("lawn", "grass")
+        CAMPUS_LAWN = gm.get("terrain", gm.get("lawn", "grass"))     # bare terrain (city campuses: paving)
         CAMPUS_TREES = dict(campus_style.get("trees") or {})
+        FACADE_CLASS = campus_facade.campus_class(Z.cfg.get("style_profile"), campus_style)
     zone_detail.set_hotspots(zone_detail.STANFORD_HOTSPOTS if S.campus else [])
     cap = int(Z.cfg.get("tri_cap", S.tri_cap))
     far_limit = int(Z.cfg.get("far_cap", FAR_CAP))
@@ -1059,6 +1277,11 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
     log(f"osm: {len(ways)} ways, {len(polys)} areas, {len(osm_trees)} trees, {len(nodes)} nodes")
     paths = PathIndex(ways, Z.proj.fwd)       # walkable paths: passage / arcade cuts through buildings
     building_paths = paths.with_joined_passages() if university else paths
+    ENTRANCES = None
+    if university:      # door sides: OSM entrances, walkways ending at buildings, else the nearest walk or road
+        roads = [LineString([Z.proj.fwd(la, lo) for la, lo in w["coords"]]) for w in ways
+                 if len(w["coords"]) >= 2 and w["tags"].get("highway") in campus_facade.DOOR_ROADS]
+        ENTRANCES = campus_facade.EntranceIndex(nodes, Z.proj, paths, roads)
     for f in polys:
         f["xz"] = Z.to_xz(f["geom"])
     bbox_poly = box(*Z.bbox_xz)
@@ -1167,6 +1390,10 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
             g = g.difference(memchu_fp.buffer(0.5))
         g = g.simplify(0.5, preserve_topology=True)
         base_y = T.min_under(g) - 0.4
+        # floors and roofs from the court level, not the lowest point: the ground falls ~3.5 m
+        # towards the Oval along the front, and keying the floors to that dropped every window row
+        # 3.3 m (ground-floor windows underground, upper ones half under the arcade roofs)
+        quad_ground = max(base_y + 0.4, float(np.median(T.heights_under(g))))
         st = zone_detail.facade_style("campus", PAL["sandstone"], mq["id"], levels=2)
         st.spacing, st.win_w, st.win_h = 4.6, 1.6, 2.1
         qminz = mq_poly.bounds[1]
@@ -1202,9 +1429,9 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
                 if memchu_fp is not None and sp.area < 400.0 and sp.distance(memchu_fp) < 1.5:
                     continue          # sliver between the court and the church facade: its porch
                 roof_meshes, refs = [], []
-                qm, walk, _ = detailed_building(sp, base_y, base_y + 0.4 + MAIN_QUAD_EAVE_M + 3.0, st, PAL["tile_roof"], roof="hip",
+                qm, walk, _ = detailed_building(sp, base_y, quad_ground + MAIN_QUAD_EAVE_M + 3.0, st, PAL["tile_roof"], roof="hip",
                                                 level=2, edge_level=quad_edge_level, passages=plan["passages"], night=landmark_windows,
-                                                roof_triangles=roof_meshes)
+                                                roof_triangles=roof_meshes, ground_y=quad_ground)
                 campus_tex(qm, st, PAL["tile_roof"])
                 landmark_mesh.extend(qm)
                 n_q += len(qm)
@@ -1288,6 +1515,12 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
         lc_flat[sel[inside]] = PAL[key]
     # mottled lawns / grass: two octaves of value noise baked into the node colours
     lc = lc * zone_detail.tint(NX, NZ, 0.075, seed=3)[..., None]
+    if university:
+        # far ground: broad light/dark and green/yellow drift (60-180 m) so the 32 m far terrain is not one flat
+        # colour; baked into the shared node colours, so near and far agree at the LOD switch
+        lo = 0.6 * zone_detail.vnoise(NX, NZ, 70.0, seed=41) + 0.4 * zone_detail.vnoise(NX, NZ, 180.0, seed=43)
+        hue = zone_detail.vnoise(NX, NZ, 110.0, seed=47)
+        lc = np.clip(lc * (1.0 + 0.11 * lo)[..., None] * (1.0 + 0.07 * hue[..., None] * np.array([0.8, 0.3, -0.6])), 0, 1)
     if S.suburb:
         # lot-to-lot lawn colour: some yards greener and lusher, some drier and yellower
         hue = zone_detail.vnoise(NX, NZ, 29.0, seed=9)
@@ -1435,7 +1668,7 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
     # terrain and paint become lod 1 (near)
     TF = T.with_mesh_cell(FAR_TERRAIN_M)
     kf = int(FAR_TERRAIN_M // T.mc)
-    node_abgr_far = TF.node_colors(lc[::kf, ::kf][:TF.mnz, :TF.mnx])
+    node_abgr_far = TF.node_colors(box_mean(lc, kf)[::kf, ::kf][:TF.mnz, :TF.mnx])
     far_paint = {}
     for key in FAR_PAINT_KEYS:
         if key in paint_trees:
@@ -1555,7 +1788,7 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
         levels = parse_len(tg.get("building:levels"))
         levels = int(levels) if levels and 0 < levels < 40 else None
         thick = 2.0 * g.area / max(g.length, 1e-6)
-        finish = None
+        finish = facade = None
         if university:
             kind = spec["type"] if spec else None
             finish = campus_buildings.finish(tg, campus_style, kind, key=f["id"], height=total_h, area=g.area)
@@ -1571,6 +1804,8 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
                 st.trim = campus_buildings.colour(campus_style["trim_colour"], "#C9C1AF")
             st.floor_h = 3.2
             roof, roof_col = finish["shape"], finish["roof_col"]
+            fcls = campus_facade.building_class(FACADE_CLASS, finish, tg, campus_style)
+            facade = campus_facade.prepare(st, fcls, finish, tg, g, total_h, roof_col, spec, ENTRANCES, T.y_at)
             if kind == "stadium_bowl":
                 g = unary_union([campus_landmarks.stadium_outline(p) for p in zone_osm.iter_polygons(g)])
         elif campus:
@@ -1623,6 +1858,9 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
             # the slope. Real hillside buildings show their storeys uphill and gain a basement downhill, so keep at
             # least 3/4 of the height above the highest ground under the footprint.
             top_y = max(top_y, ground_y + relief + 0.75 * total_h)
+        # floor datum (window rows, doors): the median terrain under the footprint, not its lowest corner, so on a
+        # slope the rows don't sink into the uphill side; the walls still run down to base_y (visual-glitches)
+        floor_y = float(np.median(under)) if not minimum and relief > 0.6 else None
         if not minimum:     # ground fit (GroundFit): base on the lowest terrain, eaves vs the highest
             GROUND_FIT.add(f["id"], base_y + 0.4 - ground_y, relief, top_y - ground_y)
         crown_top = top_y
@@ -1633,13 +1871,13 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
         if (cxk, czk) not in chunks:
             continue
         parts, passages, arc_segs = [], [], []
-        for p0 in zone_osm.iter_polygons(g):
+        for p0 in (q for g0 in zone_osm.iter_polygons(g) for q in clean_footprint(g0)):
             if p0.area < 6.0:
                 continue
             plan = {"solid": [p0], "strips": [], "passages": [], "arcade_segs": []}
             if minimum < 2.6:
                 plan = plan_openings(p0, building_paths, arcades=not house, connect_passages=university)
-            parts += [q for q in plan["solid"] if q.area >= (6.0 if not plan["strips"] else 20.0)]
+            parts += [q for q0 in plan["solid"] for q in clean_footprint(q0) if q.area >= (6.0 if not plan["strips"] else 20.0)]
             passages += plan["passages"]
             arc_segs += plan["arcade_segs"]
         if not parts:
@@ -1649,8 +1887,14 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
         dens = float(zone_detail.walk_density(np.array([c.x]), np.array([c.y]), np.array([campus]))[0])
         if university:
             level = 2 if campus or (cxk, czk) in hot_chunks or spec or c.distance(Point(0, 0)) < 400 else 1
+            if facade is not None and facade["cls"] in campus_facade.NEAR_EVERYWHERE:
+                level = 2           # ribbon / reveal facades cost no more than level 1 ribbons
+            if facade is not None and level == 2:
+                level = 3           # level 3: facade extras, doors, porticos (the budget strips them first)
             if g.area < 24 or finish["wall"]["name"] == "glass_curtain":
                 level = 0
+            if spec and ((spec.get("parameters") or {}).get("body_windows") is False):
+                level = 0   # the model draws the body's windows (footprint_windows)
         elif btype in ("garage", "garages", "carport", "shed", "hut", "roof") or g.area < 25:
             level = 0
         elif not S.campus and locals().get("suburb_plain"):
@@ -1661,10 +1905,11 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
             level = 1
         rec = {"parts": parts, "base_y": base_y, "top_y": top_y, "st": st, "roof_col": roof_col, "roof": roof,
                "boxes": roof == "flat" and campus and not university, "level": level, "id": f["id"], "passages": passages,
-               "canopy": btype in ("roof", "carport"), "night_profile": night_profile(tg, house)}
+               "canopy": btype in ("roof", "carport"), "night_profile": night_profile(tg, house), "min_h": minimum,
+               "floor_y": floor_y}
         if university:
             pinned = spec is not None and "osm_id" in spec
-            rec.update(finish=finish, landmark=spec, fixed=pinned, collider_refs=[], crown_top=crown_top,
+            rec.update(finish=finish, landmark=spec, fixed=pinned, collider_refs=[], crown_top=crown_top, facade=facade,
                        detail_priority=3 if pinned else 2 if spec else 1 if (cxk, czk) in hot_chunks else 0)
             if spec is not None:
                 major = max(parts, key=lambda p: p.area)
@@ -1712,6 +1957,9 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
         posts = [r for r in posts if all(Polygon(r).distance(p_) >= 1.6 for p_ in parts)]
         for ring in posts:
             colliders_for(chunks, Z, Polygon(ring), float(T.y_at(*ring[0])) + quad.POST_TOP * min(1.0, (top_y - base_y) / 7.0), owner=(cxk, czk), track=rec.get("collider_refs"))
+    n_party, party_saved = party_walls(chunks)
+    log(f"party walls: {n_party} buildings lost {party_saved} tris of walls facing into a neighbour")
+    report["party_walls"] = {"buildings": n_party, "tris_saved": party_saved}
     if sub is not None:
         nh = suburb_buildings(sub, S, T, Z, chunks, bfps, landmark_mesh, landmark_cols, churches, polys, report)
         BTRIS[("n", "suburb_house")] += nh
@@ -1741,6 +1989,10 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
     N_OPEN["landmark_cuts"] += n_lm_cut
     log(f"buildings: {nb}, heights from {dict(hsrc)}, tris by (kind, level) {dict(BTRIS)}  ({time.time() - t0:.0f}s)")
     log(f"openings: {dict(N_OPEN)}")
+    if university:
+        log(f"facade extras (tris by class, doors): {dict(campus_facade.STATS)}")
+        report["facade_extras"] = dict(campus_facade.STATS)
+        campus_facade.STATS.clear()
     report["openings"] = dict(N_OPEN)
     bld_u = unary_union([b for b in bfps + open_fps if b.is_valid] + ([memchu_fp] if memchu_fp is not None else []))
     shapely.prepare(bld_u)
@@ -1928,6 +2180,13 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
         for i, (x, z, h) in enumerate(lidar.canopy(bld_u, hard_u, mapped, Z.cfg["radius_m"])):
             tree_pts.append(("broadleaf", x, z, h, i + 99000000, True))
             report["lidar_canopy_candidates"] = i + 1
+    # campus yaml `tree_free` rings (open lawns such as Columbia's South Lawn panels): no procedural tree inside;
+    # mapped OSM trees stay (the yaml removes those itself with osm_edits). LiDAR canopy already honours the rings.
+    if Z.cfg.get("tree_free") and tree_pts:
+        tf_u = unary_union([shapely.Polygon([Z.proj.fwd(lat, lon) for lat, lon in (r["ring"] if isinstance(r, dict) else r)])
+                            for r in Z.cfg["tree_free"]])
+        drop = shapely.contains_xy(tf_u, [p[1] for p in tree_pts], [p[2] for p in tree_pts])
+        tree_pts = [p for p, d in zip(tree_pts, drop) if not (d and p[5])]
     # drop trees that stand inside buildings
     inside = shapely.contains_xy(bld_u, [p[1] for p in tree_pts], [p[2] for p in tree_pts])
     nt = collections.Counter()
@@ -1975,6 +2234,15 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
     nprops = zone_props.place_all(chunks, Z, T, ways, polys, nodes, free, campus_xy, hard_u,
                                  road_free, bld_u, prop_buildings, univ_u, procedural=not university)
     log(f"props: {dict(nprops)}  ({time.time() - t0:.0f}s)")
+    if university:      # street level: campus-style lamps, hedges along the busy walks, raised kerbs (campus_ground)
+        roads_ = [p_ for k in ("road", "road_minor") if k in paint_trees for p_ in paint_trees[k][0]]
+        lamp_cls = FACADE_CLASS if FACADE_CLASS in campus_ground.LAMP_STYLES else "georgian"
+        restyled = campus_ground.restyle_lamps(chunks, lamp_cls)
+        street = campus_ground.street_detail(
+            chunks, Z, T, ways, nodes, free, campus_xy, unary_union(roads_) if roads_ else None, lamp_cls, zone_props._add,
+            hot=lambda x, z: Z.chunk_of(x, z) in hot_chunks or math.hypot(x, z) < 350.0)
+        log(f"street detail: {street}, {restyled} OSM lamps restyled ({lamp_cls})")
+        report["street_detail"] = street
 
     # ------------------------------------------------------------ landmark triangles -> chunks by centroid
     P, C, LTX = split_tex(landmark_mesh)
@@ -2055,7 +2323,8 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
         if limit is not None:
             budget = min(budget, limit - ground_count)
         bfar, tfar, fst = zone_far.fit_far(cd.bld, fixed + cd.far_extra, cd.tree_pts, budget,
-                                           min_cell=float(Z.cfg.get("far_tree_cell_m") or 0.0))
+                                           min_cell=float(Z.cfg.get("far_tree_cell_m") or 0.0),
+                                           max_cell=64.0 if university else None)
         count = ground_count + len(tfar[0]) + sum(len(p) for p, _ in bfar + fixed + cd.far_extra)
         return (lmP, lmC, lm_lod, fixed, gfar, ground_count, bfar, tfar, fst, count)
 
@@ -2077,13 +2346,14 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
                               material_id(lawn_)))
         else:
             cd.parts[F.SUB_TERRAIN].insert(0, (V.reshape(-1, 3, 3), Cv.reshape(-1, 3)))
-    near_caps = {}
+    campus_fits, near_caps = {}, {}
     if university:
         far_sizes = {ck: geom[-1] for ck, geom in campus_far.items()}
-        near_caps = campus_near_caps(chunks, hot_chunks, cap, pak_limit, far_sizes)
+        campus_fits, near_caps = fit_campus_chunks(chunks, hot_chunks, cap, pak_limit, far_sizes,
+                                                   extra_windows=campus_windows, extra_lights=floodlights)
     for (cx, cz), cd in chunks.items():
         if university:
-            actions, dropped = fit_campus_near(cd, near_caps[(cx, cz)])
+            actions, dropped = campus_fits[(cx, cz)]
             if dropped:
                 dropped_chunks.add((cx, cz))
                 dropped_buildings.extend(dropped)
@@ -2104,6 +2374,10 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
         for ck, ids in stale.items():
             chunks[ck].colliders = [col for col in chunks[ck].colliders if id(col) not in ids]
 
+    if university:
+        final_levels = collections.Counter(r["level"] for cd in chunks.values() for r in cd.bld if r.get("facade"))
+        log(f"campus facade levels after the budget fit: {dict(sorted(final_levels.items()))}")
+        report["facade_levels"] = {str(k): v for k, v in sorted(final_levels.items())}
     prop_colliders.prune(chunks)
     for (cx, cz), cd in chunks.items():
         ck = (cx, cz)
@@ -2116,6 +2390,9 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
         lmP, lmC, lm_lod, fixed, gfar, ground_count, bfar, tfar, fst, _ = far_meshes
         ground_far_counts[ck] = ground_count
         far_steps.update(fst)
+        if "blobs_cut" in fst:
+            log(f"WARNING far chunk {ck}: tree masses over budget: kept the {len(tfar[0]) // zone_far.BLOB_TRIS} biggest "
+                f"for {len(cd.tree_pts)} trees, the smallest dropped")
 
         def cat(items):
             items = [(p, c) for p, c in items if len(p)]
@@ -2304,6 +2581,12 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
     if osm_source is not None:          # ambient walkers/cyclists path network (tools/zone_nav.py, FORMATS.md nav.bin)
         import zone_nav
         zone_nav.build(zone_id, Z.out_dir, log=log)
+        try:                            # swimmable water (tools/zone_water.py, FORMATS.md water.bin)
+            import zone_water
+            report["water"] = {k: v for k, v in zone_water.build(zone_id, Z.out_dir, log=log).items()
+                               if k in ("bodies", "chunks", "bytes", "kinds")}
+        except Exception as e:          # gameplay extra: never fail a zone build on it
+            log(f"WARNING: water.bin not written: {e}")
         try:                            # ambient life points (tools/zone_ambient.py, FORMATS.md ambient.json)
             import zone_ambient
             zone_ambient.build(zone_id, Z.out_dir, suburb=zone_ambient.suburb_of(Z, sub), log=log)

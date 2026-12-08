@@ -1027,6 +1027,10 @@ def yard_layout(spec, res):
         ac: [x, z, yaw]   bins: [x, z, yaw]   patio: [x0, x1, z0, z1]
         fence: [x0, x1, z0, z1] (backyard fence along the three sides away from the house; gaps by the house)
         pool: [x0, x1, z0, z1]  lanai: bool (screened cage over the pool deck)
+        deck: [[x, z], ...]  free-form pool deck / patio ring (painted pool_deck, the pool cut out)
+        pool_fence: {ring: [[x, z], ...], closed, kind: models/yard_props FENCE_KINDS, gates: [[x, z, w]],
+                     open: [[x, z, w]]}  fence bays along a ring (ring_fence_props)
+        features: [{kind: models/yard_props kind, at: [x, z], yaw, ...options}]  slide, loungers, shed ...
     -> dict(paint, props, trees, lanai=(cx, cz, w, d) | None)"""
     y = spec.get("yard") or {}
     paint = {"mulch": [], "apron": [], "pool": [], "pool_deck": [], "sidewalk": []}
@@ -1124,7 +1128,79 @@ def yard_layout(spec, res):
                 px, pz = ax + (bx - ax) * t0, az + (bz - az) * t0
                 yaw = math.degrees(math.atan2(bz - az, bx - ax))   # local x along the run
                 props.append(("fence", px, pz, (-yaw) % 360, {"len": L / n, "variant": y.get("fence_kind", "vinyl")}))
+    if y.get("deck"):                      # free-form pool deck / patio ring (pavers or concrete)
+        dg = Polygon(y["deck"]).buffer(0)
+        paint["pool_deck"].append(dg.difference(fp))
+        if y.get("pool"):
+            paint["pool_deck"][-1] = paint["pool_deck"][-1].difference(sbox(*_xzbox(y["pool"])))
+    if y.get("pool_fence"):
+        props += ring_fence_props(y["pool_fence"])
+    for f in y.get("features") or []:      # [{kind: models/yard_props kind, at: [x, z], yaw: local deg, ...}]
+        fx, fz = (float(v) for v in f["at"])
+        opt = {k: v for k, v in f.items() if k not in ("kind", "at", "yaw")}
+        props.append((f["kind"], fx, fz, float(f.get("yaw", 0.0)) % 360, opt))
     return dict(paint={k: v for k, v in paint.items() if v}, props=props, trees=trees, lanai=lanai)
+
+
+def _xzbox(r):
+    x0, x1, z0, z1 = (float(v) for v in r)
+    return x0, z0, x1, z1
+
+
+def ring_fence_props(spec):
+    """Fence bays along a ring or polyline in the local frame (props for models/yard_props).
+    spec: {ring: [[x, z], ...], closed: true, kind: FENCE_KINDS key, gates: [[x, z, width], ...],
+           open: [[x, z, width], ...]} (or a bare point list). A gate is centred on the run nearest
+    its point; `open` leaves a gap (where the fence meets a wall). -> [(kind, x, z, yaw, opts)]"""
+    if not isinstance(spec, dict):
+        spec = {"ring": spec}
+    pts = [tuple(float(v) for v in p) for p in spec["ring"]]
+    closed = spec.get("closed", True)
+    kind = spec.get("kind", "wood")
+    segs = list(zip(pts, pts[1:] + ([pts[0]] if closed else [])))
+    cuts = []                                       # (segment index, s0, s1, is_gate)
+    for lst, gate in ((spec.get("gates") or [], True), (spec.get("open") or [], False)):
+        for g in lst:
+            gx, gz, gw = (float(v) for v in g)
+            best = None
+            for i, ((ax, az), (bx, bz)) in enumerate(segs):
+                L = math.hypot(bx - ax, bz - az) or 1e-9
+                t = max(0.0, min(1.0, ((gx - ax) * (bx - ax) + (gz - az) * (bz - az)) / L ** 2))
+                d = math.hypot(ax + (bx - ax) * t - gx, az + (bz - az) * t - gz)
+                if best is None or d < best[0]:
+                    best = (d, i, t * L, L)
+            _, i, s, L = best
+            cuts.append((i, max(0.0, s - gw / 2), min(L, s + gw / 2), gate))
+    out = []
+    for i, ((ax, az), (bx, bz)) in enumerate(segs):
+        L = math.hypot(bx - ax, bz - az)
+        if L < 0.05:
+            continue
+        ux, uz = (bx - ax) / L, (bz - az) / L
+        yaw = math.degrees(math.atan2(uz, ux)) % 360        # local +x along the run (Mesh.transformed)
+        mine = sorted(c for c in cuts if c[0] == i)
+        spans, s = [], 0.0
+        for _, s0, s1, gate in [(c[0], c[1], c[2], c[3]) for c in mine]:
+            if s0 > s:
+                spans.append((s, s0, None))
+            if gate:
+                spans.append((s0, s1, "gate"))
+            s = max(s, s1)
+        if s < L:
+            spans.append((s, L, None))
+        for s0, s1, what in spans:
+            sl = s1 - s0
+            if sl < 0.1:
+                continue
+            if what == "gate":
+                m_ = (s0 + s1) / 2
+                out.append(("yard_gate", ax + ux * m_, az + uz * m_, yaw, {"len": sl, "kind": kind}))
+                continue
+            n = max(1, int(round(sl / 2.4)))
+            for k in range(n):
+                m_ = s0 + sl * (k + 0.5) / n
+                out.append(("yard_fence", ax + ux * m_, az + uz * m_, yaw, {"len": sl / n, "kind": kind}))
+    return out
 
 
 # ------------------------------------------------------------------ yard props (PNCK vertex lists like suburb_props)

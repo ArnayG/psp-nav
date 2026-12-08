@@ -11,11 +11,12 @@ kind: campus_site
 parent: campus_collegiate_gothic
 campus:
   wall_material: gothic_rubble
-  wall_colour: '#8C8274'
+  # campus-fidelity round 2: colours re-sampled from street photos (Commons, Street View), muted
+  wall_colour: '#8A8379'
   wall_mix:
-  - {material: gothic_rubble, colour: '#8C8274', weight: 0.3}
+  - {material: gothic_rubble, colour: '#8A8379', weight: 0.3}
   - {material: sandstone_ashlar, weight: 0.15}
-  - {material: brick_red, colour: '#8E5040', weight: 0.2}
+  - {material: brick_red, colour: '#8A5E50', weight: 0.2}
   - {material: concrete, colour: '#BCB6A8', weight: 0.2}
   - {material: glass_curtain, weight: 0.08}
   roof_shape: flat
@@ -23,9 +24,9 @@ campus:
   flat_roof_material: membrane_roof
   flat_roof_colour: '#7F7D78'
   roof_material: slate_roof
-  roof_colour: '#5F5C68'
-  palette: {lawn: '#6E8A44', park: '#6E8A44', oval_lawn: '#6E8A44', footway: '#A9A49A', path: '#A9A49A', flat_roof: '#9C9A94'}
+  roof_colour: '#5E646B'
+  palette: {lawn: '#6C8649', park: '#6C8649', oval_lawn: '#6C8649', footway: '#A9A49A', path: '#A9A49A', flat_roof: '#9C9A94'}
   ground_materials: {lawn: grass_lush, footway: bluestone_flags, path: concrete_slab}
   trees: {shade_oak: 0.0, shade_maple: 0.375, tall_spruce: 0.0, arborvitae: 0.0, shade_lean: 0.625}
-  tree_density_per_ha: 34
+  tree_density_per_ha: 8      # campus-fidelity: open Arts Quad lawn and Libe Slope (was 34)
   pitched_max_area_m2: 12000

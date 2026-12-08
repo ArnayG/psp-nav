@@ -6,33 +6,74 @@ style_profile: campus_u_uchicago
 centre: {lat: 41.789, lon: -87.5995}
 radius_m: 800
 landmarks:
+  # Campus-fidelity pass (2026-12-07): own low-poly models in tools/models/campus_uchicago.py from Google 3D aerials
+  # (reference only) and public facts. height_m is the flat-roofed body; the model adds roof, towers, turrets.
   - name: "Rockefeller Memorial Chapel"
     osm_type: way
     osm_id: 150457349
-    type: chapel
-    parameters: {height_m: 63, spire: false, tower: gothic}
-    note: "207 ft tower with carillon"
+    type: model
+    parameters: {model: uchicago.rockefeller, body_windows: false, height_m: 24, front_deg: 0, tower_m: 63, tower_w_m: 15, tower_at_m: [11.7, -8.5], roof_rise_m: 13,
+                 wall_material: limestone_ashlar, wall_colour: "#BDB4A2", roof_colour: "#5E646B"}
+    note: "buff limestone cross-plan nave, steep slate gable, square carillon tower on the east flank (where OSM maps it), 63 m (207 ft)"
   - name: "Harper Memorial Library"
     osm_type: way
     osm_id: 156128082
-    type: collegiate_gothic_quad
-    parameters: {height_m: 24, towers: 2}
-    note: "twin towers on the Midway"
+    type: model
+    parameters: {model: uchicago.harper, body_windows: false, height_m: 21, front_deg: 180, tower_m: 43, tower_w_m: 12.5, roof_rise_m: 10,
+                 lancets: 7, wall_material: limestone_ashlar, wall_colour: "#BAB4A7", roof_colour: "#A8654F"}
+    note: "reading-room range with tall lancets to the Midway, steep tile gable, twin end towers with corner turrets"
   - name: "Mitchell Tower"
     osm_type: way
     osm_id: 1228219576
-    type: gothic_tower
-    parameters: {height_m: 40, cap: pinnacles}
-    note: "modelled on Magdalen Tower"
-  - name: "Cobb Hall"
-    osm_type: way
-    osm_id: 156343655
-    type: collegiate_gothic_quad
-    parameters: {height_m: 15}
-  - name: "Bond Chapel"
-    osm_type: way
-    osm_id: 151173255
-    type: chapel
-    parameters: {height_m: 16, spire: true}
+    type: model
+    parameters: {model: uchicago.mitchell, body_windows: false, height_m: 40, front_deg: 0, wall_material: limestone_ashlar,
+                 wall_colour: "#B8B0A0", roof_colour: "#8E8676"}
+    note: "after Magdalen Tower: belfry lancets, crenellated parapet, octagonal corner turrets with pinnacles"
 extra_detail_areas:
   - {name: "Main Quad", centre: {lat: 41.7896, lon: -87.6}, radius_m: 120}
+x-gothic-tags: &gothic {"roof:shape": gabled, "building:material": limestone}
+osm_edits:
+  - {remove: w/1449933351}     # Rockefeller tower building:part: the uchicago.rockefeller model builds the tower
+  # The Main Quad and Hutchinson Court ranges: limestone Collegiate Gothic under steep gables (Google 3D). OSM gives
+  # most no roof shape, and the 6-level women's halls read as modern flat blocks without this.
+  - {retag: w/156128083, tags: *gothic}
+  - {retag: w/156128079, tags: *gothic}
+  - {retag: w/155201131, tags: *gothic}
+  - {retag: w/155201128, tags: *gothic}
+  - {retag: w/151173251, tags: *gothic}
+  - {retag: w/151173255, tags: *gothic}
+  - {retag: w/155873096, tags: *gothic}
+  - {retag: w/156343662, tags: *gothic}
+  - {retag: w/156343656, tags: *gothic}
+  - {retag: w/156343665, tags: *gothic}
+  - {retag: w/156343657, tags: *gothic}
+  - {retag: w/156343655, tags: *gothic}
+  - {retag: w/156044638, tags: *gothic}
+  - {retag: w/156044639, tags: *gothic}
+  - {retag: w/156044642, tags: *gothic}
+  - {retag: w/156044643, tags: *gothic}
+  - {retag: w/156044644, tags: *gothic}
+  - {retag: w/157655066, tags: *gothic}
+  - {retag: w/157655074, tags: *gothic}
+  - {retag: w/154859382, tags: *gothic}
+  - {retag: w/154859380, tags: *gothic}
+  - {retag: w/152422457, tags: *gothic}
+  - {retag: w/154421809, tags: *gothic}
+  - {retag: w/157655067, tags: *gothic}
+  - {retag: w/157655090, tags: *gothic}
+  - {retag: w/157655069, tags: *gothic}
+  - {retag: w/157655073, tags: *gothic}
+  - {retag: w/285311999, tags: *gothic}
+  - {retag: w/154656512, tags: *gothic}
+  - {retag: w/154421807, tags: *gothic}
+  - {retag: w/150457341, tags: *gothic}
+  - {retag: r/2054806, tags: *gothic}                 # ISAC museum (Oriental Institute)
+  - {retag: r/1968186, tags: *gothic}                 # Burton-Judson Courts, south of the Midway
+  - {retag: w/157655071, tags: {"roof:shape": gabled, "building:material": limestone, "roof:material": slate, "roof:colour": "#5E646B"}}  # Mandel Hall: slate
+  # Hyde Park around the campus: tan and red-brown brick three-flats and courtyard blocks with flat roofs
+  - {retag_buildings: {outside: "amenity=university", types: ["yes", apartments, residential, house, detached, terrace],
+                       unless: ["building:material", "building:colour", "roof:shape"],
+                       mix: [{weight: 4, tags: {"building:material": brick, "building:colour": "#A9805F", "roof:shape": flat}},
+                             {weight: 3, tags: {"building:material": brick, "building:colour": "#8C5A45", "roof:shape": flat}},
+                             {weight: 2, tags: {"building:material": stone, "building:colour": "#BDB4A2", "roof:shape": flat}},
+                             {weight: 1, tags: {"building:material": brick, "building:colour": "#9A6B52", "roof:shape": gabled}}]}}

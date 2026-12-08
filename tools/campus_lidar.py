@@ -21,11 +21,17 @@ def read_grid(path):
 
 
 DEBUG = False
+# LiDAR canopy trees: one tree per crown peak at least this tall, no two closer than the spacing (5 m let a
+# single broad crown or a shrub bed become a cluster of trees, which far LOD then merges into a forest blob).
+CANOPY_MIN_M = 5.0
+CANOPY_SPACING_M = 8.0
 
 
 class HeightSurface:
     def __init__(self, normalized, bbox, source):
         self.values, self.bbox, self.source = normalized, bbox, source
+        self.tree_free = []          # [[lat, lon], ...] rings (campus yaml `tree_free`) where no canopy tree stands
+        self.canopy_min_m, self.canopy_spacing_m = CANOPY_MIN_M, CANOPY_SPACING_M   # campus yaml `lidar_canopy`
 
     @classmethod
     def load(cls, cache, zone_id, terrain):
@@ -60,6 +66,10 @@ class ProjectedSurface:
         self.x, _ = proj.fwd(n, w + (np.arange(width) + 0.5) * (e - w) / width)
         _, self.z = proj.fwd(n - (np.arange(h) + 0.5) * (n - s) / h, w)
         self.values, self.source = surface.values, surface.source
+        self.min_m = float(getattr(surface, "canopy_min_m", CANOPY_MIN_M))
+        self.spacing_m = float(getattr(surface, "canopy_spacing_m", CANOPY_SPACING_M))
+        rings = [[proj.fwd(lat, lon) for lat, lon in ring] for ring in getattr(surface, "tree_free", None) or []]
+        self.tree_free = shapely.union_all([shapely.Polygon(r) for r in rings if len(r) >= 3]) if rings else None
 
     def building(self, footprint):
         inner = footprint.buffer(-0.65)
@@ -154,7 +164,7 @@ class ProjectedSurface:
             return []
         a = np.nan_to_num(self.values, nan=-np.inf)
         core = a[1:-1, 1:-1]
-        peak = (core >= 3.5) & (core <= 45)
+        peak = (core >= self.min_m) & (core <= 45)
         for i in range(3):
             for j in range(3):
                 if (i, j) == (1, 1):
@@ -166,11 +176,13 @@ class ProjectedSurface:
         keep = ((x * x + z * z <= radius * radius)
                 & ~shapely.intersects_xy(building_union.buffer(2), x, z)
                 & ~shapely.intersects_xy(excluded, x, z))
+        if self.tree_free is not None:
+            keep &= ~shapely.intersects_xy(self.tree_free, x, z)
         occupied = {}
         result = []
 
         def cell(x_, z_):
-            return math.floor(x_ / 5), math.floor(z_ / 5)
+            return math.floor(x_ / self.spacing_m), math.floor(z_ / self.spacing_m)
 
         for x_, z_ in mapped_trees:
             occupied.setdefault(cell(x_, z_), []).append((x_, z_))
@@ -179,7 +191,7 @@ class ProjectedSurface:
                 continue
             x_, z_ = float(x[i]), float(z[i])
             cx, cz = cell(x_, z_)
-            if any((x_ - a_) ** 2 + (z_ - b_) ** 2 < 25
+            if any((x_ - a_) ** 2 + (z_ - b_) ** 2 < self.spacing_m ** 2
                    for dx in (-1, 0, 1) for dz in (-1, 0, 1)
                    for a_, b_ in occupied.get((cx + dx, cz + dz), ())):
                 continue

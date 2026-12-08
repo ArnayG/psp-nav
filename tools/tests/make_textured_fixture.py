@@ -71,9 +71,23 @@ def write_fixture(out, triangles):
     F.write_pak(zone / "chunks.pak", F.PAK_KIND_CHUNKS, {F.chunk_key(0, -1): wall_chunk(triangles)})
 
 
+def write_dense_cells(out):
+    color = F.abgr(170, 160, 130)
+    vertices = []
+    for z in range(4, 128, 32):
+        for x in range(4, 128, 32):
+            a, b, c, d = [(u, v, color, x + u * 24, 0, z + v * 24)
+                          for u, v in ((0, 0), (0, 1), (1, 1), (1, 0))]
+            vertices.extend((a, b, c, a, c, d) * 600)
+    F.write_pak(out / "dense-cells.pak", F.PAK_KIND_CHUNKS, {
+        F.chunk_key(0, 0): F.encode_chunk(0, 0, [(F.SUB_GROUND, vertices, 1, 1)]),
+    })
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("out", type=Path)
     args = parser.parse_args()
     for count in (18804, 19356):
         write_fixture(args.out / str(count), count)
+    write_dense_cells(args.out)

@@ -173,3 +173,71 @@ def steps(m, width, z0, depth, rise, n, colour):
     for k in range(n):
         y = rise * (n - k) / n
         prims.box(m, 0, z0 - depth * (k + 0.5) / n, width, depth / n, y - rise / n - 0.2, y, colour)
+
+
+def wall_windows(m, a, b, y0, y1, out, bay=3.6, storey=4.0, w=1.3, h=2.2, colour=GLASS, margin=1.0,
+                 arch=0.0, rows=None, max_rows=8, round_arch=False):
+    """A grid of dark window panes on the wall from a to b (local or zone (x, z) points), between heights
+    y0..y1, set 5 cm proud of the wall toward `out` (an outward (x, z) direction). One pane per bay x storey;
+    `arch` > 0 adds a pointed head of that height (one more triangle), or with `round_arch` a semicircular head
+    (Romanesque / Italianate; three triangles). Returns the pane count."""
+    ax, az = a
+    bx, bz = b
+    L = math.hypot(bx - ax, bz - az)
+    span = L - 2 * margin
+    if span < w or y1 - y0 < h * 0.9:
+        return 0
+    n = max(1, int(span // bay))
+    rows = rows or max(1, min(max_rows, int((y1 - y0) // storey)))
+    ux, uz = (bx - ax) / L, (bz - az) / L
+    on = math.hypot(*out) or 1.0
+    ox, oz = out[0] / on * 0.05, out[1] / on * 0.05
+    nrm = (out[0] / on, 0.0, out[1] / on)
+    hw, hh = w / 2, min(h, (y1 - y0) / rows * 0.7) / 2
+    for i in range(n):
+        t = margin + (i + 0.5) * span / n
+        px, pz = ax + ux * t + ox, az + uz * t + oz
+        for r in range(rows):
+            yc = y0 + (r + 0.5) * (y1 - y0) / rows
+            p0 = (px - ux * hw, yc - hh, pz - uz * hw)
+            p1 = (px + ux * hw, yc - hh, pz + uz * hw)
+            p2 = (px + ux * hw, yc + hh, pz + uz * hw)
+            p3 = (px - ux * hw, yc + hh, pz - uz * hw)
+            m.quad(p0, p1, p2, p3, colour, out=nrm)
+            if arch and round_arch:
+                pts = [(px + ux * hw * math.cos(t), yc + hh + arch * math.sin(t), pz + uz * hw * math.cos(t))
+                       for t in (math.pi, math.pi * 2 / 3, math.pi / 3, 0.0)]
+                for q0, q1 in zip(pts, pts[1:]):
+                    m.tri((px, yc + hh, pz), q0, q1, colour, out=nrm)
+            elif arch:
+                m.tri(p3, p2, (px, yc + hh + arch, pz), colour, out=nrm)
+    return n * rows
+
+
+def box_windows(m, cx, cz, bw, bd, y0, y1, faces="nsew", **kw):
+    """wall_windows on the faces of an axis-aligned local box bw x bd (n = -z front, s = +z, w = -x, e = +x);
+    keyword args (w, h, bay, ...) are the panes'."""
+    x0, x1, z0, z1 = cx - bw / 2, cx + bw / 2, cz - bd / 2, cz + bd / 2
+    sides = {"n": ((x0, z0), (x1, z0), (0, -1)), "s": ((x1, z1), (x0, z1), (0, 1)),
+             "w": ((x0, z1), (x0, z0), (-1, 0)), "e": ((x1, z0), (x1, z1), (1, 0))}
+    return sum(wall_windows(m, a, b, y0, y1, o, **kw) for f, (a, b, o) in sides.items() if f in faces)
+
+
+def footprint_windows(m, poly, y0, y1, min_edge=5.0, skip=None, **kw):
+    """wall_windows around a footprint polygon in zone coords (the builder's extruded landmark body), on every
+    exterior edge at least `min_edge` long. `skip(mid_x, mid_z, out)` -> True leaves an edge blank (e.g. where a
+    portico stands)."""
+    from shapely.geometry.polygon import orient
+    polys = getattr(poly, "geoms", [poly])
+    total = 0
+    for p in polys:
+        pts = list(orient(p, sign=1.0).exterior.coords)
+        for (ax, az), (bx, bz) in zip(pts, pts[1:]):
+            L = math.hypot(bx - ax, bz - az)
+            if L < min_edge:
+                continue
+            out = ((bz - az) / L, -(bx - ax) / L)
+            if skip and skip((ax + bx) / 2, (az + bz) / 2, out):
+                continue
+            total += wall_windows(m, (ax, az), (bx, bz), y0, y1, out, **kw)
+    return total

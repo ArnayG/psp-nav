@@ -31,8 +31,6 @@
 /* minimap palette: the map's colours, with buildings a touch darker so they read at 3 m per texel */
 #define MM_COL_BG        ui_night_mix(COL_MAP_BG, RGB(70, 78, 98))
 #define MM_COL_BUILDING  RGB(200, 188, 176)
-#define MM_COL_FOOTWAY   RGB(255, 253, 248)   /* the map's salmon footways would swamp a campus disc */
-#define MM_COL_PATH      RGB(236, 226, 206)
 #define MM_COL_FRAME     COL_PANEL
 #define MM_COL_HAIRLINE  ui_night_mix(RGBA(40, 36, 34, 150), RGBA(8, 10, 18, 170))
 #define MM_COL_SHADOW    RGBA(0, 0, 0, 55)
@@ -84,17 +82,6 @@ static void recolor(TileMesh *m) {
     if (m->nfill <= m->nfill_nobuild || m->fill[m->nfill_nobuild].abgr != COL_BUILDING) return;
     for (i = m->nfill_nobuild; i < m->nfill; i++) m->fill[i].abgr = MM_COL_BUILDING;
     plat_cache_flush(m->fill + m->nfill_nobuild, (size_t)(m->nfill - m->nfill_nobuild) * sizeof(Vertex));
-}
-
-/* Footways and paths in a freshly built line mesh get the minimap colours. */
-static void recolor_lines(TileMesh *m) {
-    int i;
-    for (i = 0; i < m->nlines; i++) {
-        uint32_t c = m->lines[i].abgr;
-        if (c == COL_FOOTWAY) m->lines[i].abgr = MM_COL_FOOTWAY;
-        else if (c == COL_PATH) m->lines[i].abgr = MM_COL_PATH;
-    }
-    if (m->nlines) plat_cache_flush(m->lines, (size_t)m->nlines * sizeof(Vertex));
 }
 
 #define MM_MAXT 16
@@ -161,11 +148,8 @@ static int refresh(const ZoneInfo *z, float px, float pz, float radius) {
             r_draw_tris(vis[i]->fill, nf, R_PERSIST);
         }
         for (i = 0; i < nvis; i++) {
-            const Vertex *before = vis[i]->lines;
-            int before_bucket = vis[i]->lines_bucket;
             tc_build_lines(&S.cache, vis[i], bucket);
-            if (vis[i]->lines != before || vis[i]->lines_bucket != before_bucket) recolor_lines(vis[i]);
-            if (vis[i]->lines_bucket != bucket) complete = 0;   /* rebuild budget hit: finish next frame */
+            if (vis[i]->lines_bucket != bucket) complete = 0;   /* a replacement is pending */
             if (!vis[i]->nlines) continue;
             mat_translate_scale(m4, vx[i], vy[i], 0, ts, ts, 1);
             r_set_model(m4);

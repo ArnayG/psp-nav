@@ -11,9 +11,9 @@ kind: campus_site
 parent: campus_texas_limestone_red_tile
 campus:
   wall_material: limestone_ashlar
-  wall_colour: '#E3D6BC'
+  wall_colour: '#D2C6B0'
   wall_mix:
-  - {material: limestone_ashlar, colour: '#E3D6BC', weight: 0.7}
+  - {material: limestone_ashlar, colour: '#D2C6B0', weight: 0.7}
   - {material: stucco, weight: 0.05}
   - {material: concrete, colour: '#C7C2B6', weight: 0.15}
   - {material: glass_curtain, weight: 0.05}
@@ -23,8 +23,8 @@ campus:
   flat_roof_material: membrane_roof
   flat_roof_colour: '#BDB7AA'
   roof_material: clay_tile_roof
-  roof_colour: '#B8513A'
-  palette: {footway: '#D8CFBE', path: '#D8CFBE', plaza: '#CFC1A4', flat_roof: '#BDB7AA'}
+  roof_colour: '#AD5E48'
+  palette: {footway: '#D8CFBE', path: '#D8CFBE', plaza: '#CFC1A4', pavers: '#8C7466', campus_concrete: '#B5AC9C', flat_roof: '#BDB7AA'}   # Main Mall brick panels / walk (view 05 photo)
   ground_materials: {footway: concrete_slab, path: concrete_slab, lawn: grass_tropical}
   trees: {live_oak: 1.0, shade_maple: 0.0, shade_oak: 0.0, sabal: 0.0, tall_spruce: 0.0}
   tree_density_per_ha: 32

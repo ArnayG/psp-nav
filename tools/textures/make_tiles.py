@@ -39,6 +39,8 @@ IDS.update({
     "grass_tropical": 36, "brick_paving": 37, "bluestone_flags": 38, "concrete_slab": 39,
     "decomposed_granite": 40,
 })
+# campus facade bay tiles (make_facade_tiles.py, set campus_facades: level-1 window bays)
+IDS.update({"bay_gothic": 41, "bay_georgian": 42, "bay_classical": 43, "bay_modern": 44, "bay_brutalist": 45})
 
 
 # ------------------------------------------------------------------ helpers
@@ -603,6 +605,8 @@ def build(out_root=HERE):
                            width=120)
     import make_campus_tiles  # campus_styles set; imports this module's helpers, so load it last
     make_campus_tiles.build(out_root)
+    import make_facade_tiles  # campus_facades set
+    make_facade_tiles.build(out_root)
     return tiles
 
 

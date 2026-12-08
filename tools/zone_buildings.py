@@ -176,13 +176,28 @@ def _edge_quads(a, b, ground, y0, eave, st, level, Q, Cq):
         Q.append(p)
         Cq.append((st.wall * WALL_FOOT_DARK, st.wall * WALL_FOOT_DARK, st.wall, st.wall))
         return
-    plinth_top = max(y0, min(ground + 0.75, eave - 0.5))
+    plinth_top = max(y0, min(ground + getattr(st, "plinth_h", 0.75), eave - 0.5))
     bands = [(y0, plinth_top, [(0.0, L, st.plinth)])]
     if L < 2.2:          # short jogs: plinth + plain wall only (keeps fussy footprints cheap)
         bands.append((plinth_top, eave, [(0.0, L, st.wall)]))
         level = -1
     top_free = eave - st.cornice
     cur = plinth_top
+    bay = getattr(st, "bay", None)
+    if level == 1 and bay is not None and L >= 0.8 * st.spacing and top_free - plinth_top >= 0.8 * st.floor_h:
+        # campus bay tiles (tools/textures/make_facade_tiles.py): one textured quad from the plinth to the cornice,
+        # a storey-high window bay per tile repeat (campus_buildings.finish_mesh 'bay': u = bays, v = storeys)
+        bands.append((plinth_top, top_free, [(0.0, L, bay)]))
+        panes = getattr(st, "night_panes", None)
+        if panes is not None:   # night: the lit panes sit where the tile draws its windows (rows 5-27 of 32)
+            n_v = max(1, round((top_free - plinth_top) / st.floor_h))
+            fh = (top_free - plinth_top) / n_v
+            for k in range(n_v):
+                yt = top_free - k * fh
+                ya_, yb_ = yt - 0.84 * fh, yt - 0.16 * fh
+                panes.append(((ax, ya_, az), (bx, ya_, bz), (bx, yb_, bz), (ax, yb_, az)))
+        cur = top_free
+        level = 0
     if level > 0 and L >= 2.2:
         if st.levels:
             floors = int(st.levels)
@@ -190,10 +205,10 @@ def _edge_quads(a, b, ground, y0, eave, st, level, Q, Cq):
             floors = int(round((top_free - ground) / st.floor_h))
         floors = max(1, min(floors, 20))
         fh = (top_free - ground) / floors if floors else st.floor_h
-        wh = min(st.win_h, fh * 0.55)
+        wh = min(st.win_h, fh * getattr(st, "win_frac", 0.55))
         # window columns along the edge
         segs = []
-        if level >= 2:
+        if level >= 2 and not getattr(st, "ribbon", False):
             n = int((L - 1.6 + (st.spacing - st.win_w)) // st.spacing)
             if n >= 1:
                 pier = st.spacing - st.win_w
@@ -211,14 +226,20 @@ def _edge_quads(a, b, ground, y0, eave, st, level, Q, Cq):
             m_ = min(0.9, L * 0.2)
             segs = [(0.0, m_, st.wall), (m_, L - m_, st.window), (L - m_, L, st.wall)]
         if segs:
+            # campus facades (tools/campus_facade.py): ground-floor spans kept plain for a door, keyed by edge
+            gaps = (getattr(st, "door_gaps", None) or {}).get((round(ax, 2), round(az, 2), round(bx, 2), round(bz, 2)))
             for i in range(min(floors, st.ribbon_rows) if level == 1 else floors):
                 fb = ground + i * fh
                 sill = fb + (st.first_sill if i == 0 else 0.9 * fh / 3.6 + 0.3)
                 head = sill + wh
                 if head > top_free - 0.15 or sill <= cur + 0.05:
                     continue
+                row = segs
+                if gaps and i == 0:
+                    row = [(s0, s1, st.wall if col is st.window and any(s0 < g1 and s1 > g0 for g0, g1 in gaps) else col)
+                           for s0, s1, col in segs]
                 bands.append((cur, sill, [(0.0, L, st.wall)]))
-                bands.append((sill, head, segs))
+                bands.append((sill, head, row))
                 cur = head
     if level >= 0:
         if top_free > cur + 0.02:
@@ -226,6 +247,7 @@ def _edge_quads(a, b, ground, y0, eave, st, level, Q, Cq):
             cur = top_free
         bands.append((cur, eave, [(0.0, L, st.trim)]))
     foot = WALL_FOOT_DARK
+    reveal = getattr(st, "reveal", 0.0)
     for (ya, yb, segs) in bands:
         if yb - ya < 0.01:
             continue
@@ -234,6 +256,23 @@ def _edge_quads(a, b, ground, y0, eave, st, level, Q, Cq):
                 continue
             p0 = (ax + ux * s0, az + uz * s0)
             p1 = (ax + ux * s1, az + uz * s1)
+            if reveal > 0 and col is st.window:
+                # deep window reveal: the pane set back into the wall, jambs in Q (vertical), sill and head
+                # (horizontal) handed to st.flat_sink for the caller to emit with explicit normals
+                nx, nz = uz, -ux                       # right of the edge = outside
+                i0 = (p0[0] - nx * reveal, p0[1] - nz * reveal)
+                i1 = (p1[0] - nx * reveal, p1[1] - nz * reveal)
+                Q.append(((i0[0], ya, i0[1]), (i1[0], ya, i1[1]), (i1[0], yb, i1[1]), (i0[0], yb, i0[1])))
+                Cq.append((col, col, col, col))
+                jamb = st.wall * 0.78
+                Q.append(((p0[0], ya, p0[1]), (i0[0], ya, i0[1]), (i0[0], yb, i0[1]), (p0[0], yb, p0[1])))
+                Q.append(((i1[0], ya, i1[1]), (p1[0], ya, p1[1]), (p1[0], yb, p1[1]), (i1[0], yb, i1[1])))
+                Cq.extend([(jamb, jamb, jamb, jamb)] * 2)
+                sink = getattr(st, "flat_sink", None)
+                if sink is not None:
+                    sink.append((((p0[0], ya, p0[1]), (p1[0], ya, p1[1]), (i1[0], ya, i1[1]), (i0[0], ya, i0[1])), (0, 1, 0), st.wall * 0.9))
+                    sink.append((((p0[0], yb, p0[1]), (p1[0], yb, p1[1]), (i1[0], yb, i1[1]), (i0[0], yb, i0[1])), (0, -1, 0), st.wall * 0.62))
+                continue
             Q.append(((p0[0], ya, p0[1]), (p1[0], ya, p1[1]), (p1[0], yb, p1[1]), (p0[0], yb, p0[1])))
             if ya == y0:
                 Cq.append((col * foot, col * foot, col, col))
@@ -243,16 +282,144 @@ def _edge_quads(a, b, ground, y0, eave, st, level, Q, Cq):
 
 def facade_walls(m, poly, y0, ground, eave, st, level, edge_level=None, night=None):
     """Detailed walls for every ring of an oriented polygon. edge_level(ring_index, a, b) -> level
-    optionally overrides the detail level per wall edge (ring 0 = exterior)."""
+    optionally overrides the detail level per wall edge (ring 0 = exterior). st.hidden (optional geometry, see
+    visible_pieces) drops the stretches of wall that face into a neighbouring building (party walls)."""
     Q, Cq = [], []
+    hidden = getattr(st, "hidden", None)
+    st.night_panes = [] if night is not None and getattr(st, "bay", None) is not None else None
     for ri, ring in enumerate([poly.exterior] + list(poly.interiors)):
         c = np.asarray(ring.coords)
         for a, b in zip(c[:-1], c[1:]):
             lv = level if edge_level is None else min(level, edge_level(ri, a, b))
-            _edge_quads(a, b, ground, y0, eave, st, lv, Q, Cq)
+            for pa, pb in ([(a, b)] if hidden is None else visible_pieces(a, b, hidden)):
+                n0 = len(Q)
+                _edge_quads(pa, pb, ground, y0, eave, st, lv, Q, Cq)
+                if getattr(st, "hidden_y", None):
+                    cut_covered(Q, Cq, n0, pa, pb, st.hidden_y)
     _emit_quads(m, Q, Cq)
     if night is not None:
-        window_overlays(night, Q, Cq, st.window, st.spacing, st.win_w)
+        panes = st.night_panes or []
+        window_overlays(night, Q + panes, Cq + [(st.window,) * 3] * len(panes), st.window, st.spacing, st.win_w)
+    st.night_panes = None
+
+
+PARTY_PROBE = 0.25      # m outside a wall where a neighbour's volume means the wall is a party wall
+PARTY_PROBES = (0.06, PARTY_PROBE)
+PARTY_MIN = 0.4         # m: shorter covered / visible stretches are not worth a split
+
+
+def visible_pieces(a, b, hidden):
+    """The stretches of wall edge a->b (outward = right of a->b, as _emit_quads) that do not face into `hidden`
+    (the union of the neighbouring building volumes that cover this wall's whole height). Two buildings sharing
+    a wall each draw one coincident face (culling is off on the PSP) and they z-fight; a wall inside another
+    building is never seen. -> [(a, b), ...] in order along the edge."""
+    ax, az = float(a[0]), float(a[1])
+    bx, bz = float(b[0]), float(b[1])
+    L = math.hypot(bx - ax, bz - az)
+    if L < PARTY_MIN:
+        return [(a, b)]
+    ux, uz = (bx - ax) / L, (bz - az) / L
+    out, cur = [], 0.0
+    for s0, s1 in covered_spans(a, b, hidden):
+        if s0 - cur >= PARTY_MIN:
+            out.append((cur, s0))
+        cur = max(cur, s1)
+    if L - cur >= PARTY_MIN:
+        out.append((cur, L))
+    if len(out) == 1 and out[0][0] < 1e-6 and out[0][1] > L - 1e-6:
+        return [(a, b)]
+    return [(np.array([ax + ux * s0, az + uz * s0]), np.array([ax + ux * s1, az + uz * s1])) for s0, s1 in out]
+
+
+def covered_spans(a, b, hidden):
+    """Sorted [(s0, s1)] metres along edge a->b whose outside (see visible_pieces) lies in `hidden`."""
+    ax, az = float(a[0]), float(a[1])
+    bx, bz = float(b[0]), float(b[1])
+    L = math.hypot(bx - ax, bz - az)
+    if L < PARTY_MIN:
+        return []
+    ux, uz = (bx - ax) / L, (bz - az) / L
+    spans = []
+    for d in PARTY_PROBES:      # near probe: neighbours that taper to a sliver; far probe: walls a little apart
+        ox, oz = uz * d, -ux * d
+        probe = LineString([(ax + ox, az + oz), (bx + ox, bz + oz)])
+        if not hidden.intersects(probe):
+            continue
+        cov = probe.intersection(hidden)
+        for g in getattr(cov, "geoms", [cov]):
+            if g.geom_type != "LineString" or g.length < PARTY_MIN:
+                continue
+            t = [((x - ax - ox) * ux + (z - az - oz) * uz) for x, z in g.coords]
+            spans.append((max(0.0, min(t)), min(L, max(t))))
+    return sorted(spans)
+
+
+def cut_covered(Q, Cq, n0, a, b, hidden_y):
+    """Remove from the wall quads Q[n0:] of edge a->b the rectangles (along-edge span x height) that face into a
+    neighbour covering only part of the wall's height (hidden_y: [(geometry, y_lo, y_hi)], e.g. a raised
+    building:part over a lower range): the rest of each quad is kept as up to four quads."""
+    ax, az = float(a[0]), float(a[1])
+    L = math.hypot(float(b[0]) - ax, float(b[1]) - az)
+    if L < PARTY_MIN:
+        return
+    ux, uz = (float(b[0]) - ax) / L, (float(b[1]) - az) / L
+    rects = [(s0, s1, ylo, yhi) for g, ylo, yhi in hidden_y for s0, s1 in covered_spans(a, b, g)]
+    if not rects:
+        return
+    keepQ, keepC = [], []
+    for q, c in zip(Q[n0:], Cq[n0:]):
+        s_ = [(p[0] - ax) * ux + (p[2] - az) * uz for p in q]
+        if abs(s_[0] - s_[3]) > 1e-3 or abs(s_[1] - s_[2]) > 1e-3 or s_[1] - s_[0] < 1e-3:   # not an in-plane quad
+            keepQ.append(q); keepC.append(c)
+            continue
+        off = (q[0][0] - (ax + ux * s_[0]), q[0][2] - (az + uz * s_[0]))      # reveal panes sit back
+        pieces = [(s_[0], s_[1], q[0][1], q[2][1])]
+        for r0, r1, c0, c1 in rects:
+            nxt = []
+            for s0, s1, ya, yb in pieces:
+                if r1 <= s0 or r0 >= s1 or c1 <= ya or c0 >= yb:
+                    nxt.append((s0, s1, ya, yb))
+                    continue
+                m0, m1 = max(s0, r0), min(s1, r1)
+                nxt += [(s0, m0, ya, yb), (m1, s1, ya, yb), (m0, m1, ya, max(ya, c0)), (m0, m1, min(yb, c1), yb)]
+            pieces = [pc for pc in nxt if pc[1] - pc[0] > 0.01 and pc[3] - pc[2] > 0.01]
+        if pieces == [(s_[0], s_[1], q[0][1], q[2][1])]:
+            keepQ.append(q); keepC.append(c)
+            continue
+        for s0, s1, ya, yb in pieces:
+            p0 = (ax + ux * s0 + off[0], az + uz * s0 + off[1])
+            p1 = (ax + ux * s1 + off[0], az + uz * s1 + off[1])
+            keepQ.append(((p0[0], ya, p0[1]), (p1[0], ya, p1[1]), (p1[0], yb, p1[1]), (p0[0], yb, p0[1])))
+            keepC.append(c)
+    Q[n0:], Cq[n0:] = keepQ, keepC
+
+
+def hidden_wall_mask(P, poly, hidden):
+    """Far stand-ins: vertical triangles of an extruded footprint `poly` whose outward side lies in `hidden`
+    at three points along their base (see visible_pieces) -> bool (n,) to drop."""
+    P = np.asarray(P, float).reshape(-1, 3, 3)
+    drop = np.zeros(len(P), bool)
+    if hidden is None or not len(P):
+        return drop
+    n = np.cross(P[:, 1] - P[:, 0], P[:, 2] - P[:, 0])
+    ln = np.linalg.norm(n, axis=1) + 1e-12
+    vert = np.abs(n[:, 1] / ln) < 0.05
+    for t in np.nonzero(vert)[0]:
+        xz = P[t][:, [0, 2]]
+        d = np.linalg.norm(xz[:, None] - xz[None], axis=2)
+        i, j = np.unravel_index(np.argmax(d), d.shape)
+        if d[i, j] < PARTY_MIN:
+            continue
+        a, b = xz[i], xz[j]
+        u = (b - a) / d[i, j]
+        nrm = np.array([u[1], -u[0]]) * PARTY_PROBE
+        pts = a + np.outer([0.2, 0.5, 0.8], b - a)
+        mid = pts[1]
+        if poly.contains(shapely.Point(*(mid + nrm))):
+            nrm = -nrm                          # the probe must be on the outside of the footprint
+        q = pts + nrm
+        drop[t] = bool(shapely.contains_xy(hidden, q[:, 0], q[:, 1]).all())
+    return drop
 
 
 def _emit_quads(m, Q, Cq):
@@ -311,8 +478,13 @@ def _passage_walls(m, poly, passages, y0, ground, eave, st, level, edge_level=No
                 if poly.contains(Point(mx + uz * 0.3, mz - ux * 0.3)):   # right side must be outside
                     a, b = b, a
                     ux, uz = -ux, -uz
+                hidden = getattr(st, "hidden", None)
+                pieces = [(a, b)] if hidden is None else visible_pieces(a, b, hidden)
+                if not pieces:                      # an opening on a party wall: no wall above it either
+                    continue
                 q0, c0 = [], []
-                _edge_quads(a, b, ground, y0, eave, st, level, q0, c0)
+                for pa, pb in pieces:
+                    _edge_quads(pa, pb, ground, y0, eave, st, level, q0, c0)
                 for qq, cc in zip(q0, c0):
                     ya, yb = max(qq[0][1], y_open), qq[2][1]
                     if yb - ya < 0.02:
@@ -351,7 +523,7 @@ def _roof_mean(rm, poly):
 
 
 def detailed_building(poly, base_y, top_y, st, roof_col, roof="flat", level=2, rooftop_box=False, edge_level=None,
-                      passages=None, night=None, roof_factory=None, roof_triangles=None):
+                      passages=None, night=None, roof_factory=None, roof_triangles=None, ground_y=None):
     """Facade-detailed building. -> (Mesh, walk_top_y, eave_y).
 
     walk_top_y (used for collider top_dm) is the eave for flat roofs and the plan-area-weighted
@@ -359,7 +531,9 @@ def detailed_building(poly, base_y, top_y, st, roof_col, roof="flat", level=2, r
     at most ~1.2 m off anywhere on the low 22-27 degree roofs)."""
     poly = shp_orient(poly, sign=1.0)
     m = Mesh()
-    ground = base_y + BASE_SINK
+    # ground_y: the floor datum (window rows, passages) when it isn't the lowest point under the
+    # footprint, e.g. a long range of buildings on a slope; the walls still run down to base_y
+    ground = base_y + BASE_SINK if ground_y is None else max(base_y + BASE_SINK, ground_y)
     eave = top_y
     if roof == "hip":
         thick = 2.0 * poly.area / max(poly.length, 1e-6)
@@ -376,7 +550,7 @@ def detailed_building(poly, base_y, top_y, st, roof_col, roof="flat", level=2, r
         for q in _poly_parts(rest):
             if q.area > 1.0:
                 qm, wk, _ = detailed_building(q, base_y, top_y, st, roof_col, roof, level, rooftop_box, edge_level, night=night, roof_factory=roof_factory,
-                                                roof_triangles=roof_triangles)
+                                                roof_triangles=roof_triangles, ground_y=ground_y)
                 m.extend(qm)
                 walks.append((q.area, wk))
         walk = sum(a * w for a, w in walks) / max(1e-6, sum(a for a, _ in walks)) if walks else eave

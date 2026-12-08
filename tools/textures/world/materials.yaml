@@ -618,3 +618,83 @@ materials:
   - 0.8
   - 0.8
   note: decomposed granite / fine gravel walk
+- id: 41
+  name: bay_gothic
+  file: ../campus_facades/bay_gothic.png
+  size:
+  - 32
+  - 32
+  palette: 16
+  tile_m: 3.0
+  per_quad: true
+  tint: true
+  mean_rgb:
+  - 0.84
+  - 0.84
+  - 0.84
+  note: 'Twin pointed lancets in a dressed-stone surround, a drip mould over them. (uv: bays x storeys over the
+    wall quad)'
+- id: 42
+  name: bay_georgian
+  file: ../campus_facades/bay_georgian.png
+  size:
+  - 32
+  - 32
+  palette: 16
+  tile_m: 3.0
+  per_quad: true
+  tint: true
+  mean_rgb:
+  - 0.84
+  - 0.84
+  - 0.84
+  note: '12-over-12 sash, white frame and glazing bars, stone lintel and sill (Flemish-bond courses). (uv: bays
+    x storeys over the wall quad)'
+- id: 43
+  name: bay_classical
+  file: ../campus_facades/bay_classical.png
+  size:
+  - 32
+  - 32
+  palette: 16
+  tile_m: 3.0
+  per_quad: true
+  tint: true
+  mean_rgb:
+  - 0.84
+  - 0.84
+  - 0.84
+  note: 'Tall round-headed window with a moulded architrave on smooth ashlar. (uv: bays x storeys over the wall
+    quad)'
+- id: 44
+  name: bay_modern
+  file: ../campus_facades/bay_modern.png
+  size:
+  - 32
+  - 32
+  palette: 16
+  tile_m: 3.0
+  per_quad: true
+  tint: true
+  mean_rgb:
+  - 0.84
+  - 0.84
+  - 0.84
+  note: 'Continuous ribbon of glazing over a spandrel band, mullions at the bay edges. (uv: bays x storeys over
+    the wall quad)'
+- id: 45
+  name: bay_brutalist
+  file: ../campus_facades/bay_brutalist.png
+  size:
+  - 32
+  - 32
+  palette: 16
+  tile_m: 3.0
+  per_quad: true
+  tint: true
+  mean_rgb:
+  - 0.84
+  - 0.84
+  - 0.84
+  note: 'Deep-set window in board-marked concrete: dark reveal shadow on the head and one side. (uv: bays x storeys
+    over the wall quad)'

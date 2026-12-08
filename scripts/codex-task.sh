@@ -3,7 +3,7 @@
 #
 #   scripts/codex-task.sh TASK_NAME PROMPT_FILE
 #
-# Worktree: ~/Desktop/psp-nav-codex/<TASK_NAME> on branch codex/<TASK_NAME> (from main).
+# Worktree: ~/Desktop/psp-nav-codex.nosync/<TASK_NAME> on branch codex/<TASK_NAME> (from main).
 # Codex runs non-interactively, sandboxed to that worktree, medium reasoning effort,
 # default (non-"fast") service tier. Config and login live in toolchain/codex-home.
 # Output: the worktree's commits + toolchain/codex-logs/<TASK_NAME>.{log,last.md}
@@ -12,7 +12,7 @@ REPO="$(cd "$(dirname "$0")/.." && pwd)"
 NAME="$1"; PROMPT_FILE="$2"
 export CODEX_HOME="$REPO/toolchain/codex-home"
 CODEX="$REPO/toolchain/codex/node_modules/.bin/codex"
-WT_ROOT="$(dirname "$REPO")/psp-nav-codex"
+WT_ROOT="$(dirname "$REPO")/psp-nav-codex.nosync"
 WT="$WT_ROOT/$NAME"
 LOGS="$REPO/toolchain/codex-logs"
 mkdir -p "$WT_ROOT" "$LOGS"

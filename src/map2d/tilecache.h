@@ -3,9 +3,7 @@
 #define PN_TILECACHE_H
 #include "../data/pak.h"
 #include "../app.h"
-#ifdef __PSP__
-#include "../platform/psp/hw.h"
-#endif
+#include "../platform/loader.h"
 
 typedef struct {
     float x, y;          /* tile units */
@@ -27,13 +25,34 @@ typedef struct TileMesh {
     int last_used;
 } TileMesh;
 
+/* A single back buffer per cache, filled in bounded slices while the front stays drawable. */
+#define TC_ROAD_LANES 25
+typedef struct {
+    LoaderJob job;
+    TileMesh *tile;                  /* pinned until the final slice is collected */
+    int bucket, wanted, running;
+    Vertex *back, *retired;
+    int retired_vertices;
+    size_t room;
+    int phase, nvertices;            /* count, emit, complete, or failed */
+    uint32_t off, cursor[TC_ROAD_LANES];
+    VtLayerIter layer;
+    const uint8_t *parts;
+    const int16_t *xy;
+    int nparts, npoints;
+    int nstyles;
+    struct { int lane; float half_width; uint32_t color; } style[2];
+    float zoom, view_zoom, units_per_pixel;
+    int mini;
+} TileRoadBuild;
+
 #define TILECACHE_MAX 160
 typedef struct {
     TileMesh t[TILECACHE_MAX];
     size_t bytes, budget;
     int frame;
     int loads_this_frame, load_budget;
-    int rebuilds_this_frame;          /* road-quad rebuilds for a new zoom bucket, capped per frame */
+    TileRoadBuild roads;
     int stat_loads, stat_evictions;
 #ifdef __PSP__
     PlatFile *pending_file;
@@ -70,11 +89,7 @@ void tc_clear(TileCache *c);
 void tc_begin_frame(TileCache *c);
 /* Peek without loading. */
 TileMesh *tc_peek(TileCache *c, int region, int z, int x, int y);
-/* Make sure the line mesh matches zoom bucket (view zoom * 2, rounded). A tile that already has quads
- * for another bucket keeps them (drawn slightly too thin/thick) once TC_REBUILDS_PER_FRAME rebuilds
- * happened this frame, so crossing a bucket spreads the work over a few frames instead of one hitch.
- * Panning never rebuilds anything. */
-#define TC_REBUILDS_PER_FRAME 3
+/* Request quads for a zoom bucket. The previous front mesh remains drawable until publication. */
 void tc_build_lines(TileCache *c, TileMesh *m, int bucket);
 /* Minimap style (ui/minimap.c, its own cache): bucket = TC_MINIMAP_BUCKET + zoom * 2. Roads are drawn
  * TC_MINIMAP_WIDTH x wider (paths and footways TC_MINIMAP_PATH_WIDTH x) and each class appears

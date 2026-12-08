@@ -18,6 +18,8 @@ void psp_io_pause(int paused);
 int psp_power_suspended(void);
 int psp_file_busy(const PlatFile *f);
 uint32_t psp_file_size(PlatFile *f);
+/* Blocking read on the loader only. The job owns the file and a cache-line-aligned buffer. */
+int psp_worker_read(PlatFile *f, uint32_t offset, void *dst, uint32_t size);
 int psp_read_then(PlatFile *f, uint32_t offset, void *dst, uint32_t size,
                   void (*complete)(void *), void *arg);
 

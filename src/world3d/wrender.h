@@ -33,4 +33,6 @@ void  wr_set_material_means(const uint32_t means[PN_MATERIALS]);
 void  wr_draw(ChunkCache *cc, const float eye[3], const float planes[6][4], float near_pad, int frame);
 /* Before wr_draw: tree (sway) triangles near the eye -> target segment are skipped (camera inside a canopy). */
 void  wr_set_focus(const float eye[3], const float target[3]);
+/* r_fog() that wrender remembers, so its additive light pass can fade to black and restore the fog after. */
+void  wr_fog(int on, float start, float end, uint32_t colour);
 #endif

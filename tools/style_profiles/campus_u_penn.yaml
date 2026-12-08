@@ -11,21 +11,26 @@ kind: campus_site
 parent: campus_georgian_red_brick
 campus:
   wall_material: brick_red
-  wall_colour: '#94503F'
+  wall_colour: '#8A5444'
   wall_mix:
-  - {material: brick_red, colour: '#94503F', weight: 0.55}
-  - {material: gothic_rubble, colour: '#9B3F35', weight: 0.1}
-  - {material: limestone_ashlar, colour: '#D1C7B4', weight: 0.13}
-  - {material: concrete, colour: '#B5AFA4', weight: 0.1}
+  - {material: brick_red, colour: '#8A5444', weight: 0.68}
+  - {material: gothic_rubble, colour: '#84574A', weight: 0.08}
+  - {material: limestone_ashlar, colour: '#C4BBAA', weight: 0.08}
+  - {material: concrete, colour: '#B5AFA4', weight: 0.05}
   - {material: glass_curtain, weight: 0.08}
   roof_shape: flat
   historic_roof_shapes: {hipped: 0.07, gabled: 0.56}
   flat_roof_material: membrane_roof
-  flat_roof_colour: '#8E8C88'
+  flat_roof_colour: '#6F6E6A'
   roof_material: slate_roof
   roof_colour: '#5E6266'
-  palette: {footway: '#9A5544', path: '#9A5544', plaza: '#8E8A88', flat_roof: '#8E8C88'}
-  ground_materials: {footway: brick_paving, path: brick_paving}
+  # campus-fidelity: a paved city campus. Bare ground is concrete (only mapped lawns are grass), Locust Walk and
+  # the walks red brick, sidewalks concrete (Google 3D aerials, reference only); round 2: colours muted to the
+  # street photos (the aerials over-saturate)
+  palette: {footway: '#8E5A4C', path: '#8E5A4C', plaza: '#8E8A88', pavers: '#8E5A4C', flat_roof: '#6F6E6A',
+            ground: '#A9A59D', campus_concrete: '#BDB8AE'}
+  ground_materials: {terrain: concrete_slab, footway: brick_paving, path: brick_paving, pavers: brick_paving,
+                     campus_concrete: concrete_slab}
   trees: {shade_maple: 0.704, shade_oak: 0.296, tall_spruce: 0.0, arborvitae: 0.0}
-  tree_density_per_ha: 30
+  tree_density_per_ha: 25      # campus-fidelity: was 30; College Green keeps its canopy from OSM + LiDAR trees
   pitched_max_area_m2: 12000

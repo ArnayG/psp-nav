@@ -701,6 +701,11 @@ static int read_at(PlatFile *f, uint32_t offset, void *dst, uint32_t size, int w
     return result;
 }
 
+int psp_worker_read(PlatFile *f, uint32_t offset, void *dst, uint32_t size) {
+    f->seek_us = f->read_us = 0;
+    return read_at(f, offset, dst, size, 1);
+}
+
 static void file_read_job(void *arg) {
     PlatFile *f = arg;
     f->seek_us = f->read_us = 0;
@@ -1283,15 +1288,16 @@ int r_draw_material_mesh(const void *v, int n, int fmt, const float o[3], const 
 }
 
 void r_build_material_call(void *list, const void *v, int n, int fmt) {
-    static uint32_t __attribute__((aligned(64))) scratch[R_MATERIAL_CALL_BYTES / 4];
-    const void *uncached = (const void *)((uintptr_t)scratch | 0x40000000u);
-    int bytes;
-    /* GU writes through the uncached alias. Copy into the chunk's cached
-     * allocation and flush it with the rest of the chunk. */
-    sceGuStart(GU_CALL, scratch);
-    sceGuDrawArray(GU_TRIANGLES, material_vtype(fmt) | GU_TRANSFORM_3D, n, NULL, v);
-    bytes = sceGuFinish();
-    memcpy(list, uncached, bytes);
+    uint32_t *cmd = list;
+    uintptr_t addr = (uintptr_t)v;
+    /* The same GE words as sceGuDrawArray + sceGuFinish in GU_CALL_NORMAL.
+     * GU's list context belongs to the render thread, so only emit into this private buffer. */
+    cmd[0] = 0x12000000u | (material_vtype(fmt) | GU_TRANSFORM_3D); /* VTYPE */
+    cmd[1] = 0x10000000u | ((addr >> 8) & 0x000f0000u);           /* BASE */
+    cmd[2] = 0x01000000u | (addr & 0x00ffffffu);                    /* VADDR */
+    cmd[3] = 0x04000000u | (GU_TRIANGLES << 16) | n;                /* PRIM */
+    cmd[4] = 0x0b000000u;                                          /* RET */
+    cmd[5] = cmd[6] = cmd[7] = 0;
 }
 
 int r_draw_material_call(const void *list, int n, int stride, int fmt, const float o[3], const float s[3]) {

@@ -10,8 +10,8 @@
  * Sub-sections measured inside those by the code that owns them:
  *   PROF_CULL    3D visibility: chunk/cell culling, LOD choice, sorting (inside DRAW)
  *   PROF_CLIP    CPU near/side-plane clipping (inside DRAW)
- *   PROF_STREAM  chunk streaming: read completion, parse, vertex conversion (inside UPDATE)
- *   PROF_TILES   2D map tile mesh builds: fill/labels on load, road quads per zoom bucket
+ *   PROF_STREAM  chunk streaming: collect and publish finished meshes (inside UPDATE)
+ *   PROF_TILES   2D map tiles: synchronous decode or worker mesh publication
  *   PROF_MMAP    3D-mode minimap: whole minimap_draw (pins, disc, texture refreshes incl. its tile builds)
  *   PROF_AMB     ambient life (ambient.c): people/birds update (inside UPDATE) plus mesh building (inside DRAW)
  * Section timers nest freely; each id accumulates over the frame. All timing uses plat_time(). */

@@ -178,18 +178,23 @@ def midwest_oak():
 
 
 def live_oak():
-    """Unit Florida live oak (use width_scale ~2.2): low trunk (3) + very wide, flat, spreading crown
-    (12) whose underside is pale Spanish-moss grey-green, with two moss strands hanging under the
-    limbs (2, two-sided) = 17."""
+    """Unit live oak (Florida / Texas; use width_scale ~1.75): a low 3-sided trunk (3) under a broad rounded crown
+    in two lobes, a 4-sided cushion dome (16) and a lower offset side lobe (8), with a pale Spanish-moss underside
+    and two moss strands (2, two-sided) = 29. The old single flat hexagonal disc read as a dark umbrella on a pole
+    (UT Austin South Mall, campus-fidelity 2026-12-08)."""
     m = Mesh()
-    _spike_trunk(m, 0.035, 0.55, PAL["trunk"] * 0.75)
-    ring = _crown(m, 0.52, 0.48, 0.88, 0.44, 6, [LIVE_OAK, LIVE_OAK2, LIVE_OAK * 1.06], MOSS * 0.92, phase=0.3,
-                  lumps=0.06, top_off=(0.05, -0.03), seed=2.1)
-    for k in (1, 4):
+    _spike_trunk(m, 0.04, 0.50, PAL["trunk"] * 0.75)
+    c1, c2 = LIVE_OAK2, LIVE_OAK2 * 1.12
+    _dome(m, 0.04, -0.03, 0.50, 0.36, 0.44, 4, [c1, c2, c1 * 1.06], MOSS * 0.9, c2 * 1.08, under=0.45, phase=0.3,
+          lumps=0.1, seed=2.1)
+    side = Mesh()
+    ring = _crown(side, 0.46, 0.27, 0.78, 0.34, 4, [c2, c1 * 1.04], MOSS * 0.86, phase=0.6, lumps=0.12, seed=0.8)
+    m.extend(side.transformed(tx=-0.22, tz=0.10))
+    for k in (0, 2):
         a = ring[k]
-        x, y, z = a[0] * 0.8, a[1] - 0.02, a[2] * 0.8
+        x, y, z = a[0] * 0.8 - 0.22, a[1] - 0.04, a[2] * 0.8 + 0.10
         px, pz = -a[2] * 0.12, a[0] * 0.12
-        m.tri((x - px, y, z - pz), (x + px, y, z + pz), (x * 0.97, y - 0.17, z * 0.97), MOSS * 0.86, out=(a[0], 0, a[2]),
+        m.tri((x - px, y, z - pz), (x + px, y, z + pz), (x * 0.97, y - 0.15, z * 0.97), MOSS * 0.86, out=(a[0], 0, a[2]),
               two_sided=True)
     return m
 

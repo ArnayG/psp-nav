@@ -219,3 +219,52 @@ The other campus simulators linked from the world map were viewed as visual refe
 
 Campuses with no Street View observations yet (UCLA, Texas A&M, LSU, Michigan, UMass, UBC, UW, UCSB, UF, UGA, UVA, Waterloo, Wellesley, Peking) have hand-authored `campus_u_<id>` site profiles from published facts, so no two campuses share a family default. Sandstone with red tile is used only where it is real (Stanford; UW-Madison and Toronto sandstone come from their own observations, with different roofs, lawns and trees).
 
+
+## Street-level facades (`tools/campus_facade.py`)
+
+Each campus building gets a facade class from its profile family (`campus_facade.FAMILY_CLASS`, or a style's
+`facade_class`), refined by its wall material: glass is `curtain`, board-marked concrete `brutalist`, brick on a
+Gothic campus `georgian`, ashlar on a Georgian campus `beaux_arts`. The class sets the window size and rhythm, the
+trim and base tiles, and the near-only extras built from cheap geometry standing at least 0.12 m proud of the wall
+(PSP depth, ZNEAR 0.5):
+
+| class | windows (w x h, spacing m) | extras (level 3) |
+|---|---|---|
+| gothic | 1.1 x 2.2, 3.3 | drip course over the first row, sloped buttresses on alternate piers, crenellated parapet and pinnacles on flat roofs and towers, pointed-head doors |
+| georgian | 1.1 x 1.95, 3.1 | white trim, cornice band, stone lintels on the first four rows, pedimented doors, portico (4 or 6 columns) on large named halls |
+| beaux_arts | 1.3 x 2.35, 3.7 | rusticated base below a string course, frieze and a heavy cornice 0.65 m proud, pilasters by the door, portico |
+| modern | ribbons | coping, glass doors with a canopy |
+| brutalist | 1.8 x 1.7, 3.4 | windows set 0.5 m back in deep reveals, fascia |
+| curtain | glass wall | coping and base band |
+
+Doors face the nearest path. In order of preference that is an OSM `entrance` node within 2.5 m of the outline, then
+the end of a walkway within 3 m, then the nearest walk or road within 45 m (`EntranceIndex`). A building gets at most
+three doors, at least 8 m apart. A classical main entrance is centred on its wall. Steps follow the terrain.
+
+Facade levels: 3 = individual windows + extras, 2 = individual windows, 1 = one bay-tiled quad per wall (below),
+0 = plinth and cornice. The campus budget fit lowers 3 to 2 first, then 2 to 1, and so on (`build_zone.enforce_budget`).
+
+Bay tiles (`tools/textures/make_facade_tiles.py`, set `campus_facades`, ids 41-45: `bay_gothic`, `bay_georgian`,
+`bay_classical`, `bay_modern`, `bay_brutalist`). At level 1 a wall is plinth + one textured quad + cornice. The quad's
+uv repeats once per window bay (spacing) and once per storey, so a wall of many windows costs 2 triangles. The tiles
+are tinted greyscale with `mean_rgb` set to the masonry grey, so the masonry matches the plain wall tile. At night the
+lit panes sit where the tile draws its windows.
+
+Party walls (`build_zone.party_walls`, `zone_buildings.visible_pieces`): a wall stretch whose outside lies within a
+neighbouring building is dropped. The neighbour must be grounded (or start no higher) and reach the wall's eave
+(within 0.3 m). Probes at 0.06 and 0.25 m catch both slivers and slightly misaligned outlines. The far stand-ins drop
+the same walls (`hidden_wall_mask`), as does the facade of an arcade on a party wall. Stadium bowls are hollow, so
+they cover only walls on their own outline. Footprints are first cleaned of zero-width spikes and slits
+(`clean_footprint`). Either problem draws two coincident opposite faces, which z-fight in the 16-bit depth buffer.
+
+Street detail (`campus_ground.street_detail`, hot areas only, all props, so the budget fit trims them):
+- lamps every 28 m along busy footways (skipped within 14 m of a mapped lamp), styled per class (`LAMP_STYLES`);
+- 0.62 m hedges on both sides at 45% of the stations;
+- 0.14 m kerbs along the road edges.
+
+The far ground gets a broad 70 / 180 m light and hue drift. The 32 m far terrain samples a box-filtered landcover, not a point sample, so
+lawn/dirt edges don't alias into diagonals.
+
+Budget: `fit_campus_chunks` fits every chunk at 60 bytes per near triangle. A refit then hands the measured slack to
+the trimmed chunks. Before it does, it reserves the night overlays the encoder adds later (`night_bytes`: lamp heads
+and window panes in the spare cap, lit pools, landmark floodlights and windows) plus a 1.5% margin.

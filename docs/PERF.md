@@ -266,3 +266,54 @@ sway's own submit and CPU-blend time. An earlier version that CPU-blended the cl
 measured 0.7 ms. The PSP now blends those on the GE too, with the clipper sending their unclipped runs as
 morph draws. Real hardware timing is still to be confirmed (PPSSPP CPU timing is approximate).
 
+
+## Streaming off the render thread (`chunks.c`, `tilecache.c`, 2026-12-07)
+
+Chunk loads, LOD upgrades and LOD strips now run as jobs on the loader thread: `pn_io` on the PSP
+(priority 0x24, below the 0x20 render thread, so it only gets CPU while the render thread waits), and a
+pthread on desktop (`src/platform/desktop/loader.c`). Builds without `PN_DESKTOP_LOADER`, which include the
+unit tests, run each job inline. A job reads the PNCK entry, validates it, copies the colliders, finds
+anchors and pavement, converts and grades the vertices (with the sway pairs and PSP material call lists)
+into a private `prepared` chunk, then reads and indexes the PNRF companion (review 5 #12). The render thread
+collects at most one finished job per frame with an acquire load of the job state. It then admits the
+chunk against the budget (evicting the farthest chunks if needed), writes back the dcache for the whole
+vertex buffer (`sceKernelDcacheWritebackRange`) and swaps the chunk into a slot. That publish step takes
+22-55 µs. A downgrade job reads a live slot, which stays pinned (`pend_strip`) and cannot be evicted until
+it is collected. An upgrade result whose chunk was evicted in the meantime is dropped. There is one chunk job
+in flight, and the I/O queue holds 8 jobs.
+
+The PSP material call lists are now raw GE words (VTYPE, BASE, VADDR, PRIM, RET), because the sceGu list
+context belongs to the render thread. There is one list per cell run instead of one per contiguous span
+(review 5 #11). On the dense 16-cell bench chunk (`make -f Makefile.desktop bench-textures`), 136 reserved
+lists drop to 16. Over 32 orbit views, 224 eligible submissions were single runs, which still use a list. 25
+were merged spans, which are now drawn directly. At Berkeley in PPSSPP, call submissions went from 20.4 to
+17.2 per frame, with the same textured draw count. Under memory pressure a PNRF index that does not fit is
+dropped. The chunk keeps its PNCK mesh and legacy collider tops, and the app logs this once (#3).
+
+2D road meshes are built on the same worker in time-bounded slices of 4 ms: a count pass, then an emit pass
+into a back buffer. The front mesh stays drawable until the finished back buffer is swapped in at
+`tc_begin_frame`. The minimap's footway and path colours are written during the build instead of being
+recoloured afterwards.
+
+PPSSPP measurements use the real EBOOT, the software GE and emulated time. The runs bike north on Palm
+Drive at Stanford (37.4345, -122.1660) and south down Oxford St at Berkeley (37.8745, -122.2663), sprinting
+at 27-29 mph. Figures are for frames 460-1950. "Before" is main at 4287110 and "after" adds this work.
+
+| | frames ≥ 33 ms | frames ≥ 50 ms | max frame (ms) | max CPU busy (ms) | mean `stream` (ms) |
+|---|---|---|---|---|---|
+| Stanford, before | 11 | 8 | 66.7 | 53.3 | 0.29 |
+| Stanford, after | 0 | 0 | 16.7 | 14.4 | 0.00 |
+| Berkeley, before | 8 | 0 | 33.4 | 28.4 | 0.17 |
+| Berkeley, after | 0 | 0 | 16.7 | 11.4 | 0.00 |
+
+Campus entry also improved: the window with the first streamed frames had a 83 ms peak before and 17 ms
+after. Worker time per chunk is 17-57 ms of wall time, including the time the worker is preempted.
+
+Tests: `tests/test_stream_worker.c` runs as part of `make -f Makefile.desktop test`. It streams 16 chunks
+three times while drawing and swapping road meshes every frame, with the real loader thread. It checks every
+published chunk byte for byte against a synchronous load (vertex buffer including sway pairs and padding,
+cells, colliders, roof grid, anchors, pavement), and checks road meshes against synchronous builds. It
+blocks a PNRF read for 120 frames to confirm that frames keep drawing and that a stale result is dropped
+after its chunk is evicted. It also denies room for the roof index (#3). `make -f Makefile.desktop
+stream-tsan` builds it under ThreadSanitizer. That works on Linux, but on macOS 26 with Apple clang 17 both
+TSan and ASan fail at startup, even for a two-thread hello world, so no sanitizer run was possible here.

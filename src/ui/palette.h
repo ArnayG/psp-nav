@@ -38,6 +38,9 @@
 #define COL_PATH          RGB(170, 140, 110)
 #define COL_CYCLEWAY      RGB(110, 140, 220)
 #define COL_RAIL          RGB(130, 130, 136)
+/* Lighter road fills keep narrow paths readable on the campus disc. */
+#define MM_COL_FOOTWAY    RGB(255, 253, 248)
+#define MM_COL_PATH       RGB(236, 226, 206)
 
 /* labels */
 #define COL_LABEL         RGB(60, 56, 52)

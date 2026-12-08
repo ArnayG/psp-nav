@@ -113,6 +113,8 @@ def plan(Z, T, S, ways, polys, nodes, bld_feats, cfg, seed=20261205):
     P = Plan()
     st = STYLE[S.house_style]
     proj = Z.proj
+    import zone_yards                 # surveyed back yards, OSM fences, signals, storefronts (private survey data)
+    yards = zone_yards.Yards(dict(cfg, id=getattr(Z, "id", None)), proj)
     # style profiles (docs/NEIGHBORHOODS.md): the zone default + neighbourhood areas (midwest builders)
     prof_default, prof_areas = None, []
     if S.house_style in PROFILE_DEFAULT:
@@ -432,7 +434,7 @@ def plan(Z, T, S, ways, polys, nodes, bld_feats, cfg, seed=20261205):
         for k in range(nb):
             tx, tz = _local_to_world(cx, cz, yaw, (rb[1 + k] - 0.5) * w, d / 2 + 7 + 6 * rb[4 + k])
             P.trees.append(_tree(_pick(S.trees, rb[7 + k % 3]), tx, tz, 7.5 + 6 * rb[10], key * 10 + 3 + k))
-        if rb[11] < st["pool"]:
+        if rb[11] < st["pool"] and not yards.surveyed(cx, cz):     # surveyed: pools come from the survey
             pw, pl = 4.2 + 1.0 * rb[1], 8.0 + 2.0 * rb[2]
             gap = 3.2
             pc_z = d / 2 + gap + pl / 2 * 0 + 2.5
@@ -890,6 +892,11 @@ def plan(Z, T, S, ways, polys, nodes, bld_feats, cfg, seed=20261205):
                 for p in (gi.geoms if hasattr(gi, "geoms") else [gi]):
                     if p.geom_type == "Polygon" and p.area > 5000:
                         P.corn.append(shapely.geometry.polygon.orient(p, 1.0).exterior)
+    home_xz = None
+    if cfg.get("home"):
+        home_xz = tuple(float(v) for v in proj.fwd(*cfg["home"]))
+    yards.apply(P, dict(roads=roads, nodes=nodes, ways=ways, polys=polys, bld_feats=bld_feats, grid=grid, tree=_tree, home=home_xz,
+                        detail_m=float(cfg.get("detail_radius_m", 1e9))))
     return P
 
 

@@ -28,7 +28,9 @@ from shapely.ops import unary_union
 
 from zone_common import ROOT
 
-HERO_KINDS = ("hero_shrub", "hero_flower", "hero_mailbox", "ac_unit", "fence")
+from models.yard_props import KINDS as YARD_KINDS
+
+HERO_KINDS = ("hero_shrub", "hero_flower", "hero_mailbox", "ac_unit", "fence") + YARD_KINDS
 
 
 def load_spec(cfg):
@@ -89,6 +91,11 @@ def setup_home(rec, spec, proj, cfg, placed):
         if y.get(k):
             a, b, c, d = y[k]
             ext.append(box(a, c, b, d))
+    for k in ("pool_fence", "deck"):           # rings: [[x, z], ...] or {ring: [...]}
+        ring = y.get(k)
+        ring = ring.get("ring") if isinstance(ring, dict) else ring
+        if ring and len(ring) >= 3:
+            ext.append(Polygon(ring).convex_hull)
     if isinstance(y.get("lanai"), (list, tuple)):
         a, b, c, d = y["lanai"]
         ext.append(box(a, c, b, d))
@@ -198,4 +205,7 @@ def prop_pc(kind, x, y, z, yaw, opts):
         return HH.ac_unit(x, y, z, yaw)
     if kind == "fence":
         return HH.fence_segment(x, y, z, yaw, opts.get("len", 2.4), opts.get("variant", "vinyl"))
+    if kind in YARD_KINDS:                  # back-yard / corner / storefront props (models/yard_props)
+        from models import yard_props as YP
+        return YP.build(kind, x, y, z, yaw, opts)
     return None

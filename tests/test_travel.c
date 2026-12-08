@@ -212,6 +212,45 @@ static void test_flight(void) {
     flight_profile(FLIGHT_SECONDS, &s, &alt, &pitch);
     CHECK(alt < 0.01f, "touched down");
     CHECK(FLIGHT_SECONDS >= 12 && FLIGHT_SECONDS <= 18, "12-18 s flight");
+    /* plane scale: true size on the runway, cruise size from mid-climb, growing smoothly */
+    CHECK(flight_scale(0, 0.07f) == 0.07f && flight_scale(1, 0.07f) == 1.0f, "scale: ground and cruise");
+    {
+        float k, lastk = 0.07f, a;
+        int smooth = 1;
+        for (a = 0; a <= 1.0001f; a += 0.01f) {
+            k = flight_scale(a, 0.07f);
+            if (k < lastk || k - lastk > 0.05f) smooth = 0;
+            lastk = k;
+        }
+        CHECK(smooth, "scale grows monotonically without jumps");
+    }
+    {   /* runway-scale ground runs for a long route, a typical one, and the shortest (run clamped) */
+        static float tab[FLIGHT_TAB_N];
+        static const float runs[] = {0.001f, 0.026f, 0.15f, 0.4f};
+        unsigned r;
+        for (r = 0; r < sizeof(runs) / sizeof(runs[0]); r++) {
+            float run = fminf(runs[r], FLIGHT_RUN_MAX), last_s = 0, last_v = 0, s2, v, jump = 0;
+            int mono = 1;
+            flight_route_table(runs[r], runs[r], tab);
+            for (t = 0.01f; t <= FLIGHT_STOP_T + 0.5f; t += 0.01f) {
+                s2 = flight_route_at(tab, t);
+                v = (s2 - last_s) / 0.01f / run;   /* runway lengths per second */
+                if (s2 < last_s) mono = 0;
+                if (t > 0.05f && fabsf(v - last_v) > jump) jump = fabsf(v - last_v);
+                last_s = s2; last_v = v;
+            }
+            CHECK(mono && flight_route_at(tab, 0) == 0 && flight_route_at(tab, FLIGHT_STOP_T) == 1,
+                  "route run %.3f: monotonic from the start to the stop point", runs[r]);
+            CHECK(NEAR(flight_route_at(tab, FLIGHT_LIFT_T) / run, FLIGHT_LIFT, 0.003),
+                  "route run %.3f: lifts off %.3f runway lengths down the strip", runs[r], flight_route_at(tab, FLIGHT_LIFT_T) / run);
+            CHECK(NEAR((1 - flight_route_at(tab, FLIGHT_TOUCH_T)) / run, FLIGHT_ROLLOUT, 0.01),
+                  "route run %.3f: touches down %.3f runway lengths before the stop", runs[r], (1 - flight_route_at(tab, FLIGHT_TOUCH_T)) / run);
+            CHECK(FLIGHT_RW_START + FLIGHT_LIFT < 1 && FLIGHT_RW_STOP - FLIGHT_ROLLOUT > 0, "lift-off and touchdown over the runway");
+            CHECK(NEAR(flight_route_at(tab, 1.0f) / run, 0.5f * 2 * FLIGHT_LIFT / (FLIGHT_LIFT_T * FLIGHT_LIFT_T), 0.003),
+                  "route run %.3f: same take-off roll for any route length", runs[r]);
+            CHECK(jump < 0.02f / run + 0.5f, "route run %.3f: no speed jumps (%.3f)", runs[r], jump);
+        }
+    }
     CHECK(airport_lookup("ORD", NULL, &la, &lo) && NEAR(la, 41.97, 0.05), "ORD airport");
     CHECK(airport_lookup("MCO", NULL, &la, &lo) && airport_lookup("SFO", NULL, &la, &lo), "MCO/SFO airports");
     CHECK(!airport_lookup("XYZ", NULL, &la, &lo) && !airport_lookup(NULL, NULL, &la, &lo), "unknown airport");

@@ -9,8 +9,19 @@ Our own low-poly geometry from public facts and aerial photos: McKim, Mead & Whi
                 at the crossing, a portico on the entrance front.
 """
 from models import prims
-from models.campus_kit import DARK, Frame, col, drum_dome, portico, steps
+from models.campus_kit import DARK, GLASS, Frame, col, drum_dome, footprint_windows, portico, steps, wall_windows
 from zone_common import Mesh
+
+
+def _front_skip(f, half_w, depth=40.0):
+    """skip(mid_x, mid_z, out) for footprint_windows: the front edges within half_w of the axis."""
+    fx, fz = f.world_dir(0, -1)
+    rx, rz = f.world_dir(1, 0)
+
+    def skip(x, z, out):
+        dx, dz = x - f.cx, z - f.cz
+        return out[0] * fx + out[1] * fz > 0.7 and abs(dx * rx + dz * rz) < half_w and dx * fx + dz * fz > 0
+    return skip
 
 
 def low_library(poly, ground, body_top, params, stone, roof):
@@ -44,7 +55,10 @@ def low_library(poly, ground, body_top, params, stone, roof):
     sw = float(params.get("steps_width_m", pw + 14))
     steps(m, sw, -front - 6.0, float(params.get("steps_depth_m", 9.0)), float(params.get("steps_rise_m", 2.2)), 7,
           col(params, "steps_colour", "#C4B7A6"))
-    return f.place(m, ground)
+    out = f.place(m, ground)
+    footprint_windows(out, poly, ground + 1.5, ground + h - 3.5, skip=_front_skip(f, pw / 2 + 1.5), bay=7.5,
+                      rows=2, w=1.7, h=3.6, colour=GLASS * 0.9, margin=3.0)
+    return out
 
 
 def butler(poly, ground, body_top, params, stone, roof):
@@ -70,13 +84,38 @@ def butler(poly, ground, body_top, params, stone, roof):
            (-span / 2, base + col_h, -front - 0.04), DARK * 1.6, out=(0, 0, -1))                  # shadowed wall
     top = max(h, base + col_h + 2.2)
     prims.box(m, 0, 0, 2 * f.reach(1, 0) - 2, 2 * front - 2, h - 0.1, top + 0.8, lime * 0.98)   # parapet band
-    return f.place(m, ground)
+    wide = f.reach(1, 0) + f.reach(-1, 0)
+    a, b = (-wide / 2 + 1, -front), (wide / 2 - 1, -front)
+    wall_windows(m, a, b, 0.8, base - 1.0, (0, -1), bay=3.4, rows=1, w=1.4, h=2.6, colour=GLASS)
+    # the attic storey: a tall row (large enough to survive the far stand-in's largest-faces cut) and small
+    # square lights above it
+    y_att = base + col_h + 2.4
+    wall_windows(m, a, b, y_att, y_att + (h - 0.6 - y_att) * 0.62, (0, -1), bay=3.4, rows=1, w=1.6, h=2.6, colour=GLASS)
+    wall_windows(m, a, b, y_att + (h - 0.6 - y_att) * 0.62, h - 0.6, (0, -1), bay=3.4, rows=1, w=1.2, h=1.2,
+                 colour=GLASS)
+    # the end pavilions beyond the colonnade: tall round-arched windows at the reading-room level
+    for sgn in (-1, 1):
+        x0, x1 = span / 2 + 2.0, wide / 2 - 1.0
+        if x1 - x0 > 3.0:
+            wa, wb = ((x0, -front), (x1, -front)) if sgn > 0 else ((-x1, -front), (-x0, -front))
+            wall_windows(m, wa, wb, base + 1.0, base + col_h - 1.0, (0, -1), bay=4.6, rows=1, w=2.4, h=7.5,
+                         arch=1.2, colour=GLASS, margin=0.6)
+    for k in range(n - 1):                     # tall reading-room windows between the columns
+        x = -span / 2 + span * (k + 0.5) / (n - 1)
+        hw = span / (n - 1) * 0.28
+        m.quad((x - hw, base + 0.8, -front - 0.08), (x + hw, base + 0.8, -front - 0.08),
+               (x + hw, base + col_h - 0.8, -front - 0.08), (x - hw, base + col_h - 0.8, -front - 0.08),
+               GLASS * 0.8, out=(0, 0, -1))
+    out = f.place(m, ground)
+    footprint_windows(out, poly, ground + 1.0, ground + h - 0.8, skip=_front_skip(f, wide / 2 + 2), bay=3.6,
+                      storey=4.2, w=1.3, h=2.0, colour=GLASS)
+    return out
 
 
 def st_pauls(poly, ground, body_top, params, stone, roof):
     f = Frame(poly, params)
     m = Mesh()
-    brick = col(params, "brick_colour", "#B27A5C")
+    brick = col(params, "brick_colour", "#A67862")
     lime = col(params, "stone_colour", "#D2C8B4")
     copper = col(params, "roof_colour", "#7E9C88")
     dome_c = col(params, "dome_colour", "#8E8F70")
@@ -94,7 +133,26 @@ def st_pauls(poly, ground, body_top, params, stone, roof):
                     brick, dome_c, n=16, lantern=0.22, lantern_col=lime, drum_sides=8)
     portico(m, min(arm * 1.05, 16), -f.reach(0, -1) + 0.2, 4.5, 6, min(h * 0.6, 9.0), lime, roof=copper, pediment=True)
     del top
-    return f.place(m, ground)
+    out = f.place(m, ground)
+    footprint_windows(out, poly, ground + 2.0, ground + h - 1.5, skip=_front_skip(f, 9.0), bay=5.5, rows=1, w=1.8,
+                      h=max(3.0, h - 5.0), arch=0.9, colour=GLASS, margin=1.5)
+    return out
 
 
 MODELS = {"low_library": low_library, "butler": butler, "st_pauls": st_pauls}
+
+
+def sundial(p):
+    """The 1914 Class sundial on College Walk: a round granite pedestal (the sphere it once carried is gone)."""
+    from shapely.geometry import Point
+
+    m = Mesh()
+    r, h = float(p.get("radius_m", 2.4)), float(p.get("height_m", 0.85))
+    granite = col(p, "colour", "#8E8A84")
+    prims.frustum(m, 0, 0, r * 1.08, r * 1.08, 0, 0.18, 16, granite * 0.92, cap=False)
+    prims.frustum(m, 0, 0, r, r, 0.18, h - 0.12, 16, granite, cap=False)
+    prims.frustum(m, 0, 0, r * 1.05, r * 1.05, h - 0.12, h, 16, granite * 1.06, cap=True)
+    return m, [(Point(0, 0).buffer(r, quad_segs=4), h)]
+
+
+STRUCTURES = {"sundial": sundial}

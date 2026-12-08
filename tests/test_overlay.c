@@ -318,10 +318,130 @@ static void test_tile_pak_bound(const char *td) {
     tc_clear(&cache);
 }
 
+/* One tile pack with a single road tile at (z, x, y), the road called name. */
+static int write_road_pak(const char *path, int z, int x, int y, const char *name) {
+    uint8_t tile[256], pak[16 + 20 + 12 + sizeof(tile)];
+    uint32_t nt = 0, nl = (uint32_t)strlen(name), body, v;
+    uint16_t s;
+    FILE *f;
+#define PUT(buf, n, val, bytes) do { v = (uint32_t)(val); memcpy(buf + n, &v, bytes); n += bytes; } while (0)
+    memcpy(tile, "PNVT", 4); nt = 4;
+    PUT(tile, nt, 1, 2); PUT(tile, nt, 1, 2);                       /* version, one layer */
+    PUT(tile, nt, z, 4); PUT(tile, nt, x, 4); PUT(tile, nt, y, 4);
+    PUT(tile, nt, VT_LAYER_ROAD, 1); PUT(tile, nt, VT_GEOM_LINE, 1); PUT(tile, nt, 1, 2);
+    body = nt; nt += 4;                                             /* layer size, patched below */
+    PUT(tile, nt, ROAD_RESIDENTIAL, 2); PUT(tile, nt, 0, 1); PUT(tile, nt, nl, 1);
+    memcpy(tile + nt, name, nl); nt += nl + (nl & 1);
+    if (nl & 1) tile[nt - 1] = 0;
+    PUT(tile, nt, 1, 2); PUT(tile, nt, 2, 2);                       /* one part, two points */
+    s = 200; memcpy(tile + nt, &s, 2); nt += 2; s = 2048; memcpy(tile + nt, &s, 2); nt += 2;
+    s = 3900; memcpy(tile + nt, &s, 2); nt += 2; s = 2048; memcpy(tile + nt, &s, 2); nt += 2;
+    v = nt - body - 4; memcpy(tile + body, &v, 4);
+    memset(pak, 0, sizeof(pak));
+    memcpy(pak, "PNPK", 4);
+    s = 1; memcpy(pak + 4, &s, 2); s = PAK_KIND_TILES; memcpy(pak + 6, &s, 2);
+    v = 1; memcpy(pak + 8, &v, 4);
+    {
+        uint32_t e[5] = {(uint32_t)z, (uint32_t)x, (uint32_t)y, 48, nt};
+        memcpy(pak + 16, e, sizeof(e));
+    }
+    memcpy(pak + 48, tile, nt);
+#undef PUT
+    if (!(f = fopen(path, "wb"))) return -1;
+    v = fwrite(pak, 1, 48 + nt, f) == 48 + nt;
+    return fclose(f) == 0 && v ? 0 : -1;
+}
+
+static const char *first_label(const TileMesh *m) { return m && m->nlabels > 0 ? m->labels[0].name : ""; }
+
+/* Two regions whose packs hold the same tile key with different road names: a public one from
+ * manifest.json and a private one from private/manifest.json. Every lookup (2D map cache, minimap cache
+ * on the shared packs, after the travel trim, after a pack slot is recycled) must show that region's own
+ * name, never the other region's. Guards the "home region shows another region's street names" report. */
+static void test_tile_region_switch(const char *td) {
+    static TileCache map, mini;
+    TilePaks paks = {0};
+    char dir[256], path[320];
+    const int z = 16, x = 34100, y = 22300;
+    int i, absent, pub, home;
+    TileMesh *m;
+    static const char *const mk[] = {"", "/regions", "/regions/pubtown", "/private", "/private/regions",
+                                      "/private/regions/hometown"};
+    snprintf(dir, sizeof(dir), "%s/label-switch", td);
+    for (i = 0; i < (int)(sizeof(mk) / sizeof(mk[0])); i++) {
+        snprintf(path, sizeof(path), "%s%s", dir, mk[i]);
+        plat_mkdir(path);
+    }
+    {
+        static const struct { const char *rel, *text; } F[] = {
+            {"manifest.json", "{\"format\": 1, \"regions\": [\"pubtown\"], \"zones\": []}"},
+            {"private/manifest.json", "{\"format\": 1, \"regions\": [\"hometown\"], \"zones\": []}"},
+            {"regions/pubtown/region.json", "{\"id\": \"pubtown\", \"name\": \"Pub Town\", \"bbox\": [7.0, 47.0, 7.5, 47.5], \"data_zooms\": [16]}"},
+            {"private/regions/hometown/region.json", "{\"id\": \"hometown\", \"name\": \"Home Town\", \"bbox\": [7.0, 47.0, 7.5, 47.5], \"data_zooms\": [16]}"},
+        };
+        for (i = 0; i < 4; i++) {
+            FILE *f;
+            snprintf(path, sizeof(path), "%s/%s", dir, F[i].rel);
+            if ((f = fopen(path, "w"))) { fputs(F[i].text, f); fclose(f); }
+        }
+    }
+    snprintf(path, sizeof(path), "%s/regions/pubtown/tiles.pak", dir);
+    CHECK(write_road_pak(path, z, x, y, "Public Road") == 0, "public label fixture written");
+    snprintf(path, sizeof(path), "%s/private/regions/hometown/tiles.pak", dir);
+    CHECK(write_road_pak(path, z, x, y, "Home Lane") == 0, "private label fixture written");
+
+    load(dir);
+    pub = app_region_by_id("pubtown");
+    home = app_region_by_id("hometown");
+    CHECK(g_app.nregions == 2 && pub == 0 && home == 1 && !g_app.regions[pub].priv && g_app.regions[home].priv &&
+          !strcmp(g_app.regions[home].dir, "private/regions/hometown/"),
+          "public and private regions keep their own IDs and folders");
+    if (pub < 0 || home < 0) return;
+
+    tc_init(&map, 1024 * 1024, 8);
+    tc_init(&mini, 256 * 1024, 8);
+    m = tc_get_region(&paks, &map, pub, z, x, y, &absent);
+    CHECK(!strcmp(first_label(m), "Public Road"), "public region tile shows its own road (got '%s')", first_label(m));
+    m = tc_get_region(&paks, &map, home, z, x, y, &absent);
+    CHECK(!strcmp(first_label(m), "Home Lane"), "same key in the home region shows the home road (got '%s')", first_label(m));
+    CHECK(!strcmp(first_label(tc_peek(&map, pub, z, x, y)), "Public Road"), "the public tile is not overwritten");
+    m = tc_get_region(&paks, &mini, home, z, x, y, &absent);
+    CHECK(!strcmp(first_label(m), "Home Lane"), "minimap cache on the shared packs shows the home road");
+
+    /* travel: both caches cleared, packs closed, then the home region is drawn first */
+    tc_clear(&mini);
+    tc_clear(&map);
+    tc_close_paks(&paks);
+    tc_begin_frame(&map);
+    m = tc_get_region(&paks, &map, home, z, x, y, &absent);
+    CHECK(!strcmp(first_label(m), "Home Lane"), "after the travel trim the home region shows the home road");
+    m = tc_get_region(&paks, &map, pub, z, x, y, &absent);
+    CHECK(!strcmp(first_label(m), "Public Road"), "switching back shows the public road");
+
+    /* recycle every pack slot (copies of both regions), then read each region again */
+    for (i = 2; i < 2 + TILE_PAK_MAX; i++) g_app.regions[i] = g_app.regions[i & 1 ? home : pub];
+    g_app.nregions = 2 + TILE_PAK_MAX;
+    tc_clear(&map);
+    for (i = 2; i < g_app.nregions; i++) {
+        tc_begin_frame(&map);
+        m = tc_get_region(&paks, &map, i, z, x, y, &absent);
+        CHECK(!strcmp(first_label(m), i & 1 ? "Home Lane" : "Public Road"), "recycled slot %d reads its region's road", i);
+    }
+    tc_clear(&map);
+    tc_begin_frame(&map);
+    CHECK(!strcmp(first_label(tc_get_region(&paks, &map, home, z, x, y, &absent)), "Home Lane") &&
+          !strcmp(first_label(tc_get_region(&paks, &map, pub, z, x, y, &absent)), "Public Road"),
+          "reopened packs still read their own region");
+    tc_clear(&map);
+    tc_clear(&mini);
+    tc_close_paks(&paks);
+}
+
 void test_overlay_all(const char *td) {
     test_many_zones(td);
     test_asset_id_boundaries(td);
     test_tile_pak_bound(td);
+    test_tile_region_switch(td);
     test_merge_and_favorites(td);
     test_with_overlay(td);
     test_save_public_only(td);

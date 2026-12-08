@@ -13,11 +13,12 @@
  *   - chunks beyond near_load keep no lod 1 at all (dropped at load, or stripped later when the player
  *     moves away); coming back near re-reads the blob ("upgrade").
  * Colliders are copied out of the blob; grapple anchors and unknown roof heights are found at load.
- * Streaming is asynchronous (cc_update): one read in flight, at most one chunk finished per frame. */
+ * Streaming is asynchronous (cc_update): one loader job in flight, at most one publication per frame. */
 #ifndef PN_CHUNKS_H
 #define PN_CHUNKS_H
 #include "../data/pak.h"
 #include "phys.h"
+#include "../platform/loader.h"
 
 #define WC_GRID 4
 #define WC_CELLS (WC_GRID * WC_GRID)
@@ -49,7 +50,7 @@ typedef struct {
     uint32_t first, count;
     uint8_t material;
 #ifdef __PSP__
-    uint16_t call_first;        /* one list for each contiguous span starting at this run */
+    uint16_t call_index;        /* single-run list, or UINT16_MAX for direct submission */
 #endif
 } WTexRun;
 
@@ -100,19 +101,25 @@ typedef struct {
     WCol *grave[WC_SLOTS * 2];
     int ngrave;
     uint32_t grave_bytes;
-#ifdef __PSP__
-    int pending_valid;
-    unsigned pending_validation_us;
     struct { const PakEntry *entry; double until; } retry[16];
     unsigned retry_next;
-#endif
-    /* streaming */
-    void *stage;             /* read buffer, sized to the largest pak entry (no per-load malloc of blobs) */
+    int roof_fallback_logged;
+    void *stage;             /* aligned PNCK read buffer, exclusive to the in-flight job */
     uint32_t stage_cap;
-    int pending, pend_cx, pend_cz, pend_near;
+    LoaderJob job;
+    int pending, pend_near, pend_upgrade, pend_result, pend_roof_fallback;
     const PakEntry *pend_e;
+    WChunk *pend_strip; /* pinned immutable mesh for a downgrade job */
+    WChunk prepared;         /* unpublished worker output, swapped into a render slot on collect */
+    void *pend_roof;         /* validated companion with eave overrides for publication */
+    const char *pend_error;
+    uint32_t pend_budget, pend_roof_bytes;
+    unsigned pend_work_us;
     float cx_, cz_;          /* last streaming centre */
-    double read_s;           /* total seconds reads were in flight (stats) */
+#ifdef PN_RENDER_BENCH
+    int sim_read;            /* pending read in the benchmark's Memory Stick simulation */
+#endif
+    double read_s;           /* total seconds streaming jobs were in flight */
     double pend_t0;
 } ChunkCache;
 
@@ -127,9 +134,8 @@ int  cc_is_paved_via(ChunkCache *c, float x, float z, WChunk *(*get)(void *u, in
 /* Synchronous: load up to max_loads missing chunks within `radius` of (x,z), nearest first (used when
  * entering a zone). Chunks within near_load get their lod 1 detail. Returns loads done. */
 int  cc_stream(ChunkCache *c, float x, float z, float radius, int max_loads, int frame);
-/* Per frame, asynchronous: finish the read in flight (at most one chunk per frame), start the next
- * (missing chunks nearest first, then lod 1 upgrades), drop lod 1 from chunks well beyond near_load and
- * unload chunks well beyond `radius`. Returns 1 when a chunk was finished this call. */
+/* Per frame: collect at most one finished loader job, unload distant chunks and queue the next
+ * load, LOD upgrade or LOD downgrade. Returns 1 when a load or upgrade was published. */
 int  cc_update(ChunkCache *c, float x, float z, float radius, int frame);
 /* Draw-range helpers: first vertex and count of a cell for the near (lod 0+1) or far (lod 0+2) view. */
 static inline uint32_t wc_first(const WCell *k, int near_view) { return k->start + (near_view ? 0 : k->n_near); }

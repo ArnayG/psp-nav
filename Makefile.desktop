@@ -12,7 +12,7 @@ OBJ     := $(patsubst src/%.c,$(BUILD)/obj/%.o,$(SRC))
 CFLAGS  ?= -O2 -g
 CFLAGS  += -std=c99 -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers \
            -D_POSIX_C_SOURCE=200809L -DGL_SILENCE_DEPRECATION $(shell sdl2-config --cflags)
-LDLIBS  := $(shell sdl2-config --libs) -lm
+LDLIBS  := $(shell sdl2-config --libs) -lm -pthread
 ifeq ($(UNAME),Darwin)
 LDLIBS  += -framework OpenGL
 else
@@ -20,6 +20,8 @@ LDLIBS  += -lGL
 endif
 
 all: $(TARGET)
+
+$(OBJ): CFLAGS += -DPN_DESKTOP_LOADER -pthread
 
 $(TARGET): $(OBJ)
 	$(CC) $(CFLAGS) -o $@ $^ $(LDLIBS)
@@ -99,12 +101,36 @@ $(BUILD)/test_texture_render: $(RENDER_TEST_SRC) $(wildcard src/*.h src/*/*.h)
 	@mkdir -p $(BUILD)
 	$(CC) $(CFLAGS) -o $@ $(RENDER_TEST_SRC) $(LDLIBS)
 
-test: $(BUILD)/test_pspnav $(BUILD)/test_recent_modules $(BUILD)/test_audio_queue $(BUILD)/test_hoopgame $(BUILD)/test_audio_driver $(BUILD)/test_ambient $(BUILD)/test_texture_render
+# Threaded campus / road streaming and synchronous byte-equivalence.
+STREAM_TEST_SRC := tests/test_stream_worker.c tests/plat_stub.c src/platform/desktop/loader.c \
+                   src/platform/desktop/file_atomic.c src/map2d/tilecache.c src/data/pak.c \
+                   src/world3d/chunks.c src/world3d/sway.c src/world3d/wrender.c src/world3d/mesh.c src/world3d/grade.c \
+                   src/world3d/lod.c src/world3d/daylight.c src/world3d/phys.c src/core/prof.c src/core/mat.c
+STREAM_TEST_FLAGS := -std=c99 -O1 -g -Wall -Wextra -Wno-unused-parameter -D_POSIX_C_SOURCE=200809L \
+                     -DPN_DESKTOP_LOADER -DPN_STREAM_STRESS -pthread
+$(BUILD)/test_stream_worker: $(STREAM_TEST_SRC) $(wildcard src/*.h src/*/*.h)
+	@mkdir -p $(BUILD)
+	$(CC) $(STREAM_TEST_FLAGS) -o $@ $(STREAM_TEST_SRC) -lm
+
+$(BUILD)/test_stream_tsan: $(STREAM_TEST_SRC) $(wildcard src/*.h src/*/*.h)
+	@mkdir -p $(BUILD)
+	$(CC) $(STREAM_TEST_FLAGS) -fsanitize=thread -o $@ $(STREAM_TEST_SRC) -lm
+
+# Sanitizer runtimes are broken on macOS 26 with Apple clang 17: TSan segfaults in __tsan::SlotLock and
+# ASan spins forever in AsanInitInternal, even for a two-thread hello world. Use stream-tsan on Linux.
+stream-tsan: $(BUILD)/test_stream_tsan
+	tools/.venv/bin/python tests/make_coverage_fixtures.py $(BUILD)/stream-tsan-fixtures
+	TSAN_OPTIONS=halt_on_error=1 $(BUILD)/test_stream_tsan $(BUILD)/stream-tsan-fixtures
+
+.PHONY: stream-tsan
+
+test: $(BUILD)/test_pspnav $(BUILD)/test_recent_modules $(BUILD)/test_audio_queue $(BUILD)/test_hoopgame $(BUILD)/test_audio_driver $(BUILD)/test_ambient $(BUILD)/test_texture_render $(BUILD)/test_stream_worker
 	PN_MUTE=1 tools/.venv/bin/python tools/make_testdata.py --out $(BUILD)/testdata >/dev/null
 	rm -rf $(BUILD)/testdata_public && cp -R $(BUILD)/testdata $(BUILD)/testdata_public && rm -rf $(BUILD)/testdata_public/private
 	PN_MUTE=1 $(BUILD)/test_pspnav $(BUILD)/testdata data
 	tools/.venv/bin/python tests/make_coverage_fixtures.py $(BUILD)/coverage-fixtures
 	PN_MUTE=1 $(BUILD)/test_recent_modules $(BUILD)/coverage-fixtures
+	$(BUILD)/test_stream_worker $(BUILD)/coverage-fixtures
 	$(BUILD)/test_audio_queue
 	rm -rf $(BUILD)/hoopgame-test && PN_MUTE=1 $(BUILD)/test_hoopgame $(BUILD)/hoopgame-test
 	$(BUILD)/test_audio_driver $(BUILD)/test_audio_driver.raw
@@ -152,7 +178,7 @@ clean:
 
 # ---- render-path bench: old vs new triangles, GE estimate, memory, streaming at speed ----
 BENCH_SRC := tests/bench_render.c src/world3d/daylight.c src/world3d/sky.c src/ui/draw2d.c src/world3d/wrender.c src/world3d/chunks.c src/world3d/sway.c src/world3d/grade.c src/world3d/lod.c src/world3d/mesh.c \
-             src/core/mat.c src/core/prof.c src/data/pak.c src/data/textures.c
+             src/core/mat.c src/core/prof.c src/core/utf8.c src/data/pak.c src/data/textures.c
 $(BUILD)/bench_render: $(BENCH_SRC) $(wildcard src/*/*.h)
 	@mkdir -p $(BUILD)
 	$(CC) -std=c99 -O2 -g -Wall -Wextra -Wno-unused-parameter -D_POSIX_C_SOURCE=200809L -DPN_RENDER_BENCH -o $@ $(BENCH_SRC) -lm

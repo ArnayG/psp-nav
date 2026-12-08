@@ -11,20 +11,22 @@ kind: campus_site
 parent: campus_collegiate_gothic
 campus:
   wall_material: limestone_ashlar
-  wall_colour: '#D8D1C1'
+  wall_colour: '#BCB5A6'   # campus-fidelity: warm grey Indiana limestone sampled from street photos (was #D8D1C1)
   wall_mix:
-  - {material: limestone_ashlar, colour: '#D8D1C1', weight: 0.65}
+  - {material: limestone_ashlar, colour: '#BCB5A6', weight: 0.65}
   - {material: brick_red, colour: '#B4AA98', weight: 0.05}
   - {material: concrete, weight: 0.1}
   - {material: glass_curtain, colour: '#8FA7AE', weight: 0.08}
   roof_shape: gabled
+  roof_angle: 47            # campus-fidelity: Collegiate Gothic gables are steep (~45-50 deg, Google 3D)
+  wall_aliases: {limestone: limestone_ashlar, stone: limestone_ashlar}
   historic_roof_shapes: {hipped: 0.0, gabled: 0.91}
   flat_roof_material: membrane_roof
   flat_roof_colour: '#7F7D78'
   roof_material: clay_tile_roof
-  roof_colour: '#B9634B'   # deeper than the sampled #C2776D: aerial fog washed it to salmon (compare_final)
-  palette: {lawn: '#6E8B45', park: '#6E8B45', oval_lawn: '#6E8B45', footway: '#BDB7AC', path: '#BDB7AC', flat_roof: '#B0AEA8'}
-  ground_materials: {footway: concrete_slab, path: concrete_slab}
+  roof_colour: '#A8654F'   # campus-fidelity: muted clay tile (Google aerials over-saturate; was #B9634B)
+  palette: {lawn: '#6E8B45', park: '#6E8B45', oval_lawn: '#6E8B45', footway: '#BDB7AC', path: '#BDB7AC', pavers: '#A9A59C', flat_roof: '#B0AEA8'}
+  ground_materials: {footway: concrete_slab, path: concrete_slab, pavers: bluestone_flags}
   trees: {shade_oak: 0.296, shade_maple: 0.211, tall_spruce: 0.0, arborvitae: 0.0, shade_lean: 0.493}
-  tree_density_per_ha: 34
+  tree_density_per_ha: 30   # campus-fidelity: quads keep their elm canopy (the LiDAR pass now adds fewer); was 34
   pitched_max_area_m2: 5000   # 12000 put tile roofs on the big modern blocks too

@@ -25,9 +25,9 @@ campus:
   roof_colour: '#6F9C8E'
   # campus-fidelity: a paved city campus. Bare ground is concrete (only mapped lawns are grass), walks and
   # Low Plaza red brick herringbone, sidewalks concrete (Google 3D aerials, reference only)
-  palette: {footway: '#9A6A58', path: '#9A6A58', pavers: '#A8786A', flat_roof: '#6F6E6A', ground: '#A9A59D',
+  palette: {footway: '#9A6A58', path: '#9A6A58', pavers: '#9E9C96', plaza: '#A8786A', flat_roof: '#6F6E6A', ground: '#A9A59D',
             campus_concrete: '#BDB8AE'}
-  ground_materials: {terrain: concrete_slab, footway: brick_paving, path: brick_paving, pavers: brick_paving,
+  ground_materials: {terrain: concrete_slab, footway: brick_paving, path: brick_paving, pavers: bluestone_flags, plaza: brick_paving,
                      campus_concrete: concrete_slab}
   trees: {shade_maple: 1.0, shade_oak: 0.0, arborvitae: 0.0}
   tree_density_per_ha: 3      # campus-fidelity: open lawns; the mapped NYC street and walk trees carry it (was 24)

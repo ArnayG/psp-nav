@@ -6,6 +6,8 @@
 #endif
 
 static void evict(TileCache *c, size_t need);
+static void collect_lines(TileCache *c);
+static void build_line_slice(void *arg);
 #ifdef __PSP__
 static void collect_tile(TileCache *c);
 #endif
@@ -38,6 +40,11 @@ static void free_mesh(TileCache *c, TileMesh *m) {
 
 void tc_clear(TileCache *c) {
     int i;
+    TileRoadBuild *r = &c->roads;
+    if (r->running) loader_collect(&r->job, 1);
+    plat_free_aligned(r->back);
+    plat_free_aligned(r->retired);
+    memset(r, 0, sizeof(*r));
 #ifdef __PSP__
     if (c->pending_file) {
         plat_fread_poll(c->pending_file, 1);
@@ -54,7 +61,7 @@ void tc_clear(TileCache *c) {
 void tc_begin_frame(TileCache *c) {
     c->frame++;
     c->loads_this_frame = 0;
-    c->rebuilds_this_frame = 0;
+    collect_lines(c);
 #ifdef __PSP__
     collect_tile(c);
 #endif
@@ -158,7 +165,8 @@ static int has_casing(int cls) { return (cls >= ROAD_MOTORWAY && cls <= ROAD_SER
 static const int ROAD_ORDER[] = {ROAD_PATH, ROAD_FOOTWAY, ROAD_CYCLEWAY, ROAD_SERVICE, ROAD_RESIDENTIAL,
                                  ROAD_TERTIARY, ROAD_SECONDARY, ROAD_PRIMARY, ROAD_LINK, ROAD_TRUNK,
                                  ROAD_MOTORWAY, ROAD_RAIL};
-#define NORDER 12
+#define NORDER (sizeof(ROAD_ORDER) / sizeof(ROAD_ORDER[0]))
+PN_STATIC_ASSERT(TC_ROAD_LANES == 1 + 2 * NORDER, road_draw_lanes);
 
 /* Clip a triangle to the tile square [0,EXTENT]^2 (tiles carry a buffer outside it, and area fills from a
  * neighbouring tile must not paint over this one's buildings). Writes up to 15 vertices; returns count. */
@@ -290,18 +298,16 @@ static void build_labels(TileMesh *m, size_t limit) {
     }
 }
 
-typedef struct { int kind, cls, nparts; const uint8_t *parts; } LineFeat;
-
 static int emit_line(Vertex *out, const int16_t *xy, int np, float hw, uint32_t col) {
     int k, n = 0;
     for (k = 0; k + 1 < np; k++) {
         float x0 = xy[2 * k], y0 = xy[2 * k + 1], x1 = xy[2 * k + 2], y1 = xy[2 * k + 3];
-        float dx = x1 - x0, dy = y1 - y0, l = sqrtf(dx * dx + dy * dy), ux, uy, nx, ny;
-        if (l < 1e-3f) continue;
-        ux = dx / l * hw; uy = dy / l * hw;
-        nx = -uy; ny = ux;
-        x0 -= ux; y0 -= uy; x1 += ux; y1 += uy;   /* square caps hide joint gaps */
+        float dx = x1 - x0, dy = y1 - y0;
+        if (dx == 0 && dy == 0) continue;
         if (out) {
+            float l = sqrtf(dx * dx + dy * dy), ux = dx / l * hw, uy = dy / l * hw;
+            float nx = -uy, ny = ux;
+            x0 -= ux; y0 -= uy; x1 += ux; y1 += uy;   /* square caps hide joint gaps */
             Vertex *v = out + n;
 #define SV(i, X, Y) v[i].abgr = col; v[i].x = X; v[i].y = Y; v[i].z = 0
             SV(0, x0 + nx, y0 + ny); SV(1, x1 + nx, y1 + ny); SV(2, x1 - nx, y1 - ny);
@@ -313,112 +319,188 @@ static int emit_line(Vertex *out, const int16_t *xy, int np, float hw, uint32_t 
     return n;
 }
 
-void tc_build_lines(TileCache *c, TileMesh *m, int bucket) {
-    uint32_t off = sizeof(VtHeader);
-    VtLayerIter it;
-    VtFeature f;
-    LineFeat *feats = NULL;
-    int nf = 0, cap = 0, pass, i, o, n = 0;
-    int mini = bucket >= TC_MINIMAP_BUCKET;
-    float zoom = (mini ? bucket - TC_MINIMAP_BUCKET : bucket) * 0.5f;
-    float vz = mini ? zoom + TC_MINIMAP_SHOW : zoom;   /* zoom used for "is this class shown" */
-    float units_per_px = VT_EXTENT / (256.0f * powf(2.0f, zoom - m->z));
-    if (m->lines_bucket == bucket) return;
-    if (c->rebuilds_this_frame >= TC_REBUILDS_PER_FRAME) return;   /* next frame */
-    c->rebuilds_this_frame++;
-    prof_begin(PROF_TILES);
-    Vertex *replacement = NULL;
-    int complete = 0;
-    size_t room = c->budget - c->bytes;
-#ifdef __PSP__
-    room -= c->pending_budget;
-#endif
-    while (vt_next_layer(m->blob, m->blob_size, &off, &it)) {
-        if (it.layer.geom != VT_GEOM_LINE) continue;
-        while (vt_next_feature(&it, &f)) {
-            if (nf == cap) {
-                int nc = cap ? cap * 2 : 64;
-                if ((size_t)(cap + nc) > room / sizeof(LineFeat)) goto finish_lines;
-                LineFeat *nfp = realloc(feats, nc * sizeof(LineFeat));
-                if (!nfp) goto finish_lines;
-                feats = nfp;
-                cap = nc;
-            }
-            feats[nf].kind = it.layer.kind;
-            feats[nf].cls = f.cls;
-            feats[nf].nparts = f.part_count;
-            feats[nf].parts = f.parts;
-            nf++;
+enum { ROAD_COUNT, ROAD_EMIT, ROAD_DONE, ROAD_FAILED };
+
+static void add_road_style(TileRoadBuild *r, int lane, float width, uint32_t color) {
+    int i = r->nstyles++;
+    r->style[i].lane = lane;
+    r->style[i].half_width = width * 0.5f * r->units_per_pixel;
+    r->style[i].color = color;
+}
+
+static void road_styles(TileRoadBuild *r, int kind, int cls) {
+    r->nstyles = 0;
+    if (kind == VT_LAYER_WATERWAY) {
+        if (r->view_zoom < 13 && cls != 1) return;
+        float width = (cls == 1 ? 3.5f : 1.4f) * powf(1.5f, r->zoom - 16);
+        if (width < 1) width = 1;
+        if (r->mini) width *= TC_MINIMAP_WIDTH;
+        add_road_style(r, 0, width, COL_WATER_LINE);
+    } else if (kind == VT_LAYER_ROAD && road_visible(cls, r->view_zoom)) {
+        unsigned i;
+        uint32_t color = road_fill(cls);
+        for (i = 0; i < NORDER && ROAD_ORDER[i] != cls; i++) {}
+        if (i == NORDER) return;
+        float width = road_width_px(cls, r->zoom);
+        if (r->mini) {
+            width *= cls == ROAD_FOOTWAY || cls == ROAD_PATH || cls == ROAD_CYCLEWAY
+                ? TC_MINIMAP_PATH_WIDTH : TC_MINIMAP_WIDTH;
+            if (color == COL_FOOTWAY) color = MM_COL_FOOTWAY;
+            if (color == COL_PATH) color = MM_COL_PATH;
         }
+        if (has_casing(cls) && r->view_zoom >= 13)
+            add_road_style(r, 1 + i, width + (r->mini ? 1.5f : 2.0f), road_case(cls));
+        add_road_style(r, 1 + NORDER + i, width, color);
     }
-    /* pass 0: count, pass 1: emit. Order: waterways, road casings, road fills (by priority). */
-    for (pass = 0; pass < 2; pass++) {
-        Vertex *out = pass ? replacement : NULL;
-        n = 0;
-        for (i = 0; i < nf; i++) {
-            const uint8_t *cur = feats[i].parts;
-            float w;
-            int p;
-            if (feats[i].kind != VT_LAYER_WATERWAY) continue;
-            w = (feats[i].cls == 1 ? 3.5f : 1.4f) * powf(1.5f, zoom - 16);
-            if (w < 1) w = 1;
-            if (mini) w *= TC_MINIMAP_WIDTH;
-            if (vz < 13 && feats[i].cls != 1) continue;
-            for (p = 0; p < feats[i].nparts; p++) {
-                const int16_t *xy;
-                int np = vt_next_part(&cur, &xy);
-                n += emit_line(out ? out + n : NULL, xy, np, w * 0.5f * units_per_px, COL_WATER_LINE);
-            }
+}
+
+static void next_road_pass(TileRoadBuild *r) {
+    if (r->phase == ROAD_EMIT) { r->phase = ROAD_DONE; return; }
+    uint32_t total = 0;
+    for (unsigned i = 0; i < TC_ROAD_LANES; i++) {
+        uint32_t count = r->cursor[i];
+        r->cursor[i] = total;
+        total += count;
+    }
+    if (total > r->room / sizeof(Vertex)) { r->phase = ROAD_FAILED; return; }
+    /* Equal-sized roads at adjacent zoom buckets can reuse the buffer retired after the GPU sync. */
+    if (total && total == (uint32_t)r->retired_vertices) r->back = r->retired;
+    else {
+        plat_free_aligned(r->retired);
+        if (total) r->back = plat_alloc_aligned((size_t)total * sizeof(Vertex));
+    }
+    r->retired = NULL;
+    r->retired_vertices = 0;
+    if (!total) { r->phase = ROAD_DONE; return; }
+    if (!r->back) { r->phase = ROAD_FAILED; return; }
+    r->nvertices = total;
+    r->off = sizeof(VtHeader);
+    memset(&r->layer, 0, sizeof(r->layer));
+    r->phase = ROAD_EMIT;
+}
+
+/* Worker time per slice. The worker runs below the render thread's priority, so a slice never delays a
+ * frame; the budget only bounds how long chunk reads queued behind it wait. A whole tile usually fits in
+ * one or two slices. The stress test uses single-step slices to exercise resumption mid-polyline. */
+#ifdef PN_STREAM_STRESS
+#define ROAD_SLICE_S 0.0
+#else
+#define ROAD_SLICE_S 0.004
+#endif
+
+/* Two passes through the tile. Per-style cursors preserve water/casing/fill order without a feature
+ * array or sort. Each slice returns the loader to its queue, including on a long single polyline. */
+static void build_line_slice(void *arg) {
+    TileRoadBuild *r = arg;
+    double until = plat_time() + ROAD_SLICE_S;
+    int segments = 2048;
+    int steps = 256;
+    for (;;) {
+        if (segments <= 0 || steps-- <= 0) {
+            if (plat_time() >= until) return;
+            segments = 2048;
+            steps = 256;
         }
-        for (o = 0; o < 2 * NORDER; o++) {
-            int casing = o < NORDER, cls = ROAD_ORDER[o % NORDER];
-            float w;
-            if (!road_visible(cls, vz)) continue;
-            if (casing && (!has_casing(cls) || vz < 13)) continue;
-            w = road_width_px(cls, zoom);
-            if (mini) w *= cls == ROAD_FOOTWAY || cls == ROAD_PATH || cls == ROAD_CYCLEWAY ? TC_MINIMAP_PATH_WIDTH : TC_MINIMAP_WIDTH;
-            w += casing ? (mini ? 1.5f : 2.0f) : 0.0f;
-            for (i = 0; i < nf; i++) {
-                const uint8_t *cur = feats[i].parts;
-                int p;
-                if (feats[i].kind != VT_LAYER_ROAD || feats[i].cls != cls) continue;
-                for (p = 0; p < feats[i].nparts; p++) {
-                    const int16_t *xy;
-                    int np = vt_next_part(&cur, &xy);
-                    n += emit_line(out ? out + n : NULL, xy, np, w * 0.5f * units_per_px,
-                                   casing ? road_case(cls) : road_fill(cls));
+        if (r->npoints > 1) {
+            int n = r->npoints - 1;
+            if (n > segments) n = segments;
+            for (int i = 0; i < r->nstyles; i++) {
+                uint32_t *at = &r->cursor[r->style[i].lane];
+                Vertex *out = r->back ? r->back + *at : NULL;
+                *at += emit_line(out, r->xy, n + 1, r->style[i].half_width, r->style[i].color);
+            }
+            r->xy += 2 * n;
+            r->npoints -= n;
+            segments -= n;
+        } else if (r->nparts) {
+            r->npoints = vt_next_part(&r->parts, &r->xy);
+            r->nparts--;
+        } else {
+            VtFeature f;
+            if (vt_next_feature(&r->layer, &f)) {
+                road_styles(r, r->layer.layer.kind, f.cls);
+                if (r->nstyles) { r->parts = f.parts; r->nparts = f.part_count; }
+            } else {
+                if (!vt_next_layer(r->tile->blob, r->tile->blob_size, &r->off, &r->layer)) {
+                    next_road_pass(r);
+                    if (r->phase != ROAD_EMIT) return;
+                    continue;
                 }
+                if (r->layer.layer.geom != VT_GEOM_LINE) r->layer.feature_left = 0;
             }
         }
-        if (pass == 0) {
-            if (n == 0) break;
-            if ((size_t)n > (room - (size_t)cap * sizeof(LineFeat)) / sizeof(Vertex)) goto finish_lines;
-            replacement = plat_alloc_aligned((size_t)n * sizeof(Vertex));
-            if (!replacement) goto finish_lines;
+    }
+}
+
+static void collect_lines(TileCache *c) {
+    TileRoadBuild *r = &c->roads;
+    TileMesh *m = r->tile;
+    if (!m) return;
+    if (r->running) {
+        if (!loader_collect(&r->job, 0)) return;
+        r->running = 0;
+    }
+    if (r->wanted == r->bucket && m->last_used >= c->frame - 1) {
+        if (r->phase < ROAD_DONE) {
+            /* Keep the worker busy between frames; tc_build_lines also resubmits while drawing. */
+            r->running = loader_submit(&r->job, build_line_slice, r) == 0;
+            return;
         }
-    }
-    complete = 1;
-finish_lines:
-    free(feats);
-    /* Under pressure, keep a previously drawn road mesh until the zoom changes again. */
+        size_t bytes = (size_t)r->nvertices * sizeof(Vertex);
+        size_t room = c->budget - c->bytes;
 #ifdef __PSP__
-    if (!complete && c->pending_budget) {
-        prof_end(PROF_TILES);
-        return;
-    }
+        room -= c->pending_budget;
 #endif
-    m->lines_bucket = bucket;
-    if (complete) {
-        size_t old_bytes = (size_t)m->nlines * sizeof(Vertex);
-        size_t bytes = (size_t)n * sizeof(Vertex);
-        plat_free_aligned(m->lines);
-        m->lines = replacement;
-        m->nlines = n;
-        if (replacement) plat_cache_flush(replacement, bytes);
-        m->bytes = m->bytes - old_bytes + bytes;
-        c->bytes = c->bytes - old_bytes + bytes;
+        if (r->phase == ROAD_DONE && bytes <= room) {
+            size_t old_bytes = (size_t)m->nlines * sizeof(Vertex);
+            prof_begin(PROF_TILES);
+            plat_cache_flush(r->back, bytes);
+            r->retired = m->lines;
+            r->retired_vertices = m->nlines;
+            m->lines = r->back;
+            r->back = NULL;
+            m->nlines = r->nvertices;
+            c->bytes = c->bytes - old_bytes + bytes;
+            m->bytes = m->bytes - old_bytes + bytes;
+            prof_end(PROF_TILES);
+        }
+        /* Keep the previous front on allocation failure and try again at a different zoom. */
+        m->lines_bucket = r->bucket;
     }
-    prof_end(PROF_TILES);
+    if (r->back) {
+        r->retired = r->back;
+        r->retired_vertices = r->nvertices;
+        r->back = NULL;
+    }
+    r->tile = NULL;
+}
+
+void tc_build_lines(TileCache *c, TileMesh *m, int bucket) {
+    TileRoadBuild *r = &c->roads;
+    if (r->tile && r->tile != m) return;
+    if (r->tile) {
+        /* The render thread can record a new request while the previous slice still owns its fields. */
+        r->wanted = bucket;
+        if (r->running || r->bucket != bucket) return;
+    } else {
+        if (m->lines_bucket == bucket) return;
+        r->tile = m;
+        r->bucket = r->wanted = bucket;
+        r->off = sizeof(VtHeader);
+        r->phase = ROAD_COUNT;
+        r->npoints = r->nparts = r->nvertices = 0;
+        memset(&r->layer, 0, sizeof(r->layer));
+        memset(r->cursor, 0, sizeof(r->cursor));
+        r->mini = bucket >= TC_MINIMAP_BUCKET;
+        r->zoom = (r->mini ? bucket - TC_MINIMAP_BUCKET : bucket) * 0.5f;
+        r->view_zoom = r->mini ? r->zoom + TC_MINIMAP_SHOW : r->zoom;
+        r->units_per_pixel = VT_EXTENT / (256.0f * powf(2.0f, r->zoom - m->z));
+        r->room = c->budget - c->bytes;
+#ifdef __PSP__
+        r->room -= c->pending_budget;
+#endif
+    }
+    r->running = loader_submit(&r->job, build_line_slice, r) == 0;
 }
 
 static void evict(TileCache *c, size_t need) {
@@ -426,7 +508,7 @@ static void evict(TileCache *c, size_t need) {
         int i, best = -1;
         for (i = 0; i < TILECACHE_MAX; i++) {
             TileMesh *m = &c->t[i];
-            if (!m->in_use || m->last_used >= c->frame) continue;   /* never evict what this frame drew */
+            if (!m->in_use || m == c->roads.tile || m->last_used >= c->frame) continue;   /* never evict what this frame drew */
             if (best < 0 || m->last_used < c->t[best].last_used) best = i;
         }
         if (best < 0) return;

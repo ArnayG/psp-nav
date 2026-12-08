@@ -7,7 +7,8 @@ only have to read as the right mass and colour through fog:
     suburban house models bring their own 12-triangle far mesh;
   * landmarks: their collider footprints clipped to the chunk, extruded to top_dm, in the mean wall /
     roof colour of the landmark triangles in that chunk (small landmark pieces stay lod 0 instead);
-  * trees: merged into grounded canopy masses (one 13-triangle rounded blob per grid cell of trees);
+  * trees: merged into grounded canopy masses (one 13-triangle rounded blob per grid cell of trees;
+    short of budget on the coarsest cell, the smallest masses go first);
   * props: nothing.
 `fit_far()` keeps every chunk under the far cap by simplifying harder, boxing, dropping the smallest
 buildings and coarsening the tree grid, in that order.
@@ -19,10 +20,10 @@ import shapely
 from shapely.geometry import Polygon
 
 from zone_common import Mesh, earcut_polygon, pack_abgr, shade
-from zone_buildings import flat_roof, walls
+from zone_buildings import flat_roof, hidden_wall_mask, walls
 
 FAR_TOLS = (1.5, 3.0, 6.0)
-BLOB_CELLS = (36.0, 48.0, 64.0, 128.0)
+BLOB_CELLS = (36.0, 48.0, 64.0)      # no coarser: a 128 m cell drew one flat canopy sheet over the whole chunk
 BLOB_TRIS = 13
 LANDMARK_LOD0_MAX = 400       # a chunk's landmark pieces up to this many tris are simply drawn always
 FAR_DECORATION_MAX = 360      # a campus landmark's crown (dome, towers, portico) joins its far stand-in, its largest faces up to this many tris
@@ -106,23 +107,33 @@ def far_building(rec, tol=1.5, box_it=False):
     wall = st.wall * (1 - mix) + st.window * mix
     m = Mesh()
     decoration = rec.get("decoration") if rec.get("landmark") else None
+    far_cap = int(((rec.get("landmark") or {}).get("parameters") or {}).get("far_decoration_max", FAR_DECORATION_MAX))
     if decoration is not None and not len(decoration[0]):
         decoration = None
-    elif decoration is not None and len(decoration[0]) > FAR_DECORATION_MAX:
+    elif decoration is not None and len(decoration[0]) > far_cap:
         # too detailed for the far set: keep its largest faces (dome bands, attic, porch slabs, steps); small
         # facets (column sides, capitals) vanish in the fog anyway
         P0 = np.asarray(decoration[0], float).reshape(-1, 3, 3)
         area = np.linalg.norm(np.cross(P0[:, 1] - P0[:, 0], P0[:, 2] - P0[:, 0]), axis=1)
-        keep = np.sort(np.argsort(-area, kind="stable")[:FAR_DECORATION_MAX])
+        keep = np.sort(np.argsort(-area, kind="stable")[:far_cap])
         decoration = (decoration[0][keep], decoration[1][keep])
-    for p, top in zip(rec["parts"], rec.get("walks") or [rec["top_y"]] * len(rec["parts"])):
+    hidden = rec.get("hidden_far") or {}
+    for pi, (p, top) in enumerate(zip(rec["parts"], rec.get("walks") or [rec["top_y"]] * len(rec["parts"]))):
         q = _simplify(p, tol, box_it)
         if q is None:
             continue
         y1 = max(top if decoration is not None else rec.get("crown_top", top), rec["base_y"] + 2.5)
         pm = _pitched(q, rec["base_y"], y1, wall, rec["roof_col"], rec.get("roof")) \
             if rec.get("finish") is not None and rec.get("roof") in PITCHED and not rec.get("landmark") else None
-        m.extend(pm if pm is not None else _extrude(q, rec["base_y"], y1, wall, rec["roof_col"]))
+        shell = q if pm is None else q.minimum_rotated_rectangle
+        pm = pm if pm is not None else _extrude(q, rec["base_y"], y1, wall, rec["roof_col"])
+        if hidden.get(pi) is not None:          # party walls (build_zone.party_walls)
+            P0, C0, T0 = pm.arrays()
+            # the stand-ins are simplified (tol), so a shared wall can sit up to ~tol off the neighbour's outline
+            keep = ~hidden_wall_mask(P0, shell, hidden[pi].buffer(min(1.5, max(tol, 0.5)) if not box_it else 1.5))
+            pm = Mesh()
+            pm.add_arrays(P0[keep], C0[keep], T0[keep])
+        m.extend(pm)
     P, C = m.bake()
     if decoration is not None:   # the body stops at its eave and keeps the real crown (dome, towers), not a box to the top
         P, C = np.concatenate([P, decoration[0]]), np.concatenate([C, decoration[1]])
@@ -241,7 +252,7 @@ def tree_blobs(pts, cell):
     return np.concatenate(Ps), np.concatenate(Cs)
 
 
-def fit_far(recs, fixed, tree_pts, cap, min_cell=0.0):
+def fit_far(recs, fixed, tree_pts, cap, min_cell=0.0, max_cell=None):
     """Choose stand-ins for one chunk under `cap` triangles. min_cell: smallest tree-blob cell (m)
     to try (zone `far_tree_cell_m`, a pak-size lever).
     recs: building records; fixed: [(P, C)] that must stay (landmark stand-ins).
@@ -275,11 +286,17 @@ def fit_far(recs, fixed, tree_pts, cap, min_cell=0.0):
     budget = cap - n
     tp = (np.zeros((0, 3, 3)), np.zeros((0, 3), np.uint32))
     if tree_pts and budget >= BLOB_TRIS:
-        for cell in [c for c in BLOB_CELLS if c >= min_cell] or BLOB_CELLS[-1:]:
+        cells = [c for c in BLOB_CELLS if c >= min_cell and (max_cell is None or c <= max_cell)]
+        for cell in cells or BLOB_CELLS[-1:]:
             tp = tree_blobs(tree_pts, cell)
             if len(tp[0]) <= budget:
                 break
         if len(tp[0]) > budget:
-            tp = (tp[0][:budget // BLOB_TRIS * BLOB_TRIS], tp[1][:budget // BLOB_TRIS * BLOB_TRIS])
+            # keep the biggest masses (max_cell: campuses never merge into one 128 m canopy sheet)
+            n = len(tp[0]) // BLOB_TRIS
+            B = tp[0].reshape(n, BLOB_TRIS, 3, 3)
+            size = np.ptp(B[..., 0].reshape(n, -1), axis=1) * np.ptp(B[..., 2].reshape(n, -1), axis=1)
+            keep = np.sort(np.argsort(-size, kind="stable")[:budget // BLOB_TRIS])
+            tp = (B[keep].reshape(-1, 3, 3), tp[1].reshape(n, BLOB_TRIS, *tp[1].shape[1:])[keep].reshape(-1, *tp[1].shape[1:]))
             steps.append("blobs_cut")
     return bld, tp, steps

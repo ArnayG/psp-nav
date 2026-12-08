@@ -24,11 +24,22 @@ void *plat_load_file(const char *path, size_t *n) {
 }
 struct PlatFile { FILE *f; };
 PlatFile *plat_fopen(const char *path) { FILE *f = fopen(path, "rb"); PlatFile *p; if (!f) return NULL; p = malloc(sizeof(*p)); p->f = f; return p; }
-int plat_fread_at(PlatFile *f, uint32_t off, void *dst, uint32_t n) { if (fseek(f->f, (long)off, SEEK_SET)) return -1; return (int)fread(dst, 1, n, f->f); }
+#ifdef PN_STREAM_STRESS
+void stream_test_before_read(uint32_t off, uint32_t n);
+#endif
+int plat_fread_at(PlatFile *f, uint32_t off, void *dst, uint32_t n) {
+#ifdef PN_STREAM_STRESS
+    stream_test_before_read(off, n);
+#endif
+    if (fseek(f->f, (long)off, SEEK_SET)) return -1;
+    return (int)fread(dst, 1, n, f->f);
+}
 void plat_fclose(PlatFile *f) { fclose(f->f); free(f); }
 /* render-path stubs (chunks.c / prof.c) */
 #include <time.h>
 void r_world_light(uint32_t abgr) { (void)abgr; }
+__attribute__((weak)) void r_blend_add(int on) { (void)on; }   /* weak: some tests define their own */
+__attribute__((weak)) void r_fog(int on, float start, float end, uint32_t abgr) { (void)on; (void)start; (void)end; (void)abgr; }
 double plat_time(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec + t.tv_nsec * 1e-9; }
 int plat_frame_index(void) { return 0; }
 int r_mesh_format(void) { return 0; /* MESH_F32 */ }

@@ -1,5 +1,6 @@
 """Deterministic destination, texture and light fixtures for the desktop coverage tests."""
 import json
+import struct
 from pathlib import Path
 import sys
 
@@ -79,6 +80,58 @@ def textures(root):
     })
 
 
+def tree(x, z):
+    """A trunk-and-crown pyramid, enough for sway segmentation to find one tree."""
+    green, bark = F.abgr(60, 110, 50), F.abgr(90, 70, 50)
+    top, base = (x, 7.0, z), [(x - 2, 2.0, z - 2), (x + 2, 2.0, z - 2), (x + 2, 2.0, z + 2), (x - 2, 2.0, z + 2)]
+    verts = [(bark, x, 0.0, z), (bark, x + 0.3, 0.0, z), (bark, x, 2.0, z)]
+    for i in range(4):
+        verts += [(green, *base[i]), (green, *base[(i + 1) % 4]), (green, *top)]
+    return verts
+
+
+def streaming(root):
+    chunks = {}
+    color = F.abgr(160, 140, 112)
+    for cx in range(16):
+        ox = cx * 128
+        triangles, textured, facets = [], [], []
+        for cell in range(16):
+            x, z = 4 + 32 * (cell % 4), 4 + 32 * (cell // 4)
+            tri = [(color, ox + x, 0, z), (color, ox + x + 8, 4, z), (color, ox + x, 0, z + 8)]
+            triangles.extend(tri * 16)
+            u = 40 if cx % 2 else 1  # exercise compact and wide texture UV storage
+            textured.extend([(0, 0, *tri[0]), (u, 0, *tri[1]), (0, 1, *tri[2])])
+            ring = [(x, z), (x + 8, z), (x + 8, z + 8), (x, z + 8)]
+            facets.append(struct.pack("<Hhii", 4, 100, 0, 0) +
+                          b"".join(struct.pack("<hh", rx * 100, rz * 100) for rx, rz in ring))
+        key = F.chunk_key(cx, 0)
+        chunks[key] = F.encode_chunk(cx, 0, [
+            (F.SUB_GROUND, triangles),
+            (F.SUB_BUILDING, triangles[:48], 1),
+            (F.SUB_BUILDING, triangles[-48:], 2),
+            (F.SUB_WINDOW, triangles[:6], 1),
+            (F.SUB_EMISSIVE, triangles[6:12], 2),
+            (F.SUB_BUILDING, textured, 1, 2),
+            (F.SUB_TREE, tree(ox + 60, 60), 1),   # near tree: wind-sway morph pairs
+        ], [([(ox + 4, 4), (ox + 12, 4), (ox + 12, 12), (ox + 4, 12)], 12)],
+            collider_minor=F.ROOF_MINOR)
+        chunks[(*key[:2], F.ROOF_KEY)] = (
+            struct.pack("<4sHHIHh", b"PNRF", F.ROOF_MINOR, 1, len(facets), 0, 80) + b"".join(facets)
+        )
+    F.write_pak(root / "stream-chunks.pak", F.PAK_KIND_CHUNKS, chunks)
+
+    key = (16, 5, 6)
+    # One polyline crosses multiple worker slices, with a duplicate point in the middle.
+    road = [(i % 4096, 80 + i // 4096) for i in range(4300)]
+    road.insert(2048, road[2047])
+    tile = F.encode_tile(*key, [
+        (F.LAYER_ROAD, F.GEOM_LINE, [(1, "Main", [road]), (8, "Walk", [[(2, 3), (6, 5)]])]),
+        (F.LAYER_WATERWAY, F.GEOM_LINE, [(1, "River", [[(10, 10), (20, 20)]])]),
+    ])
+    F.write_pak(root / "stream-tiles.pak", F.PAK_KIND_TILES, {key: tile})
+
+
 if __name__ == "__main__":
     from zone_lights import MAX_LIGHTS, light_point, write_lights
 
@@ -88,3 +141,4 @@ if __name__ == "__main__":
     near = light_point("street", 10, 4, 0, 0)
     far = light_point("street", 500, 4, 0, 0)
     write_lights(root / "capped_lights.bin", [near] * MAX_LIGHTS + [far])
+    streaming(root)

@@ -5,28 +5,43 @@
 style_profile: campus_u_penn
 centre: {lat: 39.9515, lon: -75.194}
 radius_m: 800
+# shaded serpentine and Furness brick read muddy grey at the 0.60 baked ambient
+ambient_floor: 0.72
 landmarks:
+  # Campus-fidelity pass (2026-12-07): own low-poly models in tools/models/campus_penn.py from Commons photos and
+  # Google 3D aerials (reference only). height_m is the flat-roofed body the builder extrudes; the model adds the rest.
   - name: "College Hall"
     osm_type: way
     osm_id: 51367353
-    type: collegiate_gothic_quad
-    parameters: {height_m: 24, towers: 2, stone: green_serpentine}
+    type: model
+    parameters: {model: penn.college_hall, height_m: 16, front_deg: 0, towers: false, wall_material: gothic_rubble,
+                 wall_colour: "#858A7A", roof_colour: "#5E646B", trim_colour: "#84503F", base_colour: "#5A5C52",
+                 mansard_m: 6.5, mansard_inset_m: 3.2, tower_span_m: 20, storeys: 3, far_decoration_max: 200,
+                 body_windows: false}
+    note: "muted grey-green serpentine over a darker rough base, three rows of pointed-arch windows with red-brown
+      surrounds, grey-blue slate mansard with gabled dormers, chimney stacks (colours from the Commons photos).
+      far_decoration_max keeps its far crown small enough that Irvine (same chunk) stays in the far set."
+  - name: "Fisher Fine Arts Library"
+    osm_type: way
+    osm_id: 51469213
+    type: model
+    parameters: {model: penn.fisher, height_m: 13, front_deg: 0, wall_material: brick_red, wall_colour: "#8A4A3E",
+                 roof_colour: "#6E4640", tower_m: 30, roof_rise_m: 9, far_decoration_max: 220, body_windows: false}
+    note: "Furness red sandstone/brick/terracotta, steep red slate, tower with pyramid roof, round apse with a cone"
   - name: "Irvine Auditorium"
     osm_type: way
     osm_id: 51469206
-    type: gothic_tower
-    parameters: {height_m: 52, cap: pinnacles}
+    type: model
+    parameters: {model: penn.irvine, height_m: 20, front_deg: 180, wall_material: brick_red, wall_colour: "#7E4A3C",
+                 roof_colour: "#5E6266", tower_m: 48, far_decoration_max: 110, body_windows: false}
+    note: "red-brown brick Gothic hall, central square tower with stone pinnacles (~54 m)"
   - name: "Memorial Tower (The Quad)"
     osm_type: way
     osm_id: 320602388
-    type: gothic_tower
-    parameters: {height_m: 30, cap: pinnacles}
-    note: "Jacobean brick Quadrangle gate tower"
-  - name: "Houston Hall"
-    osm_type: way
-    osm_id: 51469194
-    type: collegiate_gothic_quad
-    parameters: {height_m: 16}
+    type: model
+    parameters: {model: penn.memorial_tower, height_m: 17, front_deg: 0, wall_material: brick_red, wall_colour: "#8A5444",
+                 roof_colour: "#6E777B", tower_m: 27, far_decoration_max: 150, body_windows: false}
+    note: "Quad gate tower on Spruce St: brick + limestone, battlements, two copper ogee turrets"
   - name: "Franklin Field"
     osm_type: way
     osm_id: 665447049
@@ -35,3 +50,61 @@ landmarks:
 extra_detail_areas:
   - {name: "College Green", centre: {lat: 39.9519, lon: -75.1938}, radius_m: 100}
   - {name: "The Quad", centre: {lat: 39.9504, lon: -75.1972}, radius_m: 90}
+building_overrides:
+  - {osm: w/51367397, roof_shape: hipped, roof_height: 6, wall_material: gothic_rubble, wall_colour: "#858A7A", roof_colour: "#5E646B", note: "Claudia Cohen (Logan) Hall: College Hall's twin in green serpentine, grey slate; gothic_rubble so it takes pointed gothic windows, not a beaux-arts portico"}
+  - {osm: w/51469194, roof_shape: gabled, roof_height: 5, wall_material: gothic_rubble, wall_colour: "#9C998C", roof_colour: "#5E6266", note: "Houston Hall: grey Wissahickon schist collegiate gothic, slate gables"}
+osm_edits:
+  # Irvine Auditorium's OSM building parts would poke through the model
+  - {remove: w/345137082}
+  - {remove: w/345137083}
+  - {remove: w/345137084}
+  - {remove: w/345137085}
+  - {remove: w/345137086}
+  - {remove: w/345137087}
+  # Locust Walk: the ~9 m red brick spine (OSM: an unsurfaced pedestrian line)
+  - {retag: w/12155139, tags: {surface: brick, width: 9}}
+  - {retag: w/32108143, tags: {surface: brick, width: 9}}
+  # NYC-style city campus: parks and gardens are lawn and trees on paved ground
+  - {retag_where: {match: {leisure: [park, garden]}, unless: [highway], tags: {landuse: grass}}}
+  - {retag_where: {match: {landuse: recreation_ground}, tags: {landuse: grass}}}
+  # The Quadrangle (1895-1912): Jacobean ranges of purple-red brick with limestone trim under steep grey slate gables
+  - {retag: w/320602393, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate}}
+  - {retag: w/320602394, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate}}
+  - {retag: w/320602395, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate}}
+  - {retag: w/320602396, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate}}
+  - {retag: w/320602397, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate}}
+  - {retag: w/320602398, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate}}
+  - {retag: w/320602401, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate}}
+  - {retag: w/320602402, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate}}
+  - {retag: w/320602403, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate}}
+  - {retag: w/320602404, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate}}
+  - {retag: w/320602405, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate}}
+  - {retag: w/320602406, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate}}
+  - {retag: w/320602407, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate}}
+  - {retag: w/320602408, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate}}
+  - {retag: w/320602409, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate}}
+  - {retag: w/320602410, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate, "building:levels": 4}}
+  - {retag: w/320602411, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate, "building:levels": 4}}
+  - {retag: w/320602412, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate, "building:levels": 4}}
+  - {retag: w/320602413, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate, "building:levels": 4}}
+  - {retag: w/320602414, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate, "building:levels": 4}}
+  - {retag: w/320602415, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate, "building:levels": 4}}
+  - {retag: w/320602416, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate, "building:levels": 4}}
+  - {retag: w/320602417, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate, "building:levels": 4}}
+  - {retag: w/320602418, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate}}
+  - {retag: w/320602419, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate}}
+  - {retag: w/320602420, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate}}
+  - {retag: w/320602423, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate, "building:levels": 4}}
+  - {retag: w/320602424, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate, "building:levels": 4}}
+  - {retag: w/320602425, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate, "building:levels": 4}}
+  - {retag: w/320602426, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate, "building:levels": 4}}
+  - {retag: w/320602427, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate, "building:levels": 4}}
+  # University City around the campus: red-brown brick rowhouses and brownstones, flat roofs
+  - {retag_buildings: {outside: "amenity=university", types: ["yes", house, terrace, residential, apartments, commercial, retail],
+                       unless: ["building:material", "building:colour"], tags: {"roof:shape": flat},
+                       mix: [{weight: 4, tags: {"building:material": brick, "building:colour": "#8A5444"}},
+                             {weight: 2, tags: {"building:material": brick, "building:colour": "#8E5A48"}},
+                             {weight: 1, tags: {"building:material": stone, "building:colour": "#7A5E50"}},
+                             {weight: 1, tags: {"building:material": brick, "building:colour": "#A8957C"}}]}}
+  # (no synthetic sidewalk strips: bare ground is already concrete via ground_materials.terrain, so the strips
+  # would only add ~17k draped tris of the same grey)

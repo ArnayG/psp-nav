@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 # Build and launch the latest COMMITTED version of PSP Nav in PPSSPP, ignoring agents' uncommitted edits.
-# It uses a throwaway worktree at ~/Desktop/psp-nav-stable, your real data/ (homes included) and your emu/ sandbox.
+# It uses a throwaway worktree at ~/Desktop/psp-nav-stable.nosync, your real data/ (homes included) and your emu/ sandbox.
 #   scripts/play-stable.sh            # with sound
 #   scripts/play-stable.sh --public   # without the private overlay (what a public clone sees)
 set -euo pipefail
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
-WT="$HOME/Desktop/psp-nav-stable"
+WT="$HOME/Desktop/psp-nav-stable.nosync"
 EXTRA=()
 [ "${1:-}" = "--public" ] && export PN_PUBLIC=1 && shift
 EXTRA=("$@")
 
-if pgrep -f "[P]PSSPPSDL.*$REPO/emu/" >/dev/null; then
+if pgrep -f "[P]PSSPPSDL.*${REPO%.nosync}(\.nosync)?/emu/" >/dev/null; then
   echo "A PPSSPP window is already using emu/ (maybe GTA or an older PSP Nav). Quit it first, then rerun." >&2
   exit 1
 fi

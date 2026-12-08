@@ -6,17 +6,24 @@ style_profile: campus_u_ut-austin
 centre: {lat: 30.2861, lon: -97.7394}
 radius_m: 900
 landmarks:
+  # Campus-fidelity pass (2026-12-07): own model in tools/models/campus_ut_austin.py (Google 3D aerials as reference
+  # only). height_m is the Main Building's eave; the model adds the red-tile hip, the arcaded south front and the
+  # 94 m Tower where OSM's "UT Tower" part stands (27.5 m north of the footprint centroid).
   - name: "Main Building (UT Tower)"
     osm_type: way
     osm_id: 27397894
-    type: clock_tower
-    parameters: {height_m: 94, width_m: 13, cap: tempietto, base_width_m: 60}
-    note: "limestone tower on the Main Building, red tile base roofs"
+    type: model
+    parameters: {model: ut-austin.main_building, height_m: 21, body_windows: false, front_deg: 180, wall_material: limestone_ashlar,
+                 wall_colour: "#D2C6B0", roof_colour: "#AD5E48", roof_rise_m: 4.0, tower_offset_m: [0.3, -27.5],
+                 shaft_w_m: 18.6, shaft_d_m: 16.4, shaft_top_m: 66, tower_top_m: 94}
+    note: "Paul Cret 1937: 307 ft (94 m) limestone tower, gold clock faces, three-bay belfry, lantern; red tile hips"
   - name: "Battle Hall"
     osm_type: way
     osm_id: 126148593
-    type: classical_portico
-    parameters: {columns: 4, height_m: 18}
+    type: model
+    parameters: {model: ut-austin.battle_hall, height_m: 15, body_windows: false, wall_material: limestone_ashlar, wall_colour: "#D2C6B0",
+                 roof_colour: "#AD5E48", roof_rise_m: 3.6, eave_m: 1.4}
+    note: "Cass Gilbert 1911: no portico; arched piano nobile under a deep-eaved red-tile hip (Commons photo, view 06)"
   - name: "Darrell K Royal-Texas Memorial Stadium"
     osm_type: relation
     osm_id: 1639372
@@ -31,5 +38,36 @@ extra_detail_areas:
   - {name: "Main Mall", centre: {lat: 30.2861, lon: -97.7394}, radius_m: 110}
   - {name: "South Mall", centre: {lat: 30.2848, lon: -97.7394}, radius_m: 100}
 structures:
-  - {name: "Littlefield Fountain", type: fountain, at: {lat: 30.28390, lon: -97.73962}, yaw_deg: 0,
-     parameters: {radius_m: 13, tiers: 1, sculpture_m: 6, colour: "#D8CFBD", water_colour: "#5B90A6", bronze_colour: "#5A5F4C"}}
+  - {name: "Littlefield Fountain", type: model, at: {lat: 30.28392, lon: -97.73963}, yaw_deg: 0,
+     parameters: {model: ut-austin.littlefield, radius_m: 13, lower_offset_m: 5, colour: "#D8CFBD",
+                  water_colour: "#6FA7C0", bronze_colour: "#5A5F4C"}}
+  - {name: "Main Mall hedges", type: model, at: {lat: 30.285268, lon: -97.739448}, yaw_deg: 5,
+     parameters: {model: ut-austin.mall_hedges, offset_m: 15.2, length_m: 68, segments: 3, gap_m: 3.0, colour: "#3E5A2E"}}
+  - {name: "George Washington statue", type: statue, at: {lat: 30.28484, lon: -97.73946}, yaw_deg: 180,
+     parameters: {seated: false, plinth_m: 2.6, plinth_w_m: 2.2, figure_m: 3.0, colour: "#3F4038", plinth_colour: "#B9B4A8"}}
+osm_edits:
+  # OSM maps most red-tile roofs as maroon #784949; the clay barrel tile reads a muted terracotta in the street photos
+  - {retag_where: {match: {"roof:colour": ["#784949", "#872e08"]}, tags: {"roof:colour": "#AD5E48"}}}
+  # the Main Mall terrace (Commons photo, view 05): a grey concrete walk on the Main Building's axis (5 deg off
+  # north, like the building), brick-red paver panels either side, concrete borders, clipped hedges (structure)
+  - {area: {"area:highway": pedestrian, surface: concrete}, note: "Main Mall centre walk",
+     ring: [[30.285749, -97.739447], [30.285742, -97.739354], [30.28494, -97.739434], [30.284947, -97.739528]]}
+  - {area: {"area:highway": pedestrian, surface: paving_stones}, note: "Main Mall brick panel W",
+     ring: [[30.285602, -97.739551], [30.285596, -97.739462], [30.284947, -97.739528], [30.284954, -97.739616]]}
+  - {area: {"area:highway": pedestrian, surface: paving_stones}, note: "Main Mall brick panel E",
+     ring: [[30.285589, -97.739369], [30.285582, -97.739281], [30.284933, -97.739346], [30.28494, -97.739434]]}
+  - {area: {"area:highway": pedestrian, surface: concrete}, note: "Main Mall border W",
+     ring: [[30.285604, -97.739567], [30.285602, -97.739551], [30.284954, -97.739616], [30.284955, -97.739632]]}
+  - {area: {"area:highway": pedestrian, surface: concrete}, note: "Main Mall border E",
+     ring: [[30.285582, -97.739281], [30.285581, -97.739264], [30.284932, -97.73933], [30.284933, -97.739346]]}
+  # the Tower's OSM building:parts (23/72/78/81/94 m tiers) and the 4-storey south block would poke through the model
+  - {remove: w/516187631}
+  - {remove: w/516187635}
+  - {remove: w/1547914109}
+  - {remove: w/1547914110}
+  - {remove: w/1547914111}
+  - {remove: w/1547914112}
+# The Texas Capitol (30.2747, -97.7404) is 1.27 km south of the centre: outside the 900 m zone and its chunk grid
+# (z <= 1024 m), and past the 220 m fog, so it can't be on this zone's skyline; no stand-in is placed.
+# campus-fidelity: a little near-triangle headroom so the pack stays under its byte allowance with the Tower model
+budgets: {near_triangles: 4600}

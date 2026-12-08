@@ -6,32 +6,69 @@ style_profile: campus_u_cornell
 centre: {lat: 42.4482, lon: -76.484}
 radius_m: 900
 landmarks:
+  # Campus-fidelity pass (2026-12-07): own low-poly models in tools/models/campus_cornell.py from Google 3D aerials
+  # (reference only) and public facts. height_m is the flat-roofed body the builder extrudes; the model adds the rest.
   - name: "McGraw Tower"
     osm_type: way
     osm_id: 310881323
-    type: clock_tower
-    parameters: {height_m: 52, width_m: 7, cap: pyramid, chimes: true}
-  - name: "Uris Library"
-    osm_type: way
-    osm_id: 321746495
-    type: collegiate_gothic_quad
-    parameters: {height_m: 20}
-    note: "attached to McGraw Tower"
+    type: model
+    parameters: {model: cornell.mcgraw_tower, body_windows: false, height_m: 35, spire_top_m: 53.5, belfry_m: 7.5, front_deg: 270,
+                 wall_material: gothic_rubble, wall_colour: "#A99B86", stone_colour: "#A99B86", roof_colour: "#5E646B"}
+    note: "square Cayuga-stone shaft with clock faces, arcaded belfry with corner pinnacles, octagonal slate spire ~11 m tall to 53 m (Google 3D: spire ~1.5x shaft width)"
   - name: "Sage Chapel"
     osm_type: relation
     osm_id: 5670295
-    type: chapel
-    parameters: {height_m: 22, spire: false}
+    type: model
+    parameters: {model: cornell.sage_chapel, body_windows: false, height_m: 9, tower_m: 4.5, front_deg: 270,
+                 wall_material: brick_red, wall_colour: "#8F5F4F", trim_colour: "#B2A492", roof_colour: "#5E646B"}
+    note: "red brick Victorian Gothic with sandstone trim (Commons photo), steep slate cross gables, rose windows, squat crossing tower"
   - name: "Goldwin Smith Hall"
     osm_type: way
     osm_id: 107869114
-    type: classical_portico
-    parameters: {columns: 4, height_m: 18}
+    type: model
+    parameters: {model: cornell.goldwin_smith, body_windows: false, columns: 4, height_m: 16, roof_rise_m: 4, front_deg: 270,
+                 portico_width_m: 16, wall_material: limestone_ashlar, wall_colour: "#CFC9B8", roof_colour: "#5E646B"}
+    note: "pale limestone, 4-column portico with pediment facing the Arts Quad, slate hip (Commons photo, Google 3D)"
   - name: "Willard Straight Hall"
     osm_type: way
     osm_id: 310881325
-    type: collegiate_gothic_quad
-    parameters: {height_m: 20}
+    type: model
+    parameters: {model: cornell.willard_straight, body_windows: false, height_m: 12, roof_rise_m: 7, tower_m: 26, tower_w_m: 8, front_deg: 90,
+                 wall_material: gothic_rubble, wall_colour: "#8C877D", roof_colour: "#5A6067"}
+    note: "grey stone Collegiate Gothic, steep slate roofs, battlemented entrance tower on Ho Plaza"
+  - name: "Sibley Hall"
+    osm_type: way
+    osm_id: 155288339
+    type: model
+    parameters: {model: cornell.sibley, body_windows: false, height_m: 14, roof_rise_m: 4.5, dome_r_m: 8.5, front_deg: 180,
+                 wall_material: gothic_rubble, wall_colour: "#9C9384", roof_colour: "#5E646B", dome_colour: "#E3E3DF"}
+    note: "closes the Arts Quad's north end; white dome over the centre"
 extra_detail_areas:
   - {name: "Arts Quad", centre: {lat: 42.4486, lon: -76.4839}, radius_m: 120}
   - {name: "Libe Slope", centre: {lat: 42.4475, lon: -76.486}, radius_m: 80}
+building_overrides:
+  # Uris Library (attached to McGraw Tower): buff-grey stone under steep dark slate gables
+  - {osm: w/321746495, height: 20.5, roof_shape: gabled, roof_height: 8.5, wall_material: gothic_rubble, wall_colour: "#A99B86", roof_colour: "#5E646B", note: "Uris Library"}
+  # the Arts Quad stone row (Morrill, McGraw, White): rough grey-brown Cayuga stone, slate hip roofs (Google 3D)
+  - {osm: w/117968308, height: 17, roof_shape: hipped, roof_height: 4.5, wall_material: gothic_rubble, wall_colour: "#8A8379", roof_colour: "#5E646B", note: "Morrill Hall"}
+  - {osm: w/155290562, height: 20, roof_shape: hipped, roof_height: 4.5, wall_material: gothic_rubble, wall_colour: "#88817A", roof_colour: "#5E646B", note: "McGraw Hall"}
+  - {osm: w/155290560, height: 18, roof_shape: hipped, roof_height: 4.5, wall_material: gothic_rubble, wall_colour: "#8A8379", roof_colour: "#5E646B", note: "White Hall"}
+  - {osm: w/155290561, height: 24, roof_shape: flat, wall_material: concrete, wall_colour: "#D3CEC2", roof_colour: "#A8A59E", note: "Olin Library: pale 1961 block, flat"}
+  - {osm: w/200984984, height: 17, roof_shape: hipped, roof_height: 4.5, wall_material: sandstone_ashlar, wall_colour: "#B3A893", roof_colour: "#5E646B", note: "Stimson Hall: buff stone, slate hip"}
+  - {osm: w/200984208, roof_shape: hipped, wall_material: brick_red, wall_colour: "#8A5E50", roof_colour: "#5E646B", note: "Lincoln Hall: red brick Victorian"}
+osm_edits:
+  # Libe Slope (and its foot by Ho Plaza) is an open lawn under a web of diagonal paths with only a few trees near
+  # the top (Google 3D, Street View). Ring traced from the OSM lawn w/468552432 plus ~10 m.
+  - {remove_where: {match: {natural: tree}, in: [nodes],
+                    ring: &libe [[42.44962, -76.48776], [42.44912, -76.48772], [42.44717, -76.48768], [42.44676, -76.48765],
+                                 [42.44644, -76.48748], [42.44640, -76.48685], [42.44618, -76.48645], [42.44620, -76.48610],
+                                 [42.44676, -76.48606], [42.44682, -76.48503], [42.44731, -76.48503], [42.44757, -76.48567],
+                                 [42.44795, -76.48565], [42.44827, -76.48550], [42.44950, -76.48576], [42.45027, -76.48568],
+                                 [42.45063, -76.48572], [42.45062, -76.48630], [42.45133, -76.48632], [42.45132, -76.48668],
+                                 [42.45015, -76.48727], [42.44962, -76.48776]]}}
+  # the slope lawn keeps its lawn paint but not landuse=grass, so the builder plants no procedural groves on it
+  - {retag: w/468552432, tags: {landuse: null, landcover: grass}}
+  # the slope's paths read as pale ribbons on the grass (light asphalt in sun), not dark road asphalt
+  - {retag_where: {match: {highway: [footway, path, steps]}, in: [lines], ring: *libe, tags: {surface: concrete}}}
+  # Wee Stinky Creek in Willard Straight's garden is a rocky trickle about a metre wide, not a 3 m swimmable stream
+  - {retag: w/841085879, tags: {width: "1.2"}}

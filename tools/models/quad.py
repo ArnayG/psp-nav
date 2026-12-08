@@ -108,11 +108,11 @@ def arcade_runs(segs, ground_y, roof_col=ROOF, stone=STONE, bay=BAY, wall_h=None
         n_bays = max(1, int(round(L / bay)))
         bw = L / n_bays
         back = -float(depth)
+        ys = [float(ground_y(ax + ux * (k + .5) * bw - nx * PIER / 2, az + uz * (k + .5) * bw - nz * PIER / 2)) for k in range(n_bays)]
 
         for k in range(n_bays):
             s_a, s_b = k * bw, (k + 1) * bw
-            mid = (s_a + s_b) / 2
-            y0 = float(ground_y(ax + ux * mid - nx * PIER / 2, az + uz * mid - nz * PIER / 2))
+            y0 = ys[k]
 
             def P(s, d, y):
                 return (ax + ux * s + nx * d, y0 + y, az + uz * s + nz * d)
@@ -139,6 +139,12 @@ def arcade_runs(segs, ground_y, roof_col=ROOF, stone=STONE, bay=BAY, wall_h=None
                    roof_col, out=(nx * 0.4, 1, nz * 0.4))
             m.quad(P(s_a, d - PIER, crown + 0.05), P(s_b, d - PIER, crown + 0.05), P(s_b, back, roof_back - 0.35), P(s_a, back, roof_back - 0.35),
                    ROOF_UNDER, out=(nx * 0.3, -1, nz * 0.3))
+            # close the wedge between the roof and its underside at the ends of a run and where the
+            # next bay steps with the ground (its dark underside showed through the open end)
+            for sc, other, sg in ((s_a, ys[k - 1] if k else None, -1), (s_b, ys[k + 1] if k + 1 < n_bays else None, 1)):
+                if other is None or y0 - other > 0.02:
+                    m.quad(P(sc, d + 0.5, band_top - 0.2), P(sc, back, roof_back), P(sc, back, roof_back - 0.35), P(sc, d - PIER, crown + 0.05),
+                           shade, out=(ux * sg, 0, uz * sg))
     return m, posts
 
 

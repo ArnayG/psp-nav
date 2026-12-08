@@ -52,6 +52,10 @@ static SpotStats *g_spot_stats;
 
 void wr_bench_chunk(const WChunk *w) { g_draw_chunk = w; }
 
+static unsigned g_material_spans[WC_CELLS + 1];
+void wr_bench_material_span(int runs) { g_material_spans[runs]++; }
+
+
 static void count_submission(int textured) {
     ChunkStats *stats;
     if (!g_spot_stats) return;
@@ -67,6 +71,7 @@ void r_world_light(uint32_t abgr) { g_tint = abgr; }
 void r_begin_2d(void) {}
 void r_blend(int on) { (void)on; }
 void r_blend_add(int on) { (void)on; }
+void r_fog(int on, float start, float end, uint32_t abgr) { (void)on; (void)start; (void)end; (void)abgr; }
 void r_depth_write(int on) { (void)on; }
 void r_depth(int on) { (void)on; }
 void r_font_texture(const uint32_t *rgba) { (void)rgba; }
@@ -303,6 +308,86 @@ static void bench_stream(const char *pak, const char *name, float x0, float z0, 
     cc_close(&c);
 }
 
+/* Streaming along a polyline route (zone metres, one "x z" pair per line), e.g. a drive at car speed:
+ *   PN_BENCH_ROUTE=route.txt PN_BENCH_SPEED=15 build/bench_render <zone dir> [near] [far]
+ * The camera follows 6 m behind on the route heading. Reports holes / late lod 1 like bench_stream and
+ * the worst desktop cc_update time, plus the longest run of frames with a hole. */
+static void bench_route(const char *pak, const char *route, float speed) {
+    static float rx[20000], rz[20000];
+    char err[128], line[128];
+    ChunkCache c;
+    FILE *f = fopen(route, "r");
+    int n = 0, range[4], f_, frames, holes = 0, late = 0, loads = 0, run = 0, worst_run = 0, i;
+    float far_m = wr_far_m(&g_zone), near_m = wr_near_m(), total = 0, s = 0, acc = 0, x0 = 1e9f, z0 = 1e9f, x1 = -1e9f, z1 = -1e9f;
+    double worst = 0;
+    if (!f) { printf("cannot read %s\n", route); exit(1); }
+    while (n < 20000 && fgets(line, sizeof(line), f))
+        if (sscanf(line, "%f %f", &rx[n], &rz[n]) == 2) {
+            if (rx[n] < x0) x0 = rx[n]; if (rx[n] > x1) x1 = rx[n];
+            if (rz[n] < z0) z0 = rz[n]; if (rz[n] > z1) z1 = rz[n];
+            if (n) total += hypotf(rx[n] - rx[n - 1], rz[n] - rz[n - 1]);
+            n++;
+        }
+    fclose(f);
+    if (n < 2) { printf("route needs 2+ points\n"); exit(1); }
+    range[0] = (int)floorf((x0 - far_m) / 128) - 1; range[1] = (int)floorf((z0 - far_m) / 128) - 1;
+    range[2] = (int)floorf((x1 + far_m) / 128) + 1; range[3] = (int)floorf((z1 + far_m) / 128) + 1;
+    if (cc_open(&c, pak, 128, range, 10u << 20, err, sizeof(err)) != 0) { printf("%s\n", err); exit(1); }
+    c.near_load = near_m + 50;
+    cc_stream(&c, rx[0], rz[0], far_m + 16, 999, 1);
+    frames = (int)(total / speed * 30);
+    g_sim_t = 0;
+    for (f_ = 0, i = 0; f_ < frames; f_++) {
+        float x, z, t, hx, hz, hl, yaw;
+        View v;
+        int ix, iz, cs = 128, hole = 0, lt = 0;
+        double t0;
+        s = speed * f_ / 30.0f - acc;           /* distance into segment i */
+        while (i < n - 2 && s > hypotf(rx[i + 1] - rx[i], rz[i + 1] - rz[i])) {
+            float seg = hypotf(rx[i + 1] - rx[i], rz[i + 1] - rz[i]);
+            s -= seg; acc += seg; i++;
+        }
+        hx = rx[i + 1] - rx[i]; hz = rz[i + 1] - rz[i]; hl = hypotf(hx, hz); if (hl < 1e-3f) hl = 1e-3f;
+        t = s / hl; if (t > 1) t = 1;
+        x = rx[i] + hx * t; z = rz[i] + hz * t;
+        yaw = atan2f(hx, -hz) * 57.29578f;
+        g_sim_t = f_ / 30.0;
+        t0 = plat_time();
+        loads += cc_update(&c, x, z, far_m + 16, 100 + f_);
+        t0 = plat_time() - t0;
+        if (t0 > worst) worst = t0;
+        make_view(&v, x - hx / hl * 6, hf_sample(&g_hf, x, z) + 3.2f, z - hz / hl * 6, yaw, 12, 74, far_m);
+        for (iz = c.range[1]; iz <= c.range[3]; iz++)
+            for (ix = c.range[0]; ix <= c.range[2]; ix++) {
+                float bmin[3] = {ix * cs, -50, iz * cs}, bmax[3] = {(ix + 1) * cs, 150, (iz + 1) * cs};
+                WChunk *w;
+                if (lod_box_dist_xz(v.eye, bmin, bmax) > far_m - 40 || !mat_aabb_visible(v.planes, bmin, bmax)) continue;
+                if (!pak_find(&c.pak, (uint32_t)(ix + 32768), (uint32_t)(iz + 32768), 0)) continue;
+                w = cc_get(&c, ix, iz);
+                if (!w) { hole = 1; continue; }
+                if (w->file_near_verts && !w->has_near && lod_box_dist(v.eye, w->bmin, w->bmax) < near_m) {
+                    lt = 1;
+                    if (getenv("PN_BENCH_VERBOSE") && !(late % 8))
+                        printf("  late chunk %d,%d (box %.0f m, centre %.0f m)\n", ix, iz, lod_box_dist(v.eye, w->bmin, w->bmax),
+                               hypotf((ix + 0.5f) * cs - x, (iz + 0.5f) * cs - z));
+                }
+            }
+        holes += hole;
+        if (lt && getenv("PN_BENCH_VERBOSE") && !(late % 8)) printf("  late lod1 at frame %d (%.0f, %.0f)\n", f_, x, z);
+        late += lt;
+        if (hole && !run && getenv("PN_BENCH_VERBOSE")) printf("  hole run from frame %d at (%.0f, %.0f)\n", f_, x, z);
+        run = hole ? run + 1 : 0;
+        if (run > worst_run) worst_run = run;
+        g_verts = 0;
+        wr_draw(&c, v.eye, (const float (*)[4])v.planes, WR_NEAR_PAD, 100 + f_);
+        prof_frame();
+    }
+    printf("route %s: %.0f m at %.1f m/s, %d frames, holes %d (longest %d frames = %.0f ms), late lod1 %d, loads %d, "
+           "worst cc_update %.2f ms (desktop), cache %.1f MB\n", route, total, speed, frames, holes, worst_run,
+           worst_run * 1000.0 / 30, late, loads, worst * 1000, c.bytes / 1048576.0);
+    cc_close(&c);
+}
+
 /* The vertex term follows docs/PERF.md. Add one screen of fill and the reported
  * PSPBench cache flush cost per material bind. 160 MP/s is a rounded, fog-derated
  * 8-bit indexed rate (270 MP/s without fog), and 514 MP/s is its flat-fill rate. */
@@ -341,6 +426,46 @@ static int texture_precision(const char *pak, const int range[4], const WChunk *
     }
     cc_close(&reference);
     return *uv < 0.000489f && *xyz < 0.004f;
+}
+
+static unsigned report_material_spans(const WChunk *w, unsigned views) {
+    unsigned cells[PN_MATERIALS] = {0}, old = 0, trimmed = 0, multi = 0, i, j;
+    for (i = 0; i < WC_CELLS; i++)
+        for (j = 0; j < w->cell[i].tex_count; j++)
+            cells[w->runs[w->cell[i].tex_first + j].material - 1]++;
+    for (i = 0; i < PN_MATERIALS; i++) {
+        old += cells[i] * (cells[i] + 1) / 2;
+        trimmed += cells[i];
+    }
+    for (i = 2; i <= WC_CELLS; i++) multi += g_material_spans[i];
+    printf("PSP list candidates: %u reserved intervals, %u cell runs, %u single and %u merged eligible submissions across %u views.\n",
+           old, trimmed, g_material_spans[1], multi, views);
+    return trimmed;
+}
+
+static int bench_dense_cells(const char *root, ChunkCache *cache) {
+    char path[512], err[128];
+    const int range[4] = {0, 0, 0, 0};
+    enum { VIEWS = 32 };
+    snprintf(path, sizeof(path), "%s/dense-cells.pak", root);
+    if (cc_open(cache, path, 128, range, 8u << 20, err, sizeof(err)) != 0) {
+        fprintf(stderr, "%s\n", err);
+        return 1;
+    }
+    if (cc_stream(cache, 64, 64, 180, 1, g_frame++) != 1) { cc_close(cache); return 1; }
+    WChunk *w = cc_get(cache, 0, 0);
+    wr_set_materials(1);
+    memset(g_material_spans, 0, sizeof(g_material_spans));
+    for (int i = 0; i < VIEWS; i++) {
+        View v;
+        float yaw = 360.0f * i / VIEWS, radians = yaw * 0.01745329252f;
+        make_view(&v, 64 - 92 * sinf(radians), 42, 64 + 92 * cosf(radians), yaw, -25, 95, 240);
+        wr_draw(cache, v.eye, (const float (*)[4])v.planes, WR_NEAR_PAD, g_frame++);
+        prof_frame();
+    }
+    unsigned n = report_material_spans(w, VIEWS);
+    cc_close(cache);
+    return n != WC_CELLS || !g_material_spans[1] || !g_material_spans[2];
 }
 
 static int bench_textures(const char *root) {
@@ -402,6 +527,10 @@ static int bench_textures(const char *root) {
             ok &= g_verts == counts[job] * 3 && sampled == on * counts[job] && binds == on * 4 && !g_bound;
             for (id = 1; id <= PN_MATERIALS; id++) ok &= g_binds[id] == (unsigned)(id <= 4 ? on * timing_frames : 0);
         }
+        memset(g_material_spans, 0, sizeof(g_material_spans));
+        wr_draw(&cache, v.eye, (const float (*)[4])v.planes, WR_NEAR_PAD, g_frame++);
+        prof_frame();
+        report_material_spans(w, 1);
         {
             long submitted;
             int light_draws;
@@ -466,7 +595,7 @@ static int bench_textures(const char *root) {
     }
     printf("Compact mesh max error vs float: %.6f repeats (%.4f texel at 128 px), %.3f mm in XYZ.\n",
            uv_error, uv_error * 128, xyz_error * 1000);
-    return 0;
+    return bench_dense_cells(root, &cache);
 }
 
 int main(int argc, char **argv) {
@@ -494,10 +623,30 @@ int main(int argc, char **argv) {
     plat_free_aligned(blob);
     g_app.cfg.textures = 1;
     wr_set_materials(materials);
+    if (getenv("PN_BENCH_ROUTE")) {          /* streaming along a route only (bench_route) */
+        bench_route(p, getenv("PN_BENCH_ROUTE"), getenv("PN_BENCH_SPEED") ? (float)atof(getenv("PN_BENCH_SPEED")) : 15);
+        return 0;
+    }
     printf("zone %s  near %.0f m  far %.0f m (old far %.0f m)  GE %.1fM verts/s\n\n", dir, wr_near_m(),
            wr_far_m(&g_zone), g_zone.fog_end + 20, GE_VPS / 1e6);
     printf("| view (worst yaw)       | old tri | GE ms | chk | new tri | GE ms | cells | clipT | oldMB | newMB | yaw   |\n");
     printf("|---|---|---|---|---|---|---|---|---|---|---|\n");
+    if (getenv("PN_BENCH_SPOTS")) {          /* any zone: "x,z;x,z;..." eye level, 16-yaw sweep */
+        const char *q = getenv("PN_BENCH_SPOTS");
+        static char names[16][32];
+        unsigned n = 0;
+        while (*q && n < 16) {
+            Spot s = {names[n], 0, 0, 0, 12, 60, 1, 0};
+            if (sscanf(q, "%f,%f", &s.x, &s.z) != 2) break;
+            snprintf(names[n], sizeof(names[n]), "spot %.0f,%.0f", s.x, s.z);
+            bench_spot(p, &s, NULL);
+            n++;
+            q = strchr(q, ';');
+            if (!q) break;
+            q++;
+        }
+        return 0;
+    }
     {
         static const Spot S[] = {
             {"Main Quad (inner)", -15, -35, 0, 12, 60, 1, 0},

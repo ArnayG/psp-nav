@@ -20,6 +20,7 @@
 #define MAX_DRAWN 8
 #define NPC_FULL_M 25.0f
 #define NPC_FAR_M 60.0f
+#define NPC_CAM_CLEAR 1.0f   /* m: figures whose bounds come this close to the camera are skipped */
 #define NPC_DESPAWN_M 78.0f
 #define MAX_FLOCK 3
 #define FLOCK_BIRDS 7
@@ -2200,6 +2201,14 @@ void am_draw(const float eye[3], const float planes[6][4]) {
         dx = n->x - eye[0]; dz = n->z - eye[2];
         d = sqrtf(dx * dx + dz * dz);
         if (d > NPC_FAR_M || vis(n->x, n->y + 0.9f, n->z, n->kind == NK_DOG ? 2.0f : n->kind == NK_CATCH ? n->speed * 0.5f + 1.5f : 1.2f) < 0) continue;
+        /* skip a figure right next to the chase camera (within NPC_CAM_CLEAR of its bounds): it filled the
+         * bottom of the screen as a head or a near-plane-sliced shell, between the camera and the player */
+        if (n->kind != NK_CATCH) {
+            float r = n->kind == NK_BIKE || n->kind == NK_DOG || n->kind == NK_LAWN ? 0.9f : 0.35f;
+            float top = n->kind == NK_SIT || n->kind == NK_LAWN ? 1.3f : 1.8f;
+            float dh = d > r ? d - r : 0, dv = eye[1] < n->y ? n->y - eye[1] : eye[1] > n->y + top ? eye[1] - n->y - top : 0;
+            if (dh * dh + dv * dv < NPC_CAM_CLEAR * NPC_CAM_CLEAR) continue;
+        }
         for (j = nc; j > 0 && c[j - 1].d > d; j--) c[j] = c[j - 1];
         c[j].d = d; c[j].i = i;
         nc++;

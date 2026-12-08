@@ -113,7 +113,7 @@ def university_configs(row, paloalto):
                 terrain_cell_m=4, terrain_mesh_m=16, terrain_mesh_hilly_m=8, style="campus", atmosphere=atmosphere,
                 tri_cap=caps["near_triangles"], far_cap=caps["far_triangles"])
     zone.update({key: row[key] for key in ("airport", "airport_ll", "style_profile", "landmarks", "extra_detail_areas",
-                                         "sources", "credits", "building_overrides", "structures") if key in row})
+                                         "sources", "credits", "building_overrides", "structures", "tree_free") if key in row})
     # Include the heightfield's rectangular chunk grid and a small interpolation margin.
     dem_bbox = bbox(math.ceil(radius / zone["chunk_size"]) * zone["chunk_size"] + 2)
     return region, zone, dem_bbox
@@ -224,8 +224,24 @@ def build_one(row, paloalto, stage, catalogue_row, airports, fingerprint, jobs, 
             height_surface = HeightSurface.load(root, rid, dem)
             if height_surface is not None:
                 break
-    report = build_zone.build(rid, cfg=zone, osm=osm, dem=dem, out_dir=stage / "zone",
-                              pak_limit=allowance, height_surface=height_surface, jobs=jobs)
+    if height_surface is not None and row.get("tree_free"):     # open lawns: no LiDAR canopy trees inside
+        height_surface.tree_free = [r["ring"] if isinstance(r, dict) else r for r in row["tree_free"]]
+    if height_surface is not None and row.get("lidar_canopy"):   # {min_m, spacing_m}: denser/sparser canopy trees
+        lc = row["lidar_canopy"]
+        height_surface.canopy_min_m = float(lc.get("min_m", height_surface.canopy_min_m))
+        height_surface.canopy_spacing_m = float(lc.get("spacing_m", height_surface.canopy_spacing_m))
+        if not (2.0 <= height_surface.canopy_min_m <= 15.0 and 3.0 <= height_surface.canopy_spacing_m <= 20.0):
+            raise ValueError(f"{rid}: lidar_canopy {lc} out of range (min_m 2..15, spacing_m 3..20)")
+    import zone_common
+    floor = row.get("ambient_floor")
+    if floor is not None and not 0.6 <= float(floor) <= 0.9:
+        raise ValueError(f"{rid}: ambient_floor {floor} outside 0.6..0.9")
+    zone_common.AMBIENT_FLOOR = float(floor) if floor is not None else None   # per zone: reset for every build
+    try:
+        report = build_zone.build(rid, cfg=zone, osm=osm, dem=dem, out_dir=stage / "zone",
+                                  pak_limit=allowance, height_surface=height_surface, jobs=jobs)
+    finally:
+        zone_common.AMBIENT_FLOOR = None
     combined = tile_bytes + report["pak_bytes"]
     report.update(pack_budget=caps, tile_pak_bytes=tile_bytes, combined_pak_bytes=combined,
                   elevation_source=dem.source)

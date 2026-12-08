@@ -51,7 +51,7 @@ and 173 m from the centroid of the polygon spanning both sides of campus.
 | georgetown | 38.907600, -77.072300 | — | — | 38.907600, -77.072700 | — | — | No extract | Unverified. Catalogue is 35 m from the build override. |
 | penn | 39.952200, -75.193200 | 39.949532, -75.196609 | 415 | 39.951500, -75.194000 | 312 | 189 | `relation/2594845` | Keep. The largest nearby parcel centres on the medical campus. The catalogue point is at College Green. |
 | northeastern | 42.339800, -71.089200 | 42.338842, -71.089034 | 107 | 42.339800, -71.089200 | 107 | 0 | `relation/3905196` | Keep. |
-| cornell | 42.453400, -76.473500 | 42.451115, -76.472934 | 258 | 42.448200, -76.484000 | 966 | 0 | `relation/11625564` | Keep. |
+| cornell | 42.453400, -76.473500 | 42.451115, -76.472934 | 258 | 42.448200, -76.484000 | 966 | 0 | `relation/11625564` | Updated (campus fidelity) to the Arts Quad, 42.4486, -76.4839: the old point is in east campus, ~1 km from the academic core the build centres on. |
 | princeton | 40.343100, -74.655100 | 40.339728, -74.658134 | 455 | 40.347800, -74.659000 | 899 | 0 | `relation/6365145` | Keep. The centroid is beside Springdale Golf Club, near the south edge of the build. |
 | cmu | 40.443300, -79.943600 | 40.443483, -79.942858 | 66 | 40.443000, -79.944000 | 111 | 0 | `way/25795401` | Keep. |
 | uw-madison | 43.076600, -89.412500 | 43.079484, -89.421735 | 818 | 43.075500, -89.402000 | 1,667 | 0 | `relation/7144092` | Keep under the centroid rule. The centroid falls in Lake Mendota, 127 m outside the polygon. Bascom Hill is the build’s academic-core reference. |

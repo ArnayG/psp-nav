@@ -3,4 +3,4 @@
 # The [P] bracket keeps the pattern from matching the calling shell's own command line.
 #   scripts/emu-busy.sh [emu-test|emu]
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
-pgrep -f "[P]PSSPPSDL.*$REPO/${1:-emu-test}/" >/dev/null
+pgrep -f "[P]PSSPPSDL.*${REPO%.nosync}(\.nosync)?/${1:-emu-test}/" >/dev/null

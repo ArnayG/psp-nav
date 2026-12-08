@@ -163,7 +163,7 @@
   "default_spawn": [
     0.0018910604186466173,
     0.042938692683821,
-    5.0
+    0.0
   ],
   "attribution": "© OpenStreetMap contributors (ODbL); elevation: USGS 3DEP (public domain); USGS 3DEP surface heights (public domain)",
   "style": "campus",

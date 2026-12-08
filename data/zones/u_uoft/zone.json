@@ -162,8 +162,8 @@
   "fog_end": 220,
   "default_spawn": [
     1.6666172178949288,
-    -0.5030333160470191,
-    70.0
+    -0.5030333160470186,
+    75.0
   ],
   "attribution": "© OpenStreetMap contributors (ODbL); elevation: Copernicus DEM GLO-30 (modified)",
   "style": "campus",

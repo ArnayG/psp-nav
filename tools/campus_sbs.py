@@ -18,6 +18,11 @@ The reference set lives in .orchestrator/ref/campus-fidelity/<id>/ (local only, 
 (degrees up) and `fov`. `aerial`: a Google-3D-style camera alt_m above the terrain, tilted `tilt` degrees from
 straight down. Renders use the app's LOD rule (detail within ~90 m of the eye, far stand-ins beyond) and its
 fog for street views; aerials drop the fog so roofs can be judged.
+
+`fov` is horizontal across the 640x400 panel, after the reference is centre-cropped to that 1.6 aspect. Google
+Maps 3D captures (URL zoom `35y` = 35 deg vertical) match fov 53.5, the aerial default. For a photo use its EXIF
+FocalLengthIn35mmFilm f: hfov = 2*atan(18/f) for 3:2 and 2*atan(17.3/f) for 4:3 frames; a reference wider than
+1.6 loses its sides to the crop, so then hfov_panel = 2*atan(tan(hfov/2) * 1.6 / aspect). Street default 85.
 """
 import argparse
 import math
@@ -57,7 +62,7 @@ def render_view(v, zone_dir, out_path, near_m=None):
         reach = alt / max(math.tan(down), 0.2) * 2.2 + 300
         rect = (x + min(0, fx * reach) - 450, z + min(0, fz * reach) - 450,
                 x + max(0, fx * reach) + 450, z + max(0, fz * reach) + 450)
-        fog_scale, far, fov = 50.0, 4000.0, float(v.get("fov", 60))
+        fog_scale, far, fov = 50.0, 4000.0, float(v.get("fov", 53.5))
     else:
         eye = (x, ground + float(v.get("eye_m", 1.7)), z)
         pitch = math.radians(float(v.get("pitch", 4)))
@@ -151,7 +156,7 @@ def game_data():
 
 def game_capture(campus, v, out):
     """The real desktop build (build/pspnav-desktop) at the view's lat/lon facing its heading, daytime, muted:
-    the chase camera stands a few metres behind the player."""
+    the chase camera stands a few metres behind the player; `game_first: true` captures in first person at `pitch`."""
     import os
     import subprocess
     from zone_common import Proj
@@ -159,9 +164,15 @@ def game_capture(campus, v, out):
 
     zone = _json.loads((ROOT / "data" / "zones" / f"u_{campus}" / "zone.json").read_text())
     x, z = Proj(*zone["origin"]).fwd(v["lat"], v["lon"])
+    fwd = float(v.get("game_forward_m", 0))           # a telephoto photo: step the player toward the subject
+    x, z = x + fwd * math.sin(math.radians(v["heading"])), z - fwd * math.cos(math.radians(v["heading"]))
     cmd = [str(ROOT / "build" / "pspnav-desktop"), "--data", str(game_data()), "--gps", "fixed", "--zone", f"u_{campus}",
            "--mode", "campus", "--spawn", f"{float(x):.2f},{float(z):.2f},{float(v['heading']):.1f}", "--frames", "90",
            "--screenshot", str(out), "--hidden"]
+    if v.get("game_first"):   # stand where the photographer stood: first person (triangle), tilted up to `pitch`
+        # with d-pad up held (the view starts 16 deg down and tilts 45 deg/s; captures step 1/60 s per frame)
+        up = max(0, round((16.0 + float(v.get("pitch", 4))) / 45.0 * 60))
+        cmd += ["--hold", "triangle:10:12"] + (["--hold", f"up:20:{20 + up}"] if up else [])
     subprocess.run(cmd, check=True, cwd=ROOT, env={**os.environ, "PN_MUTE": "1"}, stdout=subprocess.DEVNULL,
                    stderr=subprocess.DEVNULL, timeout=180)
 

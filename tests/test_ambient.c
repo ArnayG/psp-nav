@@ -13,7 +13,8 @@
 App g_app;
 static char g_dir[300];
 const char *app_path(const char *rel) { return rel; }
-void r_draw_tris(const Vertex *v, int n, int flags) { (void)v; (void)n; (void)flags; }
+static long g_drawn;   /* vertices submitted by am_draw */
+void r_draw_tris(const Vertex *v, int n, int flags) { (void)v; (void)flags; g_drawn += n; }
 void r_blend(int on) { (void)on; }
 const DaylightState *daylight_state(void) { return NULL; }
 
@@ -631,6 +632,26 @@ static void test_squash(void) {
     am_hold_spawns(0);
 }
 
+/* ---------------------------------------------------------------- figures next to the chase camera are skipped */
+static void test_near_camera(void) {
+    static const float pl[6][4] = {{0, 0, 0, 1e6f}, {0, 0, 0, 1e6f}, {0, 0, 0, 1e6f}, {0, 0, 0, 1e6f}, {0, 0, 0, 1e6f}, {0, 0, 0, 1e6f}};
+    float far_eye[3] = {5, 1.6f, -36}, near_eye[3] = {5.6f, 1.6f, -30}, none_eye[3] = {5, 1.6f, 60};
+    long far_n, near_n, none_n;
+    int w;
+    paved_world();
+    write_fixture(NULL);
+    begin(37.4, -122.1);
+    am_hold_spawns(1);
+    w = am_npc_place(AM_WALK, 5.0f, -30.0f, 0, 0);
+    CHECK(w >= 0, "placed walker");
+    g_drawn = 0; am_draw(none_eye, pl); none_n = g_drawn;     /* everything else in the scene: the walker is 90 m away */
+    g_drawn = 0; am_draw(far_eye, pl); far_n = g_drawn;
+    g_drawn = 0; am_draw(near_eye, pl); near_n = g_drawn;
+    CHECK(far_n > none_n, "walker 6 m from the camera not drawn (%ld vs %ld)", far_n, none_n);
+    CHECK(near_n <= none_n, "walker 0.6 m from the camera still drawn (%ld vs %ld)", near_n, none_n);
+    am_hold_spawns(0);
+}
+
 int main(int argc, char **argv) {
     snprintf(g_dir, sizeof(g_dir), "%s", argc > 1 ? argv[1] : "build/ambient-test");
     unsetenv("PN_AMBIENT"); unsetenv("PN_AMB_DEMO"); unsetenv("PN_AMB_BUDGET");
@@ -655,6 +676,7 @@ int main(int argc, char **argv) {
     test_nav_fallback();
     test_life_lists();
     test_squash();
+    test_near_camera();
     am_end();
     printf("test_ambient: %d checks, %d failed\n", g_checks, g_fail);
     return g_fail ? 1 : 0;

@@ -20,6 +20,8 @@
 #define PROTECT_R 72.0f
 #define CHUNK_MAX_BYTES (4u << 20)   /* larger pack entries are treated as corrupt (v1 chunks are < 1 MB) */
 
+enum { CHUNK_FORMAT = -1, CHUNK_BUDGET = -2, CHUNK_READ = -3, CHUNK_ALLOC = -4 };
+
 /* Submeshes of a blob being loaded (vertices still inside the blob, float format). */
 typedef struct { const uint8_t *v; uint32_t n; int kind, lod, material; } PSub;
 typedef struct { PSub s[PNCK_MAX_SUBS]; int n; } PSubs;
@@ -80,7 +82,7 @@ int cc_open(ChunkCache *c, const char *path, int chunk_size, const int range[4],
             c->nbad++;
             continue;
         }
-        if (e->size > c->stage_cap) c->stage_cap = e->size;
+        if (e->k2 == 0 && e->size > c->stage_cap) c->stage_cap = e->size;
     }
     c->stage = c->bad ? plat_alloc_aligned(c->stage_cap + 16) : NULL;
     if (!c->stage) {
@@ -109,6 +111,18 @@ static void empty_grave(ChunkCache *c) {
     c->grave_bytes = 0;
 }
 
+static void discard_prepared(ChunkCache *c) {
+    WChunk *w = &c->prepared;
+    if (w->vbuf) plat_free_aligned(w->vbuf);
+    if (w->cols) free(w->cols);
+    if (w->roof_grid) free(w->roof_grid);
+    if (c->pend_roof) plat_free_aligned(c->pend_roof);
+    c->pend_roof = NULL;
+    memset(w, 0, sizeof(*w));
+}
+
+static int collect_chunk(ChunkCache *c, int wait);
+
 static void free_slot(ChunkCache *c, WChunk *w) {
     if (w->vbuf) plat_free_aligned(w->vbuf);
     bury(c, w->cols, w->size - w->vbytes);   /* counts the roof grid too until the grave empties: conservative */
@@ -119,7 +133,11 @@ static void free_slot(ChunkCache *c, WChunk *w) {
 
 void cc_close(ChunkCache *c) {
     int i;
-    if (c->open && c->pending) plat_fread_poll(c->pak.f, 1);
+    if (c->pending) {
+        collect_chunk(c, 1);
+        discard_prepared(c);
+        c->pend_strip = NULL;
+    }
     c->pending = 0;
     for (i = 0; i < WC_SLOTS; i++) if (c->slot[i].used) free_slot(c, &c->slot[i]);
     empty_grave(c);
@@ -294,9 +312,7 @@ static const uint8_t *parse_subs(const void *blob, ChunkHeader *h, PSubs *ps) {
 }
 
 /* Copy the collider rings out of the blob (one allocation: ring table + points). */
-static int make_room(ChunkCache *c, uint32_t need, int frame, const WChunk *keep);
-
-static int parse_cols(ChunkCache *cache, WChunk *w, const uint8_t *p, int count, const PSubs *ps, int frame) {
+static int parse_cols(uint32_t budget, WChunk *w, const uint8_t *p, int count, const PSubs *ps) {
     const uint8_t *q = p;
     size_t pts = 0;
     float *xz;
@@ -309,9 +325,9 @@ static int parse_cols(ChunkCache *cache, WChunk *w, const uint8_t *p, int count,
         q += 4 + 8 * (size_t)n;
     }
     uint32_t bytes = count * sizeof(WCol) + pts * 2 * sizeof(float);
-    if (make_room(cache, bytes, frame, w) < 0) return -1;
+    if (bytes > budget) return CHUNK_BUDGET;
     w->cols = calloc(1, bytes);
-    if (!w->cols) return -1;
+    if (!w->cols) return CHUNK_ALLOC;
     xz = (float *)(w->cols + count);
     for (i = 0; i < count; i++) {
         WCol *c = &w->cols[i];
@@ -344,14 +360,22 @@ static int parse_cols(ChunkCache *cache, WChunk *w, const uint8_t *p, int count,
  * Rings of loaded neighbours still without a roof height take it from the new chunk's building vertices.
  * (The other direction would need the neighbours' float vertices, which are not kept; the current data
  * sets top_dm on every ring, so this is only a fallback.) */
-static void resolve_neighbours(ChunkCache *c, WChunk *w, const PSubs *ps) {
-    int i, k;
+static void resolve_neighbours(ChunkCache *c, WChunk *w) {
+    PSubs ps;
+    int i, k, parsed = 0;
     for (i = 0; i < WC_SLOTS; i++) {
         WChunk *o = &c->slot[i];
         if (!o->used || o == w || abs(o->cx - w->cx) > 2 || abs(o->cz - w->cz) > 2) continue;
         for (k = 0; k < o->ncols; k++)
             if (!o->cols[k].has_top && o->cols[k].x1 >= w->bmin[0] && o->cols[k].x0 <= w->bmax[0] &&
-                o->cols[k].z1 >= w->bmin[2] && o->cols[k].z0 <= w->bmax[2]) fallback_top(&o->cols[k], ps);
+                o->cols[k].z1 >= w->bmin[2] && o->cols[k].z0 <= w->bmax[2]) {
+                if (!parsed) {
+                    ChunkHeader h;
+                    parse_subs(c->stage, &h, &ps);
+                    parsed = 1;
+                }
+                fallback_top(&o->cols[k], &ps);
+            }
     }
 }
 
@@ -362,22 +386,25 @@ static float chunk_dist(const ChunkCache *c, int cx, int cz, float x, float z) {
     return sqrtf(dx * dx + dz * dz);
 }
 
-/* Free memory for `need` more bytes: farthest chunks from the streaming centre first, never one in use
- * this frame. */
+static WChunk *farthest_evictable(ChunkCache *c, int frame, const WChunk *keep) {
+    WChunk *best = NULL;
+    float bd = PROTECT_R;
+    for (int i = 0; i < WC_SLOTS; i++) {
+        WChunk *w = &c->slot[i];
+        if (!w->used || w == keep || w == c->pend_strip || w->last_used >= frame) continue;
+        float d = chunk_dist(c, w->cx, w->cz, c->cx_, c->cz_);
+        if (d > bd) { bd = d; best = w; }
+    }
+    return best;
+}
+
+/* Free memory for `need` more bytes, farthest chunks first. */
 static int make_room(ChunkCache *c, uint32_t need, int frame, const WChunk *keep) {
     if (need > c->budget) return -1;
     while (c->bytes + c->grave_bytes > c->budget - need) {
-        int i, best = -1;
-        float bd = -1;
-        for (i = 0; i < WC_SLOTS; i++) {
-            WChunk *w = &c->slot[i];
-            float d;
-            if (!w->used || w == keep || w->last_used >= frame) continue;
-            d = chunk_dist(c, w->cx, w->cz, c->cx_, c->cz_);
-            if (d > PROTECT_R && d > bd) { bd = d; best = i; }
-        }
-        if (best < 0) return -1;
-        free_slot(c, &c->slot[best]);
+        WChunk *w = farthest_evictable(c, frame, keep);
+        if (!w) return -1;
+        free_slot(c, w);
         c->unloads++;
     }
     return 0;
@@ -458,7 +485,9 @@ static int bucket(const PSub *sub, int sway) {
          : 1 + lod_class(sub->lod) + (sub->kind == SUB_EMISSIVE ? 4 : 0);
 }
 
-/* Wind sway segmentation of the near tree submeshes (load time only; grows, never shrinks). */
+/* Wind sway segmentation of the near tree submeshes (load time only; grows, never shrinks). build_vbuf
+ * runs inside the single in-flight loader job (or synchronously when there is no loader), so this scratch
+ * has exactly one user at a time; it must never be touched from the render thread. */
 static uint16_t *g_sw_tri;          /* tree of each triangle, per sub from g_sw_tri0[s] */
 static SwayTree *g_sw_trees;        /* trees of every sub, from g_sw_base[s] */
 static uint32_t g_sw_tri_cap, g_sw_tree_cap;
@@ -508,12 +537,11 @@ static void sway_pair(const SwayTree *t, const Vertex *v, Vertex out[2]) {
 /* Cells have [near, always, far] ranges for ordinary triangles, then lit windows (near only), then
  * [near, always, far] for emissive triangles.
  * Textured vertices and their sparse run table follow the plain vertex buffer. */
-static int build_vbuf(ChunkCache *c, WChunk *w, const PSubs *ps, int keep_near, int frame) {
-    static uint32_t cursor[WC_CELLS][CLS_PLAIN + PN_MATERIALS];  /* streamer runs on the main thread */
+static int build_vbuf(const ChunkCache *c, WChunk *w, const PSubs *ps, int keep_near, uint32_t budget) {
+    uint32_t cursor[WC_CELLS][CLS_PLAIN + PN_MATERIALS];
     WCell cells[WC_CELLS];
     uint16_t next_run[WC_CELLS];
 #ifdef __PSP__
-    int material_cells[PN_MATERIALS] = {0};
     uint32_t call_offset = 0, ncalls = 0, call_index = 0;
 #endif
     uint32_t plain = 0, textured = 0, near_file = 0, nruns = 0, bytes;
@@ -521,7 +549,7 @@ static int build_vbuf(ChunkCache *c, WChunk *w, const PSubs *ps, int keep_near, 
     float cs = (float)c->chunk_size, cell = cs / WC_GRID, ox = w->cx * cs, oz = w->cz * cs;
     int vs = mesh_vsize(c->fmt), tvs, tex_fmt = c->fmt == MESH_S16 ? MESH_T16 : MESH_TF32;
     int k, s, m, max_material = 0, sway = 0;
-    uint32_t nsway = 0, sway_off = 0;
+    uint32_t nsway = 0, sway_off = 0, geom_end;
     char *buf = NULL;
 
     memset(cursor, 0, sizeof(cursor));
@@ -573,7 +601,7 @@ static int build_vbuf(ChunkCache *c, WChunk *w, const PSubs *ps, int keep_near, 
             if (cursor[k][m]) {
                 nruns++;
 #ifdef __PSP__
-                material_cells[m - CLS_PLAIN]++;
+                ncalls += cursor[k][m] <= R_DRAW_MAX_VERTICES;
 #endif
             }
         }
@@ -584,28 +612,22 @@ static int build_vbuf(ChunkCache *c, WChunk *w, const PSubs *ps, int keep_near, 
         sway_off = (bytes + 15) & ~15u;
         bytes = sway_off + nsway * 2 * vs;
     }
+    geom_end = bytes;
     if (bytes) {
-        if (make_room(c, bytes, frame, w) != 0) return -1;
+        if (bytes > budget) return CHUNK_BUDGET;
 #ifdef __PSP__
-        for (m = 0; m < max_material; m++)
-            ncalls += material_cells[m] * (material_cells[m] + 1) / 2;
         if (ncalls) {
             uint32_t aligned = (bytes + 15) & ~15u;
             uint32_t with_calls = aligned + ncalls * R_MATERIAL_CALL_BYTES;
             /* Keep the geometry resident even when there is no space for optional lists. */
-            if (with_calls <= c->budget - c->bytes) {
+            if (with_calls <= budget) {
                 buf = plat_alloc_aligned(with_calls);
                 if (buf) { call_offset = aligned; bytes = with_calls; }
             }
         }
 #endif
         if (!buf) buf = plat_alloc_aligned(bytes);
-        if (!buf) return -1;
-    }
-    if (w->vbuf) {
-        plat_free_aligned(w->vbuf);
-        c->bytes -= w->vbytes;
-        w->size -= w->vbytes;
+        if (!buf) return CHUNK_ALLOC;
     }
     w->vbuf = buf;
     w->fmt = c->fmt;
@@ -613,13 +635,18 @@ static int build_vbuf(ChunkCache *c, WChunk *w, const PSubs *ps, int keep_near, 
     w->tex_offset = plain * vs;
     w->runs = nruns ? (WTexRun *)(buf + w->tex_offset + textured * tvs) : NULL;
     w->sway = nsway ? buf + sway_off : NULL;
+    if (buf) {
+        /* Runs and alignment padding are zeroed so worker and synchronous builds are byte-identical. */
+        uint32_t run_start = w->tex_offset + textured * tvs, pad_end = nsway ? sway_off : geom_end;
+        memset(buf + run_start, 0, pad_end - run_start);
+    }
 #ifdef __PSP__
     w->tex_calls = call_offset ? buf + call_offset : NULL;
+    if (w->tex_calls) memset(buf + geom_end, 0, call_offset - geom_end);
 #endif
     w->vbytes = bytes;
     w->has_near = keep_near;
     w->file_near_verts = near_file;
-    c->bytes += bytes;
     w->size += bytes;
     if (!bytes) { memset(w->cell, 0, sizeof(w->cell)); return 0; }
     mesh_frame(bmin, bmax, w->mo, w->ms);
@@ -650,35 +677,25 @@ static int build_vbuf(ChunkCache *c, WChunk *w, const PSubs *ps, int keep_near, 
     /* Keep cell lookup and triangle order within each run. Adjacent visible
      * runs for the same material can now share a draw from the vertex buffer. */
     for (m = CLS_PLAIN; m < CLS_PLAIN + max_material; m++) {
-#ifdef __PSP__
-        WTexRun *group[WC_CELLS];
-        int ngroup = 0;
-#endif
         for (k = 0; k < WC_CELLS; k++) {
             uint32_t n = cursor[k][m];
             WTexRun *run;
             if (!n) continue;
             run = &w->runs[next_run[k]++];
-            *run = (WTexRun){.first = textured, .count = n, .material = m - CLS_PLAIN + 1};
+            run->first = textured;
+            run->count = n;
+            run->material = m - CLS_PLAIN + 1;
             cursor[k][m] = textured;
             textured += n;
 #ifdef __PSP__
-            group[ngroup++] = run;
-#endif
-        }
-#ifdef __PSP__
-        if (w->tex_calls) for (k = 0; k < ngroup; k++) {
-            const WTexRun *run = group[k];
-            const char *src = buf + w->tex_offset + (size_t)run->first * tvs;
-            int end;
-            group[k]->call_first = call_index;
-            for (end = k; end < ngroup; end++, call_index++) {
-                uint32_t n = group[end]->first + group[end]->count - run->first;
-                if (n <= R_DRAW_MAX_VERTICES)
-                    r_build_material_call(buf + call_offset + call_index * R_MATERIAL_CALL_BYTES, src, n, tex_fmt);
+            run->call_index = UINT16_MAX;
+            if (w->tex_calls && n <= R_DRAW_MAX_VERTICES) {
+                const char *src = buf + w->tex_offset + (size_t)run->first * tvs;
+                run->call_index = call_index++;
+                r_build_material_call(buf + call_offset + run->call_index * R_MATERIAL_CALL_BYTES, src, n, tex_fmt);
             }
-        }
 #endif
+        }
     }
     memcpy(w->cell, cells, sizeof(cells));
 
@@ -724,91 +741,58 @@ static int build_vbuf(ChunkCache *c, WChunk *w, const PSubs *ps, int keep_near, 
             cursor[ci][cls] = at + 3;
         }
     }
-#ifdef __PSP__
-    if (w->tex_calls) plat_cache_flush(w->tex_calls, ncalls * R_MATERIAL_CALL_BYTES);
-#endif
-    plat_cache_flush(buf, nsway ? (size_t)sway_off + (size_t)nsway * 2 * vs : w->tex_offset + (size_t)textured * tvs);
     return 0;
 }
 
-/* Drop the lod 1 ranges of a chunk (it moved away): a smaller copy of [lod0][lod2] per cell. */
-static void strip_near(ChunkCache *c, WChunk *w, int frame) {
+/* The main thread keeps src alive until it has collected the job. Copy only render fields. */
+static void strip_near(ChunkCache *c) {
+    const WChunk *src = c->pend_strip;
+    WChunk *w = &c->prepared;
     uint32_t total = 0, o = 0;
-    int k, vs = mesh_vsize(w->fmt);
+    int k, vs = mesh_vsize(src->fmt);
     char *buf;
-    if (!w->has_near) return;
     for (k = 0; k < WC_CELLS; k++) {
-        const WCell *ce = &w->cell[k];
+        const WCell *ce = &src->cell[k];
         total += ce->n_always + ce->n_far + ce->light_always + ce->light_far;
     }
-    if (total && make_room(c, total * vs, frame, w) < 0) return;
     buf = total ? plat_alloc_aligned((size_t)total * vs) : NULL;
-    if (total && !buf) return;
+    if (total && !buf) { c->pend_result = CHUNK_ALLOC; return; }
+    w->fmt = src->fmt;
+    w->file_near_verts = src->file_near_verts;
+    memcpy(w->mo, src->mo, sizeof(w->mo));
+    memcpy(w->ms, src->ms, sizeof(w->ms));
+    memcpy(w->cell, src->cell, sizeof(w->cell));
     for (k = 0; k < WC_CELLS; k++) {
         WCell *ce = &w->cell[k];
         uint32_t n = ce->n_always + ce->n_far;
-        if (n) memcpy(buf + (size_t)o * vs, (char *)w->vbuf + (size_t)(ce->start + ce->n_near) * vs, (size_t)n * vs);
-        if (ce->light_always + ce->light_far) {
-            const char *src = (char *)w->vbuf + (size_t)(ce->start + ce->n_near + n + ce->light_win + ce->light_near) * vs;
-            memcpy(buf + (size_t)(o + n) * vs, src, (size_t)(ce->light_always + ce->light_far) * vs);
+        uint32_t light = ce->light_always + ce->light_far;
+        const char *cell = (const char *)src->vbuf;
+        if (n) memcpy(buf + (size_t)o * vs, cell + (size_t)(ce->start + ce->n_near) * vs, (size_t)n * vs);
+        if (light) {
+            const char *p = cell + (size_t)(ce->start + ce->n_near + n + ce->light_win + ce->light_near) * vs;
+            memcpy(buf + (size_t)(o + n) * vs, p, (size_t)light * vs);
         }
         ce->start = o;
         ce->n_near = ce->n_sway = ce->sway_first = ce->light_win = ce->light_near = 0;
         ce->tex_first = ce->tex_count = 0;
-        o += n + ce->light_always + ce->light_far;
+        o += n + light;
     }
-    if (buf) plat_cache_flush(buf, (size_t)total * vs);
-    plat_free_aligned(w->vbuf);
-    c->bytes -= w->vbytes;
-    w->size -= w->vbytes;
     w->vbuf = buf;
     w->vbytes = total * vs;
     w->tex_offset = w->vbytes;
-    w->runs = NULL;
-    w->sway = NULL;
-#ifdef __PSP__
-    w->tex_calls = NULL;
-#endif
-    c->bytes += w->vbytes;
-    w->size += w->vbytes;
-    w->has_near = 0;
-    w->lod_near = 0;
-    c->downgrades++;
 }
 
 static WChunk *free_slot_for(ChunkCache *c, int frame) {
-    int i, best = -1;
-    float bd = -1;
-    for (i = 0; i < WC_SLOTS; i++) if (!c->slot[i].used) return &c->slot[i];
-    for (i = 0; i < WC_SLOTS; i++) {
-        float d;
-        if (c->slot[i].last_used >= frame) continue;
-        d = chunk_dist(c, c->slot[i].cx, c->slot[i].cz, c->cx_, c->cz_);
-        if (d > PROTECT_R && d > bd) { bd = d; best = i; }
+    for (int i = 0; i < WC_SLOTS; i++)
+        if (!c->slot[i].used) return &c->slot[i];
+    WChunk *w = farthest_evictable(c, frame, NULL);
+    if (w) {
+        free_slot(c, w);
+        c->unloads++;
     }
-    if (best < 0) return NULL;
-    free_slot(c, &c->slot[best]);
-    return &c->slot[best];
+    return w;
 }
 
-#ifdef __PSP__
-static void validate_pending_chunk(void *arg) {
-    ChunkCache *c = arg;
-    const char *error;
-    double start = plat_time();
-    c->pending_valid = chunk_validate(c->stage, c->pend_e->size, &error) == 0;
-    c->pending_validation_us = (unsigned)((plat_time() - start) * 1000000);
-}
-
-static int submit_chunk(ChunkCache *c, const PakEntry *entry) {
-    c->pend_e = entry;
-    c->pending_valid = 0;
-    c->pending_validation_us = 0;
-    return psp_read_then(c->pak.f, entry->offset, c->stage, entry->size, validate_pending_chunk, c);
-}
-#endif
-
-/* Turn a blob that was read into c->stage into a loaded chunk (or upgrade an existing one with lod 1). */
 /* Signed centimetres from the chunk origin. Seams retain a centimetre of overlap;
  * the query uses its own chunk and the same WC_GRID cells as the mesh. */
 static int roof_cell_axis(float cm, int cs) {
@@ -822,35 +806,34 @@ static void roof_points(const uint8_t *p, int16_t xz[2 * PNRF_MAX_POINTS], uint1
 
 /* Validate before applying any wall overrides. Keep one packed copy of each plane and
  * put its byte offset in every cell touched by its bounds. */
-static int parse_roofs(ChunkCache *c, WChunk *w, const uint8_t *blob, uint32_t size, int frame) {
+static int parse_roofs(int cs, WChunk *w, const uint8_t *blob, uint32_t size, uint32_t budget) {
     RoofHeader h;
     const uint8_t *rings, *facets;
     uint32_t counts[WC_CELLS] = {0};
     uint32_t i, offset, index_count, facet_bytes;
-    int pass, cs = c->chunk_size;
+    int pass;
     uint32_t bytes = 0;
-    if (size < sizeof(h)) return 0;
+    if (size < sizeof(h)) return -1;
     memcpy(&h, blob, sizeof(h));
     if (memcmp(h.magic, "PNRF", 4) || h.minor != PNCK_ROOF_MINOR ||
-        h.ring_count > (size - sizeof(h)) / sizeof(RoofRing)) return 0;
+        h.ring_count > (size - sizeof(h)) / sizeof(RoofRing)) return -1;
     rings = blob + sizeof(h);
     facets = rings + h.ring_count * sizeof(RoofRing);
     facet_bytes = size - (uint32_t)(facets - blob);
     for (i = 0; i < h.ring_count; i++) {
         RoofRing r;
         memcpy(&r, rings + i * sizeof(r), sizeof(r));
-        if (r.ring >= w->ncols) return 0;
+        if (r.ring >= w->ncols) return -1;
     }
-    if (!h.facet_count && !h.ring_count) return 0;
     for (pass = 0; pass < 2; pass++) {
         for (i = 0, offset = 0; i < h.facet_count; i++) {
             RoofFacet f;
             int16_t xz[2 * PNRF_MAX_POINTS];
             int j, x, z, x0, z0, x1, z1;
-            if (facet_bytes - offset < sizeof(f)) return 0;
+            if (facet_bytes - offset < sizeof(f)) return -1;
             memcpy(&f, facets + offset, sizeof(f));
             if (f.n < 3 || f.n > PNRF_MAX_POINTS ||
-                (facet_bytes - offset - sizeof(f)) / 4 < f.n) return 0;
+                (facet_bytes - offset - sizeof(f)) / 4 < f.n) return -1;
             roof_points(facets + offset, xz, f.n);
             x0 = x1 = xz[0]; z0 = z1 = xz[1];
             for (j = 0; j < 2 * f.n; j += 2) {
@@ -862,10 +845,10 @@ static int parse_roofs(ChunkCache *c, WChunk *w, const uint8_t *blob, uint32_t s
                 if (!pass) {
                     int k = (j + 2) % (2 * f.n), l = (j + 4) % (2 * f.n);
                     if ((int64_t)(xz[k] - x) * (xz[l + 1] - z) -
-                        (int64_t)(xz[k + 1] - z) * (xz[l] - x) <= 0) return 0;
+                        (int64_t)(xz[k + 1] - z) * (xz[l] - x) <= 0) return -1;
                 }
             }
-            if (x0 < -1 || z0 < -1 || x1 > 100.0f * cs + 1 || z1 > 100.0f * cs + 1) return 0;
+            if (x0 < -1 || z0 < -1 || x1 > 100.0f * cs + 1 || z1 > 100.0f * cs + 1) return -1;
             x0 = roof_cell_axis(x0 - 1, cs); z0 = roof_cell_axis(z0 - 1, cs);
             x1 = roof_cell_axis(x1 + 1, cs); z1 = roof_cell_axis(z1 + 1, cs);
             for (z = z0; z <= z1; z++)
@@ -877,25 +860,31 @@ static int parse_roofs(ChunkCache *c, WChunk *w, const uint8_t *blob, uint32_t s
             offset += sizeof(f) + 4 * f.n;
         }
         if (!pass) {
-            if (offset != facet_bytes) return 0;
+            if (offset != facet_bytes) return -1;
             for (i = 0; i < WC_CELLS; i++) w->roof_cell[i + 1] = w->roof_cell[i] + counts[i];
             index_count = w->roof_cell[WC_CELLS];
             if (!index_count) break;
             bytes = index_count * sizeof(uint32_t) + facet_bytes;
-            if (make_room(c, bytes, frame, w) != 0) return -2;
+            if (bytes > budget) return -2;
             w->roof_grid = malloc(bytes);
             if (!w->roof_grid) return -2;
             memcpy(w->roof_grid + index_count, facets, facet_bytes);
             memcpy(counts, w->roof_cell, sizeof(counts));
         }
     }
-    for (i = 0; i < h.ring_count; i++) {
+    return (int)bytes;
+}
+
+static void apply_eaves(WChunk *w, const void *blob) {
+    RoofHeader h;
+    const uint8_t *rings = (const uint8_t *)blob + sizeof(h);
+    memcpy(&h, blob, sizeof(h));
+    for (uint32_t i = 0; i < h.ring_count; i++) {
         RoofRing r;
         memcpy(&r, rings + i * sizeof(r), sizeof(r));
         w->cols[r.ring].has_top = RING_TOP_FACETS;
         w->cols[r.ring].top = r.eave_dm * 0.1f;
     }
-    return (int)bytes;
 }
 
 int cc_roof_sample(ChunkCache *c, float x, float z, float max_y, PRoofHit *hit) {
@@ -933,103 +922,259 @@ int cc_roof_sample(ChunkCache *c, float x, float z, float max_y, PRoofHit *hit) 
     return found;
 }
 
-static int finish(ChunkCache *c, int cx, int cz, uint32_t size, int want_near, int frame) {
-    ChunkHeader h;
-    PSubs ps;
-    const uint8_t *colp;
-    WChunk *w = cc_get(c, cx, cz);
-    int r;
-#ifdef __PSP__
-    (void)size;
-    if (c->pending_validation_us >= 4000)
-        plat_log("chunk worker validation: %u us", c->pending_validation_us);
-    if (!c->pending_valid) {
-        psp_hw_error("chunk format validation", -1);
-        c->failures++;
-        return -1;
-    }
-#else
-    const char *err = NULL;
-    if (chunk_validate(c->stage, size, &err) != 0) {
-        plat_log("chunk %d,%d: %s", cx, cz, err);
-        c->failures++;
-        return -1;
-    }
-#endif
-    colp = parse_subs(c->stage, &h, &ps);
-    if (w) {                                     /* upgrade: rebuild the vertex buffer only */
-        if (w->has_near || !want_near) return 0;
-        if (build_vbuf(c, w, &ps, 1, frame) != 0) return -2;
-        c->upgrades++;
-        return 0;
-    }
-    w = free_slot_for(c, frame);
-    if (!w) return -2;
-    memset(w, 0, sizeof(*w));
-    w->used = 1;
-    w->cx = cx;
-    w->cz = cz;
-    w->last_used = frame;
-    memcpy(w->bmin, h.bmin, sizeof(w->bmin));
-    memcpy(w->bmax, h.bmax, sizeof(w->bmax));
-    r = parse_cols(c, w, colp, h.collider_count, &ps, frame);
-    if (r < 0) { free_slot(c, w); return -2; }
-    w->size = (uint32_t)r;
-    c->bytes += w->size;
-    find_anchors(w, &ps, c->chunk_size, 6, 8.0f, 8.0f, 16, ANCHOR_LANDMARK);
-    find_anchors(w, &ps, c->chunk_size, 4, 4.0f, 5.0f, 24, ANCHOR_TREE);
-    sample_pavement(w, &ps, c->chunk_size);
-    resolve_neighbours(c, w, &ps);
-    if (build_vbuf(c, w, &ps, want_near, frame) != 0 &&
-        (!want_near || build_vbuf(c, w, &ps, 0, frame) != 0)) {
-        free(w->cols);  /* Never published to physics. */
-        w->cols = NULL;
-        free_slot(c, w);
-        return -2;
-    }
-    /* The render data is now resident, so the companion can reuse the staging buffer. */
-    if (h.pad == PNCK_ROOF_MINOR) {
-        const PakEntry *e = pak_find(&c->pak, (uint32_t)(cx + 32768), (uint32_t)(cz + 32768), PNCK_ROOF_KEY);
-        if (e && !c->bad[e - c->pak.entries] &&
-            e->offset >= sizeof(PakHeader) + c->pak.hdr.count * sizeof(PakEntry) &&
-            plat_fread_at(c->pak.f, e->offset, c->stage, e->size) == (int)e->size) {
-            r = parse_roofs(c, w, c->stage, e->size, frame);
-            if (r < 0) {
-                free(w->cols);  /* Never published to physics. */
-                w->cols = NULL;
-                free_slot(c, w);
-                return r;
-            }
-            w->size += (uint32_t)r;
-            c->bytes += (uint32_t)r;
-        }
-    }
-    c->loads++;
-    return 0;
-}
-
 static int is_bad(const ChunkCache *c, const PakEntry *e) { return c->bad[e - c->pak.entries]; }
 static void mark_bad(ChunkCache *c, const PakEntry *e) {
-    if (!c->bad[e - c->pak.entries]) { c->bad[e - c->pak.entries] = 1; c->nbad++; }
+    if (!is_bad(c, e)) { c->bad[e - c->pak.entries] = 1; c->nbad++; }
 }
 
-/* Best next job around (x,z): a missing chunk (nearest first) or a lod 1 upgrade. Returns 0 if none. */
-#ifdef __PSP__
 static void retry_later(ChunkCache *c, const PakEntry *entry) {
     unsigned i = c->retry_next++ % (sizeof(c->retry) / sizeof(c->retry[0]));
     c->retry[i].entry = entry;
     c->retry[i].until = plat_time() + 0.5;
 }
+
+static int read_chunk_entry(ChunkCache *c, const PakEntry *e, void *dst) {
+#ifdef __PSP__
+    return psp_worker_read(c->pak.f, e->offset, dst, e->size);
+#else
+    return plat_fread_at(c->pak.f, e->offset, dst, e->size);
 #endif
+}
+
+static void prepare_roof(ChunkCache *c, WChunk *w) {
+    const PakEntry *e = pak_find(&c->pak, c->pend_e->k0, c->pend_e->k1, PNCK_ROOF_KEY);
+    if (!e || is_bad(c, e) || e->offset < sizeof(PakHeader) + c->pak.hdr.count * sizeof(PakEntry)) return;
+    void *blob = plat_alloc_aligned(e->size);
+    if (!blob) {
+        c->pend_roof_fallback = 1;
+        return;
+    }
+    if (read_chunk_entry(c, e, blob) == (int)e->size) {
+        int bytes = parse_roofs(c->chunk_size, w, blob, e->size, c->pend_budget - w->size);
+        if (bytes >= 0) {
+            c->pend_roof = blob;
+            c->pend_roof_bytes = (uint32_t)bytes;
+            return;
+        }
+        c->pend_roof_fallback = bytes == -2;
+        free(w->roof_grid);
+        w->roof_grid = NULL;
+        memset(w->roof_cell, 0, sizeof(w->roof_cell));
+    }
+    plat_free_aligned(blob);
+}
+
+/* This job writes only the private staging and output buffers. It never evicts or edits a live slot. */
+static void prepare_chunk(ChunkCache *c, int read_result) {
+    WChunk *w = &c->prepared;
+    ChunkHeader h;
+    PSubs ps;
+    const PakEntry *e = c->pend_e;
+    const uint8_t *cols;
+    int bytes;
+    if (read_result != (int)e->size) { c->pend_result = CHUNK_READ; return; }
+    if (chunk_validate(c->stage, e->size, &c->pend_error) != 0) { c->pend_result = CHUNK_FORMAT; return; }
+    cols = parse_subs(c->stage, &h, &ps);
+    w->cx = (int)e->k0 - 32768;
+    w->cz = (int)e->k1 - 32768;
+    memcpy(w->bmin, h.bmin, sizeof(w->bmin));
+    memcpy(w->bmax, h.bmax, sizeof(w->bmax));
+    if (!c->pend_upgrade) {
+        bytes = parse_cols(c->pend_budget, w, cols, h.collider_count, &ps);
+        if (bytes < 0) { c->pend_result = bytes; return; }
+        w->size = (uint32_t)bytes;
+    }
+    uint32_t room = c->pend_budget - w->size;
+    c->pend_result = build_vbuf(c, w, &ps, c->pend_near, room);
+    if (c->pend_result && c->pend_near && !c->pend_upgrade)
+        c->pend_result = build_vbuf(c, w, &ps, 0, room);
+    if (c->pend_result) return;
+    if (c->pend_upgrade) return;
+    find_anchors(w, &ps, c->chunk_size, 6, 8.0f, 8.0f, 16, ANCHOR_LANDMARK);
+    find_anchors(w, &ps, c->chunk_size, 4, 4.0f, 5.0f, 24, ANCHOR_TREE);
+    sample_pavement(w, &ps, c->chunk_size);
+    if (h.pad == PNCK_ROOF_MINOR) prepare_roof(c, w);
+}
+
+static void run_chunk(void *arg) {
+    ChunkCache *c = arg;
+    double start = plat_time();
+    if (c->pend_strip) strip_near(c);
+    else prepare_chunk(c, read_chunk_entry(c, c->pend_e, c->stage));
+    c->pend_work_us = (unsigned)((plat_time() - start) * 1000000);
+}
+
+static uint32_t job_budget(const ChunkCache *c, const WChunk *replace, int frame) {
+    uint32_t room = c->budget;
+    for (int i = 0; i < WC_SLOTS; i++) {
+        const WChunk *w = &c->slot[i];
+        if (!w->used) continue;
+        uint32_t keep = w == replace ? w->size - w->vbytes
+                      : w->last_used >= frame || chunk_dist(c, w->cx, w->cz, c->cx_, c->cz_) <= PROTECT_R ? w->size : 0;
+        room = keep < room ? room - keep : 0;   /* an over-full cache gets no room rather than wrapping */
+    }
+    return room;
+}
+
+static int submit_chunk(ChunkCache *c, const PakEntry *e, int cx, int cz, int near, int frame,
+                        WChunk *strip, int wait) {
+    WChunk *replace = strip ? NULL : cc_get(c, cx, cz);
+    c->pend_e = e;
+    c->pend_near = near;
+    c->pend_upgrade = replace != NULL;
+    c->pend_strip = strip;
+    c->pend_budget = job_budget(c, replace, frame);
+    c->pend_result = 0;
+    c->pend_roof_fallback = 0;
+    c->pend_roof_bytes = 0;
+    c->pend_work_us = 0;
+    c->pend_error = NULL;
+    c->pend_t0 = plat_time();
+#ifdef PN_RENDER_BENCH
+    c->sim_read = !wait && e;
+    if (c->sim_read) {
+        if (plat_fread_async(c->pak.f, e->offset, c->stage, e->size) != 0) {
+            c->failures++;
+            mark_bad(c, e);
+            return 0;
+        }
+        c->pending = 1;
+        return 1;
+    }
+#else
+    (void)wait;
+#endif
+    if (loader_submit(&c->job, run_chunk, c) != 0) {
+        c->pend_strip = NULL;
+        return 0;
+    }
+    c->pending = 1;
+    return 1;
+}
+
+static int collect_chunk(ChunkCache *c, int wait) {
+#ifdef PN_RENDER_BENCH
+    if (c->sim_read) {
+        int result = plat_fread_poll(c->pak.f, wait);
+        if (result == -2) return 0;
+        prepare_chunk(c, result);
+    }
+#endif
+    if (!loader_collect(&c->job, wait)) return 0;
+    c->pending = 0;
+    c->read_s += plat_time() - c->pend_t0;
+    return 1;
+}
+
+static void replace_mesh(ChunkCache *c, WChunk *w, WChunk *built) {
+    plat_free_aligned(w->vbuf);
+    w->size = w->size - w->vbytes + built->vbytes;
+    c->bytes = c->bytes - w->vbytes + built->vbytes;
+    w->vbuf = built->vbuf;
+    built->vbuf = NULL;
+    w->vbytes = built->vbytes;
+    w->fmt = built->fmt;
+    w->tex_fmt = built->tex_fmt;
+    w->tex_offset = built->tex_offset;
+    w->runs = built->runs;
+    w->sway = built->sway;
+#ifdef __PSP__
+    w->tex_calls = built->tex_calls;
+#endif
+    memcpy(w->mo, built->mo, sizeof(w->mo));
+    memcpy(w->ms, built->ms, sizeof(w->ms));
+    memcpy(w->cell, built->cell, sizeof(w->cell));
+    w->has_near = built->has_near;
+    w->file_near_verts = built->file_near_verts;
+    w->lod_near = 0;
+    plat_cache_flush(w->vbuf, w->vbytes);
+}
+
+static void report_roof_fallback(ChunkCache *c, const WChunk *w) {
+    if (c->roof_fallback_logged) return;
+    c->roof_fallback_logged = 1;
+    plat_log("chunk %d,%d: roof index out of memory, using PNCK collider tops", w->cx, w->cz);
+}
+
+static int publish_chunk(ChunkCache *c, float radius, int frame) {
+    WChunk *built = &c->prepared;
+    WChunk *w;
+    if (c->pend_strip) {
+        w = c->pend_strip;
+        c->pend_strip = NULL;
+        if (c->pend_result || chunk_dist(c, w->cx, w->cz, c->cx_, c->cz_) <= c->near_load + STRIP_MARGIN) return 0;
+        replace_mesh(c, w, built);
+        c->downgrades++;
+        return 0;
+    }
+    if (c->pend_result) {
+        if (c->pend_result == CHUNK_READ || c->pend_result == CHUNK_FORMAT) c->failures++;
+        if (c->pend_result == CHUNK_ALLOC) {
+            /* The prepared mesh needs temporary heap space alongside the resident mesh. */
+            WChunk *victim = farthest_evictable(c, frame, cc_get(c, built->cx, built->cz));
+            if (victim) {
+                free_slot(c, victim);
+                c->unloads++;
+            }
+        }
+        if (c->pend_error) {
+            plat_log("chunk %d,%d: %s", (int)c->pend_e->k0 - 32768, (int)c->pend_e->k1 - 32768, c->pend_error);
+            mark_bad(c, c->pend_e);
+#ifndef __PSP__
+        } else if (c->pend_result == CHUNK_READ) {
+            mark_bad(c, c->pend_e);
+#endif
+        } else {
+            retry_later(c, c->pend_e);
+        }
+        return 0;
+    }
+    float dist = chunk_dist(c, built->cx, built->cz, c->cx_, c->cz_);
+    if (dist > radius) return 0;
+    if (built->has_near && dist > c->near_load + STRIP_MARGIN) return 0;
+    w = cc_get(c, built->cx, built->cz);
+    if (c->pend_upgrade) {
+        if (!w || w->has_near) return 0;
+        uint32_t need = built->vbytes > w->vbytes ? built->vbytes - w->vbytes : 0;
+        if (make_room(c, need, frame, w) != 0) { retry_later(c, c->pend_e); return 0; }
+        replace_mesh(c, w, built);
+        c->upgrades++;
+        return 1;
+    }
+    if (w) return 0;
+    w = free_slot_for(c, frame);
+    if (!w || make_room(c, built->size, frame, NULL) != 0) {
+        retry_later(c, c->pend_e);
+        return 0;
+    }
+    /* Admit the PNCK first. Preserve its legacy tops if the optional index will not fit. */
+    if (c->pend_roof_bytes && make_room(c, built->size + c->pend_roof_bytes, frame, NULL) != 0) {
+        free(built->roof_grid);
+        built->roof_grid = NULL;
+        memset(built->roof_cell, 0, sizeof(built->roof_cell));
+        c->pend_roof_fallback = 1;
+    } else if (c->pend_roof) {
+        apply_eaves(built, c->pend_roof);
+        built->size += c->pend_roof_bytes;
+    }
+    if (c->pend_roof_fallback) report_roof_fallback(c, built);
+    plat_cache_flush(built->vbuf, built->vbytes);
+    *w = *built;
+    memset(built, 0, sizeof(*built));
+    w->used = 1;
+    w->last_used = frame;
+    c->bytes += w->size;
+    resolve_neighbours(c, w);
+    c->loads++;
+    return 1;
+}
 
 static int pick_job(ChunkCache *c, float x, float z, float radius, int *bx, int *bz, const PakEntry **be, int *near) {
     int cs = c->chunk_size, ix, iz, found = 0;
     int cx0 = (int)floorf((x - radius) / cs), cx1 = (int)floorf((x + radius) / cs);
     int cz0 = (int)floorf((z - radius) / cs), cz1 = (int)floorf((z + radius) / cs);
     float best = 1e30f;
-#ifdef __PSP__
     double now = plat_time();
-#endif
     if (cx0 < c->range[0]) cx0 = c->range[0];
     if (cz0 < c->range[1]) cz0 = c->range[1];
     if (cx1 > c->range[2]) cx1 = c->range[2];
@@ -1047,25 +1192,36 @@ static int pick_job(ChunkCache *c, float x, float z, float radius, int *bx, int 
                 if (score >= best) continue;
             } else score = d;
             e = pak_find(&c->pak, (uint32_t)(ix + 32768), (uint32_t)(iz + 32768), 0);
-#ifdef __PSP__
             int cooling = 0;
             for (unsigned i = 0; i < sizeof(c->retry) / sizeof(c->retry[0]); i++)
                 if (c->retry[i].entry == e && now < c->retry[i].until) { cooling = 1; break; }
             if (cooling) continue;
-#endif
             if (!e || is_bad(c, e)) continue;   /* hole in the data: just draw what exists */
             best = score; *bx = ix; *bz = iz; *be = e; *near = d < c->near_load; found = 1;
         }
     return found;
 }
 
+static int finish_job(ChunkCache *c, float radius, int frame) {
+    double start = plat_time();
+    int published = publish_chunk(c, radius, frame);
+    discard_prepared(c);
+#ifdef __PSP__
+    unsigned us = (unsigned)((plat_time() - start) * 1000000);
+    if (us >= 2000 || c->pend_work_us >= 150000)   /* worker time includes waits for the render thread */
+        plat_log("chunks: worker %u us, publish %u us", c->pend_work_us, us);
+#else
+    (void)start;
+#endif
+    return published;
+}
+
 int cc_stream(ChunkCache *c, float x, float z, float radius, int max_loads, int frame) {
     int done = 0, tries = 0;
     if (!c->open) return 0;
-    if (c->pending) { plat_fread_poll(c->pak.f, 1); c->pending = 0; }
     c->cx_ = x;
     c->cz_ = z;
-    empty_grave(c);      /* only called outside a frame (zone entry): nobody holds ring pointers */
+    empty_grave(c);
 #ifdef __PSP__
     /* Prime only the spawn vicinity before control is handed to physics. */
     if (radius > 24) radius = 24;
@@ -1074,100 +1230,52 @@ int cc_stream(ChunkCache *c, float x, float z, float radius, int max_loads, int 
 #else
     int max_tries = max_loads + 64;
 #endif
-    /* bounded: failures and no-op upgrades also use up tries, so bad data can never spin here */
+    if (c->pending && collect_chunk(c, 1)) done += finish_job(c, radius, frame);
     while (done < max_loads && tries++ < max_tries) {
-        int bx, bz, near, r;
         const PakEntry *e;
-        if (!pick_job(c, x, z, radius, &bx, &bz, &e, &near)) break;
+        int bx, bz, near;
 #ifdef __PSP__
         if (!plat_running()) break;
-        if (submit_chunk(c, e) != 0) break;
-        if (plat_fread_poll(c->pak.f, 1) != (int)e->size) {
-            c->failures++;
-            retry_later(c, e);
-            continue;
-        }
-#else
-        if (plat_fread_at(c->pak.f, e->offset, c->stage, e->size) != (int)e->size) { c->failures++; mark_bad(c, e); continue; }
 #endif
-        r = finish(c, bx, bz, e->size, near, frame);
-        if (r == -1) { mark_bad(c, e); continue; }
-        if (r == -2) break;                       /* over budget: try again later */
-        done++;
+        if (!pick_job(c, x, z, radius, &bx, &bz, &e, &near) ||
+            !submit_chunk(c, e, bx, bz, near, frame, NULL, 1)) break;
+        collect_chunk(c, 1);
+        done += finish_job(c, radius, frame);
+        if (c->pend_result == CHUNK_BUDGET || c->pend_result == CHUNK_ALLOC) break;
     }
     return done;
 }
 
 int cc_update(ChunkCache *c, float x, float z, float radius, int frame) {
-    int done = 0, i;
+    int done = 0, far_i = -1, strip_i = -1;
+    float far_d = radius + UNLOAD_MARGIN, strip_d = c->near_load + STRIP_MARGIN;
     if (!c->open) return 0;
     c->cx_ = x;
     c->cz_ = z;
     empty_grave(c);      /* last frame's draw is done and world.c has re-gathered its rings */
-    if (c->pending) {
-        int r = plat_fread_poll(c->pak.f, 0);
-        if (r != -2) {
-            double t = plat_time();
-            c->pending = 0;
-            c->read_s += t - c->pend_t0;
-            prof_begin(PROF_STREAM);
-            if (r != (int)c->pend_e->size) {
-                c->failures++;
-#ifdef __PSP__
-                retry_later(c, c->pend_e);
-#else
-                mark_bad(c, c->pend_e);
-#endif
-            }
-            else {
-                /* the player may have moved on: recheck whether lod 1 is still wanted */
-                int near = c->pend_near && chunk_dist(c, c->pend_cx, c->pend_cz, x, z) < c->near_load + STRIP_MARGIN;
-                int fr = finish(c, c->pend_cx, c->pend_cz, c->pend_e->size, near, frame);
-                if (fr == -1) mark_bad(c, c->pend_e);
-#ifdef __PSP__
-                if (fr == -2) retry_later(c, c->pend_e);
-#endif
-                done = fr == 0;
-            }
-            prof_end(PROF_STREAM);
-            prof_add(PC_LOADS, done);
-        }
+    if (c->pending && collect_chunk(c, 0)) {
+        prof_begin(PROF_STREAM);
+        done = finish_job(c, radius, frame);
+        prof_end(PROF_STREAM);
+        prof_add(PC_LOADS, done);
     }
-    /* housekeeping, one step per frame: unload a chunk far outside the radius, else strip lod 1 */
-    {
-        int far_i = -1, strip_i = -1;
-        float far_d = radius + UNLOAD_MARGIN, strip_d = c->near_load + STRIP_MARGIN;
-        for (i = 0; i < WC_SLOTS; i++) {
-            WChunk *w = &c->slot[i];
-            float d;
-            if (!w->used || w->last_used >= frame) continue;
-            d = chunk_dist(c, w->cx, w->cz, x, z);
-            if (d > far_d) { far_d = d; far_i = i; }
-            else if (w->has_near && w->file_near_verts && d > strip_d) { strip_d = d; strip_i = i; }
-        }
-        if (far_i >= 0) { free_slot(c, &c->slot[far_i]); c->unloads++; }
-        else if (strip_i >= 0) strip_near(c, &c->slot[strip_i], frame);
+
+    for (int i = 0; i < WC_SLOTS; i++) {
+        WChunk *w = &c->slot[i];
+        float d;
+        if (!w->used || w == c->pend_strip || w->last_used >= frame) continue;
+        d = chunk_dist(c, w->cx, w->cz, x, z);
+        if (d > far_d) { far_d = d; far_i = i; }
+        else if (w->has_near && w->file_near_verts && d > strip_d) { strip_d = d; strip_i = i; }
     }
+    if (far_i >= 0) { free_slot(c, &c->slot[far_i]); c->unloads++; }
     if (!c->pending) {
         int bx, bz, near;
         const PakEntry *e;
         if (pick_job(c, x, z, radius, &bx, &bz, &e, &near)) {
-#ifdef __PSP__
-            int submitted = submit_chunk(c, e);
-#else
-            int submitted = plat_fread_async(c->pak.f, e->offset, c->stage, e->size);
-#endif
-            if (submitted == 0) {
-                c->pending = 1;
-                c->pend_cx = bx; c->pend_cz = bz; c->pend_near = near;
-#ifndef __PSP__
-                c->pend_e = e;
-#endif
-                c->pend_t0 = plat_time();
-            }
-#ifndef __PSP__
-            else { c->failures++; mark_bad(c, e); }
-#endif
+            submit_chunk(c, e, bx, bz, near, frame, NULL, 0);
+        } else if (far_i < 0 && strip_i >= 0) {
+            submit_chunk(c, NULL, 0, 0, 0, frame, &c->slot[strip_i], 0);
         }
     }
     return done;

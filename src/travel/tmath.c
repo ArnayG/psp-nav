@@ -134,7 +134,7 @@ static float smoothstep(float a, float b, float x) {
     return t * t * (3 - 2 * t);
 }
 
-/* Timeline (seconds): 0-2 takeoff roll and lift-off, 2-4.5 climb, 4.5-11.5 cruise, 11.5-14.5 descent,
+/* Timeline (seconds): 0-2 takeoff roll and lift-off (rotation at 1.75 s, wheels up at 2), 2-4.5 climb, 4.5-11.5 cruise, 11.5-14.5 descent,
  * 14.5-15 flare and touchdown. The route fraction follows a speed curve: slow on the runway, fast in cruise. */
 int flight_profile(float t, float *s, float *alt, float *pitch) {
     /* speed weights per second: integrate a piecewise speed curve, normalised to 1 at FLIGHT_SECONDS */
@@ -152,12 +152,61 @@ int flight_profile(float t, float *s, float *alt, float *pitch) {
 #undef SPEED_INT
     *s = flown / total;
     if (*s > 1) *s = 1;
-    a = smoothstep(1.2f, K[2], t) * (1.0f - smoothstep(K[3], 14.6f, t));
+    a = smoothstep(1.9f, K[2], t) * (1.0f - smoothstep(K[3], 14.6f, t));
     *alt = a;
-    if (t < 1.2f) { ph = FL_TAKEOFF; *pitch = 0; }
+    if (t < 1.75f) { ph = FL_TAKEOFF; *pitch = 0; }
     else if (t < K[2]) { ph = t < K[1] ? FL_TAKEOFF : FL_CLIMB; *pitch = 14.0f * (1.0f - smoothstep(3.2f, K[2], t)); }
     else if (t < K[3]) { ph = FL_CRUISE; *pitch = 0; }
     else if (t < K[4]) { ph = FL_DESCENT; *pitch = t < 14.4f ? -6.0f * (1.0f - smoothstep(13.5f, 14.4f, t)) : 5.0f; }
     else { ph = FL_LANDED; *pitch = 0; }
     return ph;
+}
+
+float flight_scale(float alt, float kg) {
+    return kg + (1.0f - kg) * smoothstep(0.02f, 0.55f, alt);
+}
+
+/* speed (route fraction per second) at t; c scales the profile part */
+static float route_speed(float t, float run0, float run1, float c) {
+    const float a = 2.0f * FLIGHT_LIFT / (FLIGHT_LIFT_T * FLIGHT_LIFT_T);
+    const float td = FLIGHT_STOP_T - FLIGHT_TOUCH_T, b = 2.0f * FLIGHT_ROLLOUT / (td * td);
+    float tau = FLIGHT_STOP_T - t, w0 = smoothstep(FLIGHT_LIFT_T, 4.5f, t), w1 = 1.0f - smoothstep(11.8f, FLIGHT_TOUCH_T, t);
+    float vg = run0 * a * (t < FLIGHT_LIFT_T ? t : FLIGHT_LIFT_T);           /* accelerate, then hold lift-off speed */
+    float vl = run1 * b * (tau < 0 ? 0 : tau < td ? tau : td);              /* steady approach, then brake */
+    float s0, s1, alt, pitch;
+    flight_profile(t - 0.005f, &s0, &alt, &pitch);
+    flight_profile(t + 0.005f, &s1, &alt, &pitch);
+    return vg * (1.0f - w0) + c * (s1 - s0) / 0.01f * w0 * w1 + vl * (1.0f - w1);
+}
+
+void flight_route_table(float run0, float run1, float *tab) {
+    const int sub = 8;
+    double ground = 0, air = 0, c, acc = 0;
+    int i, k;
+    run0 = run0 < 0 ? 0 : run0 > FLIGHT_RUN_MAX ? FLIGHT_RUN_MAX : run0;
+    run1 = run1 < 0 ? 0 : run1 > FLIGHT_RUN_MAX ? FLIGHT_RUN_MAX : run1;
+    /* split the integral into the ground kinematics (c = 0) and the profile part, then scale the profile so
+     * the whole flight covers exactly the route (midpoint rule; the ground parts are linear in t so exact) */
+    for (i = 0; i < (FLIGHT_TAB_N - 1) * sub; i++) {
+        float t = (i + 0.5f) * FLIGHT_TAB_DT / sub, g = route_speed(t, run0, run1, 0);
+        ground += g * FLIGHT_TAB_DT / sub;
+        air += (route_speed(t, run0, run1, 1) - g) * FLIGHT_TAB_DT / sub;
+    }
+    c = air > 1e-9 ? (1.0 - ground) / air : 0;
+    tab[0] = 0;
+    for (i = 1; i < FLIGHT_TAB_N; i++) {
+        for (k = 0; k < sub; k++)
+            acc += route_speed(((i - 1) * sub + k + 0.5f) * FLIGHT_TAB_DT / sub, run0, run1, (float)c) * FLIGHT_TAB_DT / sub;
+        tab[i] = acc > 1 ? 1.0f : (float)acc;
+    }
+    tab[FLIGHT_TAB_N - 1] = 1;
+}
+
+float flight_route_at(const float *tab, float t) {
+    float x = t / FLIGHT_TAB_DT;
+    int i;
+    if (x <= 0) return 0;
+    if (x >= FLIGHT_TAB_N - 1) return 1;
+    i = (int)x;
+    return tab[i] + (tab[i + 1] - tab[i]) * (x - i);
 }

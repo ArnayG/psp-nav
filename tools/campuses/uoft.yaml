@@ -5,29 +5,37 @@
 style_profile: campus_u_uoft
 centre: {lat: 43.6625, lon: -79.3955}
 radius_m: 700
+# least baked light a face gets: sun-averted stone (UC, Hart House, Knox) reads as shaded stone, not muddy brown
+ambient_floor: 0.72
 landmarks:
-  - name: "University College"
-    osm_type: way
-    osm_id: 8032167
-    type: gothic_tower
-    parameters: {height_m: 36, cap: flat_parapet, romanesque: true}
-    note: "Norman Romanesque tower"
+  # (stone walls use the textured sandstone_ashlar tile tinted grey: gothic_rubble has no campus texture)
+  # Campus-fidelity pass (2026-12-07; colours sampled from the street photos, not the over-saturated aerials):
+  # own low-poly models in tools/models/campus_uoft.py from Google 3D aerials and
+  # Street View (reference only) and public facts. height_m is the body the builder extrudes; the model adds the rest.
   - name: "Soldiers' Tower"
     osm_type: way
     osm_id: 28822997
-    type: gothic_tower
-    parameters: {height_m: 43.6, width_m: 10, cap: pinnacles}
+    type: model
+    parameters: {model: uoft.soldiers_tower, height_m: 30, top_m: 43.6, belfry_m: 6.5, front_deg: 164,
+                 wall_material: sandstone_ashlar, wall_colour: "#96918A", stone_colour: "#96918A", trim_colour: "#ABA698",
+                 far_decoration_max: 200, body_windows: false}   # the model draws the shaft lancets
+    note: "1924 carillon tower: square shaft, paired lancet belfry, pierced parapet, octagonal corner pinnacles to 43.6 m"
   - name: "Convocation Hall"
     osm_type: way
-    osm_id: 1013942077
-    type: dome
-    parameters: {height_m: 32, width_m: 32, colonnade: true}
-    note: "copper dome over a round hall with a columned porch"
-  - name: "Hart House"
-    osm_type: relation
-    osm_id: 1989
-    type: collegiate_gothic_quad
-    parameters: {height_m: 16}
+    osm_id: 330718925
+    type: model
+    parameters: {model: uoft.convocation_hall, height_m: 0.8, wall_m: 12, annex_m: 10, front_deg: 20, radius_m: 21, drum_m: 7.5, dome_rise_m: 8.5,
+                 columns: 8, colonnade_deg: 110, wall_material: sandstone_ashlar, wall_colour: "#B9AD94",
+                 stone_colour: "#B9AD94", roof_colour: "#8FA89C", dome_colour: "#8FA89C", far_decoration_max: 160,
+                 body_windows: false}   # the body is only a plinth; the model draws the ring windows
+    note: "buff rotunda, curved two-storey Ionic colonnade toward King's College Circle, upper drum, green copper dome, oculus"
+  - name: "University College"
+    osm_type: way
+    osm_id: 8032167
+    type: model
+    parameters: {model: uoft.uc_range, height_m: 14, roof_rise_m: 7, bay_m: 3.5, wall_material: sandstone_ashlar,
+                 wall_colour: "#8C8475", roof_colour: "#5E646B", body_windows: false}
+    note: "1859 Norman Romanesque ranges: eave ~14 m, slate ridges ~21 m, two rows of round-arched windows (Street View)"
   - name: "Robarts Library"
     osm_type: way
     osm_id: 7991747
@@ -35,3 +43,81 @@ landmarks:
     parameters: {height_m: 63, cladding: concrete, brutalist: true}
 extra_detail_areas:
   - {name: "King's College Circle", centre: {lat: 43.66178, lon: -79.39519}, radius_m: 110}
+structures:
+  - {name: "University College tower", type: model, at: {lat: 43.66261, lon: -79.39552}, yaw_deg: 164,
+     parameters: {model: uoft.uc_tower, width_m: 11, height_m: 36, stone_colour: "#8C8475", trim_colour: "#A99D86",
+                  roof_colour: "#5E646B"}}
+  # white stone obelisk with a cross, ~3.8 m, facing the photographer of ref 04 (Commons, Sdkb 2023: Pixel 7 EXIF
+  # 24 mm, geotag 43.662403,-79.395458, ~14 m away at bearing ~156 by its size in frame); not mapped in OSM
+  - {name: "Front Campus memorial", type: model, at: {lat: 43.662265, lon: -79.395387}, yaw_deg: 336,
+     parameters: {model: uoft.front_campus_memorial, height_m: 3.8}}
+building_overrides:
+  # Hart House (1919, collegiate gothic): grey stone quad under dark slate gables
+  - {osm: r/1989, height: 19, roof_shape: hipped, roof_height: 6, wall_material: sandstone_ashlar, wall_colour: "#8E897F",
+     roof_colour: "#5E646B", note: "Hart House: eave ~13 m, slate roofs (Google 3D)"}
+  - {osm: r/2032, wall_material: sandstone_ashlar, wall_colour: "#8A8478", roof_colour: "#5E646B", roof_shape: hipped,
+     note: "Knox College: grey-brown stone gothic, slate"}
+  - {osm: w/10336055, wall_material: sandstone_ashlar, wall_colour: "#B3A68D", note: "Simcoe Hall: buff stone"}
+osm_edits:
+  # OSM's 3D parts of Soldiers' Tower and Convocation Hall would poke through the models
+  # (the parts whose centres lie inside each outline; Simcoe Hall's parts to the west stay)
+  - {remove: w/1030251450}
+  - {remove: w/1030251451}
+  - {remove: w/1030251452}
+  - {remove: w/1030251453}
+  - {remove: w/1030251454}
+  - {remove: w/1030251455}
+  - {remove: w/1030251456}
+  - {remove: w/1030251457}
+  - {remove: w/1030251458}
+  - {remove: w/1030251459}
+  - {remove: w/1030251460}
+  - {remove: w/1030251461}
+  - {remove: w/1030251462}
+  - {remove: w/1030251463}
+  - {remove: w/1030251464}
+  - {remove: w/1030251465}
+  - {remove: w/1030251466}
+  - {remove: w/1030251467}
+  - {remove: w/1030251468}
+  - {remove: w/1013942047}
+  - {remove: w/1013942053}
+  - {remove: w/1013942054}
+  - {remove: w/1013942055}
+  - {remove: w/1013942056}
+  - {remove: w/1013942057}
+  - {remove: w/1013942058}
+  - {remove: w/1013942059}
+  - {remove: w/1013942060}
+  - {remove: w/1013942061}
+  - {remove: w/1013942062}
+  - {remove: w/1013942063}
+  - {remove: w/1013942064}
+  - {remove: w/1013942065}
+  - {remove: w/1013942066}
+  - {remove: w/1013942067}
+  - {remove: w/1013942068}
+  - {remove: w/1013942069}
+  - {remove: w/1013942070}
+  - {remove: w/1013942071}
+  - {remove: w/1013942072}
+  - {remove: w/1013942073}
+  - {remove: w/1013942074}
+  - {remove: w/1013942075}
+  - {remove: w/1013942077}
+  # University College's 45 and Knox's 25 OSM 3D parts render as plain windowless blocks over the overridden
+  # outlines (UC's even duplicate the centre tower model): drop them so the slate-hipped ranges and their arched
+  # facade windows show. Rings: each outline grown 1.5 m (parts w/1039490545-589 and w/1108032025-049)
+  - {remove_where: {in: [areas, lines], match: {"building:part": ["yes", roof, university]}, ring: [[43.663172, -79.396759], [43.663000, -79.396723], [43.663033, -79.396369], [43.662933, -79.396305], [43.662576, -79.396132], [43.662531, -79.396319], [43.662448, -79.396293], [43.662362, -79.396361], [43.662293, -79.396289], [43.662302, -79.396174], [43.662383, -79.396125], [43.662459, -79.395872], [43.662496, -79.395872], [43.662545, -79.395643], [43.662508, -79.395549], [43.662538, -79.395422], [43.662604, -79.395376], [43.662665, -79.394942], [43.662817, -79.394972], [43.662834, -79.395035], [43.663349, -79.395286], [43.663319, -79.395433], [43.663383, -79.395475], [43.663227, -79.396184], [43.663015, -79.396090], [43.663155, -79.395465], [43.662799, -79.395288], [43.662798, -79.395209], [43.662743, -79.395698], [43.662692, -79.395696], [43.662633, -79.395965], [43.663206, -79.396196], [43.663164, -79.396492], [43.663220, -79.396530]]}}
+  - {remove_where: {in: [areas, lines], match: {"building:part": ["yes", roof, university]}, ring: [[43.661602, -79.397183], [43.660992, -79.396940], [43.661153, -79.396183], [43.661886, -79.396474], [43.661820, -79.396773], [43.661491, -79.396594], [43.661428, -79.396885], [43.661634, -79.397008]]}}
+  # Front Campus and the Back Campus fields are artificial turf sports fields (Google 3D), not tree groves
+  - {retag: w/1558376199, tags: {leisure: pitch, sport: soccer, surface: artificial_turf}}
+  - {retag: w/6146166, tags: {leisure: pitch, surface: artificial_turf}}
+  - {retag: w/890560465, tags: {leisure: pitch, sport: field_hockey, surface: artificial_turf}}
+  - {remove_where: {in: [nodes], match: {natural: tree}, inside: "name=Front Campus"}}
+  # UC is mapped building:colour=grey (which beats an override's colour): the sampled grey-brown rubble stone
+  - {retag: w/8032167, tags: {"building:colour": "#8C8475", "building:material": sandstone_ashlar}}
+  # King's College Circle is an asphalt ring road
+  - {retag: w/4212296, tags: {surface: asphalt}}
+  # downtown streets around the campus: sidewalks to the building line
+  - {sidewalks: {width_m: 4.0, surface: concrete, within_m: 720, roads: [primary, secondary, tertiary]}}

@@ -1570,8 +1570,8 @@ void world_draw(void) {
         r_cull(0);
         r_fog(0, 0, 0, 0);
         draw_hills();
-        if (under) r_fog(1, uw_start, uw_end, fog);   /* under water: short blue-green fog */
-        else r_fog(1, wr_fog_start(W.zone), wr_fog_end(W.zone), fog);
+        if (under) wr_fog(1, uw_start, uw_end, fog);   /* under water: short blue-green fog */
+        else wr_fog(1, wr_fog_start(W.zone), wr_fog_end(W.zone), fog);
         r_world_light(daylight_state()->world_light);
         wr_set_focus(W.eye, W.cam_init ? W.cam_at : W.eye);   /* chase boom (eye -> pivot): canopies in it are skipped */
         wr_draw(&W.cc, W.eye, W.planes, W.cam_near_pad, plat_frame_index());

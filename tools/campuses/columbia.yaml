@@ -12,7 +12,7 @@ landmarks:
     osm_type: way
     osm_id: 274995757
     type: model
-    parameters: {model: columbia.low_library, height_m: 21, front_deg: 209, wall_material: limestone_ashlar,
+    parameters: {model: columbia.low_library, body_windows: false, height_m: 21, front_deg: 209, wall_material: limestone_ashlar,
                  wall_colour: "#D3CBBA", roof_colour: "#BDB5A4", dome_colour: "#A9A699", dome_rise_m: 8.5,
                  portico_columns: 10}
     note: "Greek-cross limestone, square attic, three stepped rings and a low granite-grey saucer dome (apex ~41 m); 10 Ionic columns, flat attic, Low Steps"
@@ -20,14 +20,14 @@ landmarks:
     osm_type: way
     osm_id: 274995721
     type: model
-    parameters: {model: columbia.butler, height_m: 30, front_deg: 29, wall_material: limestone_ashlar,
-                 wall_colour: "#D6CEBD", roof_colour: "#BDB7AA", columns: 14, base_m: 6.5, column_m: 13}
+    parameters: {model: columbia.butler, body_windows: false, far_decoration_max: 460, height_m: 30, front_deg: 29, wall_material: limestone_ashlar,
+                 wall_colour: "#EEE6D4", stone_colour: "#EEE6D4", roof_colour: "#C8C2B4", columns: 14, base_m: 6.5, column_m: 13}
     note: "limestone, 14 Ionic columns over a rusticated base facing South Lawn, attic storey above, flat roof"
   - name: "St. Paul's Chapel"
     osm_type: way
     osm_id: 274995768
     type: model
-    parameters: {model: columbia.st_pauls, height_m: 15, front_deg: 29, wall_material: brick_red, wall_colour: "#B27A5C",
+    parameters: {model: columbia.st_pauls, body_windows: false, height_m: 15, front_deg: 29, wall_material: brick_red, wall_colour: "#B27A5C",
                  roof_colour: "#7E9C88", dome_colour: "#8E8F70"}
     note: "salmon brick + limestone Latin cross, copper gables, octagonal drum, Guastavino dome with lantern"
   - name: "Hamilton Hall"
@@ -41,19 +41,32 @@ extra_detail_areas:
 building_overrides:
   - {osm: w/274995755, wall_material: limestone_ashlar, wall_colour: "#CFC7B6", note: "Kent Hall: pale limestone under copper (Google 3D)"}
   - {osm: w/274995731, wall_material: brick_red, wall_colour: "#7E4636", note: "Furnald Hall: dark red brick, limestone trim (Street View on Broadway)"}
+# north-facing pale limestone (Butler's South Lawn front) reads grey at the 0.60 baked ambient
+ambient_floor: 0.72
 structures:
   - {name: "Alma Mater", type: statue, at: {lat: 40.80786, lon: -73.96215}, yaw_deg: 209,
      parameters: {plinth_m: 1.6, figure_m: 3.2, plinth_colour: "#B9B2A4", colour: "#6E6A4E"}}
+  - {name: "Sundial", type: model, at: {lat: 40.807283, lon: -73.962531}, yaw_deg: 209,
+     parameters: {model: columbia.sundial, radius_m: 1.5, height_m: 0.8, colour: "#8E8A84"}}
 osm_edits:
   # Low Library's OSM building parts (flat 20/25 m tiers and a 32 m dome tinted gold) would poke through the model
   - {remove: w/901695414}
   - {remove: w/901695415}
   - {remove: w/901695416}
-  # Low Plaza is red brick herringbone with grey granite bands (Google 3D), not a park lawn
-  - {retag: r/10170445, tags: {leisure: null, surface: brick}}
+  # Low Plaza and College Walk are red brick herringbone with grey granite bands (Google 3D), not a park lawn;
+  # no surface tag, so they paint as `plaza` (brick in the profile) while the paving_stones walks stay grey bluestone
+  - {retag: r/10170445, tags: {leisure: null, surface: null}}
+  - {retag: w/49688928, tags: {surface: null}}
+  # South Lawn: two open grass panels with hedges and grey paths; no mapped trees inside them (aerial 08)
+  - {remove_where: {match: {natural: tree}, in: [nodes], ring: [[40.806779, -73.963438], [40.807302, -73.963058],
+                                                                [40.806881, -73.962062], [40.806358, -73.962442]]}}
   # NYC parks and the campus gardens are lawn and trees on a paved city campus
   - {retag_where: {match: {leisure: [park, garden]}, unless: [highway], tags: {landuse: grass}}}
   - {retag_where: {match: {landuse: recreation_ground}, tags: {landuse: grass}}}
+  # the South Lawn panels (Butler West/East Commons + the axis strip): landcover lawn so no groves are planted
+  - {retag: w/49432231, tags: {landuse: grass}}
+  - {retag: w/49432232, tags: {landuse: grass}}
+  - {retag: w/49432328, tags: {landuse: grass}}
   # Upper West Side apartment blocks around the campus: buff and tan brick, some red-brown and grey stone, flat roofs
   - {retag_buildings: {outside: "amenity=university", types: ["yes", apartments, residential, commercial, retail, house, church],
                        unless: ["building:material", "building:colour"], tags: {"roof:shape": flat},
@@ -62,4 +75,14 @@ osm_edits:
                              {weight: 2, tags: {"building:material": stone, "building:colour": "#C8BFAE"}},
                              {weight: 1, tags: {"building:material": brick, "building:colour": "#C9B596"}}]}}
   # Broadway / Amsterdam / the cross streets: sidewalks to the building line instead of grass verges
+  # Broadway's planted centre malls between the carriageways (benches and shrubs; Street View)
+  - {medians: {roads: [primary, secondary], max_gap_m: 14, tags: {landuse: grass}}}
   - {sidewalks: {width_m: 5.0, surface: concrete, within_m: 720, roads: [primary, secondary, tertiary, residential, unclassified]}}
+# open lawns where no LiDAR canopy tree stands (the South Lawn panels and the Low-Butler axis; trees line the walks)
+tree_free:
+  - {name: "Butler Library West Commons", ring: [[40.806818, -73.963471], [40.806728, -73.963262], [40.806682, -73.963084],
+                                                [40.807265, -73.962654], [40.807417, -73.96301], [40.806943, -73.963394]]}
+  - {name: "Butler Library East Commons", ring: [[40.806611, -73.962909], [40.806432, -73.962544], [40.806908, -73.962196],
+                                                [40.807047, -73.962133], [40.807193, -73.962484]]}
+  - {name: "South Lawn axis", ring: [[40.806749, -73.962975], [40.806714, -73.962891], [40.807188, -73.96254],
+                                     [40.807226, -73.962629]]}

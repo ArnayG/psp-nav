@@ -29,4 +29,28 @@ int airport_lookup(const char *code, const double ll[2], double *lat, double *lo
 enum { FL_TAKEOFF, FL_CLIMB, FL_CRUISE, FL_DESCENT, FL_LANDED };
 #define FLIGHT_SECONDS 15.0f
 int flight_profile(float t, float *s, float *alt, float *pitch_deg);
+
+/* Plane and chase-camera scale at altitude fraction alt: kg on the ground (true size against the runway),
+ * growing to 1 (the cartoon cruise size) during the climb. */
+float flight_scale(float alt, float kg);
+
+/* Route fraction over time with runway-scale ground runs. The flight_profile speed curve is fine in the air
+ * but rolls the plane a route-length-dependent distance on the ground, so the ends are replaced by fixed
+ * kinematics in runway lengths: from rest at FLIGHT_RW_START runway lengths past the threshold, lift-off
+ * FLIGHT_LIFT runway lengths later at FLIGHT_LIFT_T; touchdown FLIGHT_ROLLOUT runway lengths before the stop
+ * point (FLIGHT_RW_STOP runway lengths past the far threshold), braking to rest at FLIGHT_STOP_T. The speed
+ * blends into the scaled profile during the climb and descent. run0/run1 = runway length as a fraction of
+ * the route at the origin / destination, each clamped to FLIGHT_RUN_MAX. tab holds FLIGHT_TAB_N samples. */
+#define FLIGHT_RUN_MAX 0.15f
+#define FLIGHT_RW_START 0.06f
+#define FLIGHT_LIFT 0.55f
+#define FLIGHT_LIFT_T 2.0f
+#define FLIGHT_RW_STOP 0.72f
+#define FLIGHT_ROLLOUT 0.5f
+#define FLIGHT_TOUCH_T 14.55f
+#define FLIGHT_STOP_T (FLIGHT_SECONDS + 1.0f)
+#define FLIGHT_TAB_DT 0.05f
+#define FLIGHT_TAB_N 322
+void flight_route_table(float run0, float run1, float *tab);
+float flight_route_at(const float *tab, float t);
 #endif

@@ -79,8 +79,8 @@ def floodlights():
     """Four warm uplight washes on the shaft, below the observation deck."""
     front = Mesh()
     z = -SHAFT / 2 - .09
-    base = hexrgb("#634929")
-    rim = hexrgb("#2E2630")
+    base = hexrgb("#4A3720")         # light reaching the top of the wash
+    rim = hexrgb("#000000")          # outer foot corners add nothing: the additive wash fades into the wall
     hot = hexrgb("#C8955C")
     front.tri((-7.8, 12, z), (0, 12, z), (0, 57, z), (rim, hot, base), out=(0, 0, -1))
     front.tri((0, 12, z), (7.8, 12, z), (0, 57, z), (hot, rim, base), out=(0, 0, -1))

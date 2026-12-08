@@ -45,6 +45,10 @@ SUN_EL_DEG = 50.0
 AMBIENT = 0.60
 DIFFUSE = 0.45
 SKY = 0.05
+# Per-zone opt-in (campus yaml `ambient_floor`, set by build_universities_zones for that zone only): the least
+# baked light a face gets, so sun-averted pale stone (a north-facing limestone front) reads as shaded stone
+# rather than grey-taupe. None keeps the plain AMBIENT model for every other zone.
+AMBIENT_FLOOR = None
 
 
 def sun_vector():
@@ -89,7 +93,8 @@ def shade(P, two_sided=False):
         ny = np.abs(n[:, 1])
     else:
         ny = n[:, 1]
-    return AMBIENT + DIFFUSE * np.maximum(d, 0.0) + SKY * np.maximum(ny, 0.0)
+    s = AMBIENT + DIFFUSE * np.maximum(d, 0.0) + SKY * np.maximum(ny, 0.0)
+    return s if AMBIENT_FLOOR is None else np.maximum(s, AMBIENT_FLOOR)
 
 
 def pack_abgr(rgb):

@@ -26,7 +26,7 @@
 #define CRUISE_Y 2.4f               /* cruise altitude (cartoon scale) */
 #define WORLD_WIDTH (360.0f * FLIGHT_X_DEG)
 #define NEAR_CLIP_R 34.0f           /* cells closer than this are CPU-clipped */
-#define ZNEAR 0.1f
+#define ZNEAR 0.1f                  /* at cruise; scales down with the chase camera near the ground */
 #define ZFAR 230.0f
 #define FOG_START 42.0f
 #define FOG_END 190.0f
@@ -35,6 +35,15 @@
 #define NCLOUD 90
 #define FADE_S 0.6f
 #define END_HOLD_S 0.5f             /* rollout after touchdown before the fade */
+/* Ground scale. The plane model is ~1.6 x 1.8 units (1 model unit ~ 20 m, a narrow-body jet). On the runway
+ * it is drawn at PLANE_KG of its cruise size so it is true to scale against a real runway (RW_LEN x RW_WID
+ * model units, ~2 km x 46 m), and the chase camera scales with it, so the plane fills the view either way. */
+#define PLANE_KG 0.07f
+#define PLANE_KG_MIN 0.02f          /* very short routes: smaller still, so the runway fits the route */
+#define RW_LEN 100.0f
+#define RW_WID 2.3f
+#define GEAR_Y 0.185f               /* wheel contact below the model origin (engines clear the ground) */
+#define RWV_MAX 288                 /* runway surface + markings, vertices per runway */
 
 /* ------------------------------------------------------------------ labels
  * (the START > Travel picker itself lives in src/ui/picker.c) */
@@ -128,7 +137,7 @@ static int wm_load(void) {
 static Vertex g_pv[PMAX];       /* model-space positions, shaded colours (rewritten per frame) */
 static uint32_t g_pbase[PMAX / 3];
 static float g_pn[PMAX / 3][3]; /* face normals (model space) */
-static int g_npv;
+static int g_npv, g_npv_body;   /* body triangles first, then the landing gear */
 
 static void ptri(const float *a, const float *b, const float *c, const float *centre, uint32_t col) {
     float e1[3] = {b[0] - a[0], b[1] - a[1], b[2] - a[2]}, e2[3] = {c[0] - a[0], c[1] - a[1], c[2] - a[2]};
@@ -197,6 +206,19 @@ static uint32_t fuse_col(int seg, int side) {
 }
 static uint32_t eng_col(int seg, int side) { (void)side; return seg == 0 ? CARD : RGB(206, 208, 214); }
 
+/* axis-aligned box (gear struts and wheels) */
+static void pbox(float x, float y0, float y1, float z, float hx, float hz, uint32_t col) {
+    float c[3] = {x, (y0 + y1) * 0.5f, z}, p[8][3];
+    static const int F6[6][4] = {{0, 1, 2, 3}, {4, 5, 6, 7}, {0, 1, 5, 4}, {1, 2, 6, 5}, {2, 3, 7, 6}, {3, 0, 4, 7}};
+    int i;
+    for (i = 0; i < 8; i++) {
+        p[i][0] = x + ((i & 3) == 1 || (i & 3) == 2 ? hx : -hx);
+        p[i][1] = i < 4 ? y1 : y0;
+        p[i][2] = z + ((i & 3) >= 2 ? hz : -hz);
+    }
+    for (i = 0; i < 6; i++) pquad(p[F6[i][0]], p[F6[i][1]], p[F6[i][2]], p[F6[i][3]], c, col);
+}
+
 static void build_plane(void) {
     static const float fus[8][3] = {   /* z, radius, y */
         {-0.80f, 0.0f, -0.01f}, {-0.70f, 0.055f, 0.0f}, {-0.58f, 0.09f, 0.0f}, {-0.45f, 0.095f, 0.0f},
@@ -248,6 +270,16 @@ static void build_plane(void) {
         pquad(r[0], r[1], r[2], r[3], c, CARD);
         for (i = 0; i < 4; i++) { int j = (i + 1) & 3; pquad(l[i], l[j], r[j], r[i], c, i == 0 ? WHITE : CARD); }
     }
+    g_npv_body = g_npv;
+    {   /* landing gear (drawn near the ground only): nose leg, two main legs under the wing roots */
+        const uint32_t strut = RGB(170, 172, 178), tyre = RGB(30, 30, 34);
+        pbox(0, -GEAR_Y + 0.03f, -0.07f, -0.56f, 0.007f, 0.007f, strut);
+        pbox(0, -GEAR_Y, -GEAR_Y + 0.045f, -0.56f, 0.014f, 0.022f, tyre);
+        for (s = -1; s <= 1; s += 2) {
+            pbox(0.13f * s, -GEAR_Y + 0.035f, -0.04f, 0.06f, 0.009f, 0.009f, strut);
+            pbox(0.13f * s, -GEAR_Y, -GEAR_Y + 0.05f, 0.06f, 0.024f, 0.035f, tyre);
+        }
+    }
 }
 
 /* ------------------------------------------------------------------ flight state */
@@ -266,7 +298,13 @@ static struct {
     float next_light_sample;
     float view[16], proj[16], clip[16], planes[6][4];
     Cloud cloud[NCLOUD];
-    Vertex runway[12];
+    Vertex runway[2][RWV_MAX];
+    int nrunway[2];
+    float rwmin[2][3], rwmax[2][3];
+    float kg, k;                /* ground scale, current plane/camera scale */
+    float znear, pnear;         /* near plane of the ground pass (the CPU clipper's) and of the plane pass */
+    float org[3], worldm[16];   /* render origin near the camera, model matrix for world-space vertices */
+    float route[FLIGHT_TAB_N];  /* route fraction over time (flight_route_table) */
     int phase;
     SfxHandle engine;
 } F;
@@ -293,9 +331,9 @@ static void path_at(float t, float *p) {
     float s, alt, pitch, w, off, blackout;
     float x2, z2, dx, dz, l;
     flight_profile(t, &s, &alt, &pitch);
-    s = flight_polar_sample(F.polar, s, &blackout);
+    s = flight_polar_sample(F.polar, flight_route_at(F.route, t), &blackout);
     project_route(s, &p[0], &p[2]);
-    p[1] = 0.07f + alt * CRUISE_Y;
+    p[1] = GEAR_Y * flight_scale(alt, F.kg) + alt * CRUISE_Y;
     /* gentle S-weave in cruise (gives the bank something to do) */
     w = smooth01(4.5f, 6.0f, t) * (1.0f - smooth01(10.0f, 11.5f, t));
     if (w > 0 && F.polar.before == F.polar.after) {
@@ -310,15 +348,50 @@ static void path_at(float t, float *p) {
     }
 }
 
-static void make_runway(Vertex *v, double lat, double lon, float yaw) {
-    float x, z, fx = sinf(yaw * D2R), fz = -cosf(yaw * D2R), rx = -fz, rz = fx, L = 0.55f, W = 0.05f;
-    uint32_t c = RGB(70, 72, 78);
-    proj(lat, lon, &x, &z);
-    setv(&v[0], x - fx * L - rx * W, 0.01f, z - fz * L - rz * W, c);
-    setv(&v[1], x + fx * L - rx * W, 0.01f, z + fz * L - rz * W, c);
-    setv(&v[2], x + fx * L + rx * W, 0.01f, z + fz * L + rz * W, c);
-    v[3] = v[0]; v[4] = v[2];
-    setv(&v[5], x - fx * L + rx * W, 0.01f, z - fz * L + rz * W, c);
+/* Runway from threshold point (x, z) along heading yaw: asphalt, edge lines, threshold bars, aiming
+ * points, centreline dashes (spaced wider than real ones so they do not strobe at take-off speed). All at
+ * y = 0: the ground pass draws without depth, in order, so nothing z-fights on the 16-bit depth buffer. */
+static void make_runway(int which, float x, float z, float yaw, float len, float wid) {
+    Vertex *v = F.runway[which];
+    float fx = sinf(yaw * D2R), fz = -cosf(yaw * D2R), rx = -fz, rz = fx, hw = wid * 0.5f, a, b, c;
+    const uint32_t asphalt = RGB(64, 66, 70), paint = RGB(234, 234, 230);
+    int n = 0, i, k;
+#define RW_RECT(a0, a1, w0, w1, col) do { /* along a0..a1, across w0..w1 */                     \
+        float q[4][2] = {{a0, w0}, {a1, w0}, {a1, w1}, {a0, w1}};                                  \
+        int j_;                                                                                    \
+        if (n + 6 > RWV_MAX) break;                                                                \
+        for (j_ = 0; j_ < 4; j_++)                                                                 \
+            setv(&v[n + (j_ < 3 ? j_ : 5)], x + fx * q[j_][0] + rx * q[j_][1], 0,                 \
+                 z + fz * q[j_][0] + rz * q[j_][1], col);                                          \
+        v[n + 3] = v[n]; v[n + 4] = v[n + 2];                                                      \
+        n += 6;                                                                                    \
+    } while (0)
+    RW_RECT(0, len, -hw, hw, asphalt);
+    RW_RECT(0, len, -hw * 0.95f, -hw * 0.91f, paint);           /* edge lines */
+    RW_RECT(0, len, hw * 0.91f, hw * 0.95f, paint);
+    for (k = 0; k < 2; k++) {                                    /* both ends: threshold bars, aiming points */
+        float dir = k ? -1.0f : 1.0f, base = k ? len : 0;
+        for (i = 0; i < 8; i++) {
+            float w0 = -hw * 0.86f + i * hw * 0.23f + (i >= 4 ? hw * 0.12f : 0);
+            RW_RECT(base + dir * 0.13f * wid, base + dir * 1.13f * wid, w0, w0 + hw * 0.13f, paint);
+        }
+        a = base + dir * 8.5f * wid; b = base + dir * 9.8f * wid;
+        RW_RECT(a, b, -hw * 0.62f, -hw * 0.38f, paint);
+        RW_RECT(a, b, hw * 0.38f, hw * 0.62f, paint);
+    }
+    for (c = 1.6f * wid; c + 1.4f * wid < len - 1.6f * wid; c += 2.6f * wid)
+        RW_RECT(c, c + 1.4f * wid, -hw * 0.035f, hw * 0.035f, paint);
+#undef RW_RECT
+    F.nrunway[which] = n;
+    for (k = 0; k < 3; k++) { F.rwmin[which][k] = 1e30f; F.rwmax[which][k] = -1e30f; }
+    for (i = 0; i < 4; i++) {
+        const float *q = &v[i == 3 ? 5 : i].x;
+        for (k = 0; k < 3; k++) {
+            if (q[k] < F.rwmin[which][k]) F.rwmin[which][k] = q[k];
+            if (q[k] > F.rwmax[which][k]) F.rwmax[which][k] = q[k];
+        }
+    }
+    F.rwmax[which][1] = 0.01f;
 }
 
 static float heading_between(const float *a, const float *b, float def) {
@@ -376,12 +449,31 @@ int travel_begin(int from, double from_lat, double from_lon, int dest) {
     F.polar = flight_polar_cut(F.lat0, F.lon0, F.lat1, F.lon1);
     build_plane();
     F.active = 1;
-    /* runways along the first / last leg */
-    path_at(0, p0); path_at(0.6f, p1);
-    F.yaw = F.last_yaw = heading_between(p0, p1, 0);
-    make_runway(F.runway, F.lat0, F.lon0, F.yaw);
-    path_at(FLIGHT_SECONDS - 0.6f, p0); path_at(FLIGHT_SECONDS, p1);
-    make_runway(F.runway + 6, F.lat1, F.lon1, heading_between(p0, p1, F.yaw));
+    {   /* ground scale and runways: a real runway's length, as long as the route allows (route units per unit
+         * of route fraction at each end, measured over the first / last 0.2 %) */
+        float d0, d1, run0, run1, len0, len1, yaw1;
+        project_route(0, &p0[0], &p0[2]); project_route(0.002f, &p1[0], &p1[2]);
+        d0 = hypotf(p1[0] - p0[0], p1[2] - p0[2]) / 0.002f;
+        F.yaw = F.last_yaw = heading_between(p0, p1, 0);
+        project_route(0.998f, &p0[0], &p0[2]); project_route(1, &p1[0], &p1[2]);
+        d1 = hypotf(p1[0] - p0[0], p1[2] - p0[2]) / 0.002f;
+        yaw1 = heading_between(p0, p1, F.yaw);
+        F.kg = fminf(PLANE_KG, FLIGHT_RUN_MAX * fminf(d0, d1) / RW_LEN);
+        if (F.kg < PLANE_KG_MIN) F.kg = PLANE_KG_MIN;
+        run0 = fminf(FLIGHT_RUN_MAX, RW_LEN * F.kg / fmaxf(d0, 1e-3f));
+        run1 = fminf(FLIGHT_RUN_MAX, RW_LEN * F.kg / fmaxf(d1, 1e-3f));
+        flight_route_table(run0, run1, F.route);
+        len0 = run0 * d0;
+        len1 = run1 * d1;
+        /* take-off: rolling starts FLIGHT_RW_START runway lengths past the threshold at the route start */
+        project_route(0, &p0[0], &p0[2]);
+        make_runway(0, p0[0] - sinf(F.yaw * D2R) * FLIGHT_RW_START * len0, p0[2] + cosf(F.yaw * D2R) * FLIGHT_RW_START * len0,
+                    F.yaw, len0, RW_WID * F.kg);
+        /* landing: the rollout stops at the route end, FLIGHT_RW_STOP runway lengths past the threshold */
+        make_runway(1, p1[0] - sinf(yaw1 * D2R) * FLIGHT_RW_STOP * len1, p1[2] + cosf(yaw1 * D2R) * FLIGHT_RW_STOP * len1,
+                    yaw1, len1, RW_WID * F.kg);
+        F.k = F.kg;
+    }
     /* clouds scattered along the cruise part of the route, below the plane */
     for (i = 0; i < NCLOUD; i++) {
         float t, p[3], side;
@@ -423,13 +515,13 @@ int travel_update(const Input *in, double dt) {
         if (F.fade >= FADE_S) return TRAVEL_DONE;
     }
     F.phase = flight_profile(F.t, &s, &alt, &pitch);
+    s = flight_route_at(F.route, F.t);
     if (F.phase != old_phase) snd_loop_param(F.engine, FLIGHT_THROTTLE[F.phase]);
     path_at(F.t, p);
     path_at(F.t + 0.05f, p2);
     if (F.polar.before < F.polar.after) {
         float cut = (F.polar.before + F.polar.after) * 0.5f;
-        float ahead, ahead_alt, ahead_pitch;
-        flight_profile(F.t + 0.05f, &ahead, &ahead_alt, &ahead_pitch);
+        float ahead = flight_route_at(F.route, F.t + 0.05f);
         if (s < cut && ahead >= cut) memcpy(p2, p, sizeof(p2));
         if (s >= cut && !F.past_pole) {
             float a0[3], a1[3], end = fminf(F.polar.after + 0.005f, 1);
@@ -463,26 +555,30 @@ int travel_update(const Input *in, double dt) {
         if (alt < 0.2f) want *= alt / 0.2f;   /* wings level near the ground */
         F.roll += (want - F.roll) * (1.0f - expf(-3.0f * fdt));
     }
-    /* chase camera: low and close on the runway, higher and further back in cruise */
+    /* chase camera: low and close on the runway, higher and further back in cruise. Offsets are kept in
+     * plane-size units (F.k), so the camera zooms with the plane's scale without lagging behind it. */
     a = smooth01(0.0f, 1.0f, alt);
+    F.k = flight_scale(alt, F.kg);
     {
         float fx = sinf(F.yaw * D2R), fz = -cosf(F.yaw * D2R), rx = -fz, rz = fx;
         float D = 3.0f + 3.2f * a, H = 0.75f + 2.0f * a, L = (0.6f + 0.8f * a) * sinf(0.23f * F.t + 0.6f);
-        float eye[3], at[3], k = F.cam_init ? 1.0f - expf(-3.0f * fdt) : 1.0f;
+        float k = F.cam_init ? 1.0f - expf(-3.0f * fdt) : 1.0f, dist = 0;
+        float eye[3] = {-fx * D + rx * L, H, -fz * D + rz * L}, at[3] = {fx * 1.4f, -0.25f * a, fz * 1.4f};
         int i;
-        eye[0] = p[0] - fx * D + rx * L;
-        eye[1] = p[1] + H;
-        eye[2] = p[2] - fz * D + rz * L;
-        at[0] = p[0] + fx * 1.4f;
-        at[1] = p[1] - 0.25f * a;
-        at[2] = p[2] + fz * 1.4f;
         for (i = 0; i < 3; i++) {
-            F.off[i] += (eye[i] - p[i] - F.off[i]) * k;
-            F.aoff[i] += (at[i] - p[i] - F.aoff[i]) * (F.cam_init ? 1.0f - expf(-6.0f * fdt) : 1.0f);
-            F.eye[i] = p[i] + F.off[i];
-            F.at[i] = p[i] + F.aoff[i];
+            F.off[i] += (eye[i] - F.off[i]) * k;
+            F.aoff[i] += (at[i] - F.aoff[i]) * (F.cam_init ? 1.0f - expf(-6.0f * fdt) : 1.0f);
+            F.eye[i] = p[i] + F.off[i] * F.k;
+            F.at[i] = p[i] + F.aoff[i] * F.k;
+            dist += F.off[i] * F.off[i];
         }
-        if (F.eye[1] < 0.35f) F.eye[1] = 0.35f;
+        if (F.eye[1] < 0.35f * F.k) F.eye[1] = 0.35f * F.k;
+        /* Near planes. The plane pass follows the camera distance (the depth range ratio stays as at cruise).
+         * The ground pass can use a larger one: no ground point in view is closer than ~0.7 x the eye height,
+         * and the CPU clipper keeps vertices beyond 1.5 x near. A larger near keeps the 24-bit GE projection's
+         * depth well inside the range at the fog end (the GE culls triangles with a vertex outside it). */
+        F.pnear = ZNEAR * F.k * fminf(1.0f, sqrtf(dist) / 3.0f);
+        F.znear = fminf(ZNEAR, 0.3f * F.eye[1]);
         F.cam_init = 1;
     }
     return TRAVEL_FLYING;
@@ -510,7 +606,7 @@ static void clip_tri(const Vertex *t, int nplanes) {
     memcpy(a, t, 3 * sizeof(Vertex));
     for (pi = 0; pi < nplanes && n >= 3; pi++) {
         int k = CLIP_PLANES[pi], m = 0;
-        float off = pi == 0 ? -ZNEAR * 0.5f : pi == 5 ? -0.1f : 0.0f;  /* stay inside the depth range */
+        float off = pi == 0 ? -F.znear * 0.5f : pi == 5 ? -0.1f : 0.0f;  /* stay inside the depth range */
         for (i = 0; i < n; i++) {
             const Vertex *p = &in[i], *q = &in[(i + 1) % n];
             float dp = pd(k, p) + off, dq = pd(k, q) + off;
@@ -536,7 +632,7 @@ static void clip_line(const Vertex *a0, const Vertex *b0) {
     int pi;
     for (pi = 0; pi < 5; pi++) {
         int k = CLIP_PLANES[pi];
-        float off = pi == 0 ? -ZNEAR * 0.5f : 0.0f, da = pd(k, &a) + off, db = pd(k, &b) + off;
+        float off = pi == 0 ? -F.znear * 0.5f : 0.0f, da = pd(k, &a) + off, db = pd(k, &b) + off;
         if (da < 0 && db < 0) return;
         if (da < 0) vlerp(&a, &a, &b, da / (da - db));
         else if (db < 0) vlerp(&b, &a, &b, da / (da - db));
@@ -574,8 +670,8 @@ static void draw_ground_copy(const GroundBounds *bounds, float shift, int lines)
         z0 = flight_map_grid_index(south, WM.south, WM.nz);
         z1 = flight_map_grid_index(north, WM.south, WM.nz);
     }
-    mat_identity(model);
-    model[12] = shift;
+    memcpy(model, F.worldm, sizeof(model));
+    model[12] += shift;
     r_set_model(model);
     for (k = 0; k < 6; k++) {
         plane_d[k] = F.planes[k][3];
@@ -610,7 +706,17 @@ static void draw_ground_copy(const GroundBounds *bounds, float shift, int lines)
     if (n) draw(vertices + first, n, R_PERSIST);
     flush();
     for (k = 0; k < 6; k++) F.planes[k][3] = plane_d[k];
-    r_set_model(NULL);
+    r_set_model(F.worldm);
+}
+
+/* Runways last in the (depth-off) ground pass, over the land and any map lines. */
+static void draw_runways(void) {
+    int w, k;
+    for (w = 0; w < 2; w++) {
+        if (!mat_aabb_visible((const float (*)[4])F.planes, F.rwmin[w], F.rwmax[w])) continue;
+        for (k = 0; k + 2 < F.nrunway[w]; k += 3) clip_tri(&F.runway[w][k], 5);
+    }
+    tmp_flush();
 }
 
 static void draw_ground(void) {
@@ -618,15 +724,33 @@ static void draw_ground(void) {
     int copies = WM.wraps ? 1 : 0;
     float x0 = F.eye[0] - GROUND_EXTENT, x1 = F.eye[0] + GROUND_EXTENT;
     float z0 = F.eye[2] - GROUND_EXTENT, z1 = F.eye[2] + GROUND_EXTENT;
-    const Vertex ocean[] = {
-        {FLIGHT_WATER, x0, 0, z0}, {FLIGHT_WATER, x1, 0, z0}, {FLIGHT_WATER, x1, 0, z1},
-        {FLIGHT_WATER, x0, 0, z0}, {FLIGHT_WATER, x1, 0, z1}, {FLIGHT_WATER, x0, 0, z1}
-    };
     GroundBounds bounds = {x1, x0, z1, z0};
 
-    /* Ocean and inland cutouts share one plane under the existing PNWM land mesh. */
-    clip_tri(ocean, 6);
-    clip_tri(ocean + 3, 6);
+    /* Ocean and inland cutouts share one plane under the existing PNWM land mesh. It is drawn as square
+     * rings around the camera, each twice the size of the last, so no triangle spans a large depth ratio:
+     * the PSP interpolates fog affinely in screen space, and one sea quad seen from the zoomed-in runway
+     * camera (0.1 to 190 units) came out fully fogged right down to the shore. */
+    {
+        float a = 0, b = fmaxf(F.eye[1], 0.02f), ex = F.eye[0], ez = F.eye[2];
+        static const float SQ[4][2] = {{-1, -1}, {1, -1}, {1, 1}, {-1, 1}};
+        Vertex t[3];
+        int side;
+        while (a < GROUND_EXTENT) {
+            for (side = 0; side < 4; side++) {
+                const float *p = SQ[side], *q = SQ[(side + 1) & 3];
+                Vertex po, qo, pi, qi;
+                setv(&po, ex + p[0] * b, 0, ez + p[1] * b, FLIGHT_WATER);
+                setv(&qo, ex + q[0] * b, 0, ez + q[1] * b, FLIGHT_WATER);
+                setv(&pi, ex + p[0] * a, 0, ez + p[1] * a, FLIGHT_WATER);
+                setv(&qi, ex + q[0] * a, 0, ez + q[1] * a, FLIGHT_WATER);
+                t[0] = po; t[1] = qo; t[2] = qi;
+                clip_tri(t, 6);
+                if (a > 0) { t[0] = po; t[1] = qi; t[2] = pi; clip_tri(t, 6); }
+            }
+            a = b;
+            b = fminf(b * 2.0f, GROUND_EXTENT);
+        }
+    }
     if (!g_ntmp) return;
     /* The clipped sea gives a tight cell range for the ground in this view. */
     for (k = 0; k < g_ntmp; k++) {
@@ -638,9 +762,8 @@ static void draw_ground(void) {
     }
     tmp_flush();
     for (j = center - copies; j <= center + copies; j++) draw_ground_copy(&bounds, j * WORLD_WIDTH, 0);
-    for (k = 0; k < 12; k += 3) clip_tri(&F.runway[k], 5);
-    tmp_flush();
     for (j = center - copies; j <= center + copies; j++) draw_ground_copy(&bounds, j * WORLD_WIDTH, 1);
+    draw_runways();
 }
 
 static void draw_clouds(void) {
@@ -695,31 +818,41 @@ static void draw_plane(void) {
         o = RGB(cr8 > 255 ? 255 : cr8, cg8 > 255 ? 255 : cg8, cb8 > 255 ? 255 : cb8);
         g_pv[t * 3].abgr = g_pv[t * 3 + 1].abgr = g_pv[t * 3 + 2].abgr = o;
     }
-    {   /* soft shadow on the ground under the plane */
-        float sx = F.pos[0], sz = F.pos[2], rad = 0.55f + F.pos[1] * 0.1f;
-        unsigned al = (unsigned)(70 / (1.0f + F.pos[1] * 1.5f));
-        int k;
+    {   /* soft shadow on the ground under the plane: a cross of two blobs along the fuselage and the wings,
+         * spreading and fading with height (y = 0 like the runway; the ground pass has no depth) */
+        float h = (F.pos[1] - GEAR_Y * F.k) / F.k, spread = 1.0f + h * 0.1f;
+        float hx = sinf(F.yaw * D2R) * F.k * spread, hz = -cosf(F.yaw * D2R) * F.k * spread;
+        float ax[2][2] = {{0.8f, 0.12f}, {0.2f, 0.92f}};   /* {along, across} radii, model units */
+        unsigned al = (unsigned)(80 / (1.0f + F.pos[1] * 1.5f) / (1.0f + h * 0.15f));
+        int k, b;
         Vertex tri[3];
-        for (k = 0; k < 10; k++) {
-            float a0 = 6.2831853f * k / 10, a1 = 6.2831853f * (k + 1) / 10;
-            setv(&tri[0], sx, 0.015f, sz, RGBA(0, 0, 0, al));
-            setv(&tri[1], sx + cosf(a0) * rad, 0.015f, sz + sinf(a0) * rad * 0.6f, RGBA(0, 0, 0, 0));
-            setv(&tri[2], sx + cosf(a1) * rad, 0.015f, sz + sinf(a1) * rad * 0.6f, RGBA(0, 0, 0, 0));
-            clip_tri(tri, 5);
-        }
+        for (b = 0; b < 2; b++)
+            for (k = 0; k < 10; k++) {
+                float a0 = 6.2831853f * k / 10, a1 = 6.2831853f * (k + 1) / 10;
+                float u0 = cosf(a0) * ax[b][0], v0 = sinf(a0) * ax[b][1], u1 = cosf(a1) * ax[b][0], v1 = sinf(a1) * ax[b][1];
+                setv(&tri[0], F.pos[0], 0, F.pos[2], RGBA(0, 0, 0, al));
+                setv(&tri[1], F.pos[0] + hx * u0 - hz * v0, 0, F.pos[2] + hz * u0 + hx * v0, RGBA(0, 0, 0, 0));
+                setv(&tri[2], F.pos[0] + hx * u1 - hz * v1, 0, F.pos[2] + hz * u1 + hx * v1, RGBA(0, 0, 0, 0));
+                clip_tri(tri, 5);
+            }
         r_blend(1);
         r_depth(0);
         tmp_flush();
         r_depth(1);
         r_blend(0);
     }
-    m[0] = r[0]; m[1] = r[1]; m[2] = r[2]; m[3] = 0;
-    m[4] = u[0]; m[5] = u[1]; m[6] = u[2]; m[7] = 0;
-    m[8] = -f[0]; m[9] = -f[1]; m[10] = -f[2]; m[11] = 0;
-    m[12] = F.pos[0]; m[13] = F.pos[1]; m[14] = F.pos[2]; m[15] = 1;
+    m[0] = r[0] * F.k; m[1] = r[1] * F.k; m[2] = r[2] * F.k; m[3] = 0;
+    m[4] = u[0] * F.k; m[5] = u[1] * F.k; m[6] = u[2] * F.k; m[7] = 0;
+    m[8] = -f[0] * F.k; m[9] = -f[1] * F.k; m[10] = -f[2] * F.k; m[11] = 0;
+    m[12] = F.pos[0] - F.org[0]; m[13] = F.pos[1] - F.org[1]; m[14] = F.pos[2] - F.org[2]; m[15] = 1;
+    {   /* own depth range for the plane: near in step with the zoomed camera */
+        float pr[16];
+        mat_perspective(pr, 55.0f, (float)SCR_W / SCR_H, F.pnear, ZFAR * F.k);
+        r_set_projection(pr);
+    }
     r_set_model(m);
-    r_draw_tris(g_pv, g_npv, 0);
-    r_set_model(NULL);
+    r_draw_tris(g_pv, F.pos[1] < 0.2f * CRUISE_Y ? g_npv : g_npv_body, 0);   /* gear down low */
+    r_set_model(F.worldm);
 }
 
 static void fmt_miles(double mi, char *buf, int n) {
@@ -783,11 +916,24 @@ void travel_draw(void) {
     float s, alt, pitch, up[3] = {0, 1, 0}, hy, sxh;
     float fx = sinf(F.yaw * D2R), fz = -cosf(F.yaw * D2R);
     if (!F.active) { plat_frame_begin(RGB(0, 0, 0)); return; }
-    flight_profile(F.t, &s, &alt, &pitch);
-    mat_perspective(F.proj, 55.0f, (float)SCR_W / SCR_H, ZNEAR, ZFAR);
+    flight_profile(F.t, &s, &alt, &pitch);   /* the HUD keeps the profile's progress (the runway rolls are short) */
+    mat_perspective(F.proj, 55.0f, (float)SCR_W / SCR_H, F.znear, 2.0f * FOG_END);
     mat_look_at(F.view, F.eye, F.at, up);
     mat_mul(F.clip, F.proj, F.view);
     mat_frustum_planes(F.clip, F.planes);
+    {   /* Far clip plane straight from the camera, at the fog end, well short of the projection's far plane.
+         * Taken from the matrix it cancels badly once the near plane is small (off by ~1 unit at |x| ~ 1000),
+         * and near the far plane depth gets within float / 24-bit GE precision of 1 (1 - z/w ~
+         * 2 n (far - d) / (far d)), where the GE drops whole ground fan triangles: holes of sky colour.
+         * Beyond FOG_END the ground is all fog, the clear colour, so nothing is lost by clipping there. */
+        float d[3] = {F.at[0] - F.eye[0], F.at[1] - F.eye[1], F.at[2] - F.eye[2]};
+        float l = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+        if (l > 1e-9f) {
+            int i;
+            for (i = 0; i < 3; i++) F.planes[5][i] = -d[i] / l;
+            F.planes[5][3] = (d[0] * F.eye[0] + d[1] * F.eye[1] + d[2] * F.eye[2]) / l + FOG_END + 1.0f;
+        }
+    }
     light = daylight_state();
     plat_frame_begin(light->fog);
     r_world_light(UINT32_MAX);
@@ -801,9 +947,25 @@ void travel_draw(void) {
         d2_tri3(xy + 6, c2);
     }
     d2_flush();
-    r_set_projection(F.proj);
-    r_set_view(F.view);
-    r_set_model(NULL);
+    {   /* The GE takes matrices as 24-bit floats (16-bit mantissa): a view translation of ~1000 would be off
+         * by ~0.03, more than the zoomed-in camera's whole view of the runway. So the GE sees the view
+         * relative to an origin near the camera, and world vertices get the model translation -origin, which
+         * is exact on a 1/4 grid (|x| < 4096); the GE then subtracts in full float. The CPU (clipping,
+         * culling, projection of labels) keeps working in world space with F.view / F.clip. */
+        float eye[3], at[3], view[16];
+        int i;
+        F.org[0] = floorf(F.eye[0] * 4.0f + 0.5f) * 0.25f;
+        F.org[1] = 0;
+        F.org[2] = floorf(F.eye[2] * 4.0f + 0.5f) * 0.25f;
+        for (i = 0; i < 3; i++) { eye[i] = F.eye[i] - F.org[i]; at[i] = F.at[i] - F.org[i]; }
+        mat_look_at(view, eye, at, up);
+        mat_identity(F.worldm);
+        F.worldm[12] = -F.org[0];
+        F.worldm[14] = -F.org[2];
+        r_set_projection(F.proj);
+        r_set_view(view);
+        r_set_model(F.worldm);
+    }
     r_cull(0);
     r_depth(0);
     r_blend(0);
@@ -822,7 +984,7 @@ void travel_draw(void) {
     {   /* fade: in over the first 0.5 s, out at the end or when skipping */
         float a = F.t < 0.5f ? 1.0f - F.t / 0.5f : 0.0f;
         float blackout;
-        flight_polar_sample(F.polar, s, &blackout);
+        flight_polar_sample(F.polar, flight_route_at(F.route, F.t), &blackout);
         a = fmaxf(a, blackout);
         if (F.skip > 0) a = fmaxf(a, F.skip / (FADE_S * 0.75f));
         if (F.fade > 0) a = fmaxf(a, F.fade / FADE_S);

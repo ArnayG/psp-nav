@@ -11,9 +11,9 @@ kind: campus_site
 parent: campus_collegiate_gothic
 campus:
   wall_material: sandstone_ashlar
-  wall_colour: '#CBBD9C'
+  wall_colour: '#B3A487'      # campus-fidelity: muted buff-brown Credit Valley sandstone (was #CBBD9C)
   wall_mix:
-  - {material: sandstone_ashlar, colour: '#CBBD9C', weight: 0.35}
+  - {material: sandstone_ashlar, colour: '#B3A487', weight: 0.35}
   - {material: brick_red, colour: '#94503F', weight: 0.25}
   - {material: brick_buff, colour: '#6E4B3C', weight: 0.15}
   - {material: concrete, colour: '#BDB4A4', weight: 0.15}
@@ -23,8 +23,9 @@ campus:
   flat_roof_material: membrane_roof
   flat_roof_colour: '#6E747D'
   roof_material: slate_roof
-  roof_colour: '#6D7556'
-  palette: {footway: '#A8A296', path: '#A8A296', flat_roof: '#6E747D'}
-  ground_materials: {footway: concrete_slab, path: concrete_slab}
+  roof_colour: '#5E646B'      # campus-fidelity: grey-blue slate (UC, Hart House, Knox street photos), not green (was #6D7556)
+  palette: {footway: '#A8A296', path: '#A8A296', pavers: '#9C9A94', plaza: '#A9A59C', flat_roof: '#6E747D'}
+  ground_materials: {footway: concrete_slab, path: concrete_slab, pavers: concrete_slab}   # grey stone/concrete walks
   trees: {shade_oak: 0.296, shade_maple: 0.493, tall_spruce: 0.0, arborvitae: 0.0, shade_lean: 0.211}
   pitched_max_area_m2: 12000
+  tree_density_per_ha: 10     # campus-fidelity: open turf circle and quads; mapped street trees carry the rest (inherited 22)

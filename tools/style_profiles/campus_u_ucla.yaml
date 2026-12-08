@@ -11,9 +11,9 @@ kind: campus_site
 parent: campus_spanish_colonial
 campus:
   wall_material: brick_red
-  wall_colour: '#A8553C'
+  wall_colour: '#BEB9B7'
   wall_mix:
-  - {material: brick_red, colour: '#A8553C', weight: 0.45}
+  - {material: brick_red, colour: '#BEB9B7', weight: 0.45}
   - {material: limestone_ashlar, colour: '#D8CDB8', weight: 0.1}
   - {material: stucco, colour: '#C8C2B8', weight: 0.2}
   - {material: concrete_board, colour: '#C8C2B8', weight: 0.15}
@@ -23,8 +23,12 @@ campus:
   flat_roof_material: membrane_roof
   flat_roof_colour: '#D2CFC8'
   roof_material: clay_tile_roof
-  roof_colour: '#B35C3E'
-  palette: {lawn: '#6F7D4B', park: '#6F7D4B', oval_lawn: '#6F7D4B', footway: '#C5BDB2', path: '#C5BDB2', plaza: '#A9604A',
-    flat_roof: '#D2CFC8'}
-  ground_materials: {footway: concrete_slab, path: concrete_slab}
+  roof_colour: '#A8624C'
+  # campus-fidelity: walks between the halls are red brick (Royce Quad grid, Janss Steps), other paths concrete
+  # (Google 3D aerials, reference only). The bare ground stays lawn: UCLA is a green hillside campus.
+  palette: {lawn: '#6F7D4B', park: '#6F7D4B', oval_lawn: '#6F7D4B', footway: '#B98672', path: '#C5BDB2', plaza: '#B47F6B',
+    pavers: '#B47F6B', flat_roof: '#D2CFC8', lawn_paint: '#6F8448'}
+  ground_materials: {footway: brick_paving, path: concrete_slab, pavers: brick_paving}
+  pitched_max_height_m: 26
+  tree_density_per_ha: 10
   trees: {live_oak: 0.0, palm: 0.141, sabal: 0.0, shade_maple: 0.423, tall_spruce: 0.0, shade_lean: 0.254, slash_pine: 0.182}

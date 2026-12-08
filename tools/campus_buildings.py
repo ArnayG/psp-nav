@@ -427,7 +427,8 @@ class Roof:
                             mesh.tri(a0, b1, a1, wall_colour, out=out)
 
 
-def texture_arrays(points, colours, two_sided, material, *, roof=False, quads=False, tint=False, window_spacing=None):
+def texture_arrays(points, colours, two_sided, material, *, roof=False, quads=False, tint=False, window_spacing=None,
+                   v_spacing=None):
     """Project in metres and bake light and tint for PNCK textured triangles."""
     normal = np.cross(points[:, 1] - points[:, 0], points[:, 2] - points[:, 0])
     horizontal = np.linalg.norm(normal[:, [0, 2]], axis=1)
@@ -448,6 +449,9 @@ def texture_arrays(points, colours, two_sided, material, *, roof=False, quads=Fa
             width = (high[:, 0, 0] - low[:, 0, 0]) * material["tile_m"]
             repeats = np.maximum(1, np.rint(width / window_spacing))
             uv[..., 0] *= repeats[:, None]
+        if v_spacing is not None:       # bay tiles: one storey per repeat
+            height = (high[:, 0, 1] - low[:, 0, 1]) * material["tile_m"]
+            uv[..., 1] *= np.maximum(1, np.rint(height / v_spacing))[:, None]
     # The binary format allows at most 127 repeats along a single triangle.
     fits = (np.ptp(uv, axis=1) < 126).all(axis=1)
     light = shade(points)
@@ -457,20 +461,41 @@ def texture_arrays(points, colours, two_sided, material, *, roof=False, quads=Fa
     return fits, pack_abgr(rgb * light[:, None, None]), uv
 
 
-def finish_mesh(mesh, spec, window_colour, roof_faces, *, window_spacing=None):
+def finish_mesh(mesh, spec, window_colour, roof_faces, *, window_spacing=None, trim_colour=None, base_colour=None,
+                plain_colours=(), bay_colour=None, bay_spacing=None, bay_floor=None):
+    """Texture a building mesh by colour: roof faces, windows, then (campus facades, tools/campus_facade.py) trim
+    (spec['trim']) and rusticated base (spec['base']) faces, faces in `plain_colours` left untextured (doors), and
+    everything else on the wall tile."""
     points, colours, two = mesh.arrays()
     roof_faces = np.asarray(roof_faces, dtype=bool)
     windows = np.all(np.isclose(colours, window_colour), axis=(1, 2)) & ~roof_faces
+    taken = roof_faces | windows
+    masks = [("roof", roof_faces), ("window", windows)]
+    if bay_colour is not None and spec.get("bay") is not None:     # level-1 bay quads (u = bays, v = storeys)
+        mask = np.all(np.isclose(colours, bay_colour, atol=1e-3), axis=(1, 2)) & ~taken
+        masks.append(("bay", mask))
+        taken |= mask
+    for colour_, key in ((trim_colour, "trim"), (base_colour, "base")):
+        if colour_ is not None and spec.get(key) is not None:
+            mask = np.all(np.isclose(colours, colour_, atol=2e-3), axis=(1, 2)) & ~taken
+            masks.append((key, mask))
+            taken |= mask
+    for colour_ in plain_colours:
+        taken |= np.all(np.isclose(colours, colour_, atol=2e-3), axis=(1, 2))
+    masks.append(("wall", ~taken))
     groups = []
     used = np.zeros(len(points), dtype=bool)
-    for key, mask in (("roof", roof_faces), ("window", windows), ("wall", ~roof_faces & ~windows)):
+    for key, mask in masks:
         if not mask.any():
             continue
         ids = np.flatnonzero(mask)
         material = spec[key]
         fits, colours_baked, uv = texture_arrays(points[ids], colours[ids], two[ids], material,
-                                                  roof=key == "roof", quads=material["per_quad"], tint=spec.get(f"{key}_tint", False),
-                                                  window_spacing=window_spacing if key == "window" else None)
+                                                  roof=key == "roof", quads=material["per_quad"],
+                                                  tint=spec.get(f"{key}_tint", key in ("trim", "base", "bay")),
+                                                  window_spacing=bay_spacing if key == "bay" else
+                                                  window_spacing if key == "window" else None,
+                                                  v_spacing=bay_floor if key == "bay" else None)
         used[ids[fits]] = True
         groups.append((material["id"], points[ids[fits]], colours_baked[fits], uv[fits]))
     _, baked = mesh.bake()

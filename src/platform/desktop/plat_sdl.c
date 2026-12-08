@@ -1,3 +1,4 @@
+#include "../loader.h"
 /* Desktop backend: SDL2 window + legacy OpenGL 2.1 fixed function.
  * Renders into an offscreen FBO of 480*scale x 272*scale, then blits it to the window. Screenshots
  * read the FBO, so they work with a hidden window too. */
@@ -55,6 +56,9 @@ int plat_init(const PlatOpts *o) {
             plat_log("SDL_Init: %s", SDL_GetError());
             return -1;
         }
+#ifdef PN_DESKTOP_LOADER
+        loader_start();
+#endif
         plat_log("desktop: headless");
         return 0;
     }
@@ -106,11 +110,17 @@ int plat_init(const PlatOpts *o) {
         for (i = 0; i < SDL_NumJoysticks(); i++)
             if (SDL_IsGameController(i)) { g_pad = SDL_GameControllerOpen(i); break; }
     }
+#ifdef PN_DESKTOP_LOADER
+    loader_start();
+#endif
     plat_log("desktop: window %dx%d (scale %d)%s", w, h, g_scale, g_pad ? ", controller found" : "");
     return 0;
 }
 
 void plat_shutdown(void) {
+#ifdef PN_DESKTOP_LOADER
+    loader_stop();
+#endif
     if (g_pad) SDL_GameControllerClose(g_pad);
     if (g_ctx) {
         glDeleteTextures(PN_MATERIALS + 1, g_material_tex);

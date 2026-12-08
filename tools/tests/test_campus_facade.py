@@ -1,0 +1,130 @@
+"""Campus street-level facades (tools/campus_facade.py), level-1 bay tiles, party walls and footprint cleaning
+(tools/zone_buildings.py, tools/build_zone.py). Synthetic geometry only, offline."""
+import sys
+from pathlib import Path
+
+import numpy as np
+from shapely.geometry import Polygon, box
+from shapely.geometry.polygon import orient
+
+TOOLS = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(TOOLS))
+import build_zone  # noqa: E402
+import campus_buildings  # noqa: E402
+import campus_facade  # noqa: E402
+import zone_buildings as zb  # noqa: E402
+import zone_detail  # noqa: E402
+from zone_far import _extrude  # noqa: E402
+
+
+def _edges(poly):
+    c = np.asarray(orient(poly, 1.0).exterior.coords)
+    return list(zip(c[:-1], c[1:]))
+
+
+def test_shared_wall_is_dropped_on_both_sides():
+    a, b = box(0, 0, 10, 10), box(10, 0, 20, 10)
+    for me, other in ((a, b), (b, a)):
+        pieces = [zb.visible_pieces(p, q, other) for p, q in _edges(me)]
+        assert sum(1 for pc in pieces if pc == []) == 1           # exactly the shared edge goes
+        assert sum(1 for pc in pieces if len(pc) == 1) == 3
+
+
+def test_partly_shared_wall_is_split():
+    a, b = box(0, 0, 10, 10), box(10, 0, 20, 6)
+    (shared,) = [(p, q) for p, q in _edges(a) if p[0] == 10 and q[0] == 10]
+    (piece,) = zb.visible_pieces(*shared, b)
+    ys = sorted([piece[0][1], piece[1][1]])
+    assert np.allclose(ys, [6, 10], atol=0.07)
+
+
+def test_neighbour_across_an_alley_keeps_the_wall():
+    a, b = box(0, 0, 10, 10), box(10.6, 0, 20, 10)
+    assert all(len(zb.visible_pieces(p, q, b)) == 1 for p, q in _edges(a))
+
+
+def test_tapering_sliver_neighbour_still_hides_the_wall():
+    a = box(0, 0, 10, 40)
+    sliver = Polygon([(10, 0), (10, 40), (12, 40)])       # 2 m wide at the top, nothing at the bottom
+    (shared,) = [(p, q) for p, q in _edges(a) if p[0] == 10 and q[0] == 10]
+    left = zb.visible_pieces(*shared, sliver)
+    assert sum(np.hypot(*(q - p)) for p, q in left) < 2.0
+
+
+def test_far_stand_in_drops_the_shared_wall():
+    a, b = box(0, 0, 10, 10), box(10, 0, 20, 10)
+    P, _, _ = _extrude(a, 0.0, 12.0, np.ones(3) * 0.5, np.ones(3) * 0.5).arrays()
+    drop = zb.hidden_wall_mask(P, a, b)
+    assert drop.sum() == 2 and np.allclose(P[drop][..., 0], 10.0)
+
+
+def test_clean_footprint_removes_spikes_and_slits():
+    spike = Polygon([(0, 0), (10, 0), (10, 10), (5, 10), (5, 20), (5.0005, 10), (0, 10)])
+    slit = Polygon([(0, 0), (10, 0), (10, 10), (5, 10), (5, 2), (5.0005, 10), (0, 10)])
+    for g in (spike, slit):
+        (q,) = build_zone.clean_footprint(g)
+        assert abs(q.area - 100.0) < 0.5
+        assert len(q.exterior.coords) <= 6
+    (q,) = build_zone.clean_footprint(box(0, 0, 30, 12))
+    assert abs(q.area - 360.0) < 1e-6
+
+
+def _style(cls, wall="#B8B0A0"):
+    col = campus_buildings.colour(wall, wall)
+    st = zone_detail.facade_style("campus", col, 7, None)
+    st.floor_h = 3.2
+    campus_facade.apply_style(st, cls)
+    return st
+
+
+def test_bay_tiles_one_quad_per_storey_band():
+    mats = campus_buildings.materials()
+    st = _style("georgian")
+    st.bay = campus_facade.bay_colour(st.wall)
+    assert not np.allclose(st.bay, st.wall, atol=1e-3)
+    Q, Cq = [], []
+    zb._edge_quads((0.0, 0.0), (31.0, 0.0), 0.0, -0.4, 13.0, st, 1, Q, Cq)
+    bays = [q for q, c in zip(Q, Cq) if c[0] is st.bay]
+    assert len(bays) == 1 and len(Q) <= 4                      # plinth, bay, cornice (+ top band)
+    finish = {"wall": mats["brick_flemish"], "roof": mats["slate_roof"], "window": mats["window_colonial"],
+              "bay": mats["bay_georgian"]}
+    m = zone_detail.Mesh() if hasattr(zone_detail, "Mesh") else None
+    from zone_common import Mesh
+    m = Mesh()
+    zb._emit_quads(m, Q, Cq)
+    P, _, used, groups = campus_buildings.finish_mesh(m, finish, st.window, np.zeros(len(m), bool),
+                                                      bay_colour=st.bay, bay_spacing=st.spacing, bay_floor=st.floor_h)
+    (bay,) = [g for g in groups if g[0] == mats["bay_georgian"]["id"]]
+    uv = bay[3]
+    assert np.isclose(np.ptp(uv[..., 0]), round(31.0 / st.spacing))
+    assert np.isclose(np.ptp(uv[..., 1]), round((13.0 - st.cornice - 0.75) / st.floor_h))
+
+
+def test_building_class_mapping():
+    mats = campus_buildings.materials()
+    f = lambda name: {"wall": mats[name]}
+    assert campus_facade.building_class("gothic", f("brick_flemish"), {}, {}) == "georgian"
+    assert campus_facade.building_class("georgian", f("limestone_ashlar"), {}, {}) == "beaux_arts"
+    assert campus_facade.building_class("gothic", f("glass_curtain"), {}, {}) == "curtain"
+    assert campus_facade.building_class("modern", f("concrete_board"), {}, {}) == "brutalist"
+
+
+def test_extras_stay_under_their_cap():
+    for cls in ("gothic", "georgian", "beaux_arts", "modern", "brutalist"):
+        st = _style(cls)
+        fp = box(0, 0, 40, 16)
+        info = {"cls": cls, "doors": [(20.0, 16.0, 0.0, 1.0, True)], "y_at": lambda x, z: 0.0,
+                "roof_col": np.array([0.5, 0.5, 0.5]), "base_col": None, "portico": cls in ("georgian", "beaux_arts")}
+        st.door_gaps = campus_facade.door_spans(fp, info["doors"], cls)
+        em = campus_facade.extras(fp, -0.4, 14.0, st, info, y_at=lambda x, z: 0.0, roof="flat")
+        assert 0 < len(em) <= campus_facade.EXTRA_TRIS_MAX, cls
+
+
+def test_raised_neighbour_cuts_only_its_height_band():
+    st = _style("georgian")
+    a = box(0, 0, 10, 10)
+    (shared,) = [(p, q) for p, q in _edges(a) if p[0] == 10 and q[0] == 10]
+    Q, Cq = [], []
+    zb._edge_quads(*shared, 0.0, -0.4, 12.0, st, 0, Q, Cq)
+    zb.cut_covered(Q, Cq, 0, *shared, [(box(10, 0, 20, 10), 5.0, 12.0)])
+    assert Q and max(max(p[1] for p in q) for q in Q) <= 5.0 + 1e-6      # only the band below the raised part stays

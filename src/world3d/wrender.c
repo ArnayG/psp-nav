@@ -125,11 +125,19 @@ typedef struct {
     float side_depth;
     float d;                        /* eye to cell box distance */
 } DrawItem;
+static struct { int on; float start, end; uint32_t colour; } g_fog;
+
+void wr_fog(int on, float start, float end, uint32_t colour) {
+    g_fog.on = on; g_fog.start = start; g_fog.end = end; g_fog.colour = colour;
+    r_fog(on, start, end, colour);
+}
+
 static VisChunk g_vis[WC_SLOTS];
 static DrawItem g_items[WC_SLOTS * WC_CELLS];
 static WRBatch g_tex_batch;
 #ifdef PN_RENDER_BENCH
 void wr_bench_chunk(const WChunk *w);
+void wr_bench_material_span(int runs);
 #endif
 
 /* Smallest signed distance of a box to a plane (the corner furthest on the negative side). */
@@ -463,11 +471,13 @@ static void draw_sway(const DrawItem *it) {
 
 /* Only complete, unclipped spans can use the immutable PSP lists. */
 static void submit_tex(const DrawItem *it, const WTexRun *run, uint32_t count, int runs, int sampled) {
+#ifdef PN_RENDER_BENCH
+    if (sampled && !it->clip && count <= R_DRAW_MAX_VERTICES) wr_bench_material_span(runs);
+#endif
 #ifdef __PSP__
     const WChunk *w = it->w;
-    if (sampled && !it->clip && w->tex_calls && count <= R_DRAW_MAX_VERTICES) {
-        unsigned index = run->call_first + runs - 1;
-        count = r_draw_material_call((const char *)w->tex_calls + index * R_MATERIAL_CALL_BYTES,
+    if (sampled && !it->clip && runs == 1 && w->tex_calls && run->call_index != UINT16_MAX) {
+        count = r_draw_material_call((const char *)w->tex_calls + run->call_index * R_MATERIAL_CALL_BYTES,
                                      count, mesh_tvsize(w->tex_fmt), w->tex_fmt, w->mo, w->ms);
         if (count) prof_add(PC_TEX_CALLS, 1);
         count_draw(count, 1, sampled);
@@ -640,22 +650,24 @@ void wr_draw(ChunkCache *cc, const float eye[3], const float planes[6][4], float
                 const DrawItem *it = &g_items[i];
                 const WCell *c = it->cell;
                 uint32_t n = it->near_view ? wc_window_verts(c, share) : 0;
-                /* all of them and the lamps right after: one draw (below) */
-                if (n && !(full && have_lights && n == c->light_win))
-                    submit(it, c->start + c->n_near + c->n_always + c->n_far, n, 0, 0);
+                if (n) submit(it, c->start + c->n_near + c->n_always + c->n_far, n, 0, 0);
             }
         }
         if (have_lights) {
+            /* Lamps and floodlight washes add onto the lit surface below them (opaque washes showed as hard
+             * wedges at dusk); fog fades them towards black, not towards the fog colour. */
             r_world_light(UINT32_MAX);
+            if (g_fog.on) r_fog(1, g_fog.start, g_fog.end, UINT32_C(0xff000000));
+            r_blend_add(1);
             for (i = 0; i < nitems; i++) {
                 const DrawItem *it = &g_items[i];
                 const WCell *c = it->cell;
                 uint32_t first = c->start + c->n_near + c->n_always + c->n_far + c->light_win;
                 uint32_t count = c->light_always + (it->near_view ? c->light_near : c->light_far);
-                uint32_t n = it->near_view && have_windows ? wc_window_verts(c, share) : 0;
-                if (full && n && n == c->light_win) { first -= n; count += n; }
                 submit(it, first + (it->near_view ? 0 : c->light_near), count, 0, 0);
             }
+            r_blend_add(0);
+            if (g_fog.on) r_fog(1, g_fog.start, g_fog.end, g_fog.colour);
         }
         r_world_light(light->world_light);
     }

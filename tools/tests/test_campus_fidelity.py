@@ -180,6 +180,12 @@ def test_3dep_dsm_dtm_building_height_and_canopy(tmp_path):
     canopy = projected.canopy(building, Polygon(), [], 10)
     assert canopy == [pytest.approx((4.5, 4.5, 8))]
     assert projected.canopy(building, Polygon(), [(4, 5)], 10) == []
+    surface = HeightSurface.load(tmp_path, "u_sample", None)
+    surface.tree_free = [[proj.inv(x, z) for x, z in ((2, 2), (8, 2), (8, 8), (2, 8))]]   # campus yaml tree_free
+    assert ProjectedSurface(surface, proj).canopy(building, Polygon(), [], 10) == []
+    surface.tree_free = []
+    surface.canopy_min_m = 9.0                       # campus yaml lidar_canopy: the 8 m crown is now too short
+    assert ProjectedSurface(surface, proj).canopy(building, Polygon(), [], 10) == []
 
 
 def test_ground_paint_follows_surface_and_mapped_pitch():
@@ -218,3 +224,16 @@ def test_passage_can_connect_two_existing_corridors():
     remaining = shapely.union_all(solid_minus_passages(polygon, result["passages"]))
     assert not remaining.intersects(shapely.LineString(segments[-1]))
     assert remaining.covers(shapely.Point(5, 0))
+
+
+def test_ambient_floor_lifts_only_sun_averted_faces(monkeypatch):
+    import zone_common
+    north = np.array([[[0, 0, 0], [0, 1, 0], [1, 0, 0]]], float)        # vertical, facing -z (north)
+    roof = np.array([[[0, 0, 0], [0, 0, 1], [1, 0, 0]]], float)         # flat, facing up
+    if zone_common.tri_normals(north)[0, 2] > 0:
+        north = north[:, ::-1]
+    base_n, base_r = zone_common.shade(north)[0], zone_common.shade(roof[:, ::-1] if zone_common.tri_normals(roof)[0, 1] < 0 else roof)[0]
+    assert base_n == pytest.approx(zone_common.AMBIENT)
+    monkeypatch.setattr(zone_common, "AMBIENT_FLOOR", 0.72)
+    assert zone_common.shade(north)[0] == pytest.approx(0.72)
+    assert zone_common.shade(roof[:, ::-1] if zone_common.tri_normals(roof)[0, 1] < 0 else roof)[0] == pytest.approx(base_r)
