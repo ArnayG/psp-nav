@@ -25,6 +25,7 @@ FAR_TOLS = (1.5, 3.0, 6.0)
 BLOB_CELLS = (36.0, 48.0, 64.0, 128.0)
 BLOB_TRIS = 13
 LANDMARK_LOD0_MAX = 400       # a chunk's landmark pieces up to this many tris are simply drawn always
+FAR_DECORATION_MAX = 360      # a campus landmark's crown (dome, towers, portico) up to this many tris joins its far stand-in
 
 
 def _abgr_to_rgb(C):
@@ -104,15 +105,21 @@ def far_building(rec, tol=1.5, box_it=False):
     mix = 0.15 if rec["level"] >= 1 else 0.0
     wall = st.wall * (1 - mix) + st.window * mix
     m = Mesh()
+    decoration = rec.get("decoration") if rec.get("landmark") else None
+    if decoration is not None and not 0 < len(decoration[0]) <= FAR_DECORATION_MAX:
+        decoration = None
     for p, top in zip(rec["parts"], rec.get("walks") or [rec["top_y"]] * len(rec["parts"])):
         q = _simplify(p, tol, box_it)
         if q is None:
             continue
-        y1 = max(rec.get("crown_top", top), rec["base_y"] + 2.5)
+        y1 = max(top if decoration is not None else rec.get("crown_top", top), rec["base_y"] + 2.5)
         pm = _pitched(q, rec["base_y"], y1, wall, rec["roof_col"], rec.get("roof")) \
             if rec.get("finish") is not None and rec.get("roof") in PITCHED and not rec.get("landmark") else None
         m.extend(pm if pm is not None else _extrude(q, rec["base_y"], y1, wall, rec["roof_col"]))
-    return m.bake()
+    P, C = m.bake()
+    if decoration is not None:   # the body stops at its eave and keeps the real crown (dome, towers), not a box to the top
+        P, C = np.concatenate([P, decoration[0]]), np.concatenate([C, decoration[1]])
+    return P, C
 
 
 def landmark_standin(chunk_box, cols, P, C):

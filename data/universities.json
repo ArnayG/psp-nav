@@ -462,8 +462,8 @@
       "name": "UMass Amherst",
       "where": "Massachusetts",
       "abbr": "UMASS",
-      "lat": 42.3868,
-      "lon": -72.5301,
+      "lat": 42.390707,
+      "lon": -72.528268,
       "colors": [
         "#881C1C",
         "#FFFFFF"
@@ -669,8 +669,8 @@
       "name": "BITS Pilani",
       "where": "Rajasthan, India",
       "abbr": "BITS",
-      "lat": 28.364,
-      "lon": 75.587,
+      "lat": 28.358594,
+      "lon": 75.588424,
       "colors": [
         "#1A4D8F",
         "#E8B000"
@@ -707,8 +707,8 @@
       "name": "Virginia Tech",
       "where": "Virginia",
       "abbr": "VT",
-      "lat": 37.2284,
-      "lon": -80.4234,
+      "lat": 37.222524,
+      "lon": -80.4262,
       "colors": [
         "#861F41",
         "#E5751F"
@@ -745,8 +745,8 @@
       "name": "University of South Carolina",
       "where": "South Carolina",
       "abbr": "USC",
-      "lat": 33.9988,
-      "lon": -81.0274,
+      "lat": 33.993281,
+      "lon": -81.028894,
       "colors": [
         "#73000A",
         "#000000"
@@ -764,8 +764,8 @@
       "name": "Eastern Illinois University",
       "where": "Illinois",
       "abbr": "",
-      "lat": 39.4818,
-      "lon": -88.1756,
+      "lat": 39.477937,
+      "lon": -88.17672,
       "colors": [
         "#004B83",
         "#8E9093"
@@ -933,8 +933,8 @@
       "name": "University of British Columbia",
       "where": "British Columbia, Canada",
       "abbr": "",
-      "lat": 49.2606,
-      "lon": -123.246,
+      "lat": 49.265606,
+      "lon": -123.25111,
       "colors": [
         "#002145",
         "#FFFFFF"

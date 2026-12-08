@@ -16,12 +16,12 @@
 #define BN_RIGHT_CLEAR 84.0f              /* keep clear of the minimap disc / compass in the top right */
 #define BN_PAD 6.0f
 #define BN_ICON_R 8.0f
-#define BN_BODY RGB(250, 247, 241)        /* ART.md #FAF7F1 */
-#define BN_RIM RGB(214, 202, 188)
+#define BN_BODY COL_PANEL                 /* ART.md #FAF7F1 by day; dimmed / dark with the night HUD */
+#define BN_RIM ui_night_mix(RGB(214, 202, 188), RGB(86, 94, 118))
 #define BN_SHADOW RGBA(0, 0, 0, 50)
 #define BN_TITLE COL_TEXT
 #define BN_NAME COL_TEXT_DIM
-#define BN_BLURB RGB(84, 78, 72)
+#define BN_BLURB ui_night_mix(RGB(84, 78, 72), RGB(196, 192, 184))
 #define BN_SLIDE_S 0.15f
 #define BN_FADE_S 0.25f
 
@@ -34,6 +34,11 @@ static uint32_t ca(uint32_t c, int a) {   /* c with its alpha scaled by a/255 */
 
 static uint32_t darken(uint32_t c, int pct) {   /* readable on the cream body (ART.md: dark on light) */
     uint32_t r = (c & 0xff) * pct / 100, g = ((c >> 8) & 0xff) * pct / 100, b = ((c >> 16) & 0xff) * pct / 100;
+    return (c & 0xff000000u) | (b << 16) | (g << 8) | r;
+}
+
+static uint32_t lighten(uint32_t c) {   /* the category colour on the night body: halfway to warm white */
+    uint32_t r = ((c & 0xff) + 236) / 2, g = (((c >> 8) & 0xff) + 228) / 2, b = (((c >> 16) & 0xff) + 214) / 2;
     return (c & 0xff000000u) | (b << 16) | (g << 8) | r;
 }
 
@@ -150,7 +155,7 @@ void landmark_popup_draw(int hidden) {
         float tx = x + BN_PAD + 2 * BN_ICON_R + 8;
         int sw = d2_text_width(L.shortn, 1) + 1;
         /* bold: the short name drawn twice, 1 px apart; major ones in their (darkened) category colour */
-        uint32_t tc = ca(L.tier == 1 || L.home ? darken(l->color, 72) : BN_TITLE, a);
+        uint32_t tc = ca(L.tier == 1 || L.home ? ui_night_mix(darken(l->color, 72), lighten(l->color)) : BN_TITLE, a);
         ui_icon(x + BN_PAD + BN_ICON_R + 1, y + 6 + BN_ICON_R, l->icon, l->color, 0, BN_ICON_R);
         d2_text(tx, y + 7, L.shortn, tc, 1);
         d2_text(tx + 1, y + 7, L.shortn, tc, 1);

@@ -9,7 +9,8 @@ or the left-hand one in left-traffic countries; the runtime offsets them from th
 offset the header and the edge width give.
 
 Standalone: it reads the cached OSM extract the zone was built from (the zone's `.osm-source` record:
-an Overpass JSON, a .osm XML or a local .osm.pbf), the zone's chunks.pak colliders and height.bin. Nothing
+an Overpass JSON, a .osm XML or a local .osm.pbf), the zone's chunks.pak colliders and height.bin, and cuts
+every chain at water (tools/zone_water.nav_water: pools, ponds, rivers, fountain basins; bridges kept). Nothing
 is fetched and the zone is not rebuilt. Home zones live under data/private and their nav.bin stays there.
 
   tools/.venv/bin/python tools/zone_nav.py stanford [u_mit ...] [--all] [--out FILE] [--preview PNG] [--osm EXTRACT]
@@ -668,6 +669,14 @@ def build(zone_id, zdir=None, out=None, country=None, osm_src=None, log=print):
             p = p.buffer(0)
         if not p.is_empty and p.area >= BIG_COLLIDER_M2:
             obst.append(p)
+    # ... and water (tools/zone_water.py: pools, ponds, rivers, fountain basins), with the bridges cut out
+    try:
+        import zone_water
+        wet = zone_water.nav_water(zone_id, zdir, osm_src)
+    except Exception as ex:                  # nav still builds without it
+        log(f"{zone_id}: nav: water obstacles unavailable ({type(ex).__name__}: {ex})")
+        wet = []
+    obst += wet
     hts = Height(zdir / zone.get("height", "height.bin"), 1)
     hts.step = max(1, int(round(zone.get("terrain_mesh_m", 8) / hts.cell)))
     lift = zone.get("paint_lift_m", 0.15)

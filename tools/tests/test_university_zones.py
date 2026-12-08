@@ -1,4 +1,5 @@
 """Offline university pipeline checks using generated OSM XML and tiny GeoTIFFs."""
+import hashlib
 import json
 import sys
 import xml.etree.ElementTree as ET
@@ -215,6 +216,49 @@ def test_build_resume_and_budgets(tmp_path, monkeypatch, campus_osm):
     assert full["zone"] == full["region"] == "existing"
 
 
+def test_parallel_builds_match_serial_pack_hashes(tmp_path, monkeypatch, campus_osm):
+    if U.worker_limit(3, 2) == 1:
+        pytest.skip("insufficient memory for parallel builds")
+    row = dict(id="sample-campus", name="Sample University", where="Example State", lat=42.1, lon=-71.1,
+               radius_m=100, abbr="SU", colors=["#A01D30"], airport="TST", airport_ll=[42.2, -71.2])
+    rows = [row, dict(row, id="second-campus", name="Second University")]
+    catalogue = tmp_path / "schools.yaml"
+    catalogue.write_text(json.dumps({"universities": rows}))
+    monkeypatch.setattr(U, "UNIVERSITIES", catalogue)
+    cache = tmp_path / "cache"
+    (cache / "overpass").mkdir(parents=True)
+    paloalto = oc.load_config(private=False)["regions"]["paloalto"]
+    for school in rows:
+        region, _, _ = U.university_configs(school, paloalto)
+        rid = f"u_{school['id']}"
+        key = U.overpass_cache_key(rid, oc.overpass_query(region["bbox"], campus=True))
+        (cache / "overpass" / key).write_bytes(campus_osm)
+    args = ["--offline", "--cache-dir", str(cache), "--read-cache-dir", str(cache)]
+
+    def hashes(output):
+        return {path.relative_to(output): hashlib.sha256(path.read_bytes()).hexdigest()
+                for path in output.rglob("*") if path.suffix in (".pak", ".bin")}
+
+    serial = tmp_path / "serial"
+    assert U.main(["--all", "--jobs", "1", "--data-dir", str(serial), *args]) == 0
+    expected = hashes(serial)
+    for school in rows:
+        rid = f"u_{school['id']}"
+        assert Path("regions", rid, "tiles.pak") in expected
+        for name in ("chunks.pak", "height.bin", "lights.bin", "nav.bin"):
+            assert Path("zones", rid, name) in expected
+
+    chunks = tmp_path / "parallel-chunks"
+    assert U.main(["--only", row["id"], "--jobs", "3", "--data-dir", str(chunks), *args]) == 0
+    assert hashes(chunks) == {path: digest for path, digest in expected.items() if "u_sample-campus" in path.parts}
+
+    campuses = tmp_path / "parallel-campuses"
+    assert U.main(["--all", "--jobs", "3", "--data-dir", str(campuses), *args]) == 0
+    assert hashes(campuses) == expected
+    for filename in ("manifest.json", "universities.json", "university_pack_totals.json"):
+        assert (campuses / filename).read_bytes() == (serial / filename).read_bytes()
+
+
 def test_elevation_fallback_and_cache(tmp_path, monkeypatch):
     calls = []
 
@@ -306,7 +350,7 @@ def test_build_fingerprint_rebuilds_after_inherited_style_change(tmp_path, monke
         (out_dir / "region.json").write_text("{}")
         return out_dir / "tiles.pak", None
 
-    def build(rid, cfg, osm, dem, out_dir, pak_limit, height_surface):
+    def build(rid, cfg, osm, dem, out_dir, pak_limit, height_surface, *, jobs):
         palette = campus_config.load_style(cfg["style_profile"])["palette"]
         zone_builds.append(palette["lawn"])
         out_dir.mkdir(parents=True)

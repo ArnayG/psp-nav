@@ -22,11 +22,19 @@ uint32_t ui_accent(void);
 uint32_t ui_accent_zone(int zi);   /* the same for a given zone index (-1: the cardinal) */
 void     ui_set_zone(int zi);      /* campus mode: world_enter tells the UI which zone is active; -1 = none */
 uint32_t ui_alpha(uint32_t c, int alpha);   /* c with its alpha scaled by alpha/255 */
+/* Night HUD: in the 3D world the panels, text, minimap and popups ease toward a darker, low-glare look at
+ * evening and night (sun elevation from the daylight engine, eased over ~2.5 s). ui_night() is the eased
+ * look (0 day, 0.5 evening, 1 night), ui_night_mix() takes a day colour through its dimmed evening
+ * version to its night colour, and ui_night_target() is the stage for a sun elevation (day above +6 deg,
+ * night at or below -2, 1 deg hysteresis; PN_HUD_NIGHT overrides). docs/ART.md section 8. */
+float    ui_night(void);
+uint32_t ui_night_mix(uint32_t day, uint32_t night);
+float    ui_night_target(float sun_elevation_deg);
 /* Open/close easing for a panel identified by `key` (any stable pointer): returns 0..1, eased, rising over
  * 120 ms while `open` and falling over 80 ms after it closes. Advances once per frame (g_app.dt). */
 float ui_open_k(const void *key, int open);
 /* 12 px two-colour pixel icons (whole pixels): body in c1, detail in c2. */
-enum { UI_PX_WALK, UI_PX_BIKE, UI_PX_GRAPPLE, UI_PX_CAR, UI_PX_COUNT };
+enum { UI_PX_WALK, UI_PX_BIKE, UI_PX_GRAPPLE, UI_PX_CAR, UI_PX_SWIM, UI_PX_COUNT };
 void ui_icon_px(float x, float y, int id, uint32_t c1, uint32_t c2);
 /* Panel title row (18 px: the accent bar, a bold accent title, optional dim text on the right, a rule). */
 void ui_panel_title(float x, float y, float w, const char *title, const char *right, uint32_t accent, int alpha);

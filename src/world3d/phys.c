@@ -19,6 +19,8 @@
 void phys_defaults(Tunables *t) {
     t->walk_speed = 1.6f;
     t->sprint_speed = 5.5f;
+    t->swim_speed = 1.2f;
+    t->swim_sprint = 2.0f;
     t->bike_speed = 9.0f;
     t->bike_sprint = 13.0f;
     t->bike_accel = 4.0f;
@@ -120,6 +122,58 @@ static PRoofHit floor_sample(const PEnv *e, float x, float z, float y, float fac
 
 float phys_floor(const PEnv *e, float x, float z, float y, int *on_roof) {
     return floor_sample(e, x, z, y, PHYS_STEP, on_roof).y;
+}
+
+int phys_water(const PEnv *e, float x, float z, PWater *w) {
+    return e && e->water && e->water(e->u, x, z, w);
+}
+
+/* Water under (x,z) for feet at height y: 1 when wet, with the water-adjusted floor (min(terrain or roof,
+ * surface - depth)) and the depth over that floor. A roof above the water (a bridge deck) keeps you dry. */
+static int water_at(const PEnv *e, float x, float z, float y, PWater *w, float *floor_out, float *depth_out) {
+    int roof = 0;
+    float fl = floor_sample(e, x, z, y, PHYS_STEP, &roof).y;
+    if (!phys_water(e, x, z, w) || (roof && fl > w->surface - 0.05f)) {
+        if (floor_out) *floor_out = fl;
+        if (depth_out) *depth_out = 0;
+        return 0;
+    }
+    if (w->surface - w->depth < fl) fl = w->surface - w->depth;
+    if (floor_out) *floor_out = fl;
+    if (depth_out) *depth_out = w->surface - fl;
+    return 1;
+}
+
+int phys_swim_exit(const PEnv *e, const Player *p, float out[3]) {
+    static const float DIST[2] = {PHYS_RADIUS + 0.35f, PHYS_RADIUS + 0.9f};
+    float best = -2, yaw = p->yaw * DEG2RAD, surf = p->water_y;
+    int k, d, found = 0;
+    PWater here;
+    int ladder = phys_water(e, p->pos[0], p->pos[2], &here) && here.ladder_d < 1.4f;
+    for (d = 0; d < 2; d++)
+        for (k = 0; k < 8; k++) {
+            float a = yaw + k * (3.14159265f / 4), x = p->pos[0] + sinf(a) * DIST[d], z = p->pos[2] - cosf(a) * DIST[d];
+            float fl, depth, align = cosf(k * (3.14159265f / 4)), nx, nz, cx = x, cz = z;
+            PWater w;
+            int wet = water_at(e, x, z, surf + SWIM_CLIMB + 0.7f, &w, &fl, &depth);
+            if (wet && depth >= WADE_DEPTH) continue;                 /* still water there */
+            if (fl > surf + SWIM_CLIMB + (ladder ? 0.7f : 0) || fl < surf - 0.6f) continue;
+            if (phys_solid(e, x, fl + 0.5f, z) || phys_collide(e, &cx, &cz, fl, PHYS_RADIUS, &nx, &nz)) continue;
+            if (align > best) { best = align; out[0] = x; out[1] = fl; out[2] = z; found = 1; }
+        }
+    return found;
+}
+
+int phys_car_water(const PEnv *e, float x, float z, float yaw_deg, float nose_len, float out[3], PWater *w) {
+    float a = yaw_deg * DEG2RAD, fx = sinf(a), fz = -cosf(a), nx = x + fx * nose_len, nz = z + fz * nose_len;
+    float ahead = nose_len < 0 ? -1.6f : 1.6f;                  /* the nose may face model -z */
+    PWater w2;
+    if (!phys_water(e, nx, nz, w) || w->depth < SWIM_DEPTH) return 0;
+    out[0] = nx + fx * ahead; out[2] = nz + fz * ahead;        /* a stroke ahead of the bumper */
+    if (!phys_water(e, out[0], out[2], &w2) || w2.depth < SWIM_DEPTH) { out[0] = nx; out[2] = nz; w2 = *w; }
+    *w = w2;
+    out[1] = w2.surface - SWIM_FEET;
+    return 1;
 }
 
 int phys_solid_big(const PEnv *e, float x, float y, float z, float min_size) {
@@ -320,6 +374,11 @@ static void bike_controls(Player *p, const PInput *in, const Tunables *t, const 
         if (v > 0) { v -= drag * dt; if (v < 0) v = 0; } else if (v < 0) { v += drag * dt; if (v > 0) v = 0; }
     }
     if (v > top) v -= 2.0f * dt;                             /* sprint released: settle back */
+    if (p->swim == SWIM_WADE && p->water_depth > WADE_DEPTH) {   /* wading: the water holds the wheels back */
+        float cap = 4.5f - 3.0f * (p->water_depth - WADE_DEPTH) / (SWIM_DEPTH - WADE_DEPTH);
+        if (v > cap) { v -= 7.0f * dt; if (v < cap) v = cap; }
+        if (v < -cap * 0.5f) v = -cap * 0.5f;
+    }
     if (p->on_ground) {                                      /* gentle slope effect */
         float slope;
         if (p->on_roof) {
@@ -398,16 +457,101 @@ static int bike_wheels_collide(Player *p, const PEnv *e, float y, float *nx, flo
     return hit;
 }
 
+/* Dive profile: how far below the surface the swimmer's body is t seconds into a dive (0 when done). */
+#define DIVE_LEN 2.2f
+#define SWIM_BODY 0.4f      /* the swimmer's waterline point stays this far above the bottom */
+static float dive_depth(float t) {
+    if (t <= 0 || t >= DIVE_LEN) return 0;
+    if (t < 0.55f) { float u = t / 0.55f; return SWIM_DIVE * u * (2 - u); }
+    if (t < 1.05f) return SWIM_DIVE;
+    { float u = (t - 1.05f) / (DIVE_LEN - 1.05f); return SWIM_DIVE * (1 - u * u * (3 - 2 * u)); }
+}
+
+/* Water state at the start of a step: wading / swimming, entering (splash) and leaving the water. */
+static void water_state(Player *p, const PEnv *e) {
+    PWater w;
+    float fl, depth;
+    int wet = e->water && water_at(e, p->pos[0], p->pos[2], fmaxf(p->pos[1], p->water_y), &w, &fl, &depth);
+    if (!wet) {
+        if (p->swim == SWIM_SWIM) p->splash = 2;
+        p->swim = SWIM_NONE;
+        p->water_depth = 0;
+        p->dive_t = 0;
+        return;
+    }
+    p->water_y = w.surface;
+    p->water_depth = depth;
+    if (p->attached || p->zipping) {                  /* the line lifts you out */
+        if (p->pos[1] > w.surface - 0.6f) { p->swim = depth >= WADE_DEPTH ? SWIM_WADE : SWIM_NONE; p->dive_t = 0; }
+        return;
+    }
+    if (p->swim == SWIM_SWIM) {
+        if (depth < SWIM_DEPTH - 0.1f && p->dive_t <= 0) { p->swim = SWIM_WADE; p->splash = 2; }   /* stood up in the shallows */
+    } else if (depth >= SWIM_DEPTH && p->pos[1] < w.surface - 0.5f) {
+        p->swim = SWIM_SWIM;
+        p->splash = 1;
+        p->dive_t = 0;
+        p->on_ground = p->on_roof = 0;
+        p->landing_speed = 0;
+        if (p->gear == GEAR_BIKE) phys_set_gear(p, GEAR_WALK);   /* rode or fell in: the bike can't swim */
+    } else {
+        p->swim = depth >= WADE_DEPTH ? SWIM_WADE : SWIM_NONE;
+    }
+}
+
+/* Swimming: stroke toward the stick at swim speed (R sprints, a crawl), float with the head above the
+ * surface, X dives briefly or climbs out at a bank. Water drag instead of gravity. */
+static void swim_controls(Player *p, const PInput *in, const Tunables *t, const PEnv *e, float wx, float wz, float dt) {
+    float sp = in->sprint && p->gear != GEAR_GRAPPLE ? t->swim_sprint : t->swim_speed, target, origin, fl, depth, hs;
+    PWater w;
+    p->vel[0] = approach(p->vel[0], wx * sp, 2.5f, dt);
+    p->vel[2] = approach(p->vel[2], wz * sp, 2.5f, dt);
+    if (p->dive_t > 0) {
+        p->dive_t += dt;
+        if (p->dive_t >= DIVE_LEN) p->dive_t = 0;
+    }
+    origin = p->pos[1] + SWIM_FEET;                    /* the swimmer's waterline point */
+    target = p->water_y - dive_depth(p->dive_t);
+    water_at(e, p->pos[0], p->pos[2], p->water_y, &w, &fl, &depth);
+    if (target < fl + SWIM_BODY && p->dive_t > 0) target = fl + SWIM_BODY;   /* the bottom: the body lies above it */
+    p->vel[1] = approach(p->vel[1], (target - origin) * (p->dive_t > 0 ? 3.5f : 4.0f), 6.0f, dt);
+    hs = sqrtf(p->vel[0] * p->vel[0] + p->vel[2] * p->vel[2]);
+    {   /* stroke rhythm: one sound per stroke while moving, slow sculling while treading */
+        float ph = p->stroke_phase, rate = hs > 0.25f ? 3.2f + hs * 1.6f : 2.4f;
+        p->stroke_phase = fmodf(ph + rate * dt, 6.2831853f);
+        if (hs > 0.25f && (p->stroke_phase < ph || (ph < 3.14159265f && p->stroke_phase >= 3.14159265f))) p->stroke = 1;   /* each arm */
+    }
+}
+
 void phys_step(Player *p, const PInput *in, const Tunables *t, const PEnv *e, float dt) {
     float a = in->cam_yaw * DEG2RAD, fx = sinf(a), fz = -cosf(a), rx = cosf(a), rz = sinf(a);
     float wx = rx * in->ax - fx * in->ay, wz = rz * in->ax - fz * in->ay;   /* wish direction (|w| <= ~1.4) */
     float oy = p->pos[1], dx, dz, dist;
-    int steps, s, roof;
+    int steps, s, roof, jump = in->jump, swimming;
     float wl = sqrtf(wx * wx + wz * wz);
     if (wl > 1) { wx /= wl; wz /= wl; }
     p->wall_hit = 0;
     p->landing_speed = 0;
     p->rope_tension = 0;
+    p->splash = 0;
+    p->water_block = 0;
+    p->stroke = 0;
+    water_state(p, e);
+    swimming = p->swim == SWIM_SWIM && !p->attached && !p->zipping;
+    if (swimming && jump) {                           /* X: climb out at a bank / ladder, else dive */
+        float out[3];
+        if (p->dive_t <= 0 && phys_swim_exit(e, p, out)) {
+            p->pos[0] = out[0]; p->pos[1] = out[1]; p->pos[2] = out[2];
+            p->vel[0] = p->vel[1] = p->vel[2] = 0;
+            p->swim = SWIM_NONE;
+            p->on_ground = 1;
+            p->floor_y = out[1];
+            p->splash = 2;
+            return;
+        }
+        if (p->dive_t <= 0) { p->dive_t = 1e-4f; p->splash = 3; }
+        jump = 0;
+    }
 
     /* ---- actions ---- */
     if (p->gear == GEAR_GRAPPLE) {
@@ -425,25 +569,26 @@ void phys_step(Player *p, const PInput *in, const Tunables *t, const PEnv *e, fl
             p->reel_rate = (p->rope_len - p->rope_target) / AUTO_REEL_T;
             if (p->reel_rate < 4.0f) p->reel_rate = 4.0f;
             if (p->reel_rate > REEL_MAX) p->reel_rate = REEL_MAX;
-            if (p->on_ground) { p->vel[1] += 3.0f; p->on_ground = 0; }
+            if (p->on_ground || swimming) { p->vel[1] += 3.0f; p->on_ground = 0; swimming = 0; p->dive_t = 0; }
         }
         if (p->attached && !p->zipping && !in->fire_held) p->attached = 0;   /* release R: fly */
-        if (in->jump) {
+        if (jump) {
             if (p->on_ground) { p->vel[1] = t->jump_speed; p->on_ground = 0; }
-            else if (!p->zipping && (p->attached || in->have_target)) {     /* mid-air: zip to the anchor */
-                if (!p->attached) memcpy(p->anchor, in->target, sizeof(p->anchor));
-                p->attached = 1;
+            else if (p->attached && !p->zipping) {   /* on the line (R held): zip to the anchor. Never from a
+                                                       * bare reticle target, so X is always just a jump (user) */
                 p->zipping = 1;
                 p->zip_time = 0;
             }
         }
-    } else if (in->jump && p->on_ground) {
+    } else if (jump && p->on_ground) {
         p->vel[1] = p->gear == GEAR_BIKE ? t->jump_speed * 0.7f : t->jump_speed;
         p->on_ground = 0;
     }
 
     /* ---- forces / velocity ---- */
-    if (p->gear == GEAR_BIKE) {
+    if (swimming) {
+        swim_controls(p, in, t, e, wx, wz, dt);
+    } else if (p->gear == GEAR_BIKE) {
         bike_controls(p, in, t, e, dt);
     } else if (p->zipping) {
         float tx = p->anchor[0] - p->pos[0], ty = p->anchor[1] + 0.5f - p->pos[1], tz = p->anchor[2] - p->pos[2];
@@ -483,17 +628,19 @@ void phys_step(Player *p, const PInput *in, const Tunables *t, const PEnv *e, fl
         }
     } else if (p->on_ground) {
         float sp = p->gear == GEAR_WALK ? (in->sprint ? t->sprint_speed : t->walk_speed) : t->sprint_speed;
+        if (p->swim == SWIM_WADE && p->water_depth > WADE_DEPTH)   /* wading: slower the deeper it gets */
+            sp *= 1.0f - 0.6f * fminf(1.0f, (p->water_depth - WADE_DEPTH) / (SWIM_DEPTH - WADE_DEPTH));
         p->vel[0] = approach(p->vel[0], wx * sp, 12.0f, dt);
         p->vel[2] = approach(p->vel[2], wz * sp, 12.0f, dt);
     } else {
         p->vel[0] += wx * t->air_control * dt;
         p->vel[2] += wz * t->air_control * dt;
     }
-    if (!p->zipping) {
+    if (!p->zipping && !swimming) {
         p->vel[1] -= t->gravity * dt;
         if (p->vel[1] < -MAX_FALL) p->vel[1] = -MAX_FALL;
     }
-    if (!p->on_ground) { float k = 1.0f - 0.03f * dt; p->vel[0] *= k; p->vel[2] *= k; }
+    if (!p->on_ground && !swimming) { float k = 1.0f - 0.03f * dt; p->vel[0] *= k; p->vel[2] *= k; }
     if (!p->zipping) {
         float s2 = p->vel[0] * p->vel[0] + p->vel[1] * p->vel[1] + p->vel[2] * p->vel[2];
         if (s2 > MAX_SPEED * MAX_SPEED) {
@@ -508,9 +655,43 @@ void phys_step(Player *p, const PInput *in, const Tunables *t, const PEnv *e, fl
     if (!(dist < 1e4f)) { p->vel[0] = p->vel[2] = 0; dx = dz = dist = 0; }   /* non-finite speed: stop, don't explode */
     steps = dist < 64.0f ? (int)(dist / MAX_MOVE) + 1 : 257;   /* also catches inf/NaN (bad tunables) */
     for (s = 1; s <= steps; s++) {
-        float nx = 0, nz = 0, y = oy + p->vel[1] * dt * s / steps;
+        float nx = 0, nz = 0, y = oy + p->vel[1] * dt * s / steps, sx = p->pos[0], sz = p->pos[2];
         p->pos[0] += dx / steps;
         p->pos[2] += dz / steps;
+        if (e->water && (swimming || p->gear == GEAR_BIKE)) {
+            PWater w;
+            float fl, depth;
+            if (swimming) {   /* a pool wall or a steep bank: the floor ahead is far above the feet */
+                water_at(e, p->pos[0], p->pos[2], p->water_y, &w, &fl, &depth);
+                if (fl > fmaxf(p->pos[1], y) + 0.6f) {
+                    float out[3];
+                    PWater here;
+                    if (phys_water(e, sx, sz, &here) && here.ladder_d < 1.0f && phys_swim_exit(e, p, out)) {   /* walked into the ladder */
+                        p->pos[0] = out[0]; p->pos[1] = out[1]; p->pos[2] = out[2];
+                        p->vel[0] = p->vel[1] = p->vel[2] = 0;
+                        p->swim = SWIM_NONE;
+                        p->on_ground = 1;
+                        p->floor_y = out[1];
+                        p->splash = 2;
+                        return;
+                    }
+                    p->pos[0] = sx; p->pos[2] = sz;
+                    p->vel[0] *= 0.2f; p->vel[2] *= 0.2f;
+                    p->wall_hit = 1;
+                    break;
+                }
+            } else if (p->on_ground) {   /* bike: the front wheel stops at deep water */
+                float ya = p->yaw * DEG2RAD, sg = p->bike_v < 0 ? -BIKE_REAR : BIKE_FRONT;
+                float qx = p->pos[0] + sinf(ya) * sg, qz = p->pos[2] - cosf(ya) * sg;
+                if (water_at(e, qx, qz, p->pos[1] + PHYS_STEP, &w, &fl, &depth) && depth >= SWIM_DEPTH) {
+                    p->pos[0] = sx; p->pos[2] = sz;
+                    p->vel[0] = p->vel[2] = 0;
+                    p->bike_v = 0;
+                    p->water_block = 1;
+                    break;
+                }
+            }
+        }
         if (phys_collide(e, &p->pos[0], &p->pos[2], y < oy ? y : oy, PHYS_RADIUS, &nx, &nz) |
             (p->gear == GEAR_BIKE && bike_wheels_collide(p, e, y < oy ? y : oy, &nx, &nz))) {
             float vn = p->vel[0] * nx + p->vel[2] * nz;
@@ -583,12 +764,34 @@ void phys_step(Player *p, const PInput *in, const Tunables *t, const PEnv *e, fl
         PRoofHit hit = floor_sample(e, p->pos[0], p->pos[2], fmaxf(oy, p->pos[1]), PHYS_STEP, &roof);
         float grade2 = hit.dx * hit.dx + hit.dz * hit.dz;
         float fl = hit.y;
+        PWater w;
+        int deep = 0;
+        if (phys_water(e, p->pos[0], p->pos[2], &w) && !(roof && fl > w.surface - 0.05f)) {
+            if (w.surface - w.depth < fl) {
+                fl = w.surface - w.depth;           /* the water's bottom */
+                grade2 = 0;
+                roof = 0;
+            }
+            deep = w.surface - fl >= SWIM_DEPTH;
+        }
+        if (swimming && p->swim == SWIM_SWIM) {      /* afloat: never on the ground, never below the bottom */
+            p->floor_y = fl;
+            if (p->pos[1] + SWIM_FEET < fl + SWIM_BODY) {   /* the swimming body (not the hanging feet) stays off the bottom */
+                p->pos[1] = fl + SWIM_BODY - SWIM_FEET;
+                if (p->vel[1] < 0) p->vel[1] = 0;
+            }
+            p->on_ground = p->on_roof = 0;
+            p->pitch = 0;
+            p->ride_y = p->pos[1];
+            face_velocity(p, 4.0f, dt);
+            return;
+        }
         int snap = (p->on_ground || (p->on_roof && roof)) && p->vel[1] <= 0 &&
                    !p->attached && p->pos[1] - fl < SNAP_DOWN;
         p->floor_y = fl;
         if (p->pos[1] <= fl || snap) {
             if (!p->on_ground && !p->on_roof) {
-                if (p->vel[1] < 0) p->landing_speed = -p->vel[1];
+                if (p->vel[1] < 0 && !deep) p->landing_speed = -p->vel[1];   /* into deep water: a splash, not a thud */
                 if (p->gear != GEAR_BIKE && !p->attached) {
                     p->vel[0] *= 0.6f; p->vel[2] *= 0.6f;
                 }

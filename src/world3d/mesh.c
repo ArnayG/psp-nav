@@ -121,3 +121,44 @@ void mesh_matrix(float m[16], const float o[3], const float s[3]) {
     m[0] = s[0]; m[5] = s[1]; m[10] = s[2];
     m[12] = o[0]; m[13] = o[1]; m[14] = o[2]; m[15] = 1.0f;
 }
+
+void mesh_blend(int fmt, void *dst, const void *pairs, uint32_t n, float s) {
+    uint32_t i;
+    float t = 0.5f + 0.5f * s;   /* weight of the second vertex of each pair, as the PSP GE morph uses */
+    if (fmt == MESH_S16) {
+        const MeshV16 *p = pairs;
+        MeshV16 *o = dst;
+        int32_t q = (int32_t)lrintf(t * 65536.0f);   /* 16.16 fixed point, rounded: no float per vertex */
+        for (i = 0; i < n; i++, p += 2) {
+            o[i].c = p[0].c;
+            o[i].x = (int16_t)(p[0].x + (((p[1].x - p[0].x) * q + 32768) >> 16));
+            o[i].y = (int16_t)(p[0].y + (((p[1].y - p[0].y) * q + 32768) >> 16));
+            o[i].z = (int16_t)(p[0].z + (((p[1].z - p[0].z) * q + 32768) >> 16));
+        }
+    } else {
+        const Vertex *p = pairs;
+        Vertex *o = dst;
+        for (i = 0; i < n; i++, p += 2) {
+            o[i].abgr = p[0].abgr;
+            o[i].x = p[0].x + (p[1].x - p[0].x) * t;
+            o[i].y = p[0].y + (p[1].y - p[0].y) * t;
+            o[i].z = p[0].z + (p[1].z - p[0].z) * t;
+        }
+    }
+}
+
+void mesh_decode_pairs(int fmt, Vertex *dst, const void *pairs, uint32_t n, const float o[3], const float s[3], float sw) {
+    uint32_t i;
+    float t = 0.5f + 0.5f * sw;
+    if (fmt != MESH_S16) { mesh_blend(fmt, dst, pairs, n, sw); return; }
+    {
+        const float k0 = s[0] / 32768.0f, k1 = s[1] / 32768.0f, k2 = s[2] / 32768.0f;
+        const MeshV16 *p = pairs;
+        for (i = 0; i < n; i++, p += 2) {
+            dst[i].abgr = decode_color(p[0].c);
+            dst[i].x = o[0] + (p[0].x + (p[1].x - p[0].x) * t) * k0;
+            dst[i].y = o[1] + (p[0].y + (p[1].y - p[0].y) * t) * k1;
+            dst[i].z = o[2] + (p[0].z + (p[1].z - p[0].z) * t) * k2;
+        }
+    }
+}

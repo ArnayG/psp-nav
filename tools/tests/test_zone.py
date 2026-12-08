@@ -120,12 +120,15 @@ def test_zone_json_fields(zone):
 @need_data
 def test_chunk_decode_roundtrip(zone):
     _, _, blobs = zone
-    keys = sorted(blobs, key=lambda k: -len(blobs[k]))[:5] + sorted(blobs)[::97]
+    chunks = sorted(k for k in blobs if k[2] == 0)          # (read_chunk_pak drops the PNRF companions at z 1)
+    keys = sorted(chunks, key=lambda k: -len(blobs[k]))[:5] + chunks[::97]
     for k in keys:
         (cx, cz), subs, cols = F.decode_chunk(blobs[k], with_lod=True)
         assert F.chunk_key(cx, cz) == k
         tops = F.decode_chunk_tops(blobs[k])
-        assert F.encode_chunk(cx, cz, subs, list(zip(cols, tops))) == blobs[k]
+        minor = F.chunk_collider_minor(blobs[k])
+        assert minor in (0, F.ROOF_MINOR)
+        assert F.encode_chunk(cx, cz, subs, list(zip(cols, tops)), collider_minor=minor) == blobs[k]
 
 
 @need_data

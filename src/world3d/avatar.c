@@ -820,10 +820,85 @@ static const Vertex *build_walk(float phase, int *n) {
     return end(n, squash());
 }
 
+/* Swimming (model origin = the waterline point, facing -z). AV_SWIM: the body lies along the surface with
+ * the head out; breaststroke (both arms sweep out and back, frog kick), or with AvatarState.sprint a front
+ * crawl (alternating arms over the top, flutter kick). AV_TREAD: upright treading water, head above the
+ * surface, hands sculling and an eggbeater kick. phase = stroke phase (radians). */
+static void swim_leg(Rig *r, int k, const float *foot) {
+    static const float DOWN[3] = {0, -1, 0.15f};
+    V3 bend = {DOWN[0], DOWN[1], DOWN[2]};
+    v_norm(bend);
+    v_set(r->hip[k], r->pelvis[0] + (k ? 0.1f : -0.1f), r->pelvis[1], r->pelvis[2] + 0.03f);
+    v_set(r->ft[k], foot[0], foot[1], foot[2]);
+    ik2(r->hip[k], r->ft[k], THIGH, SHIN, bend, r->kn[k]);
+}
+
+static const Vertex *build_swim(int pose, float phase, int *n) {
+    Rig r;
+    int k;
+    float t = A->t;
+    memset(&r, 0, sizeof(r));
+    begin();
+    if (pose == AV_TREAD) {
+        V3 f[2], h;
+        float bob = sinf(t * 1.9f) * 0.025f;
+        v_set(r.pelvis, 0, -0.64f + bob, 0.04f);
+        upper_body(&r, 0.10f);
+        for (k = 0; k < 2; k++) {
+            float sg = k ? 1.0f : -1.0f, ph = phase + (k ? PI : 0);
+            v_set(h, sg * (0.34f + 0.07f * sinf(phase * 1.0f)), r.chest[1] - 0.26f, -0.18f + 0.09f * cosf(phase));
+            arm_to(&r, k, h);
+            v_set(f[k], sg * (0.18f + 0.07f * cosf(ph)), r.pelvis[1] - 0.72f + 0.06f * sinf(ph), 0.05f + 0.12f * sinf(ph));
+        }
+        legs_to(&r, f[0], f[1], 0.1f);
+        r.head_pitch = -0.05f;
+    } else if (A->st.sprint) {   /* front crawl */
+        float roll = sinf(phase) * 0.06f;
+        V3 f;
+        v_set(r.pelvis, 0, -0.24f, 0.30f);
+        upper_body(&r, 1.32f);
+        for (k = 0; k < 2; k++) {
+            float th = phase + (k ? PI : 0), sg = k ? 1.0f : -1.0f;
+            V3 h;
+            v_set(h, r.sh[k][0] + sg * 0.06f, r.sh[k][1] - 0.46f * sinf(th) + (sinf(th) < 0 ? 0.08f : 0), r.sh[k][2] - 0.46f * cosf(th));
+            arm_to(&r, k, h);
+            v_set(f, sg * 0.1f, r.pelvis[1] - 0.08f + 0.09f * sinf(phase * 3.0f + (k ? PI : 0)), r.pelvis[2] + 0.84f);
+            swim_leg(&r, k, f);
+            r.sh[k][1] += sg * roll;
+        }
+        r.head_yaw = sinf(phase) * 0.35f;   /* breathe to the side */
+        r.head_pitch = 0.25f;
+    } else {                     /* breaststroke */
+        float u = fmodf(phase, 2 * PI) / (2 * PI), out, back, lift, kick;
+        /* arms: glide forward (0-.3), sweep out (.3-.55), pull in (.55-.7), shoot forward (.7-1) */
+        if (u < 0.3f) { out = 0.08f; back = 0.0f; }
+        else if (u < 0.55f) { float s2 = smooth((u - 0.3f) / 0.25f); out = 0.08f + 0.34f * s2; back = 0.22f * s2; }
+        else if (u < 0.7f) { float s2 = smooth((u - 0.55f) / 0.15f); out = 0.42f - 0.30f * s2; back = 0.22f + 0.18f * s2; }
+        else { float s2 = smooth((u - 0.7f) / 0.3f); out = 0.12f - 0.04f * s2; back = 0.40f * (1 - s2); }
+        lift = u > 0.55f && u < 0.8f ? 0.06f : 0;            /* head rises to breathe after the pull */
+        kick = u > 0.6f && u < 0.85f ? smooth((u - 0.6f) / 0.25f) : u >= 0.85f || u < 0.1f ? 1.0f : 1.0f - smooth((u - 0.1f) / 0.5f);
+        v_set(r.pelvis, 0, -0.25f + lift * 0.5f, 0.28f);
+        upper_body(&r, 1.22f - lift);
+        for (k = 0; k < 2; k++) {
+            float sg = k ? 1.0f : -1.0f;
+            V3 h, f;
+            v_set(h, sg * out, r.sh[k][1] - 0.10f - 0.12f * back, r.sh[k][2] - 0.48f + back);
+            arm_to(&r, k, h);
+            /* frog kick: knees draw up and out, then the feet snap together behind */
+            v_set(f, sg * (0.10f + 0.20f * (1 - kick)), r.pelvis[1] - 0.10f - 0.06f * (1 - kick), r.pelvis[2] + 0.50f + 0.34f * kick);
+            swim_leg(&r, k, f);
+        }
+        r.head_pitch = 0.15f - lift * 2.0f;
+    }
+    build(&r);
+    return end(n, 1.0f);
+}
+
 static const Vertex *build_pose(int pose, float phase, int *n) {
     Rig r;
     int k;
     if (pose == AV_WALK) return build_walk(phase, n);
+    if (pose == AV_SWIM || pose == AV_TREAD) return build_swim(pose, phase, n);
     memset(&r, 0, sizeof(r));
     begin();
     if (pose == AV_RIDE) {
@@ -846,6 +921,23 @@ static const Vertex *build_pose(int pose, float phase, int *n) {
         r.seated = 1;
         legs_to(&r, f[0], f[1], 0.11f);
         r.fist = 1;
+    } else if (pose == AV_SIT) {
+        /* getting into / out of a car seat: phase 0 = standing, 1 = seated (hips at AV_SIT_HIP above the
+         * origin, feet forward on the floor, hands on the wheel). The body dips forward mid-way. */
+        float s = smooth(phase), lean = 0.32f * sinf(s * PI) + 0.10f * s;
+        V3 f0, f1, h;
+        v_set(r.pelvis, 0, 0.89f + (AV_SIT_HIP - 0.89f) * s, 0.06f * s);
+        upper_body(&r, lean);
+        v_set(f0, -0.12f, 0.06f * s, -0.46f * s);
+        v_set(f1, 0.12f, 0.06f * s, -0.46f * s);
+        for (k = 0; k < 2; k++) {   /* hands: hanging at the sides -> on the wheel */
+            float sg = k ? 1.0f : -1.0f;
+            v_set(h, sg * (0.27f - 0.08f * s), r.sh[k][1] - 0.50f + 0.40f * s, r.sh[k][2] - 0.38f * s);
+            arm_to(&r, k, h);
+        }
+        r.head_pitch = -0.1f * s;
+        r.seated = s > 0.5f;
+        legs_to(&r, f0, f1, 0.1f);
     } else {
         /* hanging (arms up to the line) or falling (arms out); legs swing a little */
         float s = sinf(phase) * 0.25f;

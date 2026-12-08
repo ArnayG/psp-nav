@@ -108,6 +108,11 @@ repeat collider_count:           // building footprints for free-roam collision
   - 2 = **far only**: a simplified stand-in drawn only beyond the near distance, e.g. buildings as plain boxes, or merged tree blobs.
   - Writers emit `lod 0` for terrain and ground paint, and either a `lod 1`/`lod 2` pair or `lod 0` for everything else.
 - `kind`: 1 terrain, 2 building walls+roofs, 3 ground paint (paths/roads/lawns draped on terrain, slightly raised), 4 trees, 5 water, 6 landmark model, 7 misc props.
+- **Kind 4, lod 1 (near trees) is animated by the wind sway** (docs/ART.md 5, `src/world3d/sway.c`). There is no file change: the
+  runtime splits the submesh into trees at load and builds its own morph targets. That relies on one writer rule.
+  Each tree's triangles are consecutive, starting with its trunk (thin vertical triangles from the foot), as
+  `tools/models/trees.py` emits them. A template without a trunk (arborvitae) still works; it shares the
+  previous tree's parameters at worst.
 - Kind 8 is emissive geometry for PNCK v1 and v2. Use plain triangles and LOD 0, 1 or 2. The
   renderer submits these faces only while night lights are on. Their ABGR colour bypasses the
   daylight multiplier and still receives depth testing and fog. Keep the original daytime surfaces
@@ -188,16 +193,31 @@ The optional `vehicles` array places parked cars in the zone.
   ring (its oriented box, roof height on top) while parked.
 
 ## `ambient.json` (optional, per zone)
-Ambient-life points written by `tools/zone_ambient.py <zone>` from the cached Overpass files (no fetch).
+Ambient-life points written by `tools/zone_ambient.py <zone>` (or `--all`, `--homes`; `build_zone.py` calls it
+after nav.bin) from the cached OSM extract the zone was built from, its `nav.bin` and its `chunks.pak`
+colliders (no fetch). Home zones write theirs to `data/private/zones/<id>/`.
 ```json
 { "format": 1,
-  "benches":   [[x, z, yaw_deg], ...],    // amenity=bench, yaw as tools/zone_props.py bakes the bench (faces the nearest footway)
-  "picnic":    [[x, z, yaw_deg], ...],    // leisure=picnic_table
-  "fountains": [[x, z, r, kind], ...],    // kind 0 = generic basin (zone_props, r 2.2), 1 = mapped fountain area (r = equal-area radius)
-  "flags":     [[x, z, kind], ...] }      // man_made=flagpole; kind 1 = United States flag, 0 = plain (zone accent)
+  "benches":    [[x, z, yaw_deg], ...],    // amenity=bench, yaw as tools/zone_props.py bakes the bench (faces the nearest footway)
+  "picnic":     [[x, z, yaw_deg], ...],    // leisure=picnic_table
+  "fountains":  [[x, z, r, kind], ...],    // kind 0 = generic basin (zone_props, r 2.2), 1 = mapped fountain area (r = equal-area radius)
+  "flags":      [[x, z, kind], ...],       // man_made=flagpole; kind 1 = United States flag, 0 = plain (school colours on a campus)
+  "benches_gen":[[x, z, yaw_deg], ...],    // added beside mapped campus paths where OSM has < 0.5 benches/ha (<= 0.5/ha); drawn at runtime
+  "flags_gen":  [[x, z], ...],             // a school flag where OSM maps no flagpole; the runtime draws the 9 m pole too
+  "play":       [[x, z, yaw_deg, kind], ...],   // catch spots on parks, pitches and big lawns; kind 0 frisbee, 1 ball; yaw = long axis
+  "pois":       [[x, z, kind], ...],       // walk-node positions of entrances (0), cafes (1), bike racks (2), drinking water (3)
+  "bikes":      [[x, z, yaw_deg, kind], ...],   // parked bikes drawn at runtime; kind 1 = a kid's bike (home driveways)
+  "sprinklers": [[x, z, yaw_deg], ...],    // front-lawn sprinklers (homes), running in the morning (local 5:30-10:30)
+  "pool":       [[x, z, yaw_deg, kind], ...],   // the home's pool (Florida): 0 sun umbrella, 1 float
+  "life":       {"students": 0.6..0.9, "campus_ha": a, "mail": 0|1} }
 ```
-Zone metres. The game seats people on the benches and picnic tables, runs water on the fountains and waves
-flags on the poles. Without the file a zone still gets walkers on its paved ground paint, birds and squirrels.
+Zone metres. The game seats people on the benches and picnic tables, runs water on the fountains, waves flags
+on the poles, sends a pair out to play catch on a play spot, pauses walkers at POIs, and (homes) runs the
+sprinklers and sends a mail carrier along the sidewalks. `life.students` is the share of campus people dressed
+as students (backpacks, school colours), from the mapped campus area (25 ha: 0.6 .. 400 ha: 0.9). Generated
+rows sit beside nav.bin walk edges and never inside a building or a collider of 12 m² or more. Every list is
+optional; readers skip unknown keys and count invalid rows. Without the file a zone still gets walkers on its
+paved ground paint, birds and squirrels.
 
 ## `lights.bin` (optional, per zone), magic `PNLT`
 These are night light points for the fake light pools and lamp glows (`src/world3d/nightlights.c`), written by
@@ -516,6 +536,9 @@ vert_count  x { i8 dx, dz; }         // each chain's interior vertices in order,
 - **Obstacles.** Every chain is cut where it comes within 0.35 m of a collider of 12 m² or more
   (buildings with their passages cut, landmarks, sheds), or for bike chains, within the lane offset plus
   0.35 m. Smaller props (trunks, posts, parked cars) are dodged at runtime.
+- **Water.** Every chain is also cut where it comes within 0.35 m of water (`tools/zone_water.nav_water`:
+  pools, ponds, rivers, fountain basins), except along highways on a bridge or above ground, so walkers and
+  cyclists never path into it.
 - **Cleanup.**
   - Nodes closer than 0.75 m merge.
   - Dangling crossings and stubs under 0.6 m go.
@@ -526,3 +549,76 @@ vert_count  x { i8 dx, dz; }         // each chain's interior vertices in order,
   total must match.
 - **Size.** 18–170 KB for the public zones (Stanford 170 KB). The suburban home zones are larger. At
   load the runtime adds a CSR adjacency and a 32 m node grid, about 60 % of the file size again.
+
+## `water.bin` (optional, per zone), magic `PNWT` (added 2026-12-07)
+
+This is the swimmable water of a zone: pools, ponds, lakes, rivers and fountain basins, each with a surface
+height and a depth profile, indexed by chunk. It is written by `tools/zone_water.py <zone>` from the cached
+OSM extract the zone was built from (its `.osm-source` record) and the zone's `height.bin`. The tool fetches
+nothing. The runtime reader is `src/world3d/water.c`: the player swims where the water is 1.1 m deep or more
+and wades in 0.3–1.1 m, the bike stops at deep water, a car stops at its edge, and the surface is drawn with a
+ripple. Home zones write theirs to `data/private/zones/<id>/` and add their private pools. Without the file a
+zone has no swimmable water (the chunks' water paint is still drawn). This is a new file: older readers
+ignore it, and no existing layout changed. Little-endian, every field naturally aligned:
+
+```
+struct WaterHeader { char magic[4]="PNWT"; u16 version=1; u16 flags=0; f32 chunk_size;
+                     u32 body_count, chunk_count, 0, 0, 0; }                                     // 32 B
+body_count x { i16 surface_cm;       // water surface, centimetres from y_ref_m
+               u8 kind;              // 0 pool, 1 pond, 2 lake, 3 river, 4 stream, 5 canal, 6 fountain basin,
+                                     //   7 reservoir, 8 spa
+               u8 flags;             // 1 lit pool (turquoise at night), 2 not drawn (a prop draws it),
+                                     //   4 hard edge (pool wall), 8 flowing (flow valid), 16 seasonal (wet
+                                     //   December to April by the app clock: Lake Lagunita), 32 private
+               u8 depth_dm;          // deepest water
+               u8 edge_dm;           // depth at the shoreline (natural water 0, pools their wall depth)
+               u8 shelf_dm;          // distance from the shore over which the depth ramps edge -> depth (<= 80)
+               u8 draw_cm;           // the drawn surface sits this far above surface_cm (clears the water paint)
+               i8 flow_x, flow_z;    // flow direction x 127 (rivers, streams, canals); 0 0 = still
+               i16 ladder_x_q8, ladder_z_q8;   // pool ladder, zone metres x 8; -32768 -32768 = none
+               u16 0; }              // 16 B
+chunk_count x { i16 cx, cz; u32 offset; u32 size; }   // 12 B, sorted by (cx, cz); offsets 4-aligned
+chunk blob: u16 piece_count, 0;
+  piece_count x { u16 body, pflags;  // pflags 1 = full-cell mask present
+                  u16 ring_count, ring_verts, verts, tris;           // 12 B
+                  [u16 mask[16];]    // row = z cell (north to south), bit = x cell (west to east), cell =
+                                     //   chunk_size / 16; a set bit = the whole cell is this body's water
+                  u16 ring_len[ring_count]; zero pad to 4
+                  i16 ring_xz_q8[ring_verts][2];     // zone metres x 8
+                  i16 vert_xz_q8[verts][2];
+                  u16 tri[tris][3];  // indices into this piece's verts; zero pad to 4 }
+```
+
+- **Rings** are the body's outline (outer rings and holes) clipped to the chunk square grown by 8 m. A point
+  of the chunk is in the body when it is inside an odd number of the piece's rings. The shore distance `d` is
+  the distance to the nearest ring edge, capped at 8 m: the edges the clip made lie on the grown square, at
+  least 8 m from every point of the chunk, so they never act as shore.
+- **Depth** at a point is `edge + (depth - edge) * min(1, d / shelf)` (shelf 0: `depth` everywhere). The
+  bottom is `min(terrain, surface - depth)`, so a basin the terrain already models (Lake Lagunita) keeps it.
+- **Drawn surface**: the mask cells (two triangles each) plus the triangles, which cover the rest of the
+  body inside the exact chunk square without overlap. Pools and fountains are triangulated on a 2 m grid so
+  the ripple has vertices to move; natural water puts whole 8 m cells in the mask and earcuts the rest. Drawn
+  at `surface + draw_cm`.
+- **Sources.** `leisure=swimming_pool` (not indoor, covered or on a roof; hot tubs are spas), `amenity=fountain`
+  areas, `natural=water` / `water=*` / `waterway=riverbank` / `landuse=reservoir`, and `waterway=river`,
+  `stream`, `canal` lines buffered by their `width` tag (default 12, 3, 8 m; culverts and tunnels skipped) where
+  no area covers them. Fountain nodes (ambient.json kind 0) become 1.9 m basins with flag 2, since the
+  zone_props basin already draws the water. Bodies never overlap: pools and spas win over fountains, fountains
+  over areas, areas over lines. Still water and rivers are unioned separately, then split into connected bodies.
+- **Depths.** Pool 1.6 m (hard edge), spa 0.9, pond 2 (4 m shelf), lake and reservoir 3 (8 m), river 3 (6 m),
+  canal 2.5 (1 m at the wall), stream 0.7 (wading only), fountain 0.4 (wading only).
+- **Surface.** For natural water, the 5th percentile of the drawn terrain plus the paint lift, sampled every 2 m
+  along the real shoreline (not along the zone frame's cut edges). A river whose shoreline spans more than
+  1.5 m is cut into strips across its flow, at most 160 m long (down to 20 m), each with its own surface, so a
+  gorge steps down; where strips meet, the depth ramps to the seam like a shallow riffle. A pool's surface is
+  0.15 m below its deck (the terrain at the pool plus the paint lift plus `deck_y`).
+- **Private pools** (home zones only, never committed) come from `pools:` lists in the zone's hero house spec
+  (local frame), in `private/neighbourhood/<zone>.yaml` and in the zone's private regions.yaml entry (zone
+  metres or `latlon`). Each entry gives an outline (`polygon`, `rect` or `latlon`) and optionally `deck_y`,
+  `depth`, `shallow`, `kind`, an `enclosure` the tool checks the pool lies inside, a `ladder` and `lit`. See
+  the `tools/zone_water.py` docstring.
+- **Reader checks.** The magic and version must match, the counts must fit the file, offsets must be 4-aligned
+  and in range, body indices in range, `sum(ring_len) == ring_verts`, every ring must have at least 3 points,
+  triangle indices must be below `verts`, and the kinds must be known.
+- **Size.** 1–95 KB for the public zones (Stanford 55 KB, MIT 15 KB). The suburban home zones are larger
+  (about 400 KB: hundreds of retention ponds and backyard pools).

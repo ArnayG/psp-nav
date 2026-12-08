@@ -246,3 +246,23 @@ PPSSPP, real EBOOT, emulated CPU (`mmap` in the perf log, 30-frame windows):
 
 The first version, with `geo_zone_fwd` and `sinf`/`cosf` every frame, cost 1.16 ms. The GE work of a
 redraw is one screen's worth of map tiles or less (1-9 tiles), comparable to one map-mode frame.
+
+## Tree wind sway (`src/world3d/sway.c`, 2026-12-07)
+
+These are PPSSPP runs of the real EBOOT (same snapshot for both). The software GE runs in a private
+sandbox, with a fixed GPS fix on Palm Drive at Stanford, first person, looking up into the palms. Frames
+360-480 are at 16.7 ms in both runs.
+
+| | draw CPU (ms) | clip (ms) | draws | tris |
+|---|---|---|---|---|
+| `PN_NO_SWAY=1` | 5.5 | 2.38-2.50 | 73 | 5492-5664 |
+| sway on | 5.7-5.8 | 2.56-2.67 | 79 | 5498-5681 |
+
+The cost is about +0.2-0.3 ms of CPU per frame. Most of it (+0.15 ms) is the clipper decoding morph pairs
+instead of plain vertices in the cells that straddle the camera. The rest is 6 extra morph draws (cells
+within 55 m with trees). The GE fetches 16 B instead of 8 B for each near tree vertex, which is about 5k
+vertices per frame here. Memory is +16 B per near tree vertex in the chunk cache. `PN_SWAY_PROF=N` logs the
+sway's own submit and CPU-blend time. An earlier version that CPU-blended the clipped cells into scratch
+measured 0.7 ms. The PSP now blends those on the GE too, with the clipper sending their unclipped runs as
+morph draws. Real hardware timing is still to be confirmed (PPSSPP CPU timing is approximate).
+

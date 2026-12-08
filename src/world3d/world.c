@@ -5,7 +5,7 @@
  *   stick            free roam: walk relative to the camera / bike: up pedal, down brake+reverse, x steer /
  *                    grapple: run on the ground, pump and steer while swinging
  *   SQUARE           gear: Walk -> Bike -> Grapple (Bike and Grapple switch to free roam)
- *   CROSS            jump (walk, grapple; small hop on the bike); grapple mid-air: zip to the anchor
+ *   CROSS            jump (walk, grapple; small hop on the bike); grapple, while on the line: zip to the anchor
  *   R                walk: sprint / bike: sprint pedal / grapple: hold to fire and swing, release to fly
  *   L                grapple: reel the line in; walk/bike: L + stick orbits the camera
  *   d-pad L/R        orbit camera yaw;  d-pad U/D  tilt the view up / down (clamped)
@@ -34,6 +34,7 @@
 #include "hoopgame.h"
 #include "ambient.h"
 #include "nightlights.h"
+#include "water.h"
 #include "../app.h"
 #include "../audio/audio_out.h"
 #include "../core/mat.h"
@@ -67,6 +68,8 @@ static struct {
     char msg[160];              /* local on-screen error */
     float px, py, pz, yaw;      /* avatar feet position and facing (from P in free roam) */
     float speed, walk_phase;    /* m/s (for animation) */
+    float board_sit;            /* getting in / out of a car: AV_SIT phase (drive.c boarding) */
+    float board_feet[3];        /* where the get-out sequence leaves the avatar standing */
     float crank;                /* bike pedal angle */
     int live;                   /* 1 = live-sync to GPS, 0 = free roam */
     int first;                  /* first-person camera */
@@ -97,6 +100,8 @@ static struct {
     int near_car;               /* parked car in "get in" range, -1 if none */
     int near_hoop;              /* basketball hoop in "shoot hoops" range, -1 if none (hoopgame.c) */
     AvatarPreview preview;      /* START > Appearance: dedicated camera facing the avatar (avatar_preview.h) */
+    int have_water;             /* water.bin loaded: swimming, wading (water.h) */
+    double water_toast_at;      /* last "Can't bike in deep water" toast */
 } W;
 
 static const char *GEAR_NAME[GEAR_COUNT] = {"Walk", "Bike", "Grapple"};
@@ -129,6 +134,11 @@ static void footstep_distance(float dx, float dz, float x, float z, int on_roof)
     W.step_distance += sqrtf(dx * dx + dz * dz);
     while (W.step_distance >= stride) {
         int paved = on_roof || (W.have_chunks && cc_is_paved(&W.cc, x, z));
+        if (!W.live && W.P.swim == SWIM_WADE) {   /* wading: a soft slosh instead of a step */
+            snd_play(SFX_SWIM_STROKE, 0.16f, 0.0f, 0.0f);
+            W.step_distance -= stride;
+            continue;
+        }
         snd_play(SFX_FOOTSTEP, 0.3f,   /* quiet: full-volume steps were grating (user request) */ 0.0f, paved ? SFX_SURFACE_CONCRETE : SFX_SURFACE_GRASS);
         W.step_distance -= stride;
     }
@@ -141,11 +151,13 @@ static int roof_cb(void *u, float x, float z, float max_y, PRoofHit *hit) {
 
 static PEnv env(void) {
     PEnv e;
+    memset(&e, 0, sizeof(e));   /* optional callbacks (water, ...) stay NULL until wired */
     e.ground = ground_cb;
     e.u = NULL;
     e.rings = W.rings;
     e.nrings = W.nrings;
     e.roof = roof_cb;
+    e.water = W.have_water ? wt_query_cb : NULL;
     return e;
 }
 
@@ -278,6 +290,13 @@ void world_enter_ex(int zi, const float *spawn, int flags) {
         nl_city_glow(&az, &k);
         wr_sky_city_glow(az, k);
     }
+    {   /* swimmable water: pools, ponds, lakes, rivers (optional file, tools/zone_water.py) */
+        int64_t utc = plat_utc_time();
+        snprintf(rel, sizeof(rel), "%swater.bin", W.zone->dir);
+        W.have_water = wt_load(app_path(rel)) == 0;
+        wt_set_ground(ground_nl);   /* water never sits under the chunk's painted water */
+        wt_set_month(utc > 0 ? wt_month_from_utc(utc) : 0);   /* seasonal water (Lake Lagunita) */
+    }
     W.near_car = -1;
     {   /* the zone's drivable cars, parked at their placements (a fresh session every visit) */
         PEnv e = env();
@@ -351,6 +370,9 @@ void world_leave(void) {
     hg_end();
     am_end();
     nl_free();
+    wt_free();
+    wt_set_ground(NULL);
+    W.have_water = 0;
     minimap_release();
     if (W.have_chunks) cc_close(&W.cc);
     if (W.have_hf) hf_free(&W.hf);
@@ -489,8 +511,54 @@ static void set_gear(int gear) {
     app_toast(msg);
 }
 
+/* ---- water (water.h, phys.c): splashes, strokes, the bike stopping at deep water ---- */
+static void water_events(int gear, int quiet) {
+    if (W.P.splash == 1) {   /* into deep water */
+        snd_play(SFX_SPLASH, 0.5f, 0.0f, fminf(1.0f, fabsf(W.P.vel[1]) / 8.0f));
+        if (gear == GEAR_BIKE && W.P.gear != GEAR_BIKE) app_toast("Can't bike in deep water - swimming");
+        else app_toast("Swimming - " GLYPH_CROSS " dive / climb out");
+        plat_log("water: swimming at %.1f,%.1f (surface %.2f, depth %.1f)", W.P.pos[0], W.P.pos[2], W.P.water_y, W.P.water_depth);
+    } else if (W.P.splash == 2) {
+        snd_play(SFX_SPLASH, 0.3f, 0.0f, 0.15f);
+        plat_log("water: out at %.1f,%.1f,%.1f", W.P.pos[0], W.P.pos[1], W.P.pos[2]);
+    } else if (W.P.splash == 3) {
+        snd_play(SFX_SPLASH, 0.35f, 0.0f, 0.4f);
+    }
+    if (W.P.stroke && !quiet) snd_play(SFX_SWIM_STROKE, 0.2f, 0.0f, 0.0f);
+    if (W.P.water_block && g_app.now - W.water_toast_at > 2.5) {
+        app_toast("Can't bike in deep water");
+        W.water_toast_at = g_app.now;
+    }
+}
+
+/* The driven car's nose reached deep water: it stops there and the driver swims out ahead of it. */
+static int car_into_water(const Vehicle *v) {
+    PEnv e = env();
+    const ModelHeader *h = &v->model->h;
+    PWater w2;
+    float out[3];
+    if (!W.have_water || !phys_car_water(&e, v->pose.pos[0], v->pose.pos[2], v->pose.yaw_deg,
+                        (h->wheels[MODEL_FL].pos[2] >= h->wheels[MODEL_RL].pos[2] ? h->bmax[2] : h->bmin[2]) * 0.92f, out, &w2))
+        return 0;
+    drive_water_stop();
+    W.px = out[0]; W.pz = out[2]; W.py = out[1];
+    phys_reset(&W.P, W.px, W.py, W.pz, v->pose.yaw_deg);
+    W.P.swim = SWIM_SWIM;
+    W.P.water_y = w2.surface;
+    W.P.water_depth = w2.depth;
+    W.yaw = v->pose.yaw_deg;
+    W.acc = 0;
+    W.cam_init = 0;
+    gather_rings(W.px, W.pz, RING_R);
+    snd_play(SFX_SPLASH, 0.55f, 0.0f, 0.8f);
+    app_toast("The car stopped at the water - swimming");
+    plat_log("drive: into deep water at %.1f,%.1f: car stopped, swimming", out[0], out[2]);
+    return 1;
+}
+
 /* ---- driving (drive.c): get in / out, and the per-frame update while driving ---- */
 static void get_in(void) {
+    float feet[3] = {W.px, W.py, W.pz};
     if (W.P.gear != GEAR_WALK) phys_set_gear(&W.P, GEAR_WALK);
     stop_motion_sounds();
     if (W.live) {                       /* you can't drive at your real GPS position */
@@ -498,14 +566,50 @@ static void get_in(void) {
         W.leaving = 0;
         app_toast("Driving - free roam");
     }
-    if (drive_get_in(W.near_car) == 0) {
-        gather_rings(W.px, W.pz, RING_R);  /* drop the car's parked collider before the chase cast */
-        W.cam_init = 0;
-        plat_log("drive: got in car %d", W.near_car);
-    }
+    if (drive_board_in(W.near_car, feet) == 0)   /* walk to the door, open it, sit in (board_frame) */
+        plat_log("drive: getting in car %d", W.near_car);
     W.near_car = -1;
     W.have_target = 0;
-    W.last_orbit = -100;
+}
+
+static void board_place(float fdt) {
+    BoardPose bp;
+    if (!drive_board_pose(&bp)) return;
+    W.px = bp.feet[0]; W.py = bp.feet[1]; W.pz = bp.feet[2];
+    W.yaw = wrap360(bp.yaw);
+    W.board_sit = bp.sit;
+    W.speed = bp.walk;
+    if (bp.walk > 0) W.walk_phase += fdt * (3.0f + bp.walk * 2.2f);
+    W.P.pos[0] = W.px; W.P.pos[1] = W.py; W.P.pos[2] = W.pz;
+    W.P.vel[0] = W.P.vel[1] = W.P.vel[2] = 0;
+    W.P.on_ground = 1;
+}
+
+/* The get-in / get-out sequence holds the controls (drive.c boarding): the avatar follows the scripted
+ * placement, the camera keeps its usual smoothing (no cut), triangle skips to the end. */
+static int board_frame(const Input *in, float fdt, int overlay_open) {
+    int kind = drive_board_kind();
+    if (overlay_open) return WORLD_NONE;
+    if (drive_board_update(fdt, (in->pressed & BTN_TRIANGLE) != 0) == BOARD_NONE) {
+        if (kind == BOARD_IN && drive_driving() >= 0) {
+            gather_rings(W.px, W.pz, RING_R);  /* drop the car's parked collider before the chase cast */
+            W.last_orbit = -100;               /* the camera swings in behind the car */
+            plat_log("drive: got in car %d", drive_driving());
+        } else if (kind == BOARD_OUT) {
+            board_place(0);   /* the final standing pose (also after a skip) */
+            phys_reset(&W.P, W.board_feet[0], W.board_feet[1], W.board_feet[2], W.yaw);
+            W.px = W.board_feet[0]; W.py = W.board_feet[1]; W.pz = W.board_feet[2];
+            W.acc = 0;
+            gather_rings(W.px, W.pz, RING_R);
+            plat_log("drive: got out at %.1f,%.1f,%.1f", W.px, W.py, W.pz);
+        }
+        W.board_sit = 0;
+        return WORLD_NONE;
+    }
+    board_place(fdt);
+    gather_rings(W.px, W.pz, RING_R);   /* the boarded car is left out (the camera may pass over it) */
+    if (W.have_chunks) wr_update(&W.cc, W.zone, W.px, W.pz, plat_frame_index());
+    return WORLD_NONE;
 }
 
 /* ---- hoops minigame (hoopgame.c): start, and the per-frame update while playing ---- */
@@ -565,15 +669,12 @@ static int drive_frame(const Input *in, float fdt, int overlay_open) {
         int r;
         gather_rings(v->pose.pos[0], v->pose.pos[2], 12.0f);
         e = env();
-        r = drive_get_out(&e, feet);
+        r = drive_board_out(&e, feet);   /* the car parks; the door opens and the avatar rises out */
         if (r == 0) {
-            W.px = feet[0]; W.py = feet[1]; W.pz = feet[2];
-            phys_reset(&W.P, W.px, W.py, W.pz, W.yaw);
-            W.acc = 0;
-            W.cam_init = 0;
+            memcpy(W.board_feet, feet, sizeof(W.board_feet));
+            W.speed = 0;
+            board_place(0);
             gather_rings(W.px, W.pz, RING_R);
-            avatar_emote(AV_EMOTE_STEP_OUT);   /* rise out of the seat */
-            plat_log("drive: got out at %.1f,%.1f,%.1f", W.px, W.py, W.pz);
             return WORLD_NONE;
         }
         app_toast(r == -1 ? "Slow down to get out" : "No room to get out here");
@@ -587,6 +688,7 @@ static int drive_frame(const Input *in, float fdt, int overlay_open) {
     gather_rings(v->pose.pos[0], v->pose.pos[2], RING_R);     /* leaves the driven car out */
     e = env();
     drive_update(&controls, fdt, &e, overlay_open);
+    if (car_into_water(v)) return WORLD_NONE;
     W.px = v->pose.pos[0]; W.py = v->pose.pos[1]; W.pz = v->pose.pos[2];
     W.yaw = v->pose.yaw_deg;
     W.P.pos[0] = W.px; W.P.pos[1] = W.py; W.P.pos[2] = W.pz;
@@ -609,7 +711,8 @@ static void update_actors(float fdt) {
         float c = cosf(W.yaw * DEG2RAD), sn = sinf(W.yaw * DEG2RAD), dx = W.P.anchor[0] - W.px, dz = W.P.anchor[2] - W.pz;
         st.speed = W.speed;
         st.sprint = gear == GEAR_BIKE ? W.P.bike_v > g_app.cfg.tun.bike_speed * 1.05f : W.speed > st.walk_speed * 1.3f;
-        st.on_ground = W.live || W.P.on_ground || hg_active();
+        st.on_ground = W.live || W.P.on_ground || hg_active() || W.P.swim == SWIM_SWIM;
+        if (!W.live && W.P.swim == SWIM_SWIM) st.sprint = W.speed > 1.55f;   /* the crawl */
         st.vy = W.live || hg_active() ? 0 : W.P.vel[1];
         st.reach = !W.live && W.P.attached;
         st.anchor[0] = c * dx + sn * dz;      /* world -> model space (inverse of mat_yaw_translate) */
@@ -627,6 +730,7 @@ int world_update(const Input *in, double dt, int overlay_open) {
     if (!W.active) return WORLD_NONE;
     update_actors(fdt);
     if (W.zone) am_update(W.px, W.py, W.pz, W.speed, fdt);   /* ambient life: simulation time, before any early return */
+    if (W.zone) am_squash_player(W.px, W.pz, W.yaw, W.P.gear == GEAR_BIKE ? W.P.bike_v : 0);   /* run-over people go flat */
 
     credits_tick();
     if (credits_update(in)) return WORLD_NONE;   /* About / Credits panel over the paused menu */
@@ -664,6 +768,8 @@ int world_update(const Input *in, double dt, int overlay_open) {
         int flying = !W.live && drive_driving() < 0 && !hg_active() && !W.P.on_ground;
         landmark_popup_update(W.px, W.pz, W.speed, flying || hg_active() || overlay_open);
     }
+    if (drive_board_kind() != BOARD_NONE) return board_frame(in, fdt, overlay_open);
+    drive_board_update(fdt, 0);   /* the door swinging shut behind you after getting out */
     if (drive_driving() >= 0) return drive_frame(in, fdt, overlay_open);
     if (hg_active()) return hoops_frame(in, fdt, overlay_open);
     W.near_car = W.live || (W.P.on_ground && !W.P.attached) ? drive_nearest(W.px, W.py, W.pz) : -1;
@@ -673,7 +779,12 @@ int world_update(const Input *in, double dt, int overlay_open) {
         if (W.near_hoop >= 0) { start_hoops(); return WORLD_NONE; }
         W.first = !W.first;
     }
-    if (in->pressed & BTN_SQUARE && W.zone) { set_gear((gear + 1) % GEAR_COUNT); gear = W.P.gear; }
+    if (in->pressed & BTN_SQUARE && W.zone) {
+        int next = (gear + 1) % GEAR_COUNT;
+        if (!W.live && W.P.swim == SWIM_SWIM && next == GEAR_BIKE) next = GEAR_GRAPPLE;   /* no bike in deep water */
+        set_gear(next);
+        gear = W.P.gear;
+    }
     if ((in->pressed & BTN_SELECT) && (W.live || live_ok())) {
         W.live = !W.live;
         if (W.live) {
@@ -773,6 +884,7 @@ int world_update(const Input *in, double dt, int overlay_open) {
             }
             if (W.P.landing_speed > 0)
                 snd_play(SFX_LANDING, fminf(W.P.landing_speed / 12.0f, 1.0f), 0.0f, 0.0f);
+            if (W.P.splash || W.P.stroke || W.P.water_block) water_events(gear, overlay_open);
             if (!overlay_open && W.P.on_ground && !W.P.attached && gear != GEAR_BIKE)
                 footstep_distance(W.P.pos[0] - px, W.P.pos[2] - pz, W.P.pos[0], W.P.pos[2], W.P.on_roof);
             if (!was_roof && W.P.on_roof) plat_log("campus: on a roof at %.1f,%.1f,%.1f", W.P.pos[0], W.P.pos[1], W.P.pos[2]);
@@ -854,10 +966,12 @@ static void setup_camera(void) {
     if (first) {
         W.cam_init = 0;
         W.eye[0] = W.px; W.eye[1] = W.py + (gear == GEAR_BIKE ? 1.55f : EYE_H); W.eye[2] = W.pz;
+        if (!W.live && W.P.swim == SWIM_SWIM) W.eye[1] = W.py + SWIM_FEET + 0.12f;   /* eyes just above the water */
         W.at[0] = W.px + fx * cosf(p); W.at[1] = W.eye[1] - sinf(p); W.at[2] = W.pz + fz * cosf(p);
     } else {
         PEnv e = env();
         float pivot[3] = {W.px, W.py + (gear == GEAR_BIKE ? 1.3f : 1.4f), W.pz};
+        if (!W.live && W.P.swim == SWIM_SWIM) pivot[1] = fmaxf(W.P.water_y + 0.45f, W.py + SWIM_FEET + 0.45f);
         float boom[3] = {-fx * cosf(p), sinf(p), -fz * cosf(p)};
         float desired[3], dir[3], dist, d = W.cam_dist + W.cam_extra;
         float tangent = tanf(W.cam_fov * (0.5f * DEG2RAD)), aspect = (float)SCR_W / SCR_H;
@@ -932,12 +1046,30 @@ static void draw_avatar(void) {
         r_set_model(NULL);
         return;
     }
+    if (drive_board_kind() != BOARD_NONE && W.board_sit > 0.001f) {   /* sitting into / rising out of a car */
+        v = avatar_pose_mesh(AV_SIT, W.board_sit, &n);
+        mat_yaw_translate(m, W.yaw, W.px, W.py, W.pz);
+        r_set_model(m);
+        r_draw_tris(v, n, R_PERSIST);
+        r_set_model(NULL);
+        return;
+    }
     if (gear == GEAR_BIKE) {
         model_yaw_roll(m, W.yaw, W.P.pitch, W.P.lean, W.px, W.P.ride_y > W.py ? W.P.ride_y : W.py, W.pz);
         r_set_model(m);
         v = bike_mesh(&n);
         r_draw_tris(v, n, R_PERSIST);
         v = avatar_pose_mesh(AV_RIDE, W.crank, &n);
+        r_draw_tris(v, n, R_PERSIST);
+        r_set_model(NULL);
+        return;
+    }
+    if (!W.live && W.P.swim == SWIM_SWIM && !W.P.attached) {   /* swimming: posed about the waterline point */
+        float oy = W.py + SWIM_FEET, pitch = W.P.dive_t > 0 ? fmaxf(-50.0f, fminf(30.0f, W.P.vel[1] * 22.0f)) : 0;
+        int swim = W.speed > 0.25f || W.P.dive_t > 0;
+        v = avatar_pose_mesh(swim ? AV_SWIM : AV_TREAD, W.P.stroke_phase, &n);
+        model_yaw_roll(m, W.yaw, pitch, 0, W.px, oy, W.pz);
+        r_set_model(m);
         r_draw_tris(v, n, R_PERSIST);
         r_set_model(NULL);
         return;
@@ -1055,10 +1187,12 @@ static void draw_gear_badge(int gear) {
     int x = 4, y = SCR_H - 35, lw;
     char lab[32];
     uint32_t acc = ui_accent();
-    snprintf(lab, sizeof(lab), "%s", gear == GEAR_WALK ? "WALK" : gear == GEAR_BIKE ? "BIKE" : "GRAPPLE");
+    int swim = !W.live && W.P.swim == SWIM_SWIM;
+    snprintf(lab, sizeof(lab), "%s", swim ? "SWIM" : gear == GEAR_WALK ? "WALK" : gear == GEAR_BIKE ? "BIKE" : "GRAPPLE");
     lw = d2_text_width(lab, 1);
     ui_panel(x, y, 22 + lw + 8, 19, acc, UI_BAR_LEFT | UI_SHADOW, 255);
-    ui_icon_px(x + 6, y + 4, gear == GEAR_WALK ? UI_PX_WALK : gear == GEAR_BIKE ? UI_PX_BIKE : UI_PX_GRAPPLE, COL_TEXT, acc);
+    if (swim) ui_icon_px(x + 6, y + 4, UI_PX_SWIM, COL_TEXT, acc);
+    else ui_icon_px(x + 6, y + 4, gear == GEAR_WALK ? UI_PX_WALK : gear == GEAR_BIKE ? UI_PX_BIKE : UI_PX_GRAPPLE, COL_TEXT, acc);
     d2_text(x + 22, y + 6, lab, COL_TEXT, 1);
     if (gear == GEAR_BIKE) {
         char sp[24];
@@ -1103,6 +1237,8 @@ static void draw_hints(int gear) {
         h = "stick steer  " GLYPH_CROSS " gas  " GLYPH_SQUARE " brake/rev  " GLYPH_CIRCLE " handbrake  " GLYPH_TRIANGLE " get out";
     else if (W.live)
         h = GLYPH_SQUARE " gear  " GLYPH_TRIANGLE " view  SELECT free roam  START menu";
+    else if (W.P.swim == SWIM_SWIM && !W.P.attached)
+        h = "stick swim  R sprint  " GLYPH_CROSS " dive / climb out  " GLYPH_SQUARE " gear  " GLYPH_TRIANGLE " view";
     else if (gear == GEAR_BIKE)
         h = "stick: " GLYPH_ARROW_UP "pedal steer  R sprint  " GLYPH_CROSS " hop  " GLYPH_SQUARE " gear  SELECT live";
     else if (gear == GEAR_GRAPPLE)
@@ -1392,17 +1528,25 @@ static void draw_labels(void) {
         d2_circle(sx, sy, 4, lbl_alpha(l->color, a));
         d2_circle(sx, sy, 2, lbl_alpha(RGB(255, 255, 255), a));
         d2_text_halo(sx - d2_text_width(nm, 1) * 0.5f, sy + off - 14, nm, lbl_alpha(COL_TEXT, a), lbl_alpha(COL_LABEL_HALO, a), 1);
-        d2_text_halo(sx - d2_text_width(dist, 1) * 0.5f, sy + off + 7, dist, lbl_alpha(COL_CARDINAL, a), lbl_alpha(COL_LABEL_HALO, a), 1);
+        d2_text_halo(sx - d2_text_width(dist, 1) * 0.5f, sy + off + 7, dist, lbl_alpha(ui_night_mix(COL_CARDINAL, RGB(240, 156, 142)), a), lbl_alpha(COL_LABEL_HALO, a), 1);
     }
 }
 
+/* Diving: the swimmer's head is under the surface (the tint shows in third person too). */
+static int diving_under(void) {
+    return !W.live && W.P.swim == SWIM_SWIM && W.P.dive_t > 0.2f && W.py + SWIM_FEET + 0.25f < W.P.water_y;
+}
+
 void world_draw(void) {
-    uint32_t fog = RGB(150, 200, 240);
+    uint32_t fog = RGB(150, 200, 240), uw_fog = 0;
     char label[96];
-    int gear = W.live ? GEAR_WALK : W.P.gear;
+    int gear = W.live ? GEAR_WALK : W.P.gear, under = 0;
+    float uw_start = 0, uw_end = 0;
     if (W.zone) {
         wr_daylight_sync(W.zone, plat_frame_index());
         fog = wr_fog_color(W.zone);
+        under = W.have_water && wt_underwater(W.eye, &uw_fog, &uw_start, &uw_end);   /* last frame's eye */
+        if (under) fog = uw_fog;
     }
     plat_frame_begin(fog);
     if (W.zone) {
@@ -1417,7 +1561,8 @@ void world_draw(void) {
         r_cull(0);
         r_fog(0, 0, 0, 0);
         draw_hills();
-        r_fog(1, wr_fog_start(W.zone), wr_fog_end(W.zone), fog);
+        if (under) r_fog(1, uw_start, uw_end, fog);   /* under water: short blue-green fog */
+        else r_fog(1, wr_fog_start(W.zone), wr_fog_end(W.zone), fog);
         r_world_light(daylight_state()->world_light);
         wr_draw(&W.cc, W.eye, W.planes, W.cam_near_pad, plat_frame_index());
         if (avp_avatar_visible(&W.preview, W.first, W.chase.hide_avatar, hg_active(), drive_driving() >= 0)) {
@@ -1428,6 +1573,9 @@ void world_draw(void) {
         drive_draw(W.eye, (const float (*)[4])W.planes, W.far_m);
         hg_draw(W.eye, (const float (*)[4])W.planes);
         am_draw(W.eye, (const float (*)[4])W.planes);
+        if (W.have_water)   /* translucent animated surface over the chunks' water paint */
+            wt_draw(W.eye, (const float (*)[4])W.planes, (float)g_app.now, daylight_state()->lights_on ? daylight_state()->night : 0,
+                    daylight_state()->world_light);
         if (daylight_state()->lights_on) {   /* light pools, lamp glows, the driven car's headlights */
             int dv = drive_driving();
             nl_draw(W.eye, (const float (*)[4])W.planes, ground_nl);
@@ -1439,7 +1587,8 @@ void world_draw(void) {
                 nl_draw_car(W.eye, m16, h->bmin, h->bmax, h->wheels[MODEL_FL].pos[2] >= h->wheels[MODEL_RL].pos[2] ? 1.0f : -1.0f,
                             (const float (*)[4])W.planes, ground_nl);
             }
-            r_fog(1, wr_fog_start(W.zone), wr_fog_end(W.zone), fog);
+            if (under) r_fog(1, uw_start, uw_end, fog);
+            else r_fog(1, wr_fog_start(W.zone), wr_fog_end(W.zone), fog);
         }
         r_world_light(UINT32_MAX);
         draw_rope();
@@ -1449,6 +1598,7 @@ void world_draw(void) {
     }
 
     d2_begin();
+    if (W.zone && (under || diving_under())) d2_rect(0, 0, SCR_W, SCR_H, under ? RGBA(24, 110, 120, 60) : RGBA(24, 110, 120, 90));
     landmark_popup_frame(W.menu.open || hg_active());   /* this frame's banner, before labels dodge it */
     if (W.zone) draw_labels();
     {

@@ -42,8 +42,8 @@ static const uint32_t ACCENT[3][3] = {
 };
 
 /* ---------------------------------------------------------------- state */
-enum { NK_WALK, NK_BIKE, NK_SIT, NK_LAWN, NK_JOG, NK_DOG };
-typedef char am_kinds_match[((int)NK_WALK == (int)AM_WALK && (int)NK_BIKE == (int)AM_BIKE && (int)NK_SIT == (int)AM_SIT && (int)NK_LAWN == (int)AM_LAWN && (int)NK_JOG == (int)AM_JOG && (int)NK_DOG == (int)AM_DOG) ? 1 : -1];
+enum { NK_WALK, NK_BIKE, NK_SIT, NK_LAWN, NK_JOG, NK_DOG, NK_CATCH, NK_MAIL, NK_N };
+typedef char am_kinds_match[((int)NK_WALK == (int)AM_WALK && (int)NK_BIKE == (int)AM_BIKE && (int)NK_SIT == (int)AM_SIT && (int)NK_LAWN == (int)AM_LAWN && (int)NK_JOG == (int)AM_JOG && (int)NK_DOG == (int)AM_DOG && (int)NK_CATCH == (int)AM_CATCH && (int)NK_MAIL == (int)AM_MAIL) ? 1 : -1];
 typedef struct {
     uint32_t skin, top, bottom, shoe, hair, pack, cap;
     uint8_t hair_style, has_pack, has_cap, short_sleeves, shorts, phone;
@@ -54,11 +54,12 @@ typedef struct {
     float x, y, z, yaw, want_yaw, speed, phase, think, turn_bias, idle;
     float dx, dz, dyaw, dphase;          /* the dog */
     uint32_t bike_col, dog_col;
-    Look look;
+    Look look, look2;                    /* look2: the partner of a pair playing catch */
     /* path following (nav.bin): the current chain's points in travel order, the next one to reach */
     int route, rc, rnode, rn, ri, rkind, rflags, st_n;
     float rwidth, lat, avoid, dodge, dodge_t, vcur, wait, fade, st_t, st_x, st_z, slowed;
     float rp[NAV_MAX_PTS * 2];
+    float sq_t;                          /* > 0: squashed by the player's car or bike this long ago (s) */
 } Npc;
 typedef struct {
     float ox, oz, yaw, peck, hop;
@@ -71,20 +72,27 @@ typedef struct {
     float x, y, z, yaw, t, hop_t, tx, tz, hx, hz, hops;
     uint32_t col;
 } Squirrel;
-typedef struct { float x, z, a; int k; } APt;   /* bench / picnic (a = yaw rad), fountain (a = r), flag */
+typedef struct { float x, z, a; int k; } APt;   /* bench / picnic (a = yaw rad; k 1 = generated, drawn here), fountain (a = r),
+                                                 * flag (k 2 = generated: pole drawn here), play spot / bike / sprinkler / pool prop (a = yaw rad) */
+#define MAX_PLAY 32
+#define MAX_PROP 32
 
 static struct {
     int on, kind, squirrels, demo, audit;   /* audit: PN_AMB_AUDIT=1 logs mover checks once a second; demo: PN_AMB_DEMO=1 lines everyone up in front of the player (captures) */
     ChunkCache *cc;
     AmGroundFn ground;
     uint32_t accent[3];
-    float night, night_override, t, wind;
+    float night, night_override, t, wind, hour;   /* hour: local solar time (daylight engine) */
     float px, py, pz, pspeed, ex, ez;
     Npc npc[MAX_NPC];
     Flock flock[MAX_FLOCK];
     Squirrel sq[MAX_SQ];
-    APt bench[MAX_PTS], picnic[MAX_PTS], fount[64], flag[16];
-    int nbench, npicnic, nfount, nflag;
+    APt bench[MAX_PTS], picnic[MAX_PTS], fount[64], flag[20];
+    APt play[MAX_PLAY], bikes[MAX_PROP], sprink[MAX_PROP], pool[8];
+    int nbench, npicnic, nfount, nflag, nplay, nbikes, nsprink, npool, npoi, morning_force;
+    float students;                  /* share of campus people dressed as students (ambient.json life.students) */
+    int mail;                        /* home zones: a mail carrier walks the sidewalks in the daytime */
+    int sq_pops;                     /* squashed people that popped back up since am_squash_pops() */
     uint8_t seat_used[MAX_PTS * 6];   /* benches: 2 seats each from 0, picnic tables: 4 each from MAX_PTS * 2 */
     float lift;                      /* zone paint lift: benches stand on the terrain below the paint */
     float age, spawn_t;              /* simulated seconds in the zone; time to the next spawn attempt */
@@ -158,10 +166,11 @@ static void quad(const float *a, const float *b, const float *c, const float *d,
 /* Model transform: yaw (radians, forward = (sin, -cos)), uniform scale, translation. */
 static struct { float c, s, k, x, y, z; } X;
 static void xf(float yaw, float k, float x, float y, float z) { X.c = cosf(yaw); X.s = sinf(yaw); X.k = k; X.x = x; X.y = y; X.z = z; }
+static float g_ky = 1.0f, g_kxz = 1.0f;   /* squash: extra height / footprint scale of the figure being drawn */
 static void tw(const float *l, float *w) {
-    w[0] = X.x + (l[0] * X.c - l[2] * X.s) * X.k;
-    w[1] = X.y + l[1] * X.k;
-    w[2] = X.z + (l[0] * X.s + l[2] * X.c) * X.k;
+    w[0] = X.x + (l[0] * X.c - l[2] * X.s) * X.k * g_kxz;
+    w[1] = X.y + l[1] * X.k * g_ky;
+    w[2] = X.z + (l[0] * X.s + l[2] * X.c) * X.k * g_kxz;
 }
 /* Lit face from world corners; the normal is turned away from `ctr` (the solid's centre). */
 static void face(const float *a, const float *b, const float *c, const float *d, const float *ctr, uint32_t col) {
@@ -452,6 +461,7 @@ static void draw_dog(uint32_t col, float ph, float moving) {
 
 /* Impostor (12 triangles): six camera-facing quads; legs scissor along the walking direction. */
 static void bb(const float *base, const float *R, float x0, float x1, float y0, float y1, float dx1, uint32_t col) {
+    y0 *= g_ky; y1 *= g_ky; x0 *= g_kxz; x1 *= g_kxz;
     float a[3] = {base[0] + R[0] * x0, base[1] + y0, base[2] + R[2] * x0}, b[3] = {base[0] + R[0] * x1, base[1] + y0, base[2] + R[2] * x1};
     float c[3] = {base[0] + R[0] * (x1 + dx1), base[1] + y1, base[2] + R[2] * (x1 + dx1)}, d[3] = {base[0] + R[0] * (x0 + dx1), base[1] + y1, base[2] + R[2] * (x0 + dx1)};
     quad(a, b, c, d, col);
@@ -460,7 +470,7 @@ static void draw_impostor(const Npc *n, const float *eye) {
     const Look *L = &n->look;
     float base[3] = {n->x, n->y, n->z}, R[3], vx = eye[0] - n->x, vz = eye[2] - n->z, l = sqrtf(vx * vx + vz * vz) + 1e-4f, k = L->scale;
     float fwd = sinf(n->yaw) * (-vz / l) + -cosf(n->yaw) * (vx / l);   /* forward projected on the screen right */
-    float sw = (n->kind == NK_WALK || n->kind == NK_DOG || n->kind == NK_JOG) ? sinf(n->phase) * 0.22f * fwd : 0;
+    float sw = (n->kind == NK_WALK || n->kind == NK_DOG || n->kind == NK_JOG || n->kind == NK_MAIL) ? sinf(n->phase) * 0.22f * fwd : 0;
     uint32_t top = lit(L->top, vx / l, 0.2f, vz / l), bot = lit(L->bottom, vx / l, 0.1f, vz / l), sk = lit(L->skin, vx / l, 0.2f, vz / l);
     uint32_t hair = lit(L->has_cap ? L->cap : L->hair, vx / l, 0.5f, vz / l);
     R[0] = -vz / l; R[1] = 0; R[2] = vx / l;
@@ -736,6 +746,56 @@ static int load_points(const JNode *arr, APt *out, int max, int set, int *reject
     return n;
 }
 
+/* The newer ambient.json lists (FORMATS.md): rows of `fields` finite numbers (2..4): x, z, then a yaw in
+ * degrees (|yaw| <= 720, stored as radians), then an integer kind 0..kmax. Same checks as load_points.
+ * parse_row: 1 if row `it` is valid (filled into *o, kind k_store without a kind field). */
+static int parse_row(const JNode *it, int fields, int kmax, int k_store, APt *o) {
+    double v[4] = {0, 0, 0, 0};
+    const JNode *f;
+    int i = 0;
+    if (it->type != J_ARR || it->n != fields) return 0;
+    for (f = it->child; f && i < 4; f = f->next, i++) {
+        if (f->type != J_NUM || !isfinite(f->num)) break;
+        v[i] = f->num;
+    }
+    if (i != fields || f) return 0;
+    if (!(v[0] >= A.xmin && v[0] <= A.xmax && v[1] >= A.zmin && v[1] <= A.zmax)) return 0;
+    if (fields >= 3 && !(fabs(v[2]) <= 720.0)) return 0;
+    if (fields >= 4 && !(v[3] >= 0 && v[3] <= kmax && v[3] == floor(v[3]))) return 0;
+    o->x = (float)v[0];
+    o->z = (float)v[1];
+    o->a = fields >= 3 ? wrapa((float)v[2] * DEG) : 0;
+    o->k = fields >= 4 ? (int)v[3] : k_store;
+    return 1;
+}
+/* Appends the valid rows after `n` existing points (up to max); returns the new count. */
+static int load_rows(const JNode *arr, APt *out, int n, int max, int fields, int kmax, int k_store, int *rejected) {
+    const JNode *it;
+    if (!arr || arr->type != J_ARR) return n;
+    for (it = arr->child; it && n < max; it = it->next) {
+        if (parse_row(it, fields, kmax, k_store, &out[n])) n++;
+        else (*rejected)++;
+    }
+    return n;
+}
+
+/* ambient.json "pois" [x, z, kind] (entrances, cafes, bike racks, drinking water; on walk nodes): walkers
+ * pause at the nav node there as at a fountain. The node flags live in the loaded nav.bin image, which is
+ * our own allocation. */
+static int mark_pois(const JNode *arr, int *rejected) {
+    const JNode *it;
+    int n = 0;
+    if (!arr || arr->type != J_ARR || !A.nav.ok) return 0;
+    for (it = arr->child; it; it = it->next) {
+        APt p;
+        int v;
+        if (!parse_row(it, 3, 0, 0, &p)) { (*rejected)++; continue; }
+        v = nav_nearest(&A.nav, p.x, p.z, NAV_MODE_WALK, 3.0f);
+        if (v >= 0) { ((NavNode *)A.nav.node)[v].flags |= NAV_NF_POI; n++; }
+    }
+    return n;
+}
+
 /* Zone seed from the origin: quantized to 1e-5 degree in signed 32-bit integers (in range after the
  * clamp, so the conversion is defined for western and southern coordinates), mixed as unsigned and never
  * zero (xorshift has a fixed point at zero). */
@@ -791,6 +851,13 @@ void am_begin(const ZoneInfo *z, ChunkCache *cc, AmGroundFn ground) {
                 if (g_app.uni[i].color2) A.accent[2] = g_app.uni[i].color2 | 0xff000000u;
             }
     A.wind = rnd2(0, TWO_PI);
+    A.students = A.kind == ZK_CAMPUS ? 0.8f : 0.0f;
+    A.morning_force = getenv("PN_AMB_MORNING") ? atoi(getenv("PN_AMB_MORNING")) : -1;   /* 1/0: sprinklers on/off (captures) */
+    if (!getenv("PN_AMB_NAV") || atoi(getenv("PN_AMB_NAV")) != 0) {   /* PN_AMB_NAV=0: the old wandering, for comparisons */
+        snprintf(rel, sizeof(rel), "%snav.bin", z->dir);
+        text = plat_load_file(app_path(rel), &sz);
+        if (text && !nav_load(&A.nav, text, sz)) plat_free_aligned(text);
+    }
     snprintf(rel, sizeof(rel), "%sambient.json", z->dir);
     text = plat_load_file(app_path(rel), &sz);
     if (text) {
@@ -802,28 +869,45 @@ void am_begin(const ZoneInfo *z, ChunkCache *cc, AmGroundFn ground) {
                 A.npicnic = load_points(json_get(d.root, "picnic"), A.picnic, MAX_PTS, PS_SEAT, &A.stats.rejected);
                 A.nfount = load_points(json_get(d.root, "fountains"), A.fount, 64, PS_FOUNT, &A.stats.rejected);
                 A.nflag = load_points(json_get(d.root, "flags"), A.flag, 16, PS_FLAG, &A.stats.rejected);
+                /* generated where OSM is sparse (tools/zone_ambient.py): drawn here, not baked in the pack */
+                A.nbench = load_rows(json_get(d.root, "benches_gen"), A.bench, A.nbench, MAX_PTS, 3, 0, 1, &A.stats.rejected);
+                A.nflag = load_rows(json_get(d.root, "flags_gen"), A.flag, A.nflag, 20, 2, 0, 2, &A.stats.rejected);
+                A.nplay = load_rows(json_get(d.root, "play"), A.play, 0, MAX_PLAY, 4, 1, 0, &A.stats.rejected);
+                A.nbikes = load_rows(json_get(d.root, "bikes"), A.bikes, 0, MAX_PROP, 4, 1, 0, &A.stats.rejected);
+                A.nsprink = load_rows(json_get(d.root, "sprinklers"), A.sprink, 0, MAX_PROP, 3, 0, 0, &A.stats.rejected);
+                A.npool = load_rows(json_get(d.root, "pool"), A.pool, 0, 8, 4, 1, 0, &A.stats.rejected);
+                A.npoi = mark_pois(json_get(d.root, "pois"), &A.stats.rejected);
+                {
+                    const JNode *life = json_get(d.root, "life"), *v;
+                    if (life && life->type == J_OBJ) {
+                        v = json_get(life, "students");
+                        if (v && v->type == J_NUM && v->num >= 0 && v->num <= 1) A.students = (float)v->num;
+                        v = json_get(life, "mail");
+                        if (v && v->type == J_NUM) A.mail = v->num != 0;
+                    }
+                }
                 if (A.stats.rejected) plat_log("ambient: %d invalid ambient.json rows skipped", A.stats.rejected);
             } else plat_log("ambient: %sambient.json: unsupported format, ignored", z->dir);
             json_free(&d);
         }
         plat_free_aligned(text);
     }
-    if (!getenv("PN_AMB_NAV") || atoi(getenv("PN_AMB_NAV")) != 0) {   /* PN_AMB_NAV=0: the old wandering, for comparisons */
-        snprintf(rel, sizeof(rel), "%snav.bin", z->dir);
-        text = plat_load_file(app_path(rel), &sz);
-        if (text && !nav_load(&A.nav, text, sz)) plat_free_aligned(text);
-    }
-    plat_log("ambient: %s kind %d, %d benches, %d picnic, %d fountains, %d flags, nav %d nodes %d chains%s", z->id, A.kind,
-             A.nbench, A.npicnic, A.nfount, A.nflag, A.nav.nn, A.nav.nc, A.nav.ok && A.nav.left ? " (left traffic)" : "");
+    plat_log("ambient: %s kind %d, %d benches, %d picnic, %d fountains, %d flags, %d play, %d bikes, %d sprinklers, %d pool, %d pois, students %.2f%s, nav %d nodes %d chains%s",
+             z->id, A.kind, A.nbench, A.npicnic, A.nfount, A.nflag, A.nplay, A.nbikes, A.nsprink, A.npool, A.npoi, A.students,
+             A.mail ? ", mail" : "", A.nav.nn, A.nav.nc, A.nav.ok && A.nav.left ? " (left traffic)" : "");
 }
 
 void am_end(void) { A.on = 0; A.cc = NULL; nav_free(&A.nav); }
 void am_set_night(float k) { A.night_override = k < 0 ? -1 : k > 1 ? 1 : k; }
 
 /* ---------------------------------------------------------------- spawning */
+/* School colours on a campus: the two of tools/universities.yaml (accent 0 and 2); elsewhere any accent. */
+static uint32_t school_col(void) { return A.kind == ZK_CAMPUS ? A.accent[rnd() < 0.6f ? 0 : 2] : A.accent[rndi(3)]; }
 static void make_look(Look *L, int kind) {
     uint32_t acc = A.accent[rndi(3)];
     float r = rnd();
+    /* campus: students (backpacks, school colours) at the campus's share, the rest staff and visitors */
+    int student = A.kind == ZK_CAMPUS && kind != NK_JOG && rnd() < A.students;
     memset(L, 0, sizeof(*L));
     L->skin = HX(SKIN[rndi(6)]);
     L->hair = HX(HAIR[rnd() < 0.08f ? 5 : rndi(5)]);
@@ -834,11 +918,20 @@ static void make_look(Look *L, int kind) {
     L->short_sleeves = rnd() < 0.55f;
     L->shorts = rnd() < 0.3f;
     L->scale = rnd2(0.93f, 1.07f);
+    if (A.kind == ZK_CAMPUS && kind != NK_JOG) {
+        if (student) { if (rnd() < 0.45f) L->top = school_col(); }
+        else {
+            L->top = HX(NEUTRAL[rndi(4)]);
+            L->shorts = 0;
+            L->short_sleeves = rnd() < 0.35f;
+            if (rnd() < 0.3f) L->hair = HX(HAIR[5]);       /* older staff and visitors */
+        }
+    }
     if (kind == NK_WALK || kind == NK_BIKE) {
-        L->has_pack = A.kind == ZK_CAMPUS && rnd() < 0.6f;
+        L->has_pack = A.kind == ZK_CAMPUS ? student && rnd() < 0.75f : 0;
         L->pack = rnd() < 0.5f ? HX(NEUTRAL[rndi(4)]) : A.accent[rndi(3)];
     }
-    if (rnd() < 0.18f) { L->has_cap = rnd() < 0.7f ? 1 : 2; L->cap = rnd() < 0.5f ? A.accent[rndi(3)] : HX(NEUTRAL[rndi(4)]); }
+    if (rnd() < 0.18f) { L->has_cap = rnd() < 0.7f ? 1 : 2; L->cap = rnd() < 0.5f ? (student ? school_col() : A.accent[rndi(3)]) : HX(NEUTRAL[rndi(4)]); }
     if (kind == NK_JOG) {
         L->top = rnd() < 0.7f ? A.accent[rndi(3)] : HX(0xE9E4D8);
         L->bottom = HX(0x2B2D33);
@@ -848,6 +941,12 @@ static void make_look(Look *L, int kind) {
         if (L->hair_style == 2) L->hair_style = 3;   /* long hair tied up */
     }
     if (kind == NK_SIT || kind == NK_LAWN) L->phone = rnd() < 0.35f;
+    if (kind == NK_CATCH) { L->shorts = rnd() < 0.6f; L->short_sleeves = 1; L->has_pack = 0; L->phone = 0; }
+    if (kind == NK_MAIL) {   /* letter carrier: light blue shirt, navy shorts, satchel, sun hat */
+        L->top = HX(0x9DB4CC); L->bottom = HX(0x26344F); L->shorts = 1; L->short_sleeves = 1;
+        L->shoe = HX(0x22201E); L->has_pack = 1; L->pack = HX(0x5A4632);
+        L->has_cap = 1; L->cap = HX(0x2C3A57); L->phone = 0;
+    }
     {   /* per-instance jitter: value +-6% (ART.md 1.6) */
         float k = rnd2(0.94f, 1.06f);
         L->top = scale_c(L->top, k, k, k);
@@ -880,7 +979,8 @@ static void init_mover(Npc *n, int kind, float x, float z, float yaw) {
     n->used = 1; n->kind = kind; n->seat = -1; n->rc = -1;
     n->x = x; n->z = z; n->y = gnd(x, z);
     n->yaw = n->want_yaw = yaw;
-    n->speed = kind == NK_BIKE ? rnd2(3.8f, 5.2f) : kind == NK_JOG ? rnd2(2.6f, 3.2f) : kind == NK_DOG ? rnd2(1.0f, 1.25f) : rnd2(1.15f, 1.45f);
+    n->speed = kind == NK_BIKE ? rnd2(3.8f, 5.2f) : kind == NK_JOG ? rnd2(2.6f, 3.2f) : kind == NK_DOG ? rnd2(1.0f, 1.25f) :
+               kind == NK_MAIL ? rnd2(1.05f, 1.2f) : rnd2(1.15f, 1.45f);
     n->phase = rnd2(0, TWO_PI);
     n->turn_bias = rnd2(-0.3f, 0.3f);
     make_look(&n->look, kind);
@@ -960,6 +1060,80 @@ static int spawn_lawn_sitter(Npc *n, int fill) {
     return 0;
 }
 
+/* A pair playing catch on a park or pitch spot (ambient.json "play"): two people 9-14 m apart along the
+ * spot's long axis throwing a frisbee (kind 0) or a ball (kind 1) back and forth. x/z is the pair's
+ * centre, yaw the axis, phase the flight clock (one throw per AM_THROW_S), seat the spot kind. */
+#define AM_THROW_S 1.6f
+static int spawn_catch(Npc *n, int fill) {
+    int tries;
+    if (!A.nplay) return 0;
+    for (tries = 0; tries < 4; tries++) {
+        const APt *p = &A.play[rndi(A.nplay)];
+        float d = sqrtf((p->x - A.px) * (p->x - A.px) + (p->z - A.pz) * (p->z - A.pz));
+        int i, busy = 0;
+        if (d > 58 || d < (fill ? 10 : 24) || !loaded(p->x, p->z)) continue;
+        for (i = 0; i < MAX_NPC; i++)
+            if (A.npc[i].used && A.npc[i].kind == NK_CATCH && fabsf(A.npc[i].x - p->x) < 1 && fabsf(A.npc[i].z - p->z) < 1) busy = 1;
+        if (busy) continue;
+        memset(n, 0, sizeof(*n));
+        n->used = 1; n->kind = NK_CATCH; n->seat = -1;
+        n->x = p->x; n->z = p->z; n->y = gnd(p->x, p->z);
+        n->yaw = n->want_yaw = p->a;
+        n->speed = p->k == 1 ? rnd2(10, 13) : rnd2(9, 12);   /* the gap between the two (m) */
+        n->phase = rnd2(0, 10);
+        n->rkind = p->k;                                      /* 0 frisbee, 1 ball */
+        n->bike_col = p->k ? HX(0xE9E4D8) : school_col();     /* frisbee in school colours */
+        make_look(&n->look, NK_CATCH);
+        make_look(&n->look2, NK_CATCH);
+        return 1;
+    }
+    return 0;
+}
+/* The two players' feet (i 0/1) and where the thrown thing is (0..1 of the flight, + height). */
+static void catch_pos(const Npc *n, int i, float *x, float *z) {
+    float h = n->speed * 0.5f * (i ? 1.0f : -1.0f);
+    *x = n->x + sinf(n->yaw) * h; *z = n->z - cosf(n->yaw) * h;
+}
+
+/* ---------------------------------------------------------------- squash (Crossy Road style)
+ * The player's car (or a moving bike) running over a walker or cyclist flattens them like a pancake:
+ * over AM_SQ_FLAT s the figure goes to 6 % of its height and 140 % of its footprint, lying along the
+ * vehicle's travel direction with a dust puff; it stays flat until AM_SQ_HOLD, pops up with a stretch
+ * (130 % tall, then 100 %) and walks on 35 % faster. Only free-roam movers; at most AM_SQ_MAX flat. */
+#define AM_SQ_FLAT 0.08f
+#define AM_SQ_HOLD 3.0f
+#define AM_SQ_END 3.3f
+#define AM_SQ_MAX 8
+void am_squash_scale(float t, float *ky, float *kxz) {
+    float u;
+    if (t <= 0 || t >= AM_SQ_END) { *ky = 1; *kxz = 1; return; }
+    if (t < AM_SQ_FLAT) { u = t / AM_SQ_FLAT; *ky = 1.0f - 0.94f * u; *kxz = 1.0f + 0.4f * u; }
+    else if (t < AM_SQ_HOLD) { *ky = 0.06f; *kxz = 1.4f; }
+    else if (t < AM_SQ_HOLD + 0.12f) { u = (t - AM_SQ_HOLD) / 0.12f; *ky = 0.06f + 1.24f * u; *kxz = 1.4f - 0.5f * u; }
+    else { u = (t - AM_SQ_HOLD - 0.12f) / (AM_SQ_END - AM_SQ_HOLD - 0.12f); *ky = 1.3f - 0.3f * u; *kxz = 0.9f + 0.1f * u; }
+}
+int am_squash_check(float x, float z, float yaw_deg, float half_w, float half_l, float speed) {
+    float fx = sinf(yaw_deg * DEG), fz = -cosf(yaw_deg * DEG);
+    int i, flat = 0, hits = 0;
+    if (!A.on || !(speed > AM_SQ_MIN_SPEED)) return 0;
+    for (i = 0; i < MAX_NPC; i++) flat += A.npc[i].used && A.npc[i].sq_t > 0;
+    for (i = 0; i < MAX_NPC && flat < AM_SQ_MAX; i++) {
+        Npc *n = &A.npc[i];
+        float dx, dz, along, lat;
+        if (!n->used || n->sq_t > 0 || n->fade > 0) continue;
+        if (n->kind == NK_SIT || n->kind == NK_LAWN || n->kind == NK_CATCH) continue;   /* seated, playing: not on the road */
+        dx = n->x - x; dz = n->z - z;
+        along = dx * fx + dz * fz; lat = dx * -fz + dz * fx;
+        if (fabsf(along) > half_l + 0.25f || fabsf(lat) > half_w + 0.25f) continue;
+        n->sq_t = 1e-4f;
+        n->yaw = n->want_yaw = yaw_deg * DEG;
+        n->wait = 0;
+        flat++; hits++;
+    }
+    return hits;
+}
+int am_squash_pops(void) { int k = A.sq_pops; A.sq_pops = 0; return k; }
+
 static void free_npc(Npc *n) {
     if (n->seat >= 0) A.seat_used[n->seat] = 0;
     n->used = 0;
@@ -991,7 +1165,9 @@ static float chain_weight(const Npc *n, const NavChain *c, float turn_cos) {
     float w = 1.0f;
     if (n->kind == NK_BIKE) return 0.3f + 0.85f * (1.0f + turn_cos);   /* cyclists mostly ride on */
     if (k == NAV_CROSS) w = n->kind == NK_WALK ? 0.45f : 0.3f;
+    else if (n->kind == NK_DOG && A.kind != ZK_CAMPUS) w = (f & (NAV_EF_SIDEWALK | NAV_EF_DERIVED)) ? 3.0f : 0.6f;   /* the street sidewalk */
     else if (n->kind == NK_DOG) w = (f & (NAV_EF_PATH | NAV_EF_LAWN)) ? 3.0f : 0.7f;
+    else if (n->kind == NK_MAIL) w = (f & (NAV_EF_SIDEWALK | NAV_EF_DERIVED)) ? 4.0f : 0.25f;
     else if (n->kind == NK_JOG && (f & NAV_EF_STEPS)) w = 0.1f;
     return w * (0.55f + 0.45f * (1.0f + turn_cos));
 }
@@ -1165,6 +1341,7 @@ static void update_nav(Npc *n, float dt, float d) {
             int nf = A.nav.node[n->rnode].flags;
             if (n->kind == NK_WALK && (nf & (NAV_NF_BENCH | NAV_NF_POI)) && rnd() < 0.35f) n->wait = rnd2(4, 9);
             else if (n->kind == NK_DOG && (n->rflags & NAV_EF_LAWN) && rnd() < 0.15f) n->wait = rnd2(2, 5);
+            else if (n->kind == NK_MAIL && rnd() < 0.6f) n->wait = rnd2(2, 4);   /* a mailbox */
             if (!route_next(n)) { n->ri = n->rn - 1; n->st_n = n->st_n < 1 ? 1 : n->st_n; n->st_t = AM_STUCK_S; break; }
             if (n->wait > 0) return;
         }
@@ -1214,26 +1391,33 @@ static void update_nav(Npc *n, float dt, float d) {
 }
 
 static void populate(int fill) {
-    int want[6] = {0}, have[6] = {0}, i, j, k, total = 0;
+    int want[NK_N] = {0}, have[NK_N] = {0}, i, j, k, total = 0;
     float dens = 1.0f - 0.75f * A.night;
-    if (A.kind == ZK_CAMPUS) { want[NK_WALK] = 6; want[NK_BIKE] = 2; want[NK_SIT] = (A.nbench + A.npicnic) ? 2 : 0; want[NK_LAWN] = 1; }
-    else { want[NK_JOG] = 2; want[NK_DOG] = 2; want[NK_WALK] = 1; want[NK_BIKE] = 1; }
-    for (k = 0; k < 6; k++) want[k] = (int)(want[k] * dens + 0.5f);
+    if (A.kind == ZK_CAMPUS) {
+        want[NK_WALK] = 6; want[NK_BIKE] = 2; want[NK_SIT] = (A.nbench + A.npicnic) ? 2 : 0; want[NK_LAWN] = 1;
+        want[NK_CATCH] = A.nplay && A.night < 0.3f;
+    } else {   /* suburb: joggers, an occasional dog walker, kids playing catch in the park, the mail */
+        want[NK_JOG] = 2; want[NK_DOG] = 1; want[NK_WALK] = 1; want[NK_BIKE] = 1;
+        want[NK_CATCH] = A.nplay && A.night < 0.3f;
+        want[NK_MAIL] = A.mail && A.night < 0.2f;
+    }
+    for (k = 0; k < NK_N; k++) want[k] = (int)(want[k] * dens + 0.5f);
     for (i = 0; i < MAX_NPC; i++) if (A.npc[i].used) { have[A.npc[i].kind]++; total++; }
     A.st.populates++;
     if (fill) A.st.fill_populates++;
-    for (j = 0; j < 6; j++) {
+    for (j = 0; j < NK_N; j++) {
         /* after the fill: one attempt per call, and the next call starts at the kind after the one tried
          * (placed or not), so an unplaceable kind cannot starve the kinds behind it */
-        k = fill ? j : (A.next_kind + j) % 6;
+        k = fill ? j : (A.next_kind + j) % NK_N;
         if (have[k] >= want[k] || total >= MAX_NPC) continue;
         for (i = 0; i < MAX_NPC && A.npc[i].used; i++) {}
         if (i == MAX_NPC) return;
         A.st.spawn_attempts++;
         if (k == NK_SIT) spawn_sitter(&A.npc[i], fill);
         else if (k == NK_LAWN) spawn_lawn_sitter(&A.npc[i], fill);
+        else if (k == NK_CATCH) spawn_catch(&A.npc[i], fill);
         else spawn_mover(&A.npc[i], k, fill);
-        if (!fill) { A.next_kind = (k + 1) % 6; return; }
+        if (!fill) { A.next_kind = (k + 1) % NK_N; return; }
         if (A.npc[i].used) total++;
     }
 }
@@ -1258,6 +1442,25 @@ static void demo_lineup(float fy) {
         n->dog_col = HX(DOG[i % 4]);
         n->dx = n->x + sinf(n->yaw) * 1.4f; n->dz = n->z - cosf(n->yaw) * 1.4f; n->dyaw = n->yaw;
         if (K[i] == NK_SIT) { n->kind = NK_LAWN; n->look.phone = 1; }
+    }
+    {   /* a pair playing catch across the view, further out; and the mail carrier in suburbs */
+        Npc *n = &A.npc[6];
+        memset(n, 0, sizeof(*n));
+        n->used = 1; n->kind = NK_CATCH; n->seat = -1;
+        n->x = A.px + fx * 11.0f; n->z = A.pz + fz * 11.0f; n->y = gnd(n->x, n->z);
+        n->yaw = n->want_yaw = fy + 1.5708f;
+        n->speed = 8.0f; n->phase = 0.9f; n->rkind = A.kind == ZK_CAMPUS ? 0 : 1;
+        n->bike_col = A.kind == ZK_CAMPUS ? school_col() : HX(0xE9E4D8);
+        make_look(&n->look, NK_CATCH);
+        make_look(&n->look2, NK_CATCH);
+        if (A.kind != ZK_CAMPUS) {
+            n = &A.npc[7];
+            memset(n, 0, sizeof(*n));
+            n->used = 1; n->kind = NK_MAIL; n->seat = -1;
+            n->x = A.px + fx * 5.0f + rx * 4.5f; n->z = A.pz + fz * 5.0f + rz * 4.5f; n->y = gnd(n->x, n->z);
+            n->yaw = n->want_yaw = fy + 3.14159f - 0.6f; n->speed = 1.1f; n->phase = 0.4f;
+            make_look(&n->look, NK_MAIL);
+        }
     }
     {
         Flock *f = &A.flock[0];
@@ -1320,7 +1523,12 @@ static void dog_follow(Npc *n, float dt) {   /* the dog trots ahead on its leash
 static void update_npc(Npc *n, float dt) {
     float dx = n->x - A.px, dz = n->z - A.pz, d2 = dx * dx + dz * dz, d = sqrtf(d2);
     if (d > NPC_DESPAWN_M || (A.cc && !loaded(n->x, n->z))) { free_npc(n); return; }
-    if (n->kind == NK_SIT || n->kind == NK_LAWN) { n->phase += dt; return; }
+    if (n->kind == NK_SIT || n->kind == NK_LAWN || n->kind == NK_CATCH) { n->phase += dt; return; }
+    if (n->sq_t > 0) {   /* squashed flat: lie there, pop back up, then walk on a bit faster */
+        n->sq_t += dt;
+        if (n->sq_t >= AM_SQ_END) { n->sq_t = 0; n->speed *= 1.35f; n->vcur = n->speed; n->st_t = 0; n->st_x = n->x; n->st_z = n->z; A.sq_pops++; }
+        return;
+    }
     if (n->route && !A.demo) {
         update_nav(n, dt, d);
         if (n->used && d < 62) n->y += (gnd(n->x, n->z) - n->y) * (1.0f - expf(-12.0f * dt));
@@ -1524,6 +1732,7 @@ void am_update(float px, float py, float pz, float speed, float dt) {
         float k = ds ? (4.0f - ds->sun_elevation) / 10.0f : 0;
         A.night = k < 0 ? 0 : k > 1 ? 1 : k;
         if (A.night_override >= 0) A.night = A.night_override;
+        A.hour = ds ? ds->local_hour : 15.0f;
     }
     A.wind += dt * 0.02f * sinf(A.t * 0.013f);
     for (i = 0; i < MAX_NPC; i++) {
@@ -1575,7 +1784,7 @@ int am_npc_get(int i, AmNpc *out) {
     n = &A.npc[i];
     if (out) {
         out->used = n->used; out->kind = n->kind; out->seat = n->seat; out->x = n->x; out->z = n->z; out->yaw = n->yaw;
-        out->route = n->route; out->fade = n->fade; out->lane = n->route ? n->rkind : -1;
+        out->route = n->route; out->fade = n->fade; out->lane = n->route ? n->rkind : -1; out->squash = n->sq_t;
     }
     return n->used;
 }
@@ -1593,7 +1802,8 @@ int am_npc_place(int kind, float x, float z, float yaw, float speed) {
         make_look(&n->look, kind);
         n->dx = x; n->dz = z; n->dyaw = yaw;
         n->rc = -1; n->vcur = speed; n->st_x = x; n->st_z = z;
-        if (A.nav.ok && kind != NK_SIT && kind != NK_LAWN) {   /* on the graph: head for the nearest node */
+        if (kind == NK_CATCH) { n->speed = speed > 4 ? speed : 11.0f; make_look(&n->look2, kind); n->bike_col = school_col(); }
+        else if (A.nav.ok && kind != NK_SIT && kind != NK_LAWN) {   /* on the graph: head for the nearest node */
             int v = nav_nearest(&A.nav, x, z, nav_mode_of(kind), 40.0f);
             if (v >= 0) route_to_node(n, v);
         }
@@ -1602,8 +1812,12 @@ int am_npc_place(int kind, float x, float z, float yaw, float speed) {
 }
 int am_nav_nodes(void) { return A.nav.ok ? A.nav.nn : 0; }
 int am_points(int set, int i, float *x, float *z, float *a, int *k) {
-    const APt *p = set == 0 ? A.bench : set == 1 ? A.picnic : set == 2 ? A.fount : A.flag;
-    int n = set == 0 ? A.nbench : set == 1 ? A.npicnic : set == 2 ? A.nfount : A.nflag;
+    static const APt *const P[8] = {A.bench, A.picnic, A.fount, A.flag, A.play, A.bikes, A.sprink, A.pool};
+    const int N[8] = {A.nbench, A.npicnic, A.nfount, A.nflag, A.nplay, A.nbikes, A.nsprink, A.npool};
+    const APt *p;
+    int n;
+    if (set < 0 || set > 7) return 0;
+    p = P[set]; n = N[set];
     if (i >= 0 && i < n) { *x = p[i].x; *z = p[i].z; *a = p[i].a; *k = p[i].k; }
     return n;
 }
@@ -1619,6 +1833,17 @@ static float vis(float x, float y, float z, float r) {   /* -1 outside or too cl
     return s < r + 0.05f ? -1 : s;
 }
 
+static void dust_puff(const Npc *n) {   /* a ring of six fading blended triangles, the first 0.45 s */
+    float t = n->sq_t, r = 0.35f + 1.2f * t, y = n->y + 0.04f + 0.2f * t;
+    uint32_t c = grade_abgr(((uint32_t)(90.0f * (1.0f - t / 0.45f)) << 24) | 0x00DCE2E6u);
+    int k;
+    if (t > 0.45f) return;
+    for (k = 0; k < 6; k++) {
+        float a = k * (TWO_PI / 6) + n->x, cx = n->x + cosf(a) * r, cz = n->z + sinf(a) * r;
+        float p0[3] = {cx - 0.12f, y, cz}, p1[3] = {cx + 0.12f, y, cz}, p2[3] = {cx, y + 0.16f, cz};
+        btri(p0, p1, p2, c);
+    }
+}
 static void draw_npc_full(const Npc *n, float d) {
     Pose p;
     memset(&p, 0, sizeof(p));
@@ -1722,6 +1947,7 @@ static void draw_flag(const APt *f, float y0) {
             uint32_t col;
             float sh = 0.86f + 0.16f * cosf(A.t * 6.0f - (c + 0.5f) / NC * 4.5f);
             if (f->k == 1) col = (c < 2 && r < 3) ? HX(0x3C3B6E) : (r & 1) ? HX(0xF2EEE4) : HX(0xB22234);   /* stars and stripes, simplified */
+            else if (A.kind == ZK_CAMPUS) col = r == 2 ? A.accent[2] : A.accent[0];   /* school colours, no logo */
             else col = r == 2 ? HX(0xF2EEE4) : A.accent[0];
             col = grade_abgr(scale_c(col, sh * 1.05f, sh, sh * 0.96f));
             quad(g[c][r], g[c + 1][r], g[c + 1][r + 1], g[c][r + 1], col);
@@ -1773,11 +1999,166 @@ static void draw_fountain(const APt *f, const float *eye) {
     }
 }
 
+
+/* ---------------------------------------------------------------- props drawn here (not baked in the pack) */
+/* Bench added where OSM maps few (ambient.json benches_gen), ~20 triangles: slatted seat and back, two
+ * end frames. Model space as a sitter: they face -z, the back is at +z. */
+static void draw_bench_gen(const APt *b) {
+    uint32_t wood = HX(0x8A6440), iron = HX(0x34363A);
+    float s0[3] = {-0.85f, 0.44f, 0.0f}, s1[3] = {0.85f, 0.44f, 0.0f}, b0[3] = {-0.85f, 0.74f, 0.24f}, b1[3] = {0.85f, 0.74f, 0.24f};
+    int k;
+    xf(b->a, 1.0f, b->x, gnd(b->x, b->z) - A.lift, b->z);
+    beam(s0, s1, 0.21f, 0.03f, 0.21f, 0.03f, 0, wood);
+    beam(b0, b1, 0.025f, 0.12f, 0.025f, 0.12f, 0, wood);
+    for (k = 0; k < 2; k++) {
+        float x = k ? 0.72f : -0.72f, l[4][3] = {{x, 0, -0.2f}, {x, 0, 0.22f}, {x, 0.86f, 0.26f}, {x, 0.42f, -0.2f}}, w[4][3];
+        int i;
+        for (i = 0; i < 4; i++) tw(l[i], w[i]);
+        quad(w[0], w[1], w[2], w[3], lit(iron, k ? X.c : -X.c, 0.2f, k ? X.s : -X.s));
+    }
+}
+
+/* Parked bike (ambient.json bikes; kind 1 = a kid's bike, smaller and brighter), standing still. */
+static void draw_parked_bike(const APt *b, int i) {
+    static const uint32_t KID[4] = {0xD8343A, 0xE86FA8, 0x2F7DD1, 0x7CC242};
+    uint32_t col = b->k ? HX(KID[(i * 7) % 4]) : HX(NEUTRAL[i % 4]);
+    xf(b->a, b->k ? 0.72f : 1.0f, b->x, gnd(b->x, b->z), b->z);
+    draw_bike(col, 0.3f + i);
+}
+
+/* Pool props (ambient.json pool): kind 0 a sun umbrella on the deck, kind 1 a float bobbing on the water. */
+static void draw_pool_prop(const APt *p, int i) {
+    float y = gnd(p->x, p->z);
+    if (p->k == 0) {
+        float a[3] = {0, 0, 0}, b[3] = {0, 2.25f, 0}, apex[3], rim[6][3];
+        uint32_t c0 = A.accent[0], c1 = HX(0xF2EEE4);
+        int k;
+        xf(p->a, 1.0f, p->x, y - A.lift, p->z);
+        beam(a, b, 0.025f, 0.025f, 0.02f, 0.02f, 0, HX(0xD8D4CC));
+        { float l[3] = {0, 2.48f, 0}; tw(l, apex); }
+        for (k = 0; k < 6; k++) { float l[3] = {cosf(k * TWO_PI / 6) * 1.35f, 2.06f, sinf(k * TWO_PI / 6) * 1.35f}; tw(l, rim[k]); }
+        for (k = 0; k < 6; k++) tri(apex, rim[k], rim[(k + 1) % 6], lit(k & 1 ? c1 : c0, 0, 0.9f, 0.3f));
+    } else {
+        float bob = 0.02f * sinf(A.t * 1.3f + i), yaw = p->a + 0.05f * A.t, in[6][3], out[6][3];
+        uint32_t col = lit(i & 1 ? HX(0xF2C14E) : HX(0xE07A5F), 0, 1, 0);
+        int k;
+        xf(yaw, 1.0f, p->x + 0.25f * sinf(A.t * 0.07f + i), y + 0.04f + bob, p->z + 0.25f * cosf(A.t * 0.05f + i));
+        for (k = 0; k < 6; k++) {
+            float ca = cosf(k * TWO_PI / 6), sa = sinf(k * TWO_PI / 6), li[3] = {ca * 0.28f, 0.10f, sa * 0.28f}, lo[3] = {ca * 0.56f, 0.07f, sa * 0.56f};
+            tw(li, in[k]); tw(lo, out[k]);
+        }
+        for (k = 0; k < 6; k++) quad(in[k], out[k], out[(k + 1) % 6], in[(k + 1) % 6], col);
+    }
+}
+
+/* Morning lawn sprinkler (ambient.json sprinklers): an oscillating bar throwing a curtain of drops that
+ * sweeps side to side across the lawn. Blended, 30 triangles. */
+static int sprinklers_on(void) {
+    if (A.morning_force >= 0) return A.morning_force;
+    return A.night < 0.3f && A.hour >= 5.5f && A.hour <= 10.5f;
+}
+static void draw_sprinkler(const APt *p, const float *eye, int i) {
+    float ax = sinf(p->a), az = -cosf(p->a), lx = cosf(p->a), lz = sinf(p->a), y0 = gnd(p->x, p->z) + 0.08f;
+    float th = 1.05f * sinf(A.t * 0.55f + i * 1.7f), vx = eye[0] - p->x, vz = eye[2] - p->z, l = sqrtf(vx * vx + vz * vz) + 1e-3f, R[3];
+    uint32_t wcol = grade_abgr(0x90F4E8D6u), spray = grade_abgr(0xB0FFF8EEu);
+    int j, k;
+    R[0] = -vz / l; R[1] = 0; R[2] = vx / l;
+    for (j = 0; j < 5; j++) {
+        float fan = (j - 2) * 0.22f;
+        for (k = 0; k < 3; k++) {
+            float u = fmodf(A.t * 1.1f + k / 3.0f + j * 0.13f, 1.0f), D = 4.6f * u, p3[3];
+            p3[0] = p->x + lx * sinf(th) * D + ax * fan * D;
+            p3[2] = p->z + lz * sinf(th) * D + az * fan * D;
+            p3[1] = y0 + 2.0f * 4.0f * u * (1.0f - u) * (0.45f + 0.55f * cosf(th));
+            drop(p3, R, 0.05f + 0.03f * u, k & 1 ? spray : wcol);
+        }
+    }
+}
+
+/* Catch: the two players and the frisbee or ball in flight (see spawn_catch). The thrower follows
+ * through, the catcher reaches up as it arrives; they swap every AM_THROW_S. */
+static void pose_catch(Pose *p, float f, int throwing, int catching, float t) {
+    float reach = catching ? fminf(1.0f, (f - 0.55f) / 0.3f) : 0, follow = throwing ? fmaxf(0.0f, 1.0f - f / 0.25f) : 0;
+    pose_walk(p, 0, 0);
+    p->head_turn = 0.15f * sinf(t * 0.8f);
+    if (reach > 0) {   /* both hands up in front, at the chest-head height where it arrives */
+        int k;
+        for (k = 0; k < 2; k++) {
+            float sg = k ? 1.0f : -1.0f;
+            set3(p->elbow[k], sg * 0.24f, 1.30f + 0.05f * reach, -0.18f * reach);
+            set3(p->hand[k], sg * 0.14f, 1.30f + 0.22f * reach, -0.40f * reach);
+        }
+    }
+    if (follow > 0) {  /* throwing arm swept out in front */
+        set3(p->elbow[1], 0.20f, 1.32f, -0.24f);
+        set3(p->hand[1], 0.02f - 0.25f * (1 - follow), 1.28f, -0.48f);
+    }
+}
+static void catch_object(const Npc *n, float *o) {   /* where the frisbee or ball is now */
+    float f = fmodf(n->phase, AM_THROW_S) / AM_THROW_S, x0, z0, x1, z1;
+    int from = (int)(n->phase / AM_THROW_S) & 1;
+    catch_pos(n, from, &x0, &z0);
+    catch_pos(n, !from, &x1, &z1);
+    o[0] = x0 + (x1 - x0) * f; o[2] = z0 + (z1 - z0) * f;
+    o[1] = n->y + 1.35f + (n->rkind ? 3.2f * 4 * f * (1 - f) : 0.9f * sinf(3.14159f * f));
+}
+static void draw_catch(const Npc *n, int full, const float *eye) {
+    float f = fmodf(n->phase, AM_THROW_S) / AM_THROW_S, o[3];
+    int from = (int)(n->phase / AM_THROW_S) & 1, i;
+    for (i = 0; i < 2; i++) {
+        float x, z, y;
+        catch_pos(n, i, &x, &z);
+        y = gnd(x, z);
+        if (full) {
+            Pose p;
+            memset(&p, 0, sizeof(p));
+            xf(n->yaw + (i ? 3.14159265f : 0), (i ? n->look2 : n->look).scale, x, y, z);
+            pose_catch(&p, f, i == from, i != from, A.t + i);
+            draw_person(i ? &n->look2 : &n->look, &p, 0);
+            shadow(x, y, z, 0.36f, 0.8f);
+        } else {
+            Npc t = *n;
+            t.kind = NK_WALK; t.x = x; t.z = z; t.y = y; t.yaw = n->yaw + (i ? 3.14159265f : 0); t.phase = 0;
+            if (i) t.look = n->look2;
+            draw_impostor(&t, eye);
+        }
+    }
+    catch_object(n, o);
+    if (vis(o[0], o[1], o[2], 0.3f) < 0) return;
+    if (n->rkind == 0) {   /* frisbee: a flat spinning hexagon */
+        float d[6][3];
+        int k;
+        for (k = 0; k < 6; k++) { float a = k * (TWO_PI / 6) + A.t * 12; set3(d[k], o[0] + cosf(a) * 0.14f, o[1], o[2] + sinf(a) * 0.14f); }
+        quad(d[0], d[1], d[2], d[3], lit(n->bike_col, 0, 1, 0));
+        quad(d[0], d[3], d[4], d[5], lit(n->bike_col, 0, 1, 0));
+    } else {               /* ball: two crossed squares */
+        float a[3] = {o[0] - 0.06f, o[1] - 0.06f, o[2]}, b[3] = {o[0] + 0.06f, o[1] - 0.06f, o[2]}, c[3] = {o[0] + 0.06f, o[1] + 0.06f, o[2]}, d[3] = {o[0] - 0.06f, o[1] + 0.06f, o[2]};
+        float e[3] = {o[0], o[1] - 0.06f, o[2] - 0.06f}, g[3] = {o[0], o[1] - 0.06f, o[2] + 0.06f}, h[3] = {o[0], o[1] + 0.06f, o[2] + 0.06f}, k2[3] = {o[0], o[1] + 0.06f, o[2] - 0.06f};
+        uint32_t bc = lit(n->bike_col, 0.3f, 0.8f, 0.3f);
+        quad(a, b, c, d, bc);
+        quad(e, g, h, k2, bc);
+    }
+}
+
+/* Props nearest the eye first, at most `max` within `range` m, while the static budget lasts. */
+#define STATIC_TRIS 150
 typedef struct { float d; int i; } Cand;
+static int nearest_props(const APt *pts, int n, const float *eye, float range, int max, Cand *out) {
+    int i, j, m = 0;
+    for (i = 0; i < n; i++) {
+        float dx = pts[i].x - eye[0], dz = pts[i].z - eye[2], d = dx * dx + dz * dz;
+        if (d > range * range) continue;
+        if (m == max && d >= out[m - 1].d) continue;
+        if (m < max) m++;
+        for (j = m - 1; j > 0 && out[j - 1].d > d; j--) out[j] = out[j - 1];
+        out[j].d = d; out[j].i = i;
+    }
+    return m;
+}
 
 void am_draw(const float eye[3], const float planes[6][4]) {
-    Cand c[MAX_NPC];
-    int nc = 0, i, j, budget_left;
+    Cand c[MAX_NPC], pc[8];
+    int nc = 0, i, j, budget_left, m;
     if (!A.on) return;
     prof_begin(PROF_AMB);
     A.ex = eye[0]; A.ez = eye[2];
@@ -1785,6 +2166,32 @@ void am_draw(const float eye[3], const float planes[6][4]) {
     g_buf ^= 1;
     g_no = g_nb = 0;
     g_tris = 0;
+    /* props that are part of the scene first (generated benches, flagpoles, parked bikes, pool props), so they
+     * never pop with the crowd: nearest first, within STATIC_TRIS */
+    m = nearest_props(A.bench, A.nbench, eye, 45.0f, 8, pc);
+    for (i = 0; i < m && g_tris + 20 <= STATIC_TRIS; i++) {
+        const APt *b = &A.bench[pc[i].i];
+        if (b->k == 1 && vis(b->x, gnd(b->x, b->z) + 0.5f, b->z, 1.2f) >= 0) draw_bench_gen(b);
+    }
+    for (i = 0; i < A.nflag && g_tris + 8 <= STATIC_TRIS; i++) {
+        const APt *f = &A.flag[i];
+        float dx = f->x - eye[0], dz = f->z - eye[2], y0, a[3] = {0, 0, 0}, b[3] = {0, 9.0f, 0};
+        if (f->k != 2 || dx * dx + dz * dz > 110.0f * 110.0f) continue;
+        y0 = gnd(f->x, f->z) - A.lift;
+        if (vis(f->x, y0 + 4.5f, f->z, 4.6f) < 0) continue;
+        xf(0, 1.0f, f->x, y0, f->z);
+        beam(a, b, 0.06f, 0.06f, 0.04f, 0.04f, 2, HX(0xC8CCD0));
+    }
+    m = nearest_props(A.bikes, A.nbikes, eye, 30.0f, 2, pc);
+    for (i = 0; i < m && g_tris + 48 <= STATIC_TRIS + 40; i++) {
+        const APt *b = &A.bikes[pc[i].i];
+        if (vis(b->x, gnd(b->x, b->z) + 0.5f, b->z, 1.0f) >= 0) draw_parked_bike(b, pc[i].i);
+    }
+    m = nearest_props(A.pool, A.npool, eye, 40.0f, 4, pc);
+    for (i = 0; i < m && g_tris + 14 <= STATIC_TRIS + 40; i++) {
+        const APt *p = &A.pool[pc[i].i];
+        if (vis(p->x, gnd(p->x, p->z) + 1.0f, p->z, 1.6f) >= 0) draw_pool_prop(p, pc[i].i);
+    }
     /* people: nearest visible first, <= 8; impostors reserved, then upgraded to full figures */
     for (i = 0; i < MAX_NPC; i++) {
         const Npc *n = &A.npc[i];
@@ -1792,16 +2199,23 @@ void am_draw(const float eye[3], const float planes[6][4]) {
         if (!n->used) continue;
         dx = n->x - eye[0]; dz = n->z - eye[2];
         d = sqrtf(dx * dx + dz * dz);
-        if (d > NPC_FAR_M || vis(n->x, n->y + 0.9f, n->z, n->kind == NK_DOG ? 2.0f : 1.2f) < 0) continue;
+        if (d > NPC_FAR_M || vis(n->x, n->y + 0.9f, n->z, n->kind == NK_DOG ? 2.0f : n->kind == NK_CATCH ? n->speed * 0.5f + 1.5f : 1.2f) < 0) continue;
         for (j = nc; j > 0 && c[j - 1].d > d; j--) c[j] = c[j - 1];
         c[j].d = d; c[j].i = i;
         nc++;
     }
     if (nc > MAX_DRAWN) nc = MAX_DRAWN;
-    budget_left = TRI_BUDGET - 12 * nc - 110;      /* 110: keep room for birds, a flag and a fountain */
+    for (i = 0, j = 0; i < nc; i++) j += A.npc[c[i].i].kind == NK_CATCH ? 2 : 1;
+    budget_left = TRI_BUDGET - g_tris - 12 * j - 110;   /* 110: keep room for birds, a flag and a fountain */
     for (i = 0; i < nc; i++) {
         const Npc *n = &A.npc[c[i].i];
-        int full_cost = n->kind == NK_DOG ? 240 : n->kind == NK_BIKE ? 190 : 165;
+        int full_cost = n->kind == NK_DOG ? 240 : n->kind == NK_BIKE ? 190 : n->kind == NK_CATCH ? 320 : 165;
+        if (n->kind == NK_CATCH) {
+            int before = g_tris, full = c[i].d < NPC_FULL_M + 5 && budget_left >= full_cost - 24;
+            draw_catch(n, full, eye);
+            if (full) budget_left -= (g_tris - before) - 24;
+            continue;
+        }
         if (n->fade > 0) {   /* stuck, fading out: a blended impostor */
             g_alpha = (int)(255.0f * n->fade / AM_FADE_S);
             if (g_alpha > 254) g_alpha = 254;
@@ -1809,11 +2223,13 @@ void am_draw(const float eye[3], const float planes[6][4]) {
             g_alpha = 255;
             continue;
         }
+        if (n->sq_t > 0) { am_squash_scale(n->sq_t, &g_ky, &g_kxz); dust_puff(n); }
         if (c[i].d < NPC_FULL_M && budget_left >= full_cost - 12) {
             int before = g_tris;
             draw_npc_full(n, c[i].d);
             budget_left -= (g_tris - before) - 12;
         } else draw_impostor(n, eye);
+        g_ky = g_kxz = 1.0f;
     }
     /* fountains (nearest within 55 m), flags, birds, squirrels: while the budget lasts */
     {
@@ -1824,6 +2240,13 @@ void am_draw(const float eye[3], const float planes[6][4]) {
             if (d < bd && vis(A.fount[i].x, gnd(A.fount[i].x, A.fount[i].z) + 1.5f, A.fount[i].z, A.fount[i].a + 2) >= 0) { bd = d; best = i; }
         }
         if (best >= 0 && g_tris + 70 <= TRI_BUDGET) draw_fountain(&A.fount[best], eye);
+    }
+    if (A.nsprink && sprinklers_on()) {
+        m = nearest_props(A.sprink, A.nsprink, eye, 40.0f, 3, pc);
+        for (i = 0; i < m && g_tris + 30 <= TRI_BUDGET; i++) {
+            const APt *p = &A.sprink[pc[i].i];
+            if (vis(p->x, gnd(p->x, p->z) + 1.0f, p->z, 4.8f) >= 0) draw_sprinkler(p, eye, pc[i].i);
+        }
     }
     for (i = 0; i < A.nflag; i++) {
         const APt *f = &A.flag[i];

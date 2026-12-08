@@ -427,6 +427,7 @@ void r_blend_add(int on) {
         glDisable(GL_BLEND);
     }
 }
+void r_depth_write(int on) { glDepthMask(on ? GL_TRUE : GL_FALSE); }
 void r_cull(int on) { if (on) glEnable(GL_CULL_FACE); else glDisable(GL_CULL_FACE); }
 
 void r_draw_tris(const Vertex *v, int n, int flags) {
@@ -477,7 +478,7 @@ uint64_t r_materials_upload(const PntxSet *set) {
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, m->levels - 1);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, m->levels > 1 ? GL_LINEAR_MIPMAP_NEAREST : GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, m->levels > 1 ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR);   /* trilinear: no mip band lines */
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
         for (l = 0; l < m->levels; l++) {
             ptx_expand(m, l, rgba);

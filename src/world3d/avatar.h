@@ -60,13 +60,20 @@ int  avatar_emote_active(void);
 /* Returns the vertex array (persistent, cache-flushed) and count. phase animates the legs/arms (0 = rest). */
 const Vertex *avatar_mesh(float phase, int *n);
 
-enum { AV_WALK, AV_RIDE, AV_HANG, AV_FALL };
+enum { AV_WALK, AV_RIDE, AV_HANG, AV_FALL, AV_SIT };
+#define AV_SIT_HIP 0.45f   /* AV_SIT at phase 1: hip height above the model origin (a car's seat point) */
+#define AV_SIT_TOP 1.38f   /* AV_SIT at phase 1: top of the head above the model origin */
 /* Posed avatar: AV_WALK = avatar_mesh (walk/run/idle by AvatarState); AV_RIDE = seated on the bike
  * (phase = pedal crank angle, the bike's seat/pedals/handlebar from bike_mesh line up); AV_HANG = arms up
  * holding the grapple line (hands at about y = 1.95; with AvatarState.reach the lead hand points at the
- * anchor); AV_FALL = airborne, arms out. avatar_pose_mesh poses the player; avatar_build poses any actor
+ * anchor); AV_FALL = airborne, arms out; AV_SIT = getting into a car seat (phase 0 standing .. 1 seated, hips at
+ * AV_SIT_HIP, hands on the wheel). avatar_pose_mesh poses the player; avatar_build poses any actor
  * with its own look (NULL = the player's). Two mesh buffers alternate, so build at most two actors per
  * frame (each result stays valid until the second build after it). */
+/* Water poses (model origin = the waterline point, not the feet): AV_SWIM = breaststroke, or a front crawl
+ * with AvatarState.sprint (phase = stroke phase, radians); AV_TREAD = treading water upright, head above
+ * the surface (phase = sculling phase). */
+enum { AV_SWIM = 16, AV_TREAD = 17 };
 const Vertex *avatar_pose_mesh(int pose, float phase, int *n);
 const Vertex *avatar_build(const AvatarAnim *a, const AvatarLook *look, int pose, float phase, int *n);
 /* Low-poly bike in model space (facing -z, wheels on y = 0). Built once, persistent. */

@@ -125,7 +125,7 @@ static void test_wall_exit(const RuntimeModel *m) {
     float ring[8];
     PRing wall;
     const PRing *walls[] = {&wall};
-    const PEnv env = {NULL, NULL, walls, 1, NULL};
+    const PEnv env = {NULL, NULL, walls, 1, NULL, NULL};
     Vehicle v;
     vehicle_init(&v, m, &start, &flat);
     if (!vehicle_exit_point(&v, &flat, open)) {

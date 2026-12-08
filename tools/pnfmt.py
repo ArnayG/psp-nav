@@ -297,6 +297,11 @@ def decode_chunk(data, with_lod=False):
     return coords, subs, cols
 
 
+def chunk_collider_minor(data):
+    """The PNCK header's collider minor (ROOF_MINOR when the chunk has a PNRF roof companion entry)."""
+    return struct.unpack_from("<4sHHhhHH", data, 0)[6]
+
+
 def decode_chunk_tops(data):
     """Like decode_chunk, but also returns each collider's roof height (metres, 0 = unknown)."""
     _, _, nc, off = _chunk_subs(data)

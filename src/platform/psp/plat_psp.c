@@ -1128,6 +1128,10 @@ void r_blend_add(int on) {
         sceGuDisable(GU_BLEND);
     }
 }
+void r_depth_write(int on) {
+    if (!list_room(16)) return;
+    sceGuDepthMask(on ? GU_FALSE : GU_TRUE);   /* TRUE = writes off */
+}
 void r_cull(int on) {
     if (!list_room(64)) return;
     if (on) sceGuEnable(GU_CULL_FACE);
@@ -1179,6 +1183,14 @@ void r_draw_mesh(const void *v, int n, int fmt, const float o[3], const float s[
     if (fmt != MESH_S16) { r_draw_tris(v, n, R_PERSIST); return; }
     mesh_model(o, s);
     draw(GU_TRIANGLES, GU_COLOR_5650 | GU_VERTEX_16BIT, v, sizeof(MeshV16), n, R_PERSIST, 3);
+}
+
+void r_draw_mesh_morph(const void *pairs, int n, int fmt, const float o[3], const float s[3], float t) {
+    if (fmt != MESH_S16 || !list_room(64)) return;
+    mesh_model(o, s);
+    sceGuMorphWeight(0, 1.0f - t);
+    sceGuMorphWeight(1, t);
+    draw(GU_TRIANGLES, GU_COLOR_5650 | GU_VERTEX_16BIT | GU_VERTICES(2), pairs, 2 * sizeof(MeshV16), n, R_PERSIST, 3);
 }
 
 uint64_t r_materials_upload(const PntxSet *set) {

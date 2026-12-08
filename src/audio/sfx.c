@@ -32,7 +32,9 @@ static const int duration_ms[SFX_COUNT] = {
     [SFX_AIRPORT_CHIME] = 1250,
     [SFX_BALL_BOUNCE] = 230,
     [SFX_RIM_CLANK] = 460,
-    [SFX_SWISH] = 380
+    [SFX_SWISH] = 380,
+    [SFX_SPLASH] = 620,
+    [SFX_SWIM_STROKE] = 420
 };
 
 static Voice voices[SFX_MAX_VOICES];
@@ -271,6 +273,21 @@ static float one_shot(Voice *v)
         float low = lowpass(&v->low, grit, 0.22f);
         float band = lowpass(&v->high, grit - low, 0.45f);
         return 5.6f * t * tail * tail * band;
+    }
+    case SFX_SPLASH: {        /* a soft plunge: low thump, then a fizzing wash of filtered noise */
+        float grit = noise(v), size = 0.45f + 0.55f * v->param;
+        float plunge = tone(v, 0, 70.0f + 160.0f * tail * tail * tail);
+        float wash = lowpass(&v->low, grit, 0.10f + 0.30f * tail * size);
+        float fizz = lowpass(&v->high, grit - wash, 0.5f);
+        return size * (0.45f * tail * tail * tail * plunge + 1.4f * (t < 0.08f ? t * 12.5f : 1.0f) * tail * tail * wash +
+                       0.25f * tail * tail * tail * fizz);
+    }
+    case SFX_SWIM_STROKE: {   /* water swept by an arm: a slow swell of low, soft noise */
+        float grit = noise(v);
+        float swell = t < 0.35f ? t / 0.35f : tail / 0.65f;
+        float wash = lowpass(&v->low, grit, 0.05f + 0.06f * swell);
+        float drip = lowpass(&v->high, grit - wash, 0.3f);
+        return swell * swell * (1.6f * wash + 0.10f * drip);
     }
     default:
         return 0.0f;

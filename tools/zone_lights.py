@@ -5,7 +5,7 @@ import struct
 
 import numpy as np
 
-from zone_common import Mesh, hexrgb, pack_abgr, tri_normals
+from zone_common import Mesh, hexrgb, orient, pack_abgr, tri_normals
 
 WINDOW_GLOW = hexrgb("#FFE1A1")
 LAMP_GLOW = hexrgb("#FFF0BC")
@@ -50,43 +50,57 @@ def night_mesh(profile="default"):
 
 
 def window_overlays(light, quads, colours, glass, spacing, pane_width):
-    for q, c in zip(quads, colours):
-        if c[2] is not glass:
-            continue
-        _glow_panes(light, q, spacing, pane_width)
+    _glow_panes(light, [q for q, c in zip(quads, colours) if c[2] is glass], spacing, pane_width)
 
 
-def _glow_panes(light, q, spacing=None, pane_width=None):
-    a, b, _, d = np.asarray(q)
-    edge = b - a
-    length = math.hypot(edge[0], edge[2])
-    if length <= .12:
+def _glow_panes(light, panes, spacing=None, pane_width=None):
+    if not len(panes):
         return
-    # Ribbons use the same pitch as individual bays, with unlit glass in between.
-    count = max(1, round(length / spacing)) if spacing and length > pane_width + .05 else 1
-    width = min(length / count - .10, (pane_width or length) - .06) / length
-    normal = np.array([edge[2], 0, -edge[0]]) / length
-    lift = .12 * normal + .04 * (d - a)
-    height = .92 * (d - a)
-    profile = getattr(light, "night_profile", "default")
-    share = PROFILES.get(profile, PROFILES["default"])[0]
-    for i in range(count):
-        centre = a + (i + .5) / count * edge
-        key = centre + .5 * (d - a)
-        if not window_is_lit(key, share):
-            continue
-        left = centre - edge * (.5 * width) + lift
-        right = centre + edge * (.5 * width) + lift
-        n0 = len(light)
-        light.quad(left, right, right + height, left + height, window_colour(key), out=normal)
-        if hasattr(light, "ranks"):
-            light.ranks += [window_rank(key, profile)] * (len(light) - n0)
+    panes = np.asarray(panes, dtype=float)
+    a, b, _, d = panes.transpose(1, 0, 2)
+    edge, side = b - a, d - a
+    # Match the scalar path's length and rounding at pane-count and hash boundaries.
+    lengths = np.fromiter((math.hypot(x, z) for x, _, z in edge), float, count=len(edge))
+    valid = lengths > .12
+    a, edge, side, lengths = a[valid], edge[valid], side[valid], lengths[valid]
+    counts = np.ones(len(a), dtype=np.intp)
+    if spacing:
+        ribbons = lengths > pane_width + .05
+        counts[ribbons] = np.maximum(1, np.rint(lengths[ribbons] / spacing)).astype(np.intp)
+    owners = np.repeat(np.arange(len(a)), counts)
+    offsets = np.repeat(np.cumsum(counts) - counts, counts)
+    fractions = (np.arange(len(owners)) - offsets + .5) / counts[owners]
+    centres = a[owners] + fractions[:, None] * edge[owners]
+    keys = centres + .5 * side[owners]
+    share, bias, scale = PROFILES.get(getattr(light, "night_profile", "default"), PROFILES["default"])
+    cutoff = round(share * 256)
+    hashes = [_pane_hash(key) for key in keys]
+    lit = [i for i, digest in enumerate(hashes) if digest[0] < cutoff]
+    if not lit:
+        return
+    selected = owners[lit]
+    lit_hashes = [hashes[i] for i in lit]
+    centres = centres[lit]
+    width = np.minimum(lengths / counts - .10, (pane_width or lengths) - .06) / lengths
+    normals = np.stack([edge[:, 2], np.zeros(len(edge)), -edge[:, 0]], axis=-1) / lengths[:, None]
+    lift = .12 * normals[selected] + .04 * side[selected]
+    height = .92 * side[selected]
+    half = edge[selected] * (.5 * width[selected, None])
+    left, right = centres - half + lift, centres + half + lift
+    top_right, top_left = right + height, left + height
+    triangles = np.stack([left, right, top_right, left, top_right, top_left], axis=1).reshape(-1, 3, 3)
+    orient(triangles, np.repeat(normals[selected], 2, axis=0))
+    rgb = np.asarray([colour for _, colour in WINDOW_MIX])
+    bins = np.searchsorted([threshold for threshold, _ in WINDOW_MIX], [digest[1] for digest in lit_hashes], side="right")
+    light.add_arrays(triangles, np.repeat(rgb[bins], 2, axis=0))
+    if hasattr(light, "ranks"):
+        ranks = [bias + scale * digest[2] / 255.0 for digest in lit_hashes]
+        light.ranks.extend(np.repeat(ranks, 2).tolist())
 
 
 def house_windows(mesh):
     light = night_mesh("house")
-    for pane in mesh.window_quads:
-        _glow_panes(light, pane)
+    _glow_panes(light, mesh.window_quads)
     return unlit(light)
 
 

@@ -38,6 +38,8 @@ Pass 0 for parameters marked with a dash. Loop controls are normalized to 0–1.
 | `SFX_BALL_BOUNCE` | 230 ms | — | Basketball on a hard court: a falling hollow thump with a short body ring. |
 | `SFX_RIM_CLANK` | 460 ms | — | Ball off a steel rim: inharmonic partials over a noise strike. |
 | `SFX_SWISH` | 380 ms | — | Ball through the net: band-limited air that swells and fades. |
+| `SFX_SPLASH` | 620 ms | Size | Into or out of water: a low falling plunge, then a fizzing wash of filtered noise. Played quietly (0.35-0.55). |
+| `SFX_SWIM_STROKE` | 420 ms | — | One swim stroke or wading step: a slow swell of soft low noise. Played very quietly (0.18-0.25). |
 
 ## Platform integration
 

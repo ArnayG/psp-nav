@@ -14,7 +14,7 @@ static const float BOX[] = {0, 0, 10, 0, 10, 10, 0, 10};
 static PRing g_box = {BOX, 4, 1, 12.0f, 0, 0, 10, 10};
 static const PRing *g_rings[1] = {&g_box};
 static float flat(void *u, float x, float z) { (void)u; (void)x; (void)z; return 0; }
-static PEnv env(void) { return (PEnv){flat, NULL, g_rings, 1, NULL}; }
+static PEnv env(void) { return (PEnv){flat, NULL, g_rings, 1, NULL, NULL}; }
 
 static int inside_box(const Player *p) { return p->pos[0] > 0 && p->pos[0] < 10 && p->pos[2] > 0 && p->pos[2] < 10 && p->pos[1] < 11.9f; }
 
@@ -96,9 +96,16 @@ static void test_roof(void) {
     in.jump = 0;
     for (i = 0; i < 10; i++) phys_step(&p, &in, &t, &e, PHYS_DT);
     in.jump = 1;
-    phys_step(&p, &in, &t, &e, PHYS_DT);    /* mid-air: zip */
+    phys_step(&p, &in, &t, &e, PHYS_DT);    /* mid-air, no line: just a (wasted) jump press */
     in.jump = 0;
-    TCHECK(p.zipping, "mid-air cross starts a zip");
+    TCHECK(!p.zipping && !p.attached, "mid-air cross without a line does not grapple");
+    in.fire = 1; in.fire_held = 1;
+    phys_step(&p, &in, &t, &e, PHYS_DT);    /* R: attach */
+    in.fire = 0;
+    in.jump = 1;
+    phys_step(&p, &in, &t, &e, PHYS_DT);    /* on the line: zip */
+    in.jump = 0;
+    TCHECK(p.zipping, "cross on the line starts a zip");
     for (i = 0; i < 300; i++) phys_step(&p, &in, &t, &e, PHYS_DT);
     TCHECK(p.on_roof && fabsf(p.pos[1] - 12.0f) < 1e-4f, "zip ends on the roof (x %.2f y %.2f)", p.pos[0], p.pos[1]);
 }
@@ -362,7 +369,7 @@ void test_pitched_roofs(const char *path) {
     const int range[] = {-2, 0, 1, 0};
     char err[128];
     const PRing *rings[5];
-    PEnv e = {flat, &c, rings, 5, sample_roof};
+    PEnv e = {flat, &c, rings, 5, sample_roof, NULL};
     Player p = {0};
     Tunables t;
     PInput in = {0};
@@ -456,7 +463,7 @@ static void test_chase_corridor(void) {
         {right, 4, 1, 3, 0.72f, -10, 2, 10}
     };
     const PRing *rings[] = {&walls[0], &walls[1]};
-    PEnv e = {flat, NULL, rings, 2, NULL};
+    PEnv e = {flat, NULL, rings, 2, NULL, NULL};
     ChaseCamera cam = {0};
     const float pivot[] = {0, 1.4f, 0}, rear[] = {0, 0, 1}, side[] = {-1, 0, 0};
     const float corner_scale = 1.85f;
@@ -497,7 +504,7 @@ static void test_chase_arch(void) {
         {prop, 4, 1, 1.6f, -0.18f, 4.12f, 0.18f, 4.14f}
     };
     const PRing *rings[] = {&arch[0], &arch[1], &arch[2]};
-    PEnv e = {flat, NULL, rings, 3, NULL};
+    PEnv e = {flat, NULL, rings, 3, NULL, NULL};
     ChaseCamera cam = {0};
     const float low[] = {0, 1.4f, 0}, high[] = {0, 2, 0}, rear[] = {0, 0, 1};
     const float grazes_pier[] = {0.65f, 1.4f, 0}, roof[] = {1, 4, 3.5f}, down[] = {0, -1, 0};

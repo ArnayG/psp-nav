@@ -41,17 +41,27 @@
 
 /* labels */
 #define COL_LABEL         RGB(60, 56, 52)
-#define COL_LABEL_HALO    RGBA(255, 255, 255, 200)
+#define COL_LABEL_HALO_DAY RGBA(255, 255, 255, 200)
 #define COL_LABEL_WATER   RGB(60, 100, 150)
 
 /* UI: Stanford-ish cardinal red accents */
 #define COL_CARDINAL      RGB(140, 21, 21)
 #define COL_CARDINAL_LT   RGB(184, 50, 50)
-#define COL_PANEL         RGB(250, 248, 245)          /* opaque: map labels must not show through lists/menus */
+#define COL_PANEL_DAY     RGB(250, 248, 245)          /* opaque: map labels must not show through lists/menus */
 #define COL_PANEL_DARK    RGBA(30, 28, 28, 200)
-#define COL_TEXT          RGB(40, 36, 34)
+#define COL_TEXT_DAY      RGB(40, 36, 34)
 #define COL_TEXT_LIGHT    RGB(250, 248, 245)
-#define COL_TEXT_DIM      RGB(130, 124, 118)
+#define COL_TEXT_DIM_DAY  RGB(130, 124, 118)
+
+/* Night HUD (docs/ART.md section 8): in the 3D world at evening and night these HUD colours ease toward a
+ * darker, low-glare set (ui.c, from the daylight engine). They are read through ui_hud_col() so every use
+ * picks up this frame's blend; the *_DAY values above are the daytime (and 2D map) look. */
+enum { HUD_PANEL, HUD_TEXT, HUD_TEXT_DIM, HUD_LABEL_HALO, HUD_RIM, HUD_RULE, HUD_NCOL };
+unsigned ui_hud_col(int which);
+#define COL_PANEL      ui_hud_col(HUD_PANEL)
+#define COL_TEXT       ui_hud_col(HUD_TEXT)
+#define COL_TEXT_DIM   ui_hud_col(HUD_TEXT_DIM)
+#define COL_LABEL_HALO ui_hud_col(HUD_LABEL_HALO)
 #define COL_GPS_DOT       RGB(30, 120, 230)
 #define COL_GPS_HALO      RGBA(30, 120, 230, 50)
 #define COL_GPS_CONE      RGBA(30, 120, 230, 90)

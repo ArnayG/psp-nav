@@ -1,6 +1,7 @@
 #include "chunks.h"
 #include "mesh.h"
 #include "grade.h"
+#include "sway.h"
 #include "../core/prof.h"
 #ifdef __PSP__
 #include "../platform/psp/hw.h"
@@ -444,12 +445,64 @@ static void grow_bounds(WCell *ce, const Vertex *v, float bmin[3], float bmax[3]
     }
 }
 
-/* Plain classes 0-2 [near, always, far], 3 lit windows, 4-6 emissive [near, always, far], 7+ materials. */
-#define CLS_PLAIN 7
-static int bucket(const PSub *sub) {
+/* Plain classes 0 swaying near trees, 1-3 [near, always, far], 4 lit windows, 5-7 emissive [near, always,
+ * far], 8+ materials. Class 0 is the head of the cell's lod 1 range (n_near counts it). */
+#define CLS_SWAY 0
+#define CLS_WIN 4
+#define CLS_PLAIN 8
+static int is_sway(const PSub *sub) { return sub->kind == SUB_TREE && sub->lod == LOD_NEAR && !sub->material; }
+static int bucket(const PSub *sub, int sway) {
     return sub->material ? CLS_PLAIN - 1 + sub->material
-         : sub->kind == SUB_WINDOW ? 3
-         : lod_class(sub->lod) + (sub->kind == SUB_EMISSIVE ? 4 : 0);
+         : sub->kind == SUB_WINDOW ? CLS_WIN
+         : sway && is_sway(sub) ? CLS_SWAY
+         : 1 + lod_class(sub->lod) + (sub->kind == SUB_EMISSIVE ? 4 : 0);
+}
+
+/* Wind sway segmentation of the near tree submeshes (load time only; grows, never shrinks). */
+static uint16_t *g_sw_tri;          /* tree of each triangle, per sub from g_sw_tri0[s] */
+static SwayTree *g_sw_trees;        /* trees of every sub, from g_sw_base[s] */
+static uint32_t g_sw_tri_cap, g_sw_tree_cap;
+static uint32_t g_sw_tri0[PNCK_MAX_SUBS], g_sw_base[PNCK_MAX_SUBS];
+#define SWAY_MAX_TREES_PER_SUB 65535
+
+static int sway_prepare(const PSubs *ps) {
+    uint32_t ntri = 0, ntree = 0;
+    int s;
+    for (s = 0; s < ps->n; s++) if (is_sway(&ps->s[s])) ntri += ps->s[s].n / 3;
+    if (!ntri) return 0;
+    if (ntri > g_sw_tri_cap) {
+        uint16_t *p = realloc(g_sw_tri, ntri * sizeof(*p));
+        if (!p) return 0;
+        g_sw_tri = p;
+        g_sw_tri_cap = ntri;
+    }
+    if (ntri > g_sw_tree_cap) {          /* at most one tree per triangle */
+        SwayTree *p = realloc(g_sw_trees, ntri * sizeof(*p));
+        if (!p) return 0;
+        g_sw_trees = p;
+        g_sw_tree_cap = ntri;
+    }
+    ntri = 0;
+    for (s = 0; s < ps->n; s++) {
+        const PSub *sub = &ps->s[s];
+        uint32_t room;
+        if (!is_sway(sub)) continue;
+        room = g_sw_tree_cap - ntree;
+        g_sw_tri0[s] = ntri;
+        g_sw_base[s] = ntree;
+        ntree += (uint32_t)sway_segment((const Vertex *)sub->v, sub->n, g_sw_tri + ntri, g_sw_trees + ntree,
+                                        (int)(room < SWAY_MAX_TREES_PER_SUB ? room : SWAY_MAX_TREES_PER_SUB));
+        ntri += sub->n / 3;
+    }
+    return 1;
+}
+static const SwayTree *sway_tree(int s, uint32_t i) { return &g_sw_trees[g_sw_base[s] + g_sw_tri[g_sw_tri0[s] + i / 3]]; }
+static void sway_pair(const SwayTree *t, const Vertex *v, Vertex out[2]) {
+    float d[3];
+    sway_offset(t, v->x, v->y, v->z, d);
+    out[0] = *v; out[1] = *v;
+    out[0].x -= d[0]; out[0].y -= d[1]; out[0].z -= d[2];
+    out[1].x += d[0]; out[1].y += d[1]; out[1].z += d[2];
 }
 
 /* Cells have [near, always, far] ranges for ordinary triangles, then lit windows (near only), then
@@ -467,10 +520,12 @@ static int build_vbuf(ChunkCache *c, WChunk *w, const PSubs *ps, int keep_near, 
     float bmin[3] = {1e30f, 1e30f, 1e30f}, bmax[3] = {-1e30f, -1e30f, -1e30f};
     float cs = (float)c->chunk_size, cell = cs / WC_GRID, ox = w->cx * cs, oz = w->cz * cs;
     int vs = mesh_vsize(c->fmt), tvs, tex_fmt = c->fmt == MESH_S16 ? MESH_T16 : MESH_TF32;
-    int k, s, m, max_material = 0;
+    int k, s, m, max_material = 0, sway = 0;
+    uint32_t nsway = 0, sway_off = 0;
     char *buf = NULL;
 
     memset(cursor, 0, sizeof(cursor));
+    if (keep_near) sway = sway_prepare(ps);
     memset(cells, 0, sizeof(cells));
     for (k = 0; k < WC_CELLS; k++) {
         for (m = 0; m < 3; m++) {
@@ -480,7 +535,7 @@ static int build_vbuf(ChunkCache *c, WChunk *w, const PSubs *ps, int keep_near, 
     }
     for (s = 0; s < ps->n; s++) {
         const PSub *sub = &ps->s[s];
-        int mat = sub->material, cls = bucket(sub);
+        int mat = sub->material, cls = bucket(sub, sway);
         uint32_t i;
         if (sub->lod == LOD_NEAR) {
             near_file += sub->n;
@@ -491,13 +546,27 @@ static int build_vbuf(ChunkCache *c, WChunk *w, const PSubs *ps, int keep_near, 
             TVertex tv[3];
             Vertex xyz[3];
             const Vertex *v = sub_triangle(sub, i, tv, xyz);
-            int ci = sub_cell(sub, i, v, ox, oz, cell);
+            int ci;
+            if (cls == CLS_SWAY) {          /* whole tree in its trunk's cell; bounds cover both extremes */
+                const SwayTree *t = sway_tree(s, i);
+                Vertex c = {0, t->cx, 0, t->cz}, ct[3] = {c, c, c}, lo[3], hi[3];
+                int j;
+                ci = triangle_cell(ct, ox, oz, cell);
+                for (j = 0; j < 3; j++) {
+                    Vertex pr[2];
+                    sway_pair(t, &v[j], pr);
+                    lo[j] = pr[0]; hi[j] = pr[1];
+                }
+                grow_bounds(&cells[ci], lo, bmin, bmax);
+                grow_bounds(&cells[ci], hi, bmin, bmax);
+            } else ci = sub_cell(sub, i, v, ox, oz, cell);
             cursor[ci][cls] += 3;
             grow_bounds(&cells[ci], v, bmin, bmax);
             if (mat && tex_fmt == MESH_T16 && !mesh_uv_fits(tv)) tex_fmt = MESH_TWIDE;
         }
     }
     for (k = 0; k < WC_CELLS; k++) {
+        nsway += cursor[k][CLS_SWAY];
         for (m = 0; m < CLS_PLAIN; m++) plain += cursor[k][m];
         for (m = CLS_PLAIN; m < CLS_PLAIN + max_material; m++) {
             textured += cursor[k][m];
@@ -511,6 +580,10 @@ static int build_vbuf(ChunkCache *c, WChunk *w, const PSubs *ps, int keep_near, 
     }
     tvs = mesh_tvsize(tex_fmt);
     bytes = plain * vs + textured * tvs + nruns * sizeof(WTexRun);
+    if (nsway) {   /* morph pairs after the run table, 16-byte aligned for the GE */
+        sway_off = (bytes + 15) & ~15u;
+        bytes = sway_off + nsway * 2 * vs;
+    }
     if (bytes) {
         if (make_room(c, bytes, frame, w) != 0) return -1;
 #ifdef __PSP__
@@ -539,6 +612,7 @@ static int build_vbuf(ChunkCache *c, WChunk *w, const PSubs *ps, int keep_near, 
     w->tex_fmt = tex_fmt;
     w->tex_offset = plain * vs;
     w->runs = nruns ? (WTexRun *)(buf + w->tex_offset + textured * tvs) : NULL;
+    w->sway = nsway ? buf + sway_off : NULL;
 #ifdef __PSP__
     w->tex_calls = call_offset ? buf + call_offset : NULL;
 #endif
@@ -550,17 +624,20 @@ static int build_vbuf(ChunkCache *c, WChunk *w, const PSubs *ps, int keep_near, 
     if (!bytes) { memset(w->cell, 0, sizeof(w->cell)); return 0; }
     mesh_frame(bmin, bmax, w->mo, w->ms);
 
-    plain = textured = nruns = 0;
+    plain = textured = nruns = nsway = 0;
     for (k = 0; k < WC_CELLS; k++) {
         WCell *ce = &cells[k];
         ce->start = plain;
-        ce->n_near = cursor[k][0];
-        ce->n_always = cursor[k][1];
-        ce->n_far = cursor[k][2];
-        ce->light_win = cursor[k][3];
-        ce->light_near = cursor[k][4];
-        ce->light_always = cursor[k][5];
-        ce->light_far = cursor[k][6];
+        ce->n_sway = cursor[k][CLS_SWAY];
+        ce->sway_first = nsway;
+        nsway += ce->n_sway;
+        ce->n_near = cursor[k][CLS_SWAY] + cursor[k][1];
+        ce->n_always = cursor[k][2];
+        ce->n_far = cursor[k][3];
+        ce->light_win = cursor[k][CLS_WIN];
+        ce->light_near = cursor[k][5];
+        ce->light_always = cursor[k][6];
+        ce->light_far = cursor[k][7];
         for (m = 0; m < CLS_PLAIN; m++) {
             uint32_t count = cursor[k][m];
             cursor[k][m] = plain;
@@ -607,15 +684,26 @@ static int build_vbuf(ChunkCache *c, WChunk *w, const PSubs *ps, int keep_near, 
 
     for (s = 0; s < ps->n; s++) {
         const PSub *sub = &ps->s[s];
-        int mat = sub->material, cls = bucket(sub);
+        int mat = sub->material, cls = bucket(sub, sway);
         uint32_t i;
         if (!keep_near && sub->lod == LOD_NEAR) continue;
         for (i = 0; i < sub->n; i += 3) {
             TVertex tv[3];
             Vertex xyz[3];
             const Vertex *v = sub_triangle(sub, i, tv, xyz);
-            int ci = sub_cell(sub, i, v, ox, oz, cell);
-            uint32_t at = cursor[ci][cls];
+            const SwayTree *tree = NULL;
+            int ci;
+            uint32_t at;
+            if (cls == CLS_SWAY) {
+                Vertex c;
+                tree = sway_tree(s, i);
+                c.abgr = 0; c.x = tree->cx; c.y = 0; c.z = tree->cz;
+                {
+                    Vertex ct[3] = {c, c, c};
+                    ci = triangle_cell(ct, ox, oz, cell);
+                }
+            } else ci = sub_cell(sub, i, v, ox, oz, cell);
+            at = cursor[ci][cls];
             Vertex g[3];   /* graded copy (docs/ART.md 2.2): once per load, never per frame */
             int j;
             for (j = 0; j < 3; j++) {
@@ -625,13 +713,21 @@ static int build_vbuf(ChunkCache *c, WChunk *w, const PSubs *ps, int keep_near, 
             }
             if (mat) mesh_encode_tex(tex_fmt, buf + w->tex_offset + (size_t)at * tvs, tv, w->mo, w->ms);
             else mesh_encode(c->fmt, buf + (size_t)at * vs, g, 3, w->mo, w->ms);
+            if (tree) {
+                char *pair = buf + sway_off + (size_t)(cells[ci].sway_first + at - cells[ci].start) * 2 * vs;
+                for (j = 0; j < 3; j++) {
+                    Vertex pr[2];
+                    sway_pair(tree, &g[j], pr);
+                    mesh_encode(c->fmt, pair + (size_t)j * 2 * vs, pr, 2, w->mo, w->ms);
+                }
+            }
             cursor[ci][cls] = at + 3;
         }
     }
 #ifdef __PSP__
     if (w->tex_calls) plat_cache_flush(w->tex_calls, ncalls * R_MATERIAL_CALL_BYTES);
 #endif
-    plat_cache_flush(buf, w->tex_offset + (size_t)textured * tvs);
+    plat_cache_flush(buf, nsway ? (size_t)sway_off + (size_t)nsway * 2 * vs : w->tex_offset + (size_t)textured * tvs);
     return 0;
 }
 
@@ -657,7 +753,7 @@ static void strip_near(ChunkCache *c, WChunk *w, int frame) {
             memcpy(buf + (size_t)(o + n) * vs, src, (size_t)(ce->light_always + ce->light_far) * vs);
         }
         ce->start = o;
-        ce->n_near = ce->light_win = ce->light_near = 0;
+        ce->n_near = ce->n_sway = ce->sway_first = ce->light_win = ce->light_near = 0;
         ce->tex_first = ce->tex_count = 0;
         o += n + ce->light_always + ce->light_far;
     }
@@ -669,6 +765,7 @@ static void strip_near(ChunkCache *c, WChunk *w, int frame) {
     w->vbytes = total * vs;
     w->tex_offset = w->vbytes;
     w->runs = NULL;
+    w->sway = NULL;
 #ifdef __PSP__
     w->tex_calls = NULL;
 #endif

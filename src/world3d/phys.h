@@ -31,6 +31,20 @@ typedef struct {
 
 typedef struct { float y, dx, dz; } PRoofHit;   /* height and horizontal gradient */
 
+/* Water at a point (water.h / water.bin): the surface, the depth there (with the shore ramp) and the
+ * body. The floor under water is min(terrain, surface - depth). */
+typedef struct {
+    float surface, depth;
+    int kind, flags, body;
+    float ladder_d;           /* distance to the body's pool ladder, 1e9 without one */
+} PWater;
+#define SWIM_DEPTH 1.1f       /* water at least this deep swims; shallower than this wades */
+#define WADE_DEPTH 0.3f       /* wading starts here (slower walking and pedalling) */
+#define SWIM_FEET 1.45f       /* treading water: the feet hang this far below the surface (head above it) */
+#define SWIM_DIVE 1.5f        /* a dive takes the body this deep, then it resurfaces */
+#define SWIM_CLIMB 0.8f       /* a bank or deck at most this far above the surface can be climbed onto */
+enum { SWIM_NONE, SWIM_WADE, SWIM_SWIM };
+
 typedef struct {
     float (*ground)(void *u, float x, float z);
     void *u;
@@ -38,12 +52,16 @@ typedef struct {
     int nrings;
     /* Update hit with the highest facet between hit->y and max_y. Returns 1 if updated. */
     int (*roof)(void *u, float x, float z, float max_y, PRoofHit *hit);
+    /* Water at (x,z): 1 and *w filled, 0 when dry. NULL = no water anywhere. Only the player's physics
+     * uses it (cars ride the terrain: phys_floor ignores water). */
+    int (*water)(void *u, float x, float z, PWater *w);
 } PEnv;
 
 enum { GEAR_WALK, GEAR_BIKE, GEAR_GRAPPLE, GEAR_COUNT };
 
 typedef struct {
     float walk_speed, sprint_speed;
+    float swim_speed, swim_sprint;
     float bike_speed, bike_sprint, bike_accel, bike_brake;
     float gravity, jump_speed;
     float grapple_range, reel_speed, swing_force, zip_speed, air_control;
@@ -78,6 +96,15 @@ typedef struct {
     float anchor[3], rope_len, rope_target, reel_rate, zip_time;   /* auto-reel to rope_target at reel_rate */
     float rope_tension;       /* 0..1, from the rope constraint impulse during the last step */
     int wall_hit;             /* touched a wall during the last step */
+    /* water */
+    int swim;                 /* SWIM_NONE / SWIM_WADE / SWIM_SWIM at the last step */
+    float water_y;            /* water surface while wading or swimming */
+    float water_depth;        /* depth under the player (surface - floor) */
+    float dive_t;             /* > 0 while diving: seconds into the dive */
+    int splash;               /* events of the last step: 1 entered deep water, 2 climbed out, 3 dive */
+    int water_block;          /* the bike was stopped at the edge of deep water this step */
+    int stroke;               /* a swim stroke started this step (sound) */
+    float stroke_phase;       /* swim animation phase (radians) */
 } Player;
 
 void phys_defaults(Tunables *t);
@@ -106,5 +133,13 @@ float phys_ring_dist(const PRing *r, float x, float z);
  * x0,z0) sampled every `step` nodes and triangulated along the (i,j)-(i+1,j+1) diagonal, exactly as the
  * pipeline meshes it (zone_terrain.chunk_mesh). Bilinear sampling of the finer grid differs from the
  * drawn surface by decimetres on slopes. Edge clamped; 0 without data. */
+/* Water under the player at (x,z): 1 and w filled when wet (PEnv water callback), 0 otherwise. */
+int   phys_water(const PEnv *e, float x, float z, PWater *w);
+/* Pressing X while swimming near a bank: the point to climb out to (feet), or 0 when there is none
+ * within reach (a bank at most SWIM_CLIMB above the surface, or a pool ladder). */
+int   phys_swim_exit(const PEnv *e, const Player *p, float out[3]);
+/* A car at (x,z) heading yaw_deg with its nose nose_len ahead: 1 when the nose is in deep water (the car
+ * must stop there), with out = where the driver comes up swimming (feet) and *w the water there. */
+int   phys_car_water(const PEnv *e, float x, float z, float yaw_deg, float nose_len, float out[3], PWater *w);
 float phys_mesh_height(const short *dm, int nx, int nz, float x0, float z0, float cell, int step, float x, float z);
 #endif

@@ -127,4 +127,4 @@ def test_art_sets_pack_with_mips(tmp_path, art_set):
     assert n == len(spec) == len(tiles)
     for t in tiles:
         m = spec[t.id]
-        assert len(t.levels) == (1 if m.get("per_quad") else min(m["size"]).bit_length() - 3), m["name"]
+        assert len(t.levels) == min(m["size"]).bit_length() - 3, m["name"]

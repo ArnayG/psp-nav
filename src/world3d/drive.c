@@ -1,6 +1,7 @@
 /* Drivable cars: session state, colliders, get in / out, input, engine sound, chase camera data.
  * Drawing and the HUD are in drive_draw.c. See drive.h. */
 #include "drive.h"
+#include "avatar.h"
 #include "../audio/audio_out.h"
 #include <math.h>
 #include <stdio.h>
@@ -13,6 +14,7 @@ typedef struct {
     int model;
     float xz[8];
     PRing ring;
+    uint32_t door_abgr;     /* body paint around the driver door (sampled from the near mesh) */
 } Car;
 
 static struct {
@@ -30,6 +32,18 @@ static struct {
     float skid_last[2][3];
     int skid_on[2];
 } D = {.driving = -1};
+
+/* Boarding sequence (one at a time). Times in seconds from the start; see drive.h. */
+static struct {
+    int kind, car, ctrl;                /* kind: BOARD_IN / BOARD_OUT while the door animates; ctrl: holding the controls */
+    float t, tw, total, ctrl_end;
+    float path[4][3];                   /* walk to the door (world), npath points */
+    int npath;
+    float plen;
+    float spot[3], seat[3], out[3];     /* door spot, seated avatar origin, stand-up spot (world) */
+    float spot_yaw, seat_yaw, out_yaw;
+    int opened, shut;                   /* door sounds played */
+} B;
 
 static float clampf(float f, float lo, float hi) { return f < lo ? lo : f > hi ? hi : f; }
 
@@ -74,6 +88,32 @@ static int load_model(const char *rel, const char *(*path)(const char *)) {
     return D.nmodels++;
 }
 
+static void door_geom_m(const ModelHeader *m, float *hx, float *hz, float *len, float *side, float *nose);
+
+/* The most common colour on the body's driver-side panel below the window line: the door slab's paint. */
+static uint32_t door_paint(const Vehicle *v) {
+    const ModelHeader *m = &v->model->h;
+    const ModelMesh *b = &v->model->meshes[0][0];
+    uint32_t col[24];
+    int cnt[24], nc = 0, best = -1, k;
+    unsigned i;
+    float hx, hz, len, side, nose, z0, z1;
+    door_geom_m(m, &hx, &hz, &len, &side, &nose);
+    z0 = fminf(hz, hz - nose * len);
+    z1 = fmaxf(hz, hz - nose * len);
+    for (i = 0; i < b->count; i++) {
+        const Vertex *p = &b->vertices[i];
+        if (fabsf(p->x - hx) > 0.16f || p->y < m->bmax[1] * 0.22f || p->y > m->bmax[1] * 0.55f || p->z < z0 || p->z > z1) continue;
+        for (k = 0; k < nc && col[k] != p->abgr; k++) {}
+        if (k == nc) { if (nc == 24) continue; col[nc] = p->abgr; cnt[nc++] = 0; }
+        cnt[k]++;
+    }
+    for (k = 0; k < nc; k++) if (best < 0 || cnt[k] > cnt[best]) best = k;
+    return best >= 0 ? col[best] | 0xff000000u : 0xff9a9590u;
+}
+
+uint32_t drive_door_paint(int i) { return i >= 0 && i < D.n ? D.car[i].door_abgr : 0xff9a9590u; }
+
 int drive_begin(const VehiclePlacement *p, int n, const char *(*path)(const char *rel), const PEnv *env) {
     int i;
     drive_end();
@@ -95,6 +135,7 @@ int drive_begin(const VehiclePlacement *p, int n, const char *(*path)(const char
         vehicle_set_profile(&c->v, vprofile_find(&D.profiles, p[i].model));
         c->model = mi;
         update_ring(c);
+        c->door_abgr = door_paint(&c->v);
         D.n++;
         plat_log("drive: %s at %.1f,%.1f yaw %.0f", rel, p[i].x, p[i].z, p[i].yaw_deg);
     }
@@ -153,6 +194,7 @@ void drive_end(void) {
     D.driving = -1;
     D.impact_shake = D.shake_t = 0;
     D.steer = 0;
+    memset(&B, 0, sizeof(B));
 }
 
 int drive_count(void) { return D.n; }
@@ -163,7 +205,7 @@ int drive_add_rings(const PRing **rings, int n, int max, float x, float z, float
     int i;
     for (i = 0; i < D.n && n < max; i++) {
         const PRing *g = &D.car[i].ring;
-        if (i == D.driving) continue;
+        if (i == D.driving || (B.ctrl && i == B.car)) continue;   /* the car being boarded: the camera may pass */
         if (g->x1 < x - r || g->x0 > x + r || g->z1 < z - r || g->z0 > z + r) continue;
         rings[n++] = g;
     }
@@ -188,6 +230,7 @@ static SfxId engine_sfx(const VehicleProfile *p) {
 
 int drive_get_in(int i) {
     if (i < 0 || i >= D.n || D.driving >= 0) return -1;
+    memset(&B, 0, sizeof(B));
     D.driving = i;
     D.steer = 0;
     D.car[i].v.accumulator = 0;
@@ -298,4 +341,242 @@ int drive_camera(float dt, DriveCam *cam) {
     cam->shake[1] = shake * sinf(D.shake_t * 41.0f + 1.3f);
     cam->shake[2] = shake * cosf(D.shake_t * 29.0f + 0.7f);
     return 1;
+}
+
+/* ---------------------------------------------------------------- boarding */
+
+static float smooth01(float x) { x = clampf(x, 0, 1); return x * x * (3 - 2 * x); }
+static float wrap180(float a) { return fmodf(a + 540.0f, 360.0f) - 180.0f; }
+static float yaw_to(const float a[3], const float b[3]) { return atan2f(b[0] - a[0], -(b[2] - a[2])) / RAD; }
+static void lerp3(float *o, const float *a, const float *b, float k) {
+    int i;
+    for (i = 0; i < 3; i++) o[i] = a[i] + (b[i] - a[i]) * k;
+}
+static void to_world(const Vehicle *v, float x, float y, float z, float out[3]) {
+    float m[16];
+    int i;
+    vehicle_body_matrix(v, m);
+    for (i = 0; i < 3; i++) out[i] = m[12 + i] + m[i] * x + m[4 + i] * y + m[8 + i] * z;
+}
+static void to_model(const Vehicle *v, const float w[3], float *x, float *z) {
+    float yaw = v->pose.yaw_deg * RAD, s = sinf(yaw), c = cosf(yaw);
+    float dx = w[0] - v->pose.pos[0], dz = w[2] - v->pose.pos[2];
+    *x = -c * dx - s * dz;     /* model +x = (-c, -s), +z = (s, -c) (vehicle.c heading) */
+    *z = s * dx - c * dz;
+}
+
+void drive_door_geom(const Vehicle *v, float *hx, float *hz, float *len, float *side, float *nose) {
+    door_geom_m(&v->model->h, hx, hz, len, side, nose);
+}
+static void door_geom_m(const ModelHeader *m, float *hx, float *hz, float *len, float *side, float *nose) {
+    float l = clampf(0.235f * (m->bmax[2] - m->bmin[2]), 0.95f, 1.25f);
+    float sd = m->seat[0] >= (m->bmin[0] + m->bmax[0]) * 0.5f ? 1.0f : -1.0f;
+    float ns = m->wheels[MODEL_FL].pos[2] >= m->wheels[MODEL_RL].pos[2] ? 1.0f : -1.0f;
+    float rear = m->seat[2] - ns * 0.30f;
+    *hx = (sd > 0 ? m->bmax[0] : m->bmin[0]) - sd * 0.03f;
+    *hz = rear + ns * l;
+    *len = l;
+    *side = sd;
+    *nose = ns;
+}
+
+/* Does the xz segment a-b cross the box |x| < hx, |z - cz| < hz (model space)? */
+static int seg_hits_box(float ax, float az, float bx, float bz, float hx, float cz, float hz) {
+    float t0 = 0, t1 = 1, d[2] = {bx - ax, bz - az}, o[2] = {ax, az - cz}, h[2] = {hx, hz};
+    int k;
+    for (k = 0; k < 2; k++) {
+        if (fabsf(d[k]) < 1e-6f) { if (fabsf(o[k]) >= h[k]) return 0; continue; }
+        {
+            float u0 = (-h[k] - o[k]) / d[k], u1 = (h[k] - o[k]) / d[k];
+            if (u0 > u1) { float t = u0; u0 = u1; u1 = t; }
+            if (u0 > t0) t0 = u0;
+            if (u1 < t1) t1 = u1;
+            if (t0 > t1) return 0;
+        }
+    }
+    return 1;
+}
+
+static float path_len(void) {
+    float l = 0;
+    int i;
+    for (i = 1; i < B.npath; i++) {
+        float dx = B.path[i][0] - B.path[i - 1][0], dz = B.path[i][2] - B.path[i - 1][2];
+        l += sqrtf(dx * dx + dz * dz);
+    }
+    return l;
+}
+
+/* Seated avatar origin: hips on the seat point, sunk lower if the (big) head would show through the roof. */
+static float seat_origin_y(const ModelHeader *m) {
+    return fminf(m->seat[1] - AV_SIT_HIP, m->bmax[1] - 0.20f - AV_SIT_TOP);
+}
+
+int drive_board_in(int i, const float feet[3]) {
+    const Vehicle *v;
+    const ModelHeader *m;
+    float hx, hz, len, side, nose, sx, sz, px, pz, ex, cz, ez;
+    if (i < 0 || i >= D.n || D.driving >= 0 || B.kind) return -1;
+    v = &D.car[i].v;
+    m = &v->model->h;
+    drive_door_geom(v, &hx, &hz, &len, &side, &nose);
+    memset(&B, 0, sizeof(B));
+    B.kind = BOARD_IN;
+    B.ctrl = 1;
+    B.car = i;
+    /* door spot: just outside the door, at the handle (behind the swing) */
+    sx = hx + side * 0.45f;
+    sz = m->seat[2] - nose * 0.22f;
+    to_world(v, sx, 0, sz, B.spot);
+    B.spot[1] = feet[1];
+    to_world(v, m->seat[0], seat_origin_y(m), m->seat[2], B.seat);
+    B.seat_yaw = v->pose.yaw_deg + (nose < 0 ? 180.0f : 0);
+    /* walk there, around the nose or tail if the car is in the way */
+    memcpy(B.path[0], feet, sizeof(float) * 3);
+    B.npath = 1;
+    to_model(v, feet, &px, &pz);
+    ex = fmaxf(fabsf(m->bmin[0]), fabsf(m->bmax[0])) + 0.4f;
+    cz = (m->bmin[2] + m->bmax[2]) * 0.5f;
+    ez = (m->bmax[2] - m->bmin[2]) * 0.5f + 0.4f;
+    if (seg_hits_box(px, pz, sx, sz, ex - 0.15f, cz, ez - 0.15f)) {
+        float zc = pz >= cz ? cz + ez : cz - ez;
+        if (px * side < 0) {   /* far side: the corner on this side first */
+            to_world(v, -side * ex, 0, zc, B.path[B.npath]);
+            B.path[B.npath++][1] = feet[1];
+        }
+        to_world(v, side * ex, 0, zc, B.path[B.npath]);
+        B.path[B.npath++][1] = feet[1];
+    }
+    memcpy(B.path[B.npath++], B.spot, sizeof(B.spot));
+    B.plen = path_len();
+    B.tw = B.plen < 0.08f ? 0 : clampf(B.plen / BOARD_WALK_SPEED, 0.15f, BOARD_WALK_MAX);
+    B.spot_yaw = yaw_to(B.spot, B.seat);
+    B.total = B.ctrl_end = B.tw + 0.80f;
+    plat_log("drive: board in car %d (walk %.1f m, %.2f s)", i, B.plen, B.total);
+    return 0;
+}
+
+int drive_board_out(const PEnv *env, float feet[3]) {
+    int i = D.driving, r;
+    const Vehicle *v;
+    const ModelHeader *m;
+    float hx, hz, len, side, nose;
+    if (i < 0 || B.kind) return -1;
+    r = drive_get_out(env, feet);
+    if (r) return r;
+    v = &D.car[i].v;
+    m = &v->model->h;
+    drive_door_geom(v, &hx, &hz, &len, &side, &nose);
+    memset(&B, 0, sizeof(B));
+    B.kind = BOARD_OUT;
+    B.ctrl = 1;
+    B.car = i;
+    to_world(v, m->seat[0], seat_origin_y(m), m->seat[2], B.seat);
+    memcpy(B.out, feet, sizeof(B.out));
+    B.seat_yaw = v->pose.yaw_deg + (nose < 0 ? 180.0f : 0);
+    /* stand facing out from the door, turned a little toward the nose */
+    B.out_yaw = B.seat_yaw + wrap180(yaw_to(B.seat, B.out) - B.seat_yaw) * 0.55f;
+    B.ctrl_end = 0.54f;
+    B.total = 0.86f;
+    plat_log("drive: board out of car %d", i);
+    return 0;
+}
+
+/* Door opening for the current sequence time. */
+static float door_at(float t) {
+    float o0, c0;
+    if (B.kind == BOARD_IN) o0 = B.tw, c0 = B.tw + 0.50f;
+    else o0 = 0, c0 = 0.56f;
+    if (t < o0) return 0;
+    if (t < c0) { float k = clampf((t - o0) / 0.25f, 0, 1); return 1 - (1 - k) * (1 - k) * (1 - k); }   /* ease-out swing */
+    { float k = clampf((t - c0) / 0.28f, 0, 1); return 1 - k * k; }                                       /* pulled shut */
+}
+
+int drive_board_update(float dt, int skip) {
+    if (!B.kind) return BOARD_NONE;
+    if (skip) B.t = B.ctrl ? fmaxf(B.t, B.ctrl_end) : B.total;
+    else B.t += clampf(dt, 0, 0.1f);
+    if (!B.opened && door_at(B.t) > 0.05f && B.t < B.total) {
+        B.opened = 1;
+        snd_play(SFX_UI_CLICK, 0.55f, 0, 0);        /* door latch */
+    }
+    if (B.opened && !B.shut && B.t >= B.total - 0.02f) {
+        B.shut = 1;
+        snd_play(SFX_LANDING, 0.45f, 0, 0);          /* door thunk */
+    }
+    if (B.ctrl && B.t >= B.ctrl_end) {
+        B.ctrl = 0;
+        if (B.kind == BOARD_IN) {
+            int car = B.car;
+            B.kind = BOARD_NONE;
+            drive_get_in(car);                       /* clears B */
+            return BOARD_NONE;
+        }
+    }
+    if (B.t >= B.total) {
+        if (B.opened && !B.shut) snd_play(SFX_LANDING, 0.45f, 0, 0);
+        memset(&B, 0, sizeof(B));
+        return BOARD_NONE;
+    }
+    return B.ctrl ? B.kind : BOARD_NONE;
+}
+
+int drive_board_kind(void) { return B.ctrl ? B.kind : BOARD_NONE; }
+
+float drive_door_open(int i) { return B.kind && i == B.car ? door_at(B.t) : 0; }
+
+int drive_board_pose(BoardPose *p) {
+    float t = B.t;
+    if (!B.kind) return 0;   /* after the controls return (out), this is the final standing pose */
+    memset(p, 0, sizeof(*p));
+    if (B.kind == BOARD_IN) {
+        if (t < B.tw) {   /* walk along the path */
+            float want = B.plen * clampf(t / B.tw, 0, 1), acc = 0;
+            int i;
+            memcpy(p->feet, B.path[B.npath - 1], sizeof(p->feet));
+            p->yaw = B.spot_yaw;
+            for (i = 1; i < B.npath; i++) {
+                float dx = B.path[i][0] - B.path[i - 1][0], dz = B.path[i][2] - B.path[i - 1][2];
+                float l = sqrtf(dx * dx + dz * dz);
+                if (acc + l >= want && l > 1e-4f) {
+                    lerp3(p->feet, B.path[i - 1], B.path[i], (want - acc) / l);
+                    p->yaw = atan2f(dx, -dz) / RAD;
+                    break;
+                }
+                acc += l;
+            }
+            p->walk = B.plen / B.tw;
+            /* turn toward the car over the last stretch */
+            if (t > B.tw - 0.12f) p->yaw += wrap180(B.spot_yaw - p->yaw) * clampf((t - (B.tw - 0.12f)) / 0.12f, 0, 1);
+        } else {
+            float k = smooth01((t - B.tw - 0.12f) / 0.42f);
+            lerp3(p->feet, B.spot, B.seat, k);
+            p->feet[1] = B.spot[1] + (B.seat[1] - B.spot[1]) * smooth01((t - B.tw - 0.18f) / 0.36f);
+            p->yaw = B.spot_yaw + wrap180(B.seat_yaw - B.spot_yaw) * smooth01((t - B.tw - 0.08f) / 0.38f);
+            p->sit = smooth01((t - B.tw - 0.12f) / 0.40f);
+        }
+    } else {
+        float k = smooth01((t - 0.10f) / 0.42f);
+        lerp3(p->feet, B.seat, B.out, k);
+        p->feet[1] = B.seat[1] + (B.out[1] - B.seat[1]) * smooth01((t - 0.06f) / 0.32f);
+        p->yaw = B.seat_yaw + wrap180(B.out_yaw - B.seat_yaw) * smooth01((t - 0.08f) / 0.40f);
+        p->sit = 1 - smooth01((t - 0.10f) / 0.40f);
+    }
+    return 1;
+}
+
+/* Drove into deep water: the car stops dead where it is (it rides the terrain, so it never sinks) and the
+ * driver is out at once, without the speed or door-room checks (world.c puts them in the water). */
+int drive_water_stop(void) {
+    Car *c;
+    if (D.driving < 0) return -1;
+    c = &D.car[D.driving];
+    c->v.vx = c->v.vz = 0;
+    c->v.yaw_rate = 0;
+    c->v.gear = 0;
+    update_ring(c);
+    D.driving = -1;
+    D.impact_shake = D.shake_t = 0;
+    drive_stop_sound();
+    return 0;
 }

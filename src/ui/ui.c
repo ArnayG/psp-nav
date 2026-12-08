@@ -3,6 +3,7 @@
 #include "../app.h"
 #include "../audio/audio_out.h"
 #include "../map2d/map.h"
+#include "../world3d/daylight.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -79,7 +80,7 @@ void ui_panel_title(float x, float y, float w, const char *title, const char *ri
     d2_text(x + 9, y + 6, title, ui_alpha(accent, a), 1);
     d2_text(x + 10, y + 6, title, ui_alpha(accent, a), 1);   /* 1 px doubled: a bold title */
     if (right) d2_text(x + w - 9 - d2_text_width(right, 1), y + 6, right, ui_alpha(COL_TEXT_DIM, a), 1);
-    d2_rect(x + 6, y + 17, w - 12, 1, ui_alpha(RGB(226, 214, 204), a));
+    d2_rect(x + 6, y + 17, w - 12, 1, ui_alpha(ui_hud_col(HUD_RULE), a));
 }
 
 void ui_row_sel(float x, float y, float w, float h, uint32_t accent, int a) {
@@ -101,7 +102,7 @@ void opt_draw(const OptMenu *m) {
     w = L.w; h = L.h; x = L.x; y = L.y + dy;
     a = (int)(255 * k);
     dim = ui_alpha(COL_TEXT_DIM, a);
-    rule = ui_alpha(RGB(226, 214, 204), a);
+    rule = ui_alpha(ui_hud_col(HUD_RULE), a);
     d2_rect(0, 0, SCR_W, SCR_H, RGBA(0, 0, 0, (int)(110 * k)));
     ui_panel(x, y, w, h, acc, UI_BAR_TOP | UI_SHADOW, a);
     ui_panel_title(x, y, w, m->title ? m->title : "Menu", NULL, acc, a);
@@ -150,7 +151,7 @@ void opt_draw(const OptMenu *m) {
         if (th < 10) th = 10;
         ty = L.rows_y + dy + (total > L.rows_h ? (L.rows_h - th) * above / (total - L.rows_h) : 0);
         if (ty + th > L.rows_y + dy + L.rows_h) ty = L.rows_y + dy + L.rows_h - th;
-        d2_rect(x + w - 6, L.rows_y + dy, 3, L.rows_h, ui_alpha(RGB(232, 226, 220), a));
+        d2_rect(x + w - 6, L.rows_y + dy, 3, L.rows_h, ui_alpha(ui_night_mix(RGB(232, 226, 220), RGB(56, 64, 84)), a));
         d2_rect(x + w - 6, ty, 3, th, ui_alpha(mix(acc, COL_PANEL, 0.35f), a));
     }
     iy = y + h - 15;
@@ -350,12 +351,12 @@ void ui_tabs(float x, float y, float w, const char *const *labels, const int *co
         }
         if (tot <= w) break;
     }
-    d2_rect(x, y, w, 16, RGB(236, 230, 224));
-    d2_rect(x, y + 15, w, 1, RGB(214, 204, 194));
+    d2_rect(x, y, w, 16, ui_night_mix(RGB(236, 230, 224), RGB(46, 53, 72)));
+    d2_rect(x, y + 15, w, 1, ui_night_mix(RGB(214, 204, 194), RGB(70, 78, 100)));
     for (i = 0; i < n; i++) {   /* widths in proportion to the label, the slack shared evenly */
         int lw = d2_text_width(lab[i], 1);
         float tw = lw + 12 + (w - tot) / n, lx;
-        uint32_t tc = i == sel ? acc : (counts && counts[i] == 0 ? RGB(186, 178, 170) : COL_TEXT_DIM);
+        uint32_t tc = i == sel ? acc : (counts && counts[i] == 0 ? ui_night_mix(RGB(186, 178, 170), RGB(96, 102, 120)) : COL_TEXT_DIM);
         if (i == sel) {
             d2_rect((int)tx + 1, y + 1, (int)tw - 2, 15, COL_PANEL);
             d2_rect((int)tx + 2, y, (int)tw - 4, 1, COL_PANEL);
@@ -376,7 +377,7 @@ void ui_scrollbar(float x, float y, float h, int first, int vis, int total) {
     th = h * vis / total;
     if (th < 10) th = 10;
     ty = y + (h - th) * first / (float)(total - vis);
-    d2_rect(x, y, 3, h, RGB(232, 226, 220));
+    d2_rect(x, y, 3, h, ui_night_mix(RGB(232, 226, 220), RGB(56, 64, 84)));
     d2_rect(x, ty, 3, th, mix(ui_accent(), COL_PANEL, 0.35f));
 }
 
@@ -434,8 +435,99 @@ int ui_list_nav(ListNav *nv, const Input *in, const int *counts, int ntabs, int 
     return changed;
 }
 
+/* ------------------------------------------------------------------ night HUD (docs/ART.md section 8) */
+/* Three stops of the themed HUD colours (HUD_* in palette.h). Evening: the cream dimmed ~11% (less glare
+ * against a dusk sky), text unchanged. Night: a deep blue-grey body (never black), a cool rim, warm
+ * off-white text and a dark halo for labels over the 3D view. */
+static const uint32_t g_hud_day[HUD_NCOL] = {
+    COL_PANEL_DAY, COL_TEXT_DAY, COL_TEXT_DIM_DAY, COL_LABEL_HALO_DAY, RGB(178, 166, 154), RGB(226, 214, 204)
+};
+static const uint32_t g_hud_eve[HUD_NCOL] = {
+    RGB(224, 216, 204), COL_TEXT_DAY, RGB(108, 102, 98), RGBA(240, 234, 224, 200), RGB(156, 144, 134), RGB(198, 186, 176)
+};
+static const uint32_t g_hud_ngt[HUD_NCOL] = {
+    RGB(36, 42, 58), RGB(232, 224, 210), RGB(152, 156, 172), RGBA(14, 18, 30, 190), RGB(86, 94, 118), RGB(62, 70, 92)
+};
+static uint32_t g_hud[HUD_NCOL] = {
+    COL_PANEL_DAY, COL_TEXT_DAY, COL_TEXT_DIM_DAY, COL_LABEL_HALO_DAY, RGB(178, 166, 154), RGB(226, 214, 204)
+};
+static float g_hud_n;          /* smoothed look 0 day .. 0.5 evening .. 1 night */
+static float g_hud_flip;       /* 0..1 dark-on-light -> light-on-dark, steep inside the evening->night ease */
+static float g_hud_tgt = -1;   /* the stage being eased to (hysteresis) */
+static int g_hud_frame = -1, g_hud_mode = -1, g_hud_frame_ov;   /* ov: PN_HUD_NIGHT set (1) / not (-1) */
+
+static uint32_t mix4(uint32_t a, uint32_t b, float t) {   /* mix() with alpha */
+    int i;
+    unsigned out = 0;
+    for (i = 0; i < 32; i += 8) {
+        float va = (float)((a >> i) & 255), vb = (float)((b >> i) & 255);
+        out |= (unsigned)(va + (vb - va) * t + 0.5f) << i;
+    }
+    return out;
+}
+static uint32_t scale_rgb(uint32_t c, float k) {
+    return mix4(c, c & 0xff000000u, 1.0f - k);
+}
+
+/* Discrete stages, so the HUD never sits half-way between dark-on-light and light-on-dark (that is the
+ * one blend with no contrast); only the ~2.5 s ease between stages passes through it. 1 deg hysteresis. */
+float ui_night_target(float e) {
+    float cur = g_hud_tgt;
+    if (e <= -2.0f - (cur == 1.0f ? -1.0f : 0.0f)) return 1.0f;   /* twilight on: night (stays until -1 deg) */
+    if (e <= 6.0f + (cur >= 0.5f ? 1.0f : 0.0f)) return 0.5f;     /* golden hour: evening (stays until +7 deg) */
+    return 0.0f;
+}
+
+static void hud_tick(void) {
+    int f = plat_frame_index(), i;
+    float target, dt, k, u;
+    const char *ov;
+    if (f == g_hud_frame) return;
+    g_hud_frame = f;
+    target = g_app.mode == MODE_CAMPUS ? ui_night_target(daylight_state()->sun_elevation) : 0.0f;
+    if (g_hud_frame_ov == 0) g_hud_frame_ov = (ov = getenv("PN_HUD_NIGHT")) != NULL && ov[0] ? 1 : -1;
+    if (g_hud_frame_ov > 0) target = (float)atof(getenv("PN_HUD_NIGHT"));   /* captures / checks */
+    g_hud_tgt = target;
+    dt = (float)g_app.dt;
+    if (dt > 0.1f) dt = 0.1f;
+    if (dt < 0) dt = 0;
+    k = 1.0f - expf(-dt / 0.8f);   /* gentle: ~2.5 s to settle */
+    if (g_app.mode != g_hud_mode && g_app.mode == MODE_CAMPUS) k = 1;   /* arriving: start in the right look */
+    g_hud_mode = g_app.mode;
+    g_hud_n += (target - g_hud_n) * k;
+    if (fabsf(target - g_hud_n) < 0.002f) g_hud_n = target;
+    u = g_hud_n * 2.0f - 1.0f;                                    /* evening -> night part */
+    g_hud_flip = u <= 0.35f ? 0.0f : u >= 0.65f ? 1.0f : (u - 0.35f) / 0.3f;
+    for (i = 0; i < HUD_NCOL; i++) {
+        int text = i == HUD_TEXT || i == HUD_TEXT_DIM || i == HUD_LABEL_HALO;
+        if (u <= 0) g_hud[i] = mix4(g_hud_day[i], g_hud_eve[i], g_hud_n * 2.0f);
+        else g_hud[i] = mix4(g_hud_eve[i], g_hud_ngt[i], text ? g_hud_flip : u);
+    }
+}
+
+unsigned ui_hud_col(int which) {
+    hud_tick();
+    return (unsigned)g_hud[(unsigned)which < HUD_NCOL ? which : 0];
+}
+float ui_night(void) { hud_tick(); return g_hud_n; }
+uint32_t ui_night_mix(uint32_t day, uint32_t night) {
+    hud_tick();
+    if (g_hud_n <= 0) return day;
+    if (g_hud_n <= 0.5f) return mix4(day, scale_rgb(day, 0.89f), g_hud_n * 2.0f);
+    return mix4(scale_rgb(day, 0.89f), night, g_hud_flip);
+}
+
+/* An accent that reads on the night body: lifted toward luminance ~0.5 and a little desaturated. */
+static uint32_t night_accent(uint32_t c) {
+    uint32_t light = RGB(236, 226, 212);
+    float l = lum(c), g;
+    if (l < 0.5f) c = mix(c, light, (0.5f - l) / (lum(light) - l));
+    g = lum(c) * 255.0f;
+    return mix(c, RGB((int)g, (int)g, (int)g), 0.22f);
+}
+
 /* ------------------------------------------------------------------ the shared look */
-#define COL_PANEL_RIM  RGB(178, 166, 154)
+#define COL_PANEL_RIM  g_hud[HUD_RIM]
 #define COL_PANEL_SHADOW RGBA(20, 16, 14, 70)
 
 uint32_t ui_alpha(uint32_t c, int alpha) {
@@ -501,7 +593,8 @@ uint32_t ui_accent(void) {
     static int frame = -1;
     static uint32_t cached = ACC_CALIFORNIA;
     int f = plat_frame_index();
-    if (f == frame) return cached;
+    hud_tick();
+    if (f == frame) return g_hud_flip > 0 ? mix(cached, night_accent(cached), g_hud_flip) : cached;
     frame = f;
     if (g_app.mode == MODE_CAMPUS) cached = ui_accent_zone(g_ui_zone);
     else if (g_app.mode == MODE_MAP) {   /* the zone under the map centre, else the region's first zone */
@@ -512,7 +605,8 @@ uint32_t ui_accent(void) {
         if (zi < 0) zi = app_zone_in_region(app_region_at(lat, lon));
         cached = ui_accent_zone(zi);
     }
-    return cached;   /* travel: keeps the accent of where you left */
+    /* travel: keeps the accent of where you left */
+    return g_hud_flip > 0 ? mix(cached, night_accent(cached), g_hud_flip) : cached;
 }
 
 /* ---- open/close easing ---- */
@@ -594,6 +688,19 @@ static const char *const PX_ICONS[UI_PX_COUNT][12] = {
         "............",
         "............",
         "............"},
+    {   /* swim: a head and a reaching arm over two waves */
+        "............",
+        "...##.......",
+        "..####..##..",
+        "..####.#....",
+        "...##+##....",
+        ".+++++++....",
+        "............",
+        "+..++..++..+",
+        ".++..++..++.",
+        "............",
+        "+..++..++..+",
+        ".++..++..++."},
 };
 void ui_icon_px(float fx, float fy, int id, uint32_t c1, uint32_t c2) {
     int x = (int)floorf(fx + 0.5f), y = (int)floorf(fy + 0.5f), r, c;

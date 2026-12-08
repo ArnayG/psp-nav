@@ -114,7 +114,7 @@ static void test_collisions(const RuntimeModel *m) {
     static const float xz[] = {-30, -10.01f, 30, -10.01f, 30, -10, -30, -10};
     PRing wall = {xz, 4, 1, 10, -30, -10.01f, 30, -10};
     const PRing *rings[] = {&wall};
-    PEnv env = {NULL, NULL, rings, 1, NULL};
+    PEnv env = {NULL, NULL, rings, 1, NULL, NULL};
     Vehicle v;
     VehiclePose approach = start;
     int i, hit = 0;
@@ -147,7 +147,7 @@ static void test_overlap_recovery(const RuntimeModel *m) {
     static const float xz[] = {-20, -10, 20, -10, 20, 0.1f, -20, 0.1f};
     const PRing wall = {xz, 4, 1, 10, -20, -10, 20, 0.1f};
     const PRing *rings[] = {&wall};
-    PEnv env = {NULL, NULL, rings, 1, NULL};
+    PEnv env = {NULL, NULL, rings, 1, NULL, NULL};
     const VehicleInput reverse = {0, 1, 0, 0};
     Vehicle v;
     vehicle_init(&v, m, &start, &env);
@@ -235,7 +235,7 @@ static float cliff(void *u, float x, float z) {
 
 static void test_ground(const RuntimeModel *m) {
     Vehicle v;
-    PEnv env = {slope, NULL, NULL, 0, NULL};
+    PEnv env = {slope, NULL, NULL, 0, NULL, NULL};
     VehicleInput turn = {1, 0, 0.2f, 0};
     float worst = 0;
     int i, j;
@@ -293,7 +293,7 @@ static void test_exit(const RuntimeModel *m) {
     const PRing prop = {xz, 4, 1, 1, -2, -0.5f, -1.3f, 0.2f};
     const PRing wall = {blocked_xz, 4, 0, 0, -4, -3, -0.95f, 3};
     const PRing *rings[] = {&prop};
-    PEnv env = {NULL, NULL, rings, 1, NULL};
+    PEnv env = {NULL, NULL, rings, 1, NULL, NULL};
     Vehicle v;
     float p[3] = {0}, x, z;
     vehicle_init(&v, m, &start, &env);
@@ -437,7 +437,7 @@ static void test_profile_crash(const RuntimeModel *m, const VehicleProfile *p) {
     float xz[] = {x - 0.2f, t - 0.4f, x + 0.2f, t - 0.4f, x + 0.2f, t, x - 0.2f, t};
     PRing trunk = {xz, 4, 1, 12, x - 0.2f, t - 0.4f, x + 0.2f, t};
     const PRing *rings[] = {&trunk};
-    PEnv env = {NULL, NULL, rings, 1, NULL};
+    PEnv env = {NULL, NULL, rings, 1, NULL, NULL};
     VehicleInput full = {1, 0, 0, 0}, away = {1, 0, -1, 0}, back = {0, 1, 0, 0};
     Vehicle v;
     int i, hit = 0;
@@ -626,7 +626,7 @@ static void test_crash_shake_reset(void) {
     static const float xz[] = {-30, -10.1f, 30, -10.1f, 30, -10, -30, -10};
     const PRing wall = {xz, 4, 1, 10, -30, -10.1f, 30, -10};
     const PRing *rings[] = {&wall};
-    const PEnv env = {NULL, NULL, rings, 1, NULL};
+    const PEnv env = {NULL, NULL, rings, 1, NULL, NULL};
     VehiclePlacement p[2] = {{0}};
     Input in = {0};
     DriveCam camera;
@@ -652,6 +652,64 @@ static void test_crash_shake_reset(void) {
     drive_end();
 }
 
+/* Get in / out as an animated sequence (drive.c boarding): timing, the door, skipping, routing. */
+static void test_boarding(void) {
+    VehiclePlacement pl[1];
+    BoardPose bp;
+    const PRing *rings[4];
+    float feet[3], t, maxdoor = 0, end_d;
+    int i, k, n;
+    memset(pl, 0, sizeof(pl));
+    strcpy(pl[0].model, "tesla_model_3"); strcpy(pl[0].variant, "default");
+    n = drive_begin(pl, 1, data_path, &flat);
+    CHECK(n == 1, "boarding car parked");
+    if (n != 1) return;
+    /* near side (+x is the driver side of a left-hand-drive car), a little behind the door */
+    feet[0] = -2.2f; feet[1] = 0; feet[2] = 1.0f;   /* yaw 0: model +x = world -x */
+    CHECK(drive_board_in(0, feet) == 0 && drive_board_kind() == BOARD_IN && drive_driving() < 0, "boarding starts on foot");
+    CHECK(drive_board_in(0, feet) < 0, "one sequence at a time");
+    CHECK(drive_add_rings(rings, 0, 4, 0, 0, 50) == 0, "the boarded car lets the camera pass");
+    for (t = 0, i = 0; i < 200 && drive_board_kind() == BOARD_IN; i++) {
+        CHECK(drive_board_pose(&bp) && bp.sit >= 0 && bp.sit <= 1, "pose while boarding");
+        if (drive_door_open(0) > maxdoor) maxdoor = drive_door_open(0);
+        drive_board_update(1.0f / 60, 0);
+        t += 1.0f / 60;
+    }
+    CHECK(drive_driving() == 0 && t > 0.75f && t < 1.3f, "in: driving after %.2f s", t);
+    CHECK(maxdoor > 0.99f && drive_door_open(0) == 0, "the door swung open and is shut (max %.2f)", maxdoor);
+    /* out: parked at once, controls back after ~0.55 s, the door closes after that */
+    CHECK(drive_board_out(&flat, feet) == 0 && drive_driving() < 0 && drive_board_kind() == BOARD_OUT, "out starts");
+    for (t = 0, i = 0; i < 200 && drive_board_kind() == BOARD_OUT; i++) { drive_board_update(1.0f / 60, 0); t += 1.0f / 60; }
+    CHECK(t > 0.4f && t < 0.7f && drive_door_open(0) > 0.5f, "out: controls back after %.2f s, door still open", t);
+    CHECK(drive_board_pose(&bp) && bp.sit == 0 && fabsf(bp.feet[0] - feet[0]) < 1e-4f && fabsf(bp.feet[2] - feet[2]) < 1e-4f,
+          "out: standing at the exit point");
+    CHECK(drive_add_rings(rings, 0, 4, 0, 0, 50) == 1, "the parked car collides again once you stand");
+    for (i = 0; i < 60; i++) drive_board_update(1.0f / 60, 0);
+    CHECK(drive_door_open(0) == 0 && drive_board_pose(&bp) == 0, "door shut, sequence over");
+    /* skip: triangle again ends the get-in at once */
+    CHECK(drive_board_in(0, feet) == 0, "board again");
+    drive_board_update(1.0f / 60, 0);
+    CHECK(drive_board_update(1.0f / 60, 1) == BOARD_NONE && drive_driving() == 0, "skip gets straight in");
+    CHECK(drive_board_out(&flat, feet) == 0 && drive_board_update(0, 1) == BOARD_NONE && drive_driving() < 0,
+          "skip stands straight up");
+    for (i = 0; i < 60; i++) drive_board_update(1.0f / 60, 0);
+    /* far side: the walk goes around the car, never through it */
+    feet[0] = 2.4f; feet[2] = 0.3f;
+    CHECK(drive_board_in(0, feet) == 0, "board from the passenger side");
+    for (i = 0, k = 1; i < 60 && drive_board_kind() == BOARD_IN; i++) {
+        const ModelHeader *h = &drive_car(0)->model->h;
+        drive_board_pose(&bp);
+        if (bp.walk > 0 && fabsf(bp.feet[0]) < h->bmax[0] - 0.05f && fabsf(bp.feet[2]) < h->bmax[2] - 0.05f) k = 0;
+        drive_board_update(1.0f / 60, 0);
+    }
+    CHECK(k, "walk path stays outside the body");
+    drive_board_update(0, 1);
+    end_d = drive_driving() == 0;
+    CHECK(end_d, "far-side boarding ends in the car");
+    drive_end();
+    CHECK(drive_board_kind() == BOARD_NONE && drive_door_open(0) == 0, "drive_end clears boarding");
+}
+
 void test_vehicle_all(void) {
     const char *err = NULL;
     RuntimeModel m;
@@ -675,5 +733,6 @@ void test_vehicle_all(void) {
     model_close(&m);
     test_profiles();
     test_drive();
+    test_boarding();
     test_crash_shake_reset();
 }

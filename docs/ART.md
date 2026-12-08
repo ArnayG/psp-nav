@@ -154,6 +154,16 @@ Exaggerated just enough to read at 480×272:
 * jump: crouch anticipation (squash 0.9 y), stretch in the air (1.06 y), land squash (0.88 y for 0.1 s);
 * grapple: the throwing arm reaches toward the anchor;
 * emote: `avatar_emote()` plays a short gesture (fist pump for a basketball make, wave, shrug).
+* car seat (`AV_SIT`, phase 0 standing .. 1 seated): hips drop to the seat with a forward dip mid-way, feet
+  slide forward to the floor, hands come up to the wheel. Getting in and out of a car (`drive.c` boarding)
+  drives it: walk to the driver door, the door swings open (64°, ease-out), sit in, the door is pulled shut;
+  out is the reverse. PNMD models have no door part, so the door is a fake swing drawn by `drive_draw.c`: a
+  body-coloured slab (paint sampled from the body mesh beside the door) with a trim inner face and a glass
+  pane, hinged at the door's front edge over a dark opening (~16 triangles, only while it moves). The seated
+  avatar sinks below the seat point when its big head would show through the roof.
+
+  ![getting in and out, desktop](art/car_boarding_desktop.png)
+  ![getting in and out, PPSSPP](art/car_boarding_ppsspp.png)
 
 Implementation: `avatar.c` fills a joint rig per pose and builds tapered beams, oriented boxes and an
 8-sided head from it (about 420 triangles), then lights it warm/cool. `AvatarState` (from world.c) feeds
@@ -170,18 +180,31 @@ without a GPU:
 * Trees: crowns are 2-4 clustered blobs, not one sphere. Bottom of the crown is cooler and darker (×0.75,
   blue lift), top catches the sun (+10%, gold). The trunk is warm grey-brown, never black.
 * Palms: a curved trunk with a slight lean, 6-8 fronds that droop, and a vertex wobble on the frond tips.
-* Wind: near-LOD crowns sway with a vertex offset proportional to height above the trunk top
-  (amplitude 3-6 cm, period 2.5-4 s, phase from position).
-  *Status: not done; it needs a pipeline change.* Trees are baked into the static chunk buffers (kind 4,
-  PSP: 8-byte S16 vertices, drawn persistent from the cache), so a CPU offset would mean rewriting
-  thousands of vertices per frame and re-flushing them, well over the 1.5 ms budget. Plan: (1) the zone
-  builder writes near-LOD crowns and palm fronds as their own submesh run per cell, with a per-vertex sway
-  weight (0 at the trunk top, 1 at the crown rim) packed into the spare low bits of the 5650 colour, or as
-  a second morph-target vertex set; (2) on the PSP the GE's built-in morphing (`GU_VERTICES(2)` plus
-  `sceGuMorphWeight`) blends rest and "displaced" positions per cell for free, with the weight driven
-  per cell from time + cell position (3-6 cm, 2.5-4 s); on the desktop a vertex-shader-free fallback
-  lerps the two sets in a small per-cell scratch buffer. Cost: one extra vertex set for crowns only
-  (~15-20% of near-chunk vertices), no per-frame CPU work beyond one weight per visible cell.
+* Wind: near-LOD trees sway in a slow, gusty wind, palms more than broadleaves.
+  *As built (2026-12-07, `src/world3d/sway.c`, no pipeline or pack change).* At chunk load the near
+  tree submesh (kind 4, lod 1) is split into trees: every template starts with its trunk, so a thin
+  vertical triangle standing on the ground away from the current trunk starts the next tree. Each tree
+  gets its foot height, its height and a palm flag (trunk past 62% of the height: palms, sabals, slash
+  pines). A vertex is displaced by `D = A * h^2` along the wind (±26° per tree), with `h` the height
+  above the foot / tree height, so feet stay planted and crowns move most; palm frond tips also bob.
+  `A` = 1.5% of the tree height for broadleaves and 3% for palms (×0.75-1.25 per tree, at most 0.6 m),
+  about 15 cm on a 10 m oak and 45 cm on a 15 m palm. The 3-6 cm first planned is under a pixel at
+  480×272 past a few metres. The chunk keeps a morph copy of those vertices as pairs `(rest - D,
+  rest + D)`, and a whole tree goes to its trunk's 32 m cell, so one weight per cell never tears a
+  tree. The weight is `s = gust * (0.75 sin(2πt/3.3 - φ) + 0.25 sin(2πt/1.9 - 1.7φ + 1.1))`. The gust
+  envelope (0.1-1.0) has 11.3 s and 4.7 s terms, and the phase `φ` follows the position along the wind
+  (40 m wavelength), so gusts roll across the campus. On the PSP the GE blends the pair itself
+  (`GU_VERTICES(2)` + `sceGuMorphWeight`, `r_draw_mesh_morph`). On the desktop, and in PSP cells that
+  need the CPU clipper, `mesh_blend()` does the same lerp into a per-frame static scratch, so the
+  motion is identical. Cost: +16 B per near tree vertex on the PSP (pairs in the chunk's vertex
+  buffer, inside the cache budget) and one morph draw per cell with trees within 55 m. Farther cells
+  draw their trees at rest inside the plain range, because the sway is under a pixel or two there.
+  There is no per-frame allocation. PPSSPP A/B at Palm Drive: about +0.2-0.3 ms of draw CPU and +6 draws. Measured numbers are in [PERF.md](PERF.md) ("Tree wind sway"). Switches: `PN_NO_SWAY=1`
+  (off, for A/B checks), `PN_SWAY_T=S` (deterministic clock for frame pairs) and `PN_SWAY_PROF=N`
+  (logs the cost every N frames).
+
+  ![wind sway frame pair, desktop](art/wind_sway_desktop.png)
+  ![wind sway frame pair, PPSSPP](art/wind_sway_ppsspp.png)
 * Street furniture (benches, lamps, bins, hydrants) uses the zone accent colours sparingly: one accent per
   object, the rest neutral.
 
@@ -211,6 +234,19 @@ visible triangles in total.
 
   Zones without `nav.bin` keep the old wandering on the paved ground paint. Benches, picnic tables,
   fountains and flagpoles come from `data/zones/<id>/ambient.json` (`tools/zone_ambient.py`, OSM).
+  Every university zone and both homes have the file (FORMATS.md "ambient.json"):
+  * **Campuses:** where OSM maps few benches, benches are added beside the main paths (the runtime draws
+    them, ~20 triangles). A pair plays frisbee or catch on parks, pitches and big lawns in the daytime.
+    Walkers pause at entrances, cafes and bike racks. A campus with no mapped flagpole gets a school flag on
+    a runtime pole. Flags and some outfits (tops, caps, frisbees) use the school's two colours from
+    `tools/universities.yaml` (no logos). The share of students (backpacks, school colours) against staff
+    and visitors grows with the campus area, from 60 % to 90 %.
+  * **Homes:** sprinklers on a few front lawns in the morning (local 5:30-10:30, `PN_AMB_MORNING=1/0`
+    forces them), kids' bikes on some driveways, a mail carrier on the sidewalks in the daytime, one dog
+    walker that keeps to the street sidewalk, and a sun umbrella and floats at the Florida pool.
+  * **Budget:** scene props (generated benches, poles, parked bikes, pool props) are drawn first, within
+    150 triangles, so they never pop with the crowd. People share the rest of the 600. Sprinkler spray
+    (30 blended triangles each, up to 3) comes after the fountain.
   Measured numbers are in [PERF.md](PERF.md) ("Ambient life").
 
 ## 7. Textures
@@ -262,6 +298,24 @@ If the renderer ever gains alpha-tested ground decals, the same polygons can car
   120 ms scale/slide ease and close in 80 ms. Never animate anything for longer than 200 ms.
 * Text stays the 8 px bitmap font, dark on light, with a 1 px halo when drawn over the 3D view.
 * Icons: 2-colour, 9-12 px, drawn on whole pixels.
+* **Night HUD.** In the 3D world the HUD follows the daylight engine (`src/ui/ui.c`, sun elevation from
+  `daylight_state()`) in three stages, never a half-way blend, because dark-on-light crossing light-on-dark
+  is the one mix with no contrast:
+  * *Day* (sun above +6°, or the 2D map and travel screens): the cream look above.
+  * *Evening* (golden hour, sun at or below +6°): the cream is dimmed about 11% (`#E0D8CC` body), so there
+    is less glare against the dusk sky. Text stays dark.
+  * *Night* (sun at or below -2°, from the time street lights come on): a deep blue-grey body `#242A3A`
+    (never black), a cool rim `#565E76`, warm off-white text `#E8E0D2`, dim text `#989CAC`, and a dark
+    label halo over the 3D view. Accents are lifted to about 0.5 luminance and desaturated 22% so that
+    selected rows and titles still read. The minimap disc dims and cools (map tint about `#9BA5C5`).
+  * The stage boundaries have 1° of hysteresis. Between stages the HUD eases over about 2.5 s, and the
+    text flips from dark to light within the middle 30% of the evening-to-night ease. Arriving in a zone
+    starts in the right stage, with no fade. Colours go through `ui_hud_col()` (`COL_PANEL`, `COL_TEXT`,
+    `COL_TEXT_DIM` and `COL_LABEL_HALO` in `palette.h`) and `ui_night_mix(day, night)` for one-off
+    colours. `PN_HUD_NIGHT=0|0.5|1` forces a stage for captures.
+
+  ![night HUD, desktop: day / evening / night](art/night_hud_desktop.png)
+  ![night HUD, PPSSPP: day (top) and night (bottom)](art/night_hud_ppsspp.png)
 
 ## 9. Process
 

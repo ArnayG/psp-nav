@@ -33,6 +33,39 @@ int drive_get_out(const PEnv *env, float feet[3]);
 /* One frame of driving (no-op on foot). env must hold the rings around the car (drive_add_rings
  * leaves the driven car out). Pass quiet = 1 while a menu/overlay is open (stops the engine sound). */
 void drive_update(const Input *in, float dt, const PEnv *env, int quiet);
+
+/* ---- boarding: getting in / out as a short animated sequence ----
+ * In: the avatar walks to the driver's door (around the car if needed), the door swings open, the
+ * avatar sits in, the door closes, then the car is driven (drive_get_in). 0.8 s at the door plus at most 0.45 s of walking.
+ * Out: the car is parked at once (drive_get_out), the door opens, the avatar rises out and stands
+ * by the door; controls return then, while the door swings shut behind. Either one ends at once when
+ * drive_board_update is passed skip = 1 (triangle again). The door is a fake swing: a body-coloured
+ * slab hinged at the front edge of the driver door over a dark opening (PNMD has no door part). */
+enum { BOARD_NONE, BOARD_IN, BOARD_OUT };
+#define BOARD_WALK_SPEED 3.6f   /* m/s to the door; the walk is capped at BOARD_WALK_MAX s */
+#define BOARD_WALK_MAX 0.45f
+typedef struct {
+    float feet[3];   /* avatar model origin (world) */
+    float yaw;       /* avatar heading, degrees */
+    float sit;       /* AV_SIT phase: 0 standing .. 1 seated */
+    float walk;      /* > 0: walking at this speed (m/s), AV_WALK pose */
+} BoardPose;
+/* Start getting into car i from feet (x,y,z). 0, or -1 (bad index, driving or busy). */
+int drive_board_in(int i, const float feet[3]);
+/* Start getting out: as drive_get_out (0, -1 too fast / not driving, -2 no room); on 0 the car is
+ * parked and `feet` holds where the avatar will stand. */
+int drive_board_out(const PEnv *env, float feet[3]);
+/* Advance the sequence. Returns the kind still holding the controls (BOARD_IN / BOARD_OUT), or
+ * BOARD_NONE. When an "in" finishes the car is driven (drive_driving() >= 0). */
+int drive_board_update(float dt, int skip);
+int drive_board_kind(void);              /* sequence holding the controls, or BOARD_NONE */
+int drive_board_pose(BoardPose *p);      /* 1 and the avatar placement while a sequence runs (out: final pose once
+                                          * the controls are back) */
+float drive_door_open(int i);            /* 0 closed .. 1 fully open (drawing) */
+uint32_t drive_door_paint(int i);        /* body colour for the door slab (abgr) */
+/* Driver-door hinge in model space: hinge point (x at the body side, z), door length, side (+1 = +x),
+ * nose direction (+1 = +z). */
+void drive_door_geom(const Vehicle *v, float *hinge_x, float *hinge_z, float *len, float *side, float *nose);
 void drive_input(const Input *in, float dt, VehicleInput *out);   /* buttons -> controls (smoothed steer) */
 void drive_stop_sound(void);
 
@@ -55,4 +88,6 @@ enum { DRIVE_SKIDS = 160 };
 void drive_draw(const float eye[3], const float planes[6][4], float far_m);
 /* 2D: speed streaks, the DRIVE badge with speed and gear, the get-in prompt. */
 void drive_hud(int metric, int prompt_car);
+/* Driven into deep water: stop the car where it is and park it (the driver swims out). 0, or -1 when on foot. */
+int drive_water_stop(void);
 #endif

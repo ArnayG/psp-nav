@@ -14,7 +14,8 @@ static void audio_trace_play(int id)
     static const char *const names[SFX_COUNT] = {
         "bike_bell", "bike_freewheel", "footstep", "grapple_fire", "rope_creak", "landing", "tp_warp",
         "ui_click", "ui_confirm", "ui_back", "map_pin", "jet_engine", "airport_chime", "engine_v8",
-        "engine_diesel", "engine_electric", "tyre_screech", "ball_bounce", "rim_clank", "swish"
+        "engine_diesel", "engine_electric", "tyre_screech", "ball_bounce", "rim_clank", "swish",
+        "splash", "swim_stroke"
     };
     static FILE *log;
     static int opened;

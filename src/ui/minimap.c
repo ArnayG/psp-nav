@@ -29,12 +29,12 @@
 #define MM_CENTRE_CLEAR 10.0f     /* px around the player arrow kept clear of pins */     /* homes farther than this from the player are not pinned on the rim */          /* use data tiles up to this many zoom levels above the drawn scale */
 
 /* minimap palette: the map's colours, with buildings a touch darker so they read at 3 m per texel */
-#define MM_COL_BG        COL_MAP_BG
+#define MM_COL_BG        ui_night_mix(COL_MAP_BG, RGB(70, 78, 98))
 #define MM_COL_BUILDING  RGB(200, 188, 176)
 #define MM_COL_FOOTWAY   RGB(255, 253, 248)   /* the map's salmon footways would swamp a campus disc */
 #define MM_COL_PATH      RGB(236, 226, 206)
 #define MM_COL_FRAME     COL_PANEL
-#define MM_COL_HAIRLINE  RGBA(40, 36, 34, 150)
+#define MM_COL_HAIRLINE  ui_night_mix(RGBA(40, 36, 34, 150), RGBA(8, 10, 18, 170))
 #define MM_COL_SHADOW    RGBA(0, 0, 0, 55)
 #define MM_COL_CAR       RGB(36, 98, 196)
 
@@ -371,8 +371,10 @@ void minimap_draw(const MinimapPose *p, int mode) {
         TVertex v[MM_SEG * 3];
         float u0, v0, ru[MM_SEG + 1], rv[MM_SEG + 1], rx[MM_SEG + 1], ry[MM_SEG + 1];
         float k = 1.0f / (f.ppm * 2.0f * S.tex.half_m);   /* screen px -> uv */
-        float nk = daylight_state()->night;   /* a touch darker and cooler at night, still legible */
-        uint32_t tint = RGBA((int)(255 - 46 * nk), (int)(255 - 40 * nk), (int)(255 - 18 * nk), 244);
+        /* night HUD: the bright cream map is the biggest glare source, so it dims and cools with the
+         * panels (ui_night, smoothed); roads and buildings keep their contrast against the ground */
+        float nk = ui_night();
+        uint32_t tint = RGBA((int)(255 - 100 * nk), (int)(255 - 90 * nk), (int)(255 - 58 * nk), 244);
         mm_uv(&S.tex, p->x, p->z, &u0, &v0);
         for (i = 0; i <= MM_SEG; i++) {   /* = mm_from_screen + mm_uv with the rotation precomputed */
             float ox = g_us[i] * R, oy = -g_uc[i] * R;
@@ -414,7 +416,7 @@ void minimap_draw(const MinimapPose *p, int mode) {
         int w = p->live ? 44 : 38, x = (int)(cx - w * 0.5f), y = (int)(cy + R + 5);
         uint32_t bar = p->live ? COL_OK : ui_accent();
         ui_panel(x, y, w, 12, bar, UI_BAR_LEFT | UI_SHADOW, 245);
-        if (p->live) { d2_rect(x + 5, y + 4, 4, 4, COL_OK); d2_text(x + 11, y + 2, lab, RGB(40, 110, 56), 1); }
+        if (p->live) { d2_rect(x + 5, y + 4, 4, 4, COL_OK); d2_text(x + 11, y + 2, lab, ui_night_mix(RGB(40, 110, 56), RGB(140, 210, 150)), 1); }
         else d2_text(x + 4 + (w - 4 - 32) / 2, y + 2, lab, COL_TEXT, 1);
     }
     {

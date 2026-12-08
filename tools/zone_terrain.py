@@ -1,6 +1,7 @@
 """Terrain for a 3D zone: heightfield (PNHF), the 8 m chunk terrain mesh and draping of flat
 polygons onto it."""
 import math
+from copy import copy
 
 import numpy as np
 import shapely
@@ -16,12 +17,9 @@ FLAT_EPS = 0.05       # cells whose diagonal crease is below this are draped wit
 class Terrain:
     def __init__(self, dem, proj, chunk_range, chunk_size, hf_cell=4.0, mesh_cell=MESH_CELL):
         self.proj, self.cs = proj, float(chunk_size)
-        self.mc = float(mesh_cell)
         cx0, cz0, cx1, cz1 = chunk_range
         self.x0, self.z0 = cx0 * self.cs, cz0 * self.cs
         self.cell = float(hf_cell)
-        assert self.mc % self.cell == 0 and self.cs % self.mc == 0
-        self.step = int(self.mc // self.cell)
         self.nx = int(round((cx1 + 1 - cx0) * self.cs / self.cell)) + 1
         self.nz = int(round((cz1 + 1 - cz0) * self.cs / self.cell)) + 1
         self.y_ref = float(dem.sample(proj.lat0, proj.lon0))
@@ -31,6 +29,17 @@ class Terrain:
         lat, lon = proj.inv(X, Z)
         # quantise to the decimetres stored in height.bin so mesh, drape and app all agree
         self.hf = np.round((dem.sample(lat, lon) - self.y_ref) * 10.0) / 10.0     # (nz, nx)
+        self._set_mesh_cell(mesh_cell)
+
+    def with_mesh_cell(self, mesh_cell):
+        terrain = copy(self)
+        terrain._set_mesh_cell(mesh_cell)
+        return terrain
+
+    def _set_mesh_cell(self, mesh_cell):
+        self.mc = float(mesh_cell)
+        assert self.mc % self.cell == 0 and self.cs % self.mc == 0
+        self.step = int(self.mc // self.cell)
         self.mh = self.hf[::self.step, ::self.step]                                 # mesh nodes
         self.mnx, self.mnz = self.mh.shape[1], self.mh.shape[0]
 
@@ -141,34 +150,56 @@ class Terrain:
         ii, jj, xa, za, xb, zb, cells = ii[hit], jj[hit], xa[hit], za[hit], xb[hit], zb[hit], cells[hit]
         h = self.mh
         crease = np.abs(h[jj, ii] + h[jj + 1, ii + 1] - h[jj, ii + 1] - h[jj + 1, ii]) * 0.5
-        full = shapely.contains(geom, cells)
-        clips, kinds = [], []
-        for n in range(len(cells)):
-            if crease[n] < FLAT_EPS:
-                clips.append(cells[n]); kinds.append(full[n])
-            else:
-                # upper-right (u>=v) and lower-left triangles of the cell
-                clips.append(shapely.Polygon([(xa[n], za[n]), (xb[n], za[n]), (xb[n], zb[n])])); kinds.append(full[n])
-                clips.append(shapely.Polygon([(xa[n], za[n]), (xb[n], zb[n]), (xa[n], zb[n])])); kinds.append(full[n])
-        clips = np.array(clips, dtype=object)
-        kinds = np.array(kinds)
-        pieces = np.empty(len(clips), dtype=object)
-        pieces[kinds] = clips[kinds]
-        if (~kinds).any():
-            pieces[~kinds] = shapely.intersection(clips[~kinds], geom, grid_size=0.01)
-        tris = []
-        for g in pieces:
-            if g is None or g.is_empty:
-                continue
-            for p in (g.geoms if hasattr(g, "geoms") else [g]):
-                if p.geom_type != "Polygon" or p.area < 0.01:
-                    continue
-                t = earcut_polygon(p)
-                if len(t):
-                    tris.append(t)
-        if not tris:
+        interior = shapely.contains(geom, cells)
+        split = ~(crease < FLAT_EPS)
+        if split.any():
+            repeats = 1 + split
+            starts = np.cumsum(repeats) - repeats
+            first = starts[split]
+            second = first + 1
+            clips = np.repeat(cells, repeats)
+            # Upper-right (u>=v) and lower-left triangles of the cell, in the original order.
+            corners = np.column_stack((xa[split], za[split], xb[split], zb[split]))
+            x0, z0, x1, z1 = corners.T
+            low = np.column_stack((x0, z0))
+            high = np.column_stack((x1, z1))
+            clips[first] = shapely.polygons(np.stack((low, np.column_stack((x1, z0)), high), axis=1))
+            clips[second] = shapely.polygons(np.stack((low, high, np.column_stack((x0, z1))), axis=1))
+            full = np.repeat(interior, repeats)
+        else:
+            starts = np.arange(len(cells))
+            clips = cells
+            full = interior
+
+        tris = [[] for _ in clips]
+        if full.any():
+            # Fixed convex rings need no earcut call. Keep earcut's vertex and triangle order.
+            valid = np.zeros(len(clips), dtype=bool)
+            valid[full] = shapely.area(clips[full]) >= 0.01
+            flat = ~split & valid[starts]
+            flat_indices = starts[flat]
+            rings = shapely.get_coordinates(clips[flat_indices]).reshape(-1, 5, 2)
+            for idx, mesh in zip(flat_indices, rings[:, [[2, 3, 0], [2, 0, 1]]]):
+                tris[idx].append(mesh)
+            if split.any():
+                for indices in (first, second):
+                    indices = indices[valid[indices]]
+                    rings = shapely.get_coordinates(clips[indices]).reshape(-1, 4, 2)
+                    for idx, mesh in zip(indices, rings[:, [[1, 2, 0]]]):
+                        tris[idx].append(mesh)
+        boundary = np.flatnonzero(~full)
+        if len(boundary):
+            pieces = shapely.intersection(clips[boundary], geom, grid_size=0.01)
+            parts, indices = shapely.get_parts(pieces, return_index=True)
+            keep = (shapely.get_type_id(parts) == shapely.GeometryType.POLYGON) & (shapely.area(parts) >= 0.01)
+            for idx, polygon in zip(boundary[indices[keep]], parts[keep]):
+                mesh = earcut_polygon(polygon)
+                if len(mesh):
+                    tris[idx].append(mesh)
+        ordered = [mesh for group in tris for mesh in group]
+        if not ordered:
             return np.zeros((0, 3, 3))
-        T = np.concatenate(tris)
+        T = np.concatenate(ordered)
         y = self.y_at(T[..., 0], T[..., 1]) + lift
         P = np.stack([T[..., 0], y, T[..., 1]], axis=-1)
         # CCW from above: normal must point +y

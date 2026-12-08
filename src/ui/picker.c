@@ -139,7 +139,7 @@ void travel_pick_draw(void) {
         char nm[48], sub[64], dist[24];
         int here = d->index == P.here, fav = dest_is_fav(d);
         if (sel) ui_row_sel(x + 4, iy, PW - 14, ROW_H - 2, acc, 255);
-        else if (row & 1) d2_rect(x + 4, iy, PW - 14, ROW_H - 2, RGB(245, 241, 236));
+        else if (row & 1) d2_rect(x + 4, iy, PW - 14, ROW_H - 2, ui_night_mix(RGB(245, 241, 236), RGB(42, 49, 66)));
         draw_badge(x + 20, iy + 11, d);
         if (here) snprintf(dist, sizeof(dist), "you're here");
         else fmt_far(P.dist[di], dist, sizeof(dist));
@@ -159,7 +159,7 @@ void travel_pick_draw(void) {
     ui_scrollbar(x + PW - 7, ly, VIS * ROW_H - 2, P.nav.first, VIS, n);
     {
         int fy = y + PH - 16;
-        d2_rect(x + 6, fy - 3, PW - 12, 1, RGB(226, 214, 204));
+        d2_rect(x + 6, fy - 3, PW - 12, 1, ui_hud_col(HUD_RULE));
         snprintf(buf, sizeof(buf), GLYPH_CROSS " fly  " GLYPH_SQUARE " " GLYPH_STAR " favorite  " GLYPH_CIRCLE " back  L/R tabs");
         d2_text(x + 8, fy + 2, buf, COL_TEXT_DIM, 1);
         if (n > VIS) {

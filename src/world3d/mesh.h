@@ -28,6 +28,11 @@ void mesh_decode_tex(int fmt, TVertex *dst, const void *src, uint32_t n, const f
 void mesh_frame(const float bmin[3], const float bmax[3], float o[3], float s[3]);
 void mesh_encode(int fmt, void *dst, const Vertex *src, uint32_t n, const float o[3], const float s[3]);
 void mesh_decode(int fmt, Vertex *dst, const void *src, uint32_t n, const float o[3], const float s[3]);
+/* Morph pairs (two vertices of format fmt per output vertex, docs/ART.md 5 wind sway): dst[i] =
+ * lerp(pair[i][0], pair[i][1], 0.5 + 0.5 * s), s in -1..1 (identical to the PSP GE morph blend). */
+void mesh_blend(int fmt, void *dst, const void *pairs, uint32_t n, float s);
+/* The same blend, decoded to zone-metre Vertex (the CPU clipper's input). */
+void mesh_decode_pairs(int fmt, Vertex *dst, const void *pairs, uint32_t n, const float o[3], const float s[3], float sw);
 /* Model matrix (column-major) that maps S16 positions to zone metres. */
 void mesh_matrix(float m[16], const float o[3], const float s[3]);
 #endif

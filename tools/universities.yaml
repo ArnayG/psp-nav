@@ -178,8 +178,9 @@ universities:
     name: "UMass Amherst"
     where: "Massachusetts"
     abbr: "UMASS"
-    lat: 42.3868
-    lon: -72.5301
+    # Previous catalogue point (lat, lon): 42.3868, -72.5301
+    lat: 42.390707
+    lon: -72.528268
     colors: ["#881C1C", "#FFFFFF"]
   - id: waterloo
     name: "University of Waterloo"
@@ -259,8 +260,9 @@ universities:
     where: "Rajasthan, India"
     country: IN
     abbr: "BITS"
-    lat: 28.364
-    lon: 75.587
+    # Previous catalogue point (lat, lon): 28.364, 75.587
+    lat: 28.358594
+    lon: 75.588424
     colors: ["#1A4D8F", "#E8B000"]
   - id: ut-austin
     name: "UT Austin"
@@ -273,8 +275,9 @@ universities:
     name: "Virginia Tech"
     where: "Virginia"
     abbr: "VT"
-    lat: 37.2284
-    lon: -80.4234
+    # Previous catalogue point (lat, lon): 37.2284, -80.4234
+    lat: 37.222524
+    lon: -80.426200
     colors: ["#861F41", "#E5751F"]
   - id: merrimack
     name: "Merrimack College"
@@ -287,15 +290,17 @@ universities:
     name: "University of South Carolina"
     where: "South Carolina"
     abbr: "USC"
-    lat: 33.9988
-    lon: -81.0274
+    # Previous catalogue point (lat, lon): 33.9988, -81.0274
+    lat: 33.993281
+    lon: -81.028894
     colors: ["#73000A", "#000000"]
   - id: eiu
     name: "Eastern Illinois University"
     where: "Illinois"
     abbr: ""
-    lat: 39.4818
-    lon: -88.1756
+    # Previous catalogue point (lat, lon): 39.4818, -88.1756
+    lat: 39.477937
+    lon: -88.176720
     colors: ["#004B83", "#8E9093"]
   - id: babson
     name: "Babson College"
@@ -359,8 +364,9 @@ universities:
     where: "British Columbia, Canada"
     country: CA
     abbr: ""
-    lat: 49.2606
-    lon: -123.246
+    # Previous catalogue point (lat, lon): 49.2606, -123.246
+    lat: 49.265606
+    lon: -123.251110
     colors: ["#002145", "#FFFFFF"]
   - id: pku
     name: "Peking University"

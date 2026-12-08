@@ -542,6 +542,95 @@ static void test_nav_fallback(void) {
     remove_nav();
 }
 
+/* ---------------------------------------------------------------- new lists: generated benches/flags, play, props, life */
+static void test_life_lists(void) {
+    float x, z, a;
+    int k, n, i, catchers = 0, mail = 0;
+    paved_world();
+    write_fixture("{\"format\":1,\"benches\":[[10,20,90]],\"benches_gen\":[[30,5,0],[1,2,3,4],[1e9,0,0]],"
+                  "\"flags\":[[0,0,0]],\"flags_gen\":[[12,12],[1,1,1]],"
+                  "\"play\":[[20,20,45,0],[25,-20,0,1],[0,0,0,2],[0,0,0,0.5]],"
+                  "\"bikes\":[[5,5,10,1]],\"sprinklers\":[[8,8,180],[8,8]],\"pool\":[[3,3,0,0],[4,4,0,1],[4,4,0,9]],"
+                  "\"pois\":[[0,0,1],[\"x\",0,0]],\"life\":{\"students\":0.65,\"mail\":1}}");
+    begin(37.4, -122.1);
+    n = am_points(0, 1, &x, &z, &a, &k);
+    CHECK(n == 2 && k == 1 && x == 30, "benches + generated: %d, gen kind %d", n, k);
+    am_points(0, 0, &x, &z, &a, &k);
+    CHECK(k == 0, "OSM bench kind %d", k);
+    n = am_points(3, 1, &x, &z, &a, &k);
+    CHECK(n == 2 && k == 2 && x == 12, "flags + generated: %d kind %d", n, k);
+    n = am_points(4, 1, &x, &z, &a, &k);
+    CHECK(n == 2 && k == 1, "play spots %d kind %d", n, k);
+    CHECK(am_points(5, 0, &x, &z, &a, &k) == 1 && k == 1, "kid's bike");
+    CHECK(am_points(6, 0, &x, &z, &a, &k) == 1 && fabsf(a - 3.14159265f) < 1e-3f, "sprinkler yaw %g", a);
+    CHECK(am_points(7, 0, &x, &z, &a, &k) == 2, "pool props");
+    CHECK(am_stats()->rejected == 7, "rejected rows %d, want 7 (pois need a nav graph)", am_stats()->rejected);
+    /* a campus with play spots gets a pair playing catch in the daytime */
+    run(0, 0, 1 / 30.0f, 30 * 20);
+    for (i = 0; i < 12; i++) { AmNpc m; if (am_npc_get(i, &m)) { catchers += m.kind == AM_CATCH; mail += m.kind == AM_MAIL; } }
+    CHECK(catchers == 1, "catch pairs on campus: %d", catchers);
+    CHECK(mail == 0, "mail carrier on a campus");
+    {   /* draw with every prop in view: within the triangle budget, nothing allocated */
+        static const float eye[3] = {0, 1.6f, 0}, pl[6][4] = {{0, 0, 0, 1e6f}, {0, 0, 0, 1e6f}, {0, 0, 0, 1e6f}, {0, 0, 0, 1e6f}, {0, 0, 0, 1e6f}, {0, 0, 0, 1e6f}};
+        am_set_night(0);
+        am_draw(eye, pl);
+    }
+    write_fixture(NULL);
+}
+
+/* ---------------------------------------------------------------- squash: hit test and timeline */
+static void test_squash(void) {
+    float ky, kxz;
+    int a, b, s, hits, i;
+    AmNpc n;
+    paved_world();
+    write_fixture(NULL);
+    begin(37.4, -122.1);
+    am_hold_spawns(1);
+    a = am_npc_place(AM_WALK, 5.0f, -30.0f, 0, 1.3f);      /* in the lane of a car heading north (yaw 0) */
+    b = am_npc_place(AM_WALK, 8.0f, -30.0f, 0, 1.3f);      /* 3 m to the side: missed */
+    s = am_npc_place(AM_SIT, 5.0f, -31.0f, 0, 0);          /* seated: never squashed */
+    CHECK(a >= 0 && b >= 0 && s >= 0, "placed %d %d %d", a, b, s);
+    CHECK(am_squash_check(5.0f, -30.5f, 0, 0.9f, 2.3f, 1.5f) == 0, "squashed below the minimum speed");
+    hits = am_squash_check(5.0f, -30.5f, 0, 0.9f, 2.3f, 12.0f);
+    CHECK(hits == 1, "car over one walker: %d hits", hits);
+    am_npc_get(a, &n); CHECK(n.squash > 0, "walker not flat");
+    am_npc_get(b, &n); CHECK(n.squash == 0, "walker beside the car went flat");
+    am_npc_get(s, &n); CHECK(n.squash == 0, "sitter went flat");
+    CHECK(am_squash_check(5.0f, -30.5f, 0, 0.9f, 2.3f, 12.0f) == 0, "squashed twice");
+    /* a bike (0.7 m box) clips the second one when it rides past at 5 m/s, along its side (yaw 90 = east) */
+    CHECK(am_squash_check(7.5f, -30.0f, 90, 0.7f, 0.7f, 5.0f) == 1, "bike missed the walker 0.5 m away");
+    /* timeline: flat within 0.08 s, flat at 2.5 s, stretched past 1 just after 3 s, upright after 3.3 s */
+    am_squash_scale(0.04f, &ky, &kxz); CHECK(ky < 1 && ky > 0.06f && kxz > 1, "mid-flatten %g %g", ky, kxz);
+    am_squash_scale(0.08f, &ky, &kxz); CHECK(fabsf(ky - 0.06f) < 1e-3f && fabsf(kxz - 1.4f) < 1e-3f, "flat %g %g", ky, kxz);
+    am_squash_scale(2.5f, &ky, &kxz); CHECK(ky == 0.06f && kxz == 1.4f, "still flat %g", ky);
+    am_squash_scale(3.12f, &ky, &kxz); CHECK(fabsf(ky - 1.3f) < 1e-3f, "boing stretch %g", ky);
+    am_squash_scale(3.31f, &ky, &kxz); CHECK(ky == 1 && kxz == 1, "upright %g", ky);
+    {   /* the walker stays put while flat, then pops up and walks on */
+        float x0, z0;
+        am_npc_get(a, &n); x0 = n.x; z0 = n.z;
+        run(0, -10, 1 / 30.0f, 30 * 2);
+        am_npc_get(a, &n);
+        CHECK(n.used && n.squash > 1.9f && n.x == x0 && n.z == z0, "flat walker moved or vanished (%g)", n.squash);
+        run(0, -10, 1 / 30.0f, 45);
+        am_npc_get(a, &n);
+        CHECK(n.used && n.squash == 0, "walker never popped back up (%g)", n.squash);
+        CHECK(am_squash_pops() == 2, "pop count");
+        run(0, -10, 1 / 30.0f, 60);
+        am_npc_get(a, &n);
+        CHECK(fabsf(n.x - x0) + fabsf(n.z - z0) > 0.5f, "walker did not walk on after popping up");
+    }
+    for (i = 0; i < 12; i++) am_npc_place(AM_WALK, 20.0f + (i % 3) * 0.3f, -40.0f, 0, 1.3f);
+    hits = am_squash_check(20.3f, -40.0f, 0, 1.0f, 2.5f, 10.0f);
+    for (i = 0, s = 0; i < 12; i++) s += am_npc_get(i, &n) && n.squash > 0;
+    CHECK(s <= 8, "%d flat at once (cap 8)", s);
+    {   /* draw a flat crowd: within budget, nothing allocated */
+        static const float eye[3] = {20, 1.6f, -30}, pl[6][4] = {{0, 0, 0, 1e6f}, {0, 0, 0, 1e6f}, {0, 0, 0, 1e6f}, {0, 0, 0, 1e6f}, {0, 0, 0, 1e6f}, {0, 0, 0, 1e6f}};
+        am_draw(eye, pl);
+    }
+    am_hold_spawns(0);
+}
+
 int main(int argc, char **argv) {
     snprintf(g_dir, sizeof(g_dir), "%s", argc > 1 ? argv[1] : "build/ambient-test");
     unsetenv("PN_AMBIENT"); unsetenv("PN_AMB_DEMO"); unsetenv("PN_AMB_BUDGET");
@@ -564,6 +653,8 @@ int main(int argc, char **argv) {
     test_nav_stuck();
     test_nav_long_run();
     test_nav_fallback();
+    test_life_lists();
+    test_squash();
     am_end();
     printf("test_ambient: %d checks, %d failed\n", g_checks, g_fail);
     return g_fail ? 1 : 0;

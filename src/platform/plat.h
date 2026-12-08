@@ -99,6 +99,7 @@ void r_blend(int on);
 /* Additive glow pass: blend on with dst += src * alpha, depth test kept, depth writes off. r_blend_add(0)
  * restores the normal alpha blend function and depth writes (blending is left off). */
 void r_blend_add(int on);
+void r_depth_write(int on);                 /* depth writes on/off (the test stays as r_depth set it) */
 void r_cull(int on);                         /* backface culling of CCW-front tris (off by default) */
 void r_draw_tris(const Vertex *v, int n, int flags);
 void r_draw_lines(const Vertex *v, int n, int flags);
@@ -121,6 +122,9 @@ void r_draw_material_tris(const TVertex *v, int n);
 #define R_MATERIAL_CALL_BYTES 32
 void r_build_material_call(void *list, const void *v, int n, int fmt);
 void r_draw_material_call(const void *list, int fmt, const float o[3], const float s[3]);
+/* MESH_S16 morph pairs (two vertices per drawn vertex) blended by the GE: (1 - t) * first + t * second
+ * (GU_VERTICES(2), sceGuMorphWeight). Persistent, flushed memory; replaces the model matrix like r_draw_mesh. */
+void r_draw_mesh_morph(const void *pairs, int n, int fmt, const float o[3], const float s[3], float t);
 #endif
 /* Font texture: 128x64 RGBA8888 (alpha mask), uploaded once. Then textured triangles use it. */
 void r_font_texture(const uint32_t *rgba128x64);

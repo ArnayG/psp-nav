@@ -14,6 +14,9 @@ stand-ins (buildings as plain boxes, landmark footprints, merged tree blobs; <= 
 """
 import argparse
 import collections
+from concurrent.futures import ProcessPoolExecutor
+from contextlib import ExitStack
+import multiprocessing
 import json
 import math
 import os
@@ -39,6 +42,7 @@ import zone_decals                                  # noqa: E402
 import zone_lights                                   # noqa: E402
 import zone_landmarks                               # noqa: E402
 import zone_props                                   # noqa: E402
+from build_workers import DEFAULT_JOBS, positive_jobs, worker_limit
 import campus_buildings
 import campus_config
 import campus_ground
@@ -849,7 +853,136 @@ class GroundFit:
                                  f"{self.TOL_M} m (first: {bad[:5]})")
         return out
 
-def build(zone_id, *, cfg=None, osm=None, dem=None, out_dir=None, pak_limit=None, height_surface=None):
+
+PAINT_AMP = {"pond_bank": 0.08, "oval_lawn": 0.08, "pitch": 0.06, "lakebed": 0.10, "lawn_paint": 0.08, "dirt": 0.06, "path": 0.05,
+                 "road": 0.035, "road_minor": 0.035, "parking": 0.04, "plaza": 0.06, "footway": 0.035, "cycleway": 0.035,
+                 "golf_fairway": 0.07, "golf_rough": 0.08, "golf_green": 0.04, "bunker": 0.05, "island": 0.08,
+                 "mulch": 0.10, "driveway": 0.03, "pavers": 0.07, "sidewalk": 0.03, "apron": 0.08, "pool_deck": 0.03}
+
+
+class ChunkPainter:
+    """Read-only inputs shared by the near and far ground passes of each chunk."""
+
+    def __init__(self, terrain, coarse, coarse_colours, palette, university, far_limit,
+                 near_layers, near_order, overlay_keys, far_layers, far_order, paint_materials):
+        self.terrain, self.coarse, self.coarse_colours = terrain, coarse, coarse_colours
+        self.palette, self.university, self.far_limit = palette, university, far_limit
+        self.near_layers = {key: tree for key, (_, tree) in near_layers.items()}
+        self.far_layers = {key: tree for key, (_, tree) in far_layers.items()}
+        self.near_order = [key for key in near_order if key not in overlay_keys]
+        self.overlay_keys = [key for key in overlay_keys if key in near_layers]
+        self.far_order = far_order
+        self.paint_materials = paint_materials
+
+    def chunk_box(self, cx, cz):
+        cs = self.terrain.cs
+        return box(cx * cs, cz * cs, (cx + 1) * cs, (cz + 1) * cs)
+
+    @staticmethod
+    def _clip(tree, cb, clips):
+        if tree not in clips:
+            idx = tree.query(cb, predicate="intersects")
+            clips[tree] = unary_union(shapely.intersection(tree.geometries[idx], cb)) if len(idx) else None
+        return clips[tree]
+
+    def _surfaces(self, cb, layers, order, clips):
+        # Higher-priority paint cuts away the lower layers to avoid z-fighting.
+        taken = None
+        for key in order:
+            geom = self._clip(layers[key], cb, clips)
+            if geom is None:
+                continue
+            if taken is not None:
+                geom = geom.difference(taken)
+            if geom.is_empty:
+                continue
+            taken = geom if taken is None else unary_union([taken, geom])
+            surfaces = sorted(zone_osm.iter_polygons(geom), key=lambda p: -p.area) if self.university else [geom]
+            yield key, surfaces
+
+    def near(self, cx, cz, textured, clips, with_decals=True):
+        cb = self.chunk_box(cx, cz)
+        out, counts = [], collections.Counter()
+
+        def emit(key, geom, lift, lod=0):
+            P = self.terrain.drape(geom, lift)
+            if not len(P):
+                return
+            counts[key] += len(P)
+            base = np.broadcast_to(self.palette[key][None, None, :] * shade(P)[:, None, None], (len(P), 3, 3))
+            amp = PAINT_AMP.get(key, 0.0)
+            if amp:
+                base = base * zone_detail.tint(P[..., 0], P[..., 2], amp, seed=5)[..., None]
+            if key == "crosswalk":
+                base = zone_decals.crosswalk_wear(P, base, self.palette["road_minor"] * shade(P).mean())
+            mat = self.paint_materials.get(key) if textured else None
+            if mat:
+                base = np.clip(base / np.maximum(materials()[mat]["mean_rgb"], 0.05), 0.0, 1.0)
+                lod = 1 + PAINT_TEX_LOD * material_id(mat)
+            out.append((F.SUB_WATER if key in WATER_KINDS else F.SUB_GROUND, P, pack_abgr(base), lod))
+
+        order = self.near_order if with_decals else [key for key in self.near_order if key not in DECAL_KEYS]
+        for key, surfaces in self._surfaces(cb, self.near_layers, order, clips):
+            for surface in surfaces:
+                emit(key, surface, PAINT_LIFT)
+        if with_decals:
+            # Thin decals sit above the paint and are visible only at near LOD.
+            for key in self.overlay_keys:
+                geom = self._clip(self.near_layers[key], cb, clips)
+                if geom is not None and not geom.is_empty:
+                    emit(key, geom, PAINT_LIFT + zone_decals.LIFT.get(key, 0.06), lod=1)
+        return out, counts
+
+    def far(self, cx, cz, clips):
+        V, Cv = self.coarse.chunk_mesh(cx, cz, self.coarse_colours)
+        P = V.reshape(-1, 3, 3).copy()
+        P[..., 1] -= FAR_DROP
+        sk = skirts(self.coarse, cx, cz, self.coarse_colours)
+        out = [(F.SUB_TERRAIN, np.concatenate([P, sk[0]]), np.concatenate([Cv.reshape(-1, 3), sk[1]]))]
+        for key, surfaces in self._surfaces(self.chunk_box(cx, cz), self.far_layers, self.far_order, clips):
+            meshes = [self.coarse.drape(p, PAINT_LIFT) for p in surfaces]
+            if self.university:
+                remaining = self.far_limit // 2 - sum(len(mesh) for _, mesh, _ in out)
+                kept = []
+                for mesh in meshes:
+                    if 0 < len(mesh) <= remaining:
+                        kept.append(mesh)
+                        remaining -= len(mesh)
+                meshes = kept
+            if meshes:
+                Pp = np.concatenate(meshes)
+                if len(Pp):
+                    Pp[..., 1] -= FAR_DROP
+                    base = np.broadcast_to(self.palette[key][None, None, :] * shade(Pp)[:, None, None], (len(Pp), 3, 3))
+                    out.append((F.SUB_WATER if key in WATER_KINDS else F.SUB_GROUND, Pp, pack_abgr(base)))
+        return out
+
+    def build_chunk(self, task):
+        (cx, cz), textured = task
+        # Some far layers reuse the original near polygons, clipped to the same chunk.
+        clips = {}
+        paint, counts = self.near(cx, cz, textured, clips)
+        return paint, counts, self.far(cx, cz, clips)
+
+
+def _init_paint_worker(painter):
+    global _worker_painter
+    _worker_painter = painter
+
+
+def _paint_worker(task):
+    return _worker_painter.build_chunk(task)
+
+
+def build(zone_id, *, cfg=None, osm=None, dem=None, out_dir=None, pak_limit=None, height_surface=None, jobs=1,
+          plan_hook=None):
+    """plan_hook(Z, T, sub): called after the suburb planner (sub None for non-suburb zones); build returns
+    its result there and writes nothing more (tools/zone_ambient.py reads the plan of a home zone)."""
+    with ExitStack() as stack:
+        return _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, stack, plan_hook)
+
+
+def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, stack, plan_hook=None):
     t0 = time.time()
     Z = Zone(zone_id, cfg, out_dir)
     university = Z.cfg.get("category") == "university"
@@ -908,7 +1041,7 @@ def build(zone_id, *, cfg=None, osm=None, dem=None, out_dir=None, pak_limit=None
         stray = float(np.percentile(np.abs(T.y_at(X, Zg) - T.hf), 99))
         if stray > float(Z.cfg.get("terrain_mesh_stray_m", 1.5)):
             log(f"terrain: {T.mc:g} m mesh strays {stray:.1f} m (p99) from the heightfield; using {fine:g} m")
-            T = Terrain(dem, Z.proj, Z.chunk_range, Z.cs, Z.cfg.get("terrain_cell_m", 4), fine)
+            T = T.with_mesh_cell(fine)
     log(f"terrain: y_ref {T.y_ref:.2f} m, hf {T.nx}x{T.nz}, rel {T.hf.min():.1f}..{T.hf.max():.1f} m, style {S.name}, cap {cap}")
 
     if osm is not None:
@@ -1168,6 +1301,8 @@ def build(zone_id, *, cfg=None, osm=None, dem=None, out_dir=None, pak_limit=None
     if S.suburb:
         sub = zone_suburb.plan(Z, T, S, ways, polys, nodes, bld_feats, Z.cfg)
         log(f"suburb plan: {dict(sub.stats)}  ({time.time() - t0:.0f}s)")
+        if plan_hook is not None:
+            return plan_hook(Z, T, sub)
         report["suburb"] = dict(sub.stats)
         report["poi"] = {k: v for k, v in sub.poi.items()}
         report["poi"]["lanai"] = [(round(a, 1), round(b, 1), round(y, 1)) for a, b, w_, d_, y in sub.lanais]
@@ -1283,10 +1418,6 @@ def build(zone_id, *, cfg=None, osm=None, dem=None, out_dir=None, pak_limit=None
             if gs:
                 paint_trees[key] = (gs, shapely.STRtree(gs))
     log(f"paint classes: {sorted(paint_trees)}  ({time.time() - t0:.0f}s)")
-    PAINT_AMP = {"pond_bank": 0.08, "oval_lawn": 0.08, "pitch": 0.06, "lakebed": 0.10, "lawn_paint": 0.08, "dirt": 0.06, "path": 0.05,
-                 "road": 0.035, "road_minor": 0.035, "parking": 0.04, "plaza": 0.06, "footway": 0.035, "cycleway": 0.035,
-                 "golf_fairway": 0.07, "golf_rough": 0.08, "golf_green": 0.04, "bunker": 0.05, "island": 0.08,
-                 "mulch": 0.10, "driveway": 0.03, "pavers": 0.07, "sidewalk": 0.03, "apron": 0.08, "pool_deck": 0.03}
 
     priority = list(PAINT_PRIORITY)
     if university:
@@ -1294,69 +1425,44 @@ def build(zone_id, *, cfg=None, osm=None, dem=None, out_dir=None, pak_limit=None
     order_all = [k for k in reversed(priority + ["pool", "water", "water_edge"]) if k in paint_trees]
     order_all = sorted(order_all, key=lambda k: 0 if k in WATER_KINDS else 1)        # water on top of all
 
-    PAINT_TRIS = collections.Counter()
     OVERLAY_KEYS = ("stall_line", "lane_line", "road_line", "crosswalk") + (("curb",) if S.suburb else ()) + (("pitch_line",) if university else ())
     OVERLAY_KEYS += tuple(k for k in zone_decals.LIFT if k != "leaf_litter")     # oil, chalk (zone_decals)
 
-    def paint_chunk(cx, cz, with_decals=True):
-        """Drape every paint class over chunk (cx, cz); higher priority classes cut lower ones out,
-        so area paint never overlaps (no z-fighting). Thin line decals (centre lines, crosswalks,
-        stall lines) are draped OVER the paint 6 cm higher instead of being cut in, which would
-        shatter parking lots and roads into thousands of slivers; at the distance where 6 cm
-        stops resolving on a 16-bit depth buffer they are sub-pixel anyway. -> [(kind, P, C)]."""
-        cb = Z.chunk_box(cx, cz)
-        taken, out = None, []
+    # coarse far ground (lod 2): 32 m terrain grid with edge skirts + major paint only; the full
+    # terrain and paint become lod 1 (near)
+    TF = T.with_mesh_cell(FAR_TERRAIN_M)
+    kf = int(FAR_TERRAIN_M // T.mc)
+    node_abgr_far = TF.node_colors(lc[::kf, ::kf][:TF.mnz, :TF.mnx])
+    far_paint = {}
+    for key in FAR_PAINT_KEYS:
+        if key in paint_trees:
+            u = unary_union(paint_trees[key][0]).simplify(1.0)
+            parts = [p for p in zone_osm.iter_polygons(u) if p.area > 25.0]
+            if parts:
+                far_paint[key] = (parts, shapely.STRtree(parts))
+    far_order = [k for k in order_all if k in far_paint]
+    if university:
+        far_order += [k for k in ("footway", "cycleway", "path") if k in paint_trees]
+        for k in far_order:
+            if k not in far_paint:
+                far_paint[k] = paint_trees[k]
 
-        def emit(key, g, lift, lod=0):
-            P = T.drape(g, lift)
-            if len(P):
-                PAINT_TRIS[key] += len(P)
-                base = np.broadcast_to(PAL[key][None, None, :] * shade(P)[:, None, None], (len(P), 3, 3))
-                amp = PAINT_AMP.get(key, 0.0)
-                if amp:
-                    base = base * zone_detail.tint(P[..., 0], P[..., 2], amp, seed=5)[..., None]
-                if key == "crosswalk":
-                    base = zone_decals.crosswalk_wear(P, base, PAL["road_minor"] * shade(P).mean())
-                mat = PAINT_MAT.get(key) if (S.suburb and tex_here((cx + 0.5) * Z.cs, (cz + 0.5) * Z.cs)) else None
-                if CAMPUS_PAINT_MAT is not None and tex_here((cx + 0.5) * Z.cs, (cz + 0.5) * Z.cs):
-                    mat = CAMPUS_PAINT_MAT.get(key)
-                if mat:
-                    # textured near paint: lod field carries the material (PAINT_TEX_LOD); the
-                    # colour is divided by the tile mean so the textured average keeps it
-                    base = np.clip(base / np.maximum(materials()[mat]["mean_rgb"], 0.05), 0.0, 1.0)
-                    lod = 1 + PAINT_TEX_LOD * material_id(mat)
-                out.append((F.SUB_WATER if key in WATER_KINDS else F.SUB_GROUND, P, pack_abgr(base), lod))
-        for key in order_all:
-            if key in OVERLAY_KEYS or (not with_decals and key in DECAL_KEYS):
-                continue
-            parts, tree = paint_trees[key]
-            idx = tree.query(cb, predicate="intersects")
-            if len(idx) == 0:
-                continue
-            g = unary_union(shapely.intersection(np.asarray(parts, dtype=object)[idx], cb))
-            if taken is not None:
-                g = g.difference(taken)
-            if g.is_empty:
-                continue
-            taken = g if taken is None else unary_union([taken, g])
-            surfaces = sorted(zone_osm.iter_polygons(g), key=lambda p: -p.area) if university else [g]
-            for surface in surfaces:
-                emit(key, surface, PAINT_LIFT)
-        if with_decals:
-            for key in OVERLAY_KEYS:
-                if key not in paint_trees:
-                    continue
-                parts, tree = paint_trees[key]
-                idx = tree.query(cb, predicate="intersects")
-                if len(idx):
-                    g = unary_union(shapely.intersection(np.asarray(parts, dtype=object)[idx], cb))
-                    if not g.is_empty:
-                        emit(key, g, PAINT_LIFT + zone_decals.LIFT.get(key, 0.06), lod=1)   # thin decals: near only
-        return out
-
-    for (cx, cz), cd in chunks.items():
-        cd.paint = paint_chunk(cx, cz)
-    log(f"paint draped: tris by class {dict(PAINT_TRIS.most_common())} ({time.time() - t0:.0f}s)")
+    painter = ChunkPainter(T, TF, node_abgr_far, PAL, university, far_limit,
+                           paint_trees, order_all, OVERLAY_KEYS, far_paint, far_order,
+                           CAMPUS_PAINT_MAT if university else PAINT_MAT if S.suburb else {})
+    # The parent continues with buildings and props while independent chunk surfaces are draped.
+    paint_tasks = [(ck, tex_here((ck[0] + 0.5) * Z.cs, (ck[1] + 0.5) * Z.cs)) for ck in chunks]
+    processes = worker_limit(jobs, len(paint_tasks))
+    if processes > 1:
+        workers = processes - 1   # Include this process in the memory and CPU budget.
+        pool = stack.enter_context(ProcessPoolExecutor(
+            max_workers=workers, mp_context=multiprocessing.get_context("spawn"),
+            initializer=_init_paint_worker, initargs=(painter,),
+        ))
+        chunksize = max(1, min(4, len(paint_tasks) // (workers * 8)))
+        paint_results = pool.map(_paint_worker, paint_tasks, chunksize=chunksize)
+    else:
+        paint_results = map(painter.build_chunk, paint_tasks)
 
     # surfaces where nothing may stand (props, procedural trees, bushes)
     hard_keys = [k for k in ("road", "road_minor", "parking", "track", "pitch", "oval_lawn", "water", "pool",
@@ -1911,63 +2017,14 @@ def build(zone_id, *, cfg=None, osm=None, dem=None, out_dir=None, pak_limit=None
     blobs, counts, steps = {}, {}, collections.Counter()
     far_counts, far_steps, ground_far_counts = {}, collections.Counter(), {}
     textured_counts = collections.Counter()
-    # coarse far ground (lod 2): 32 m terrain grid with edge skirts + major paint only; the full
-    # terrain and paint become lod 1 (near)
-    TF = Terrain(dem, Z.proj, Z.chunk_range, Z.cs, Z.cfg.get("terrain_cell_m", 4), FAR_TERRAIN_M)
-    kf = int(FAR_TERRAIN_M // T.mc)
-    node_abgr_far = TF.node_colors(lc[::kf, ::kf][:TF.mnz, :TF.mnx])
-    far_paint = {}
-    for key in FAR_PAINT_KEYS:
-        if key in paint_trees:
-            u = unary_union(paint_trees[key][0]).simplify(1.0)
-            parts = [p for p in zone_osm.iter_polygons(u) if p.area > 25.0]
-            if parts:
-                far_paint[key] = (parts, shapely.STRtree(parts))
-    far_order = [k for k in order_all if k in far_paint]
-    if university:
-        far_order += [k for k in ("footway", "cycleway", "path") if k in paint_trees]
-        for k in far_order:
-            if k not in far_paint:
-                far_paint[k] = paint_trees[k]
-
-    def ground_far(cx, cz):
-        V, Cv = TF.chunk_mesh(cx, cz, node_abgr_far)
-        P = V.reshape(-1, 3, 3).copy()
-        C = Cv.reshape(-1, 3)
-        P[..., 1] -= FAR_DROP
-        sk = skirts(TF, cx, cz, node_abgr_far)
-        out = [(F.SUB_TERRAIN, np.concatenate([P, sk[0]]), np.concatenate([C, sk[1]]))]
-        cb = Z.chunk_box(cx, cz)
-        taken = None
-        for key in far_order:
-            parts, tree = far_paint[key]
-            idx = tree.query(cb, predicate="intersects")
-            if len(idx) == 0:
-                continue
-            g = unary_union(shapely.intersection(np.asarray(parts, dtype=object)[idx], cb))
-            if taken is not None:
-                g = g.difference(taken)
-            if g.is_empty:
-                continue
-            taken = g if taken is None else unary_union([taken, g])
-            surfaces = sorted(zone_osm.iter_polygons(g), key=lambda p: -p.area) if university else [g]
-            meshes = [TF.drape(p, PAINT_LIFT) for p in surfaces]
-            if university:
-                # Leave room for buildings and trees after reserving the coarse ground.
-                remaining = far_limit // 2 - sum(len(P_) for _, P_, _ in out)
-                kept = []
-                for mesh in meshes:
-                    if 0 < len(mesh) <= remaining:
-                        kept.append(mesh)
-                        remaining -= len(mesh)
-                meshes = kept
-            if meshes:
-                Pp = np.concatenate(meshes)
-                if len(Pp):
-                    Pp[..., 1] -= FAR_DROP
-                    base = np.broadcast_to(PAL[key][None, None, :] * shade(Pp)[:, None, None], (len(Pp), 3, 3))
-                    out.append((F.SUB_WATER if key in WATER_KINDS else F.SUB_GROUND, Pp, pack_abgr(base)))
-        return out
+    PAINT_TRIS = collections.Counter()
+    far_ground = {}
+    for ck, (paint_meshes, paint_counts, coarse_ground) in zip(chunks, paint_results, strict=True):
+        chunks[ck].paint = paint_meshes
+        PAINT_TRIS.update(paint_counts)
+        far_ground[ck] = coarse_ground
+    stack.close()
+    log(f"paint draped: tris by class {dict(PAINT_TRIS.most_common())} ({time.time() - t0:.0f}s)")
 
     lm_polys = [(p if p.geom_type == "Polygon" else p, t) for poly, t in landmark_cols for p in zone_osm.iter_polygons(poly)]
     lm_tree = shapely.STRtree([p for p, _ in lm_polys]) if lm_polys else None
@@ -1988,7 +2045,7 @@ def build(zone_id, *, cfg=None, osm=None, dem=None, out_dir=None, pak_limit=None
             sP = np.concatenate([lmP] + [t[1] for t in lt_]) if lt_ else lmP
             sC = np.concatenate([lmC] + [t[2] for t in lt_]) if lt_ else lmC
             fixed.append(zone_far.landmark_standin(cb, cols_, sP, sC))
-        gfar = ground_far(cx, cz)
+        gfar = far_ground[ck]
         ground_count = sum(len(P_) for _, P_, _ in gfar)
         budget = far_limit - ground_count if university else FAR_CAP
         if limit is not None:
@@ -2027,7 +2084,9 @@ def build(zone_id, *, cfg=None, osm=None, dem=None, out_dir=None, pak_limit=None
                 dropped_chunks.add((cx, cz))
                 dropped_buildings.extend(dropped)
         else:
-            actions = enforce_budget(cd, cap, lambda: paint_chunk(cx, cz, with_decals=False))
+            actions = enforce_budget(cd, cap, lambda: painter.near(
+                cx, cz, tex_here((cx + 0.5) * Z.cs, (cz + 0.5) * Z.cs), {}, with_decals=False
+            )[0])
         steps.update(actions)
     if dropped_buildings:
         stale = collections.defaultdict(set)
@@ -2049,6 +2108,7 @@ def build(zone_id, *, cfg=None, osm=None, dem=None, out_dir=None, pak_limit=None
         else:
             limit = campus_far.pop(ck)[-1] if university else None
             far_meshes = far_geometry(ck, cd, limit)
+        del far_ground[ck]
         lmP, lmC, lm_lod, fixed, gfar, ground_count, bfar, tfar, fst, _ = far_meshes
         ground_far_counts[ck] = ground_count
         far_steps.update(fst)
@@ -2237,6 +2297,14 @@ def build(zone_id, *, cfg=None, osm=None, dem=None, out_dir=None, pak_limit=None
             json.dump({"path": os.path.abspath(osm_source), "bbox": Z.cfg["bbox"]}, f)
     elif os.path.exists(source_record):
         os.unlink(source_record)
+    if osm_source is not None:          # ambient walkers/cyclists path network (tools/zone_nav.py, FORMATS.md nav.bin)
+        import zone_nav
+        zone_nav.build(zone_id, Z.out_dir, log=log)
+        try:                            # ambient life points (tools/zone_ambient.py, FORMATS.md ambient.json)
+            import zone_ambient
+            zone_ambient.build(zone_id, Z.out_dir, suburb=zone_ambient.suburb_of(Z, sub), log=log)
+        except Exception as e:          # decoration only: never fail a zone build on it
+            log(f"WARNING: ambient.json not written: {e}")
 
     # ------------------------------------------------------------ report
     vals = np.array(list(counts.values()))
@@ -2285,8 +2353,9 @@ def build(zone_id, *, cfg=None, osm=None, dem=None, out_dir=None, pak_limit=None
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--zone", default="stanford")
+    ap.add_argument("--jobs", type=positive_jobs, default=DEFAULT_JOBS, help="maximum build processes (default %(default)s)")
     a = ap.parse_args()
-    build(a.zone)
+    build(a.zone, jobs=a.jobs)
     return 0
 
 

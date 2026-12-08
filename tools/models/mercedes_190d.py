@@ -356,11 +356,14 @@ def _greenhouse(m):
     ws = [(-bx, top(WS_Z), WS_Z), (bx, top(WS_Z), WS_Z), (GH_ROOF_HW, ROOF_EDGE_Y, ROOF_F), (-GH_ROOF_HW, ROOF_EDGE_Y, ROOF_F)]
     rw = [(GH_ROOF_HW, ROOF_EDGE_Y, ROOF_R), (-GH_ROOF_HW, ROOF_EDGE_Y, ROOF_R), (-bx, top(C_Z), C_Z), (bx, top(C_Z), C_Z)]
     for quad, outv in ((ws, (0, 0.85, -1)), (rw, (0, 1.2, 1))):
-        m.quad(*quad, TRIM, out=outv)
+        # Rubber gasket as a ring around the pane, coplanar and not overlapping it: a pane drawn a few mm
+        # proud of a full black quad z-fights on the PSP's 16-bit depth buffer (a jagged thick black rim).
         q = np.array(quad)
         c = q.mean(axis=0)
-        n = np.array(outv, float) / np.linalg.norm(outv)
-        inset = [tuple(p + (c - p) * np.array([0.045, 0.05, 0.05]) + n * 0.004) for p in q]
+        inset = [tuple(p + (c - p) * np.array([0.03, 0.035, 0.035])) for p in q]
+        for i in range(4):
+            j = (i + 1) % 4
+            m.quad(quad[i], quad[j], inset[j], inset[i], TRIM, out=outv)
         m.quad(*inset, GLASS * 0.25 + GLASS_TOP * 0.85, out=outv)      # sky reflection, flat
     # roof: two panels meeting at a slight crown
     rt = _sheen(PAINT, 0.22)
@@ -394,7 +397,7 @@ def _greenhouse(m):
         for g in ([(fz, b(fz)), (0.29, b(0.29)), (0.29, gt), (a_line(gt) + 0.05, gt)],      # front door
                   [(0.39, b(0.39)), (0.85, b(0.85)), (0.85, gt), (0.39, gt)],            # rear door
                   [(0.89, b(0.89)), (1.27, b(1.27)), (c_line(gt) - 0.035, gt), (0.89, gt)]):  # quarter light
-            panel(g, GLASS, 0.004)
+            panel(g, GLASS, 0.010)               # proud enough of the frame for a 16-bit depth buffer
 
 
 def _front(m, front_text=FRONT_TEXT):

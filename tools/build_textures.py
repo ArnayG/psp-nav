@@ -58,10 +58,11 @@ def indexed_tile(id_, image, entries, mip_count):
     return F.TextureTile(id_, w, h, palette, tuple(levels))
 
 
-def default_mips(size, per_quad):
-    """Mip chain down to 8 texels for repeating materials (brick, siding, shingles... shimmer badly
-    at 15-30 m without mips); one level for per-quad decals (windows, shutters, doors)."""
-    return 1 if per_quad else max(1, min(size).bit_length() - 3)
+def default_mips(size, per_quad=False):
+    """Mip chain down to 8 texels for every material. Repeating ones (brick, siding, shingles) shimmer
+    badly at 15-30 m without mips, and so do per-quad decals: a 32-texel window on a 1.3 m pane is
+    minified 4-8x at 40 m, and the mullions break into dotted moire (user report 2026-12-07)."""
+    return max(1, min(size).bit_length() - 3)
 
 
 def build_set(source, output, procedural=False, include=()):

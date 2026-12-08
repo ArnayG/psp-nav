@@ -32,7 +32,7 @@ $(BUILD)/obj/%.o: src/%.c
 
 # ---- unit tests: geo / pak / tile / chunk / heightfield / json parsing / free-roam physics ----
 TEST_SRC := tests/test_main.c tests/test_phys.c tests/test_travel.c src/app.c src/travel/destinations.c src/travel/tmath.c src/gps/gps.c src/gps/gps_usb_stub.c src/gps/gps_sim.c src/core/config.c src/core/geo.c src/core/json.c src/core/smooth.c src/data/pak.c \
-            src/world3d/phys.c src/world3d/chase_camera.c src/world3d/chunks.c src/world3d/grade.c tests/plat_stub.c \
+            src/world3d/phys.c src/world3d/chase_camera.c src/world3d/chunks.c src/world3d/sway.c src/world3d/grade.c tests/plat_stub.c \
             src/platform/desktop/file_atomic.c
 TEST_SRC += tests/test_daylight.c src/world3d/daylight.c
 TEST_SRC += src/travel/flight_map.c
@@ -47,6 +47,8 @@ TEST_SRC += tests/test_grade.c   # load-time colour grade goldens (src/world3d/g
 TEST_SRC += tests/test_optmenu.c src/ui/optmenu.c   # START options menu: viewport, reachability, overflow
 TEST_SRC += tests/test_avatar.c src/world3d/avatar.c src/world3d/avatar_preview.c   # per-actor avatar animation, Appearance preview
 TEST_SRC += tests/test_credits.c src/ui/credits_data.c   # zone.json data credits (arrival toast, About / Credits)
+TEST_SRC += tests/test_water.c src/world3d/water.c   # water.bin reader, swim / wade / dive / bike edge / car stop
+TEST_SRC += tests/test_sway.c   # tree wind sway: segmentation, displacement, morph blend
 $(BUILD)/test_pspnav: $(TEST_SRC) $(wildcard src/*.h src/*/*.h tests/*.h)
 	@mkdir -p $(BUILD)
 	$(CC) -std=c99 -O1 -g -Wall -Wextra -Wno-unused-parameter -D_POSIX_C_SOURCE=200809L -o $@ $(TEST_SRC) -lm
@@ -74,7 +76,7 @@ $(BUILD)/test_audio_driver: tests/test_audio_driver.c src/audio/audio_out_sdl.c 
 		tests/test_audio_driver.c src/audio/audio_out_sdl.c src/audio/sfx.c $(shell sdl2-config --libs) -lm
 
 # ambient life (review 4 #2-6, #19): in-memory chunk fixtures, rendering stubbed
-AMBIENT_TEST_SRC := tests/test_ambient.c tests/plat_stub.c src/world3d/ambient.c src/world3d/ambnav.c src/world3d/chunks.c src/world3d/grade.c src/world3d/phys.c \
+AMBIENT_TEST_SRC := tests/test_ambient.c tests/plat_stub.c src/world3d/ambient.c src/world3d/ambnav.c src/world3d/chunks.c src/world3d/sway.c src/world3d/grade.c src/world3d/phys.c \
                     src/world3d/lod.c src/world3d/mesh.c src/core/json.c src/core/prof.c src/data/pak.c src/platform/desktop/file_atomic.c
 $(BUILD)/test_ambient: $(AMBIENT_TEST_SRC) $(wildcard src/*.h src/*/*.h)
 	@mkdir -p $(BUILD)
@@ -90,7 +92,7 @@ ambient-ubsan: $(BUILD)/test_ambient_ubsan
 
 # untextured fallback tint (GL readback)
 RENDER_TEST_SRC := tests/test_texture_render.c src/platform/desktop/plat_sdl.c src/data/textures.c src/data/pak.c \
-                   src/world3d/wrender.c src/world3d/daylight.c src/world3d/chunks.c src/world3d/grade.c \
+                   src/world3d/wrender.c src/world3d/daylight.c src/world3d/chunks.c src/world3d/sway.c src/world3d/grade.c \
                    src/world3d/lod.c src/world3d/mesh.c src/core/mat.c src/core/prof.c src/platform/desktop/file_atomic.c
 $(BUILD)/test_texture_render: $(RENDER_TEST_SRC) $(wildcard src/*.h src/*/*.h)
 	@mkdir -p $(BUILD)
@@ -133,7 +135,7 @@ audiotest: $(TARGET)
 # Physics stress test on a built zone (tests/phys_stress.c): bots walk/ride/grapple into buildings and props.
 #   make -f Makefile.desktop phys-stress ZONE=data/private/zones/<zone>
 ZONE ?= data/zones/stanford
-STRESS_SRC := tests/phys_stress.c src/world3d/phys.c src/world3d/chunks.c src/world3d/grade.c src/world3d/lod.c src/world3d/mesh.c src/core/prof.c \
+STRESS_SRC := tests/phys_stress.c src/world3d/phys.c src/world3d/chunks.c src/world3d/sway.c src/world3d/grade.c src/world3d/lod.c src/world3d/mesh.c src/core/prof.c \
               src/data/pak.c src/core/json.c tests/plat_stub.c src/platform/desktop/file_atomic.c
 $(BUILD)/phys_stress: $(STRESS_SRC) $(wildcard src/*/*.h)
 	@mkdir -p $(BUILD)
@@ -148,7 +150,7 @@ clean:
 .PHONY: all test autotest audiotest clean
 
 # ---- render-path bench: old vs new triangles, GE estimate, memory, streaming at speed ----
-BENCH_SRC := tests/bench_render.c src/world3d/daylight.c src/world3d/sky.c src/ui/draw2d.c src/world3d/wrender.c src/world3d/chunks.c src/world3d/grade.c src/world3d/lod.c src/world3d/mesh.c \
+BENCH_SRC := tests/bench_render.c src/world3d/daylight.c src/world3d/sky.c src/ui/draw2d.c src/world3d/wrender.c src/world3d/chunks.c src/world3d/sway.c src/world3d/grade.c src/world3d/lod.c src/world3d/mesh.c \
              src/core/mat.c src/core/prof.c src/data/pak.c src/data/textures.c
 $(BUILD)/bench_render: $(BENCH_SRC) $(wildcard src/*/*.h)
 	@mkdir -p $(BUILD)

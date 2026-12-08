@@ -26,6 +26,8 @@ typedef enum {
     SFX_BALL_BOUNCE,      /* one-shot: basketball on a hard court */
     SFX_RIM_CLANK,        /* one-shot: ball off a steel rim */
     SFX_SWISH,            /* one-shot: ball through the net */
+    SFX_SPLASH,           /* one-shot: jumping or falling into water, climbing out (param 0..1 = size) */
+    SFX_SWIM_STROKE,      /* one-shot: a gentle swim stroke / wading step */
     SFX_COUNT
 } SfxId;
 

@@ -70,7 +70,9 @@ static const int audio_duration_ms[SFX_COUNT] = {
     [SFX_AIRPORT_CHIME] = 1250,
     [SFX_BALL_BOUNCE] = 230,
     [SFX_RIM_CLANK] = 460,
-    [SFX_SWISH] = 380
+    [SFX_SWISH] = 380,
+    [SFX_SPLASH] = 620,
+    [SFX_SWIM_STROKE] = 420
 };
 enum { AUDIO_RELEASE_FRAMES = 512 };
 

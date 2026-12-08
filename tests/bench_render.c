@@ -67,6 +67,7 @@ void r_world_light(uint32_t abgr) { g_tint = abgr; }
 void r_begin_2d(void) {}
 void r_blend(int on) { (void)on; }
 void r_blend_add(int on) { (void)on; }
+void r_depth_write(int on) { (void)on; }
 void r_depth(int on) { (void)on; }
 void r_font_texture(const uint32_t *rgba) { (void)rgba; }
 void r_draw_text_tris(const TVertex *v, int n) { (void)v; (void)n; }

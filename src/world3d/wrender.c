@@ -3,9 +3,12 @@
 #include "lod.h"
 #include "mesh.h"
 #include "wr_batch.h"
+#include "sway.h"
 #include "../core/mat.h"
 #include "../core/prof.h"
 #include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define SIDECLIP_DEPTH 40.0f    /* triangles closer than this may be clipped against the side planes */
@@ -120,6 +123,7 @@ typedef struct {
     uint16_t tex_next, tex_end;     /* near-view material runs still to draw */
     int near_view, clip;
     float side_depth;
+    float d;                        /* eye to cell box distance */
 } DrawItem;
 static VisChunk g_vis[WC_SLOTS];
 static DrawItem g_items[WC_SLOTS * WC_CELLS];
@@ -213,24 +217,46 @@ static void clip_push(const TVertex *v, int textured) {
     }
 }
 
+/* Sway pair mode of draw_clipped (PSP): `base` holds morph pairs (stride 2 * vs); vertices are decoded
+ * blended at g_clip_sway, and unclipped runs go to the GE as morph draws. */
+static float g_clip_sway;
+static int g_clip_pairs;
+static void draw_run_any(const WChunk *w, const char *src, uint32_t n, int textured, int sampled) {
+#ifdef __PSP__
+    if (g_clip_pairs) {
+        if (n < 3) return;
+        r_draw_mesh_morph(src, (int)n, w->fmt, w->mo, w->ms, 0.5f + 0.5f * g_clip_sway);
+        count_draw(n, 0, 0);
+        return;
+    }
+#endif
+    draw_run(w, src, n, textured, sampled);
+}
+
 /* Triangles fully inside are drawn straight from the cached buffer in runs; triangles crossing a plane
  * are clipped (Sutherland-Hodgman) into a transient buffer; triangles fully outside one are skipped. */
 static void draw_clipped(const WChunk *w, const char *base, uint32_t count, int vs, float sdepth,
                          int textured, int sampled) {
     uint32_t off;
+    int pvs = g_clip_pairs ? 2 * vs : vs;   /* source stride */
     prof_begin(PROF_CLIP);
     prof_add(PC_CLIP_TRIS, (int)(count / 3));
     for (off = 0; off < count; off += DEC_BATCH) {
         uint32_t n = count - off < DEC_BATCH ? count - off : DEC_BATCH, i, run = 0;
-        const char *src = base + (size_t)off * vs;
+        const char *src = base + (size_t)off * pvs;
         const Vertex *v = NULL;
         const TVertex *tv = NULL;
         if (textured) {
             tv = w->tex_fmt == MESH_TF32 ? (const TVertex *)src : g_tdec;
             if (w->tex_fmt != MESH_TF32) mesh_decode_tex(w->tex_fmt, g_tdec, src, n, w->mo, w->ms);
         } else {
-            v = w->fmt == MESH_F32 ? (const Vertex *)src : g_dec;
-            if (w->fmt != MESH_F32) mesh_decode(w->fmt, g_dec, src, n, w->mo, w->ms);
+            if (g_clip_pairs) {
+                v = g_dec;
+                mesh_decode_pairs(w->fmt, g_dec, src, n, w->mo, w->ms, g_clip_sway);
+            } else {
+                v = w->fmt == MESH_F32 ? (const Vertex *)src : g_dec;
+                if (w->fmt != MESH_F32) mesh_decode(w->fmt, g_dec, src, n, w->mo, w->ms);
+            }
         }
         for (i = 0; i + 2 < n; i += 3) {
             float d[5][3];
@@ -250,7 +276,7 @@ static void draw_clipped(const WChunk *w, const char *base, uint32_t count, int 
                 if (in < 3) mask |= 1 << k;
             }
             if (!culled && !mask) continue;             /* stays in the current run */
-            draw_run(w, src + (size_t)run * vs, i - run, textured, sampled);
+            draw_run_any(w, src + (size_t)run * pvs, i - run, textured, sampled);
             run = i + 3;
             if (culled) continue;
             {
@@ -283,7 +309,7 @@ static void draw_clipped(const WChunk *w, const char *base, uint32_t count, int 
                 }
             }
         }
-        draw_run(w, src + (size_t)run * vs, n - n % 3 - run, textured, sampled);
+        draw_run_any(w, src + (size_t)run * pvs, n - n % 3 - run, textured, sampled);
     }
     clip_flush(textured, sampled);
     prof_end(PROF_CLIP);
@@ -300,6 +326,67 @@ static void submit(const DrawItem *it, uint32_t first, uint32_t count, int textu
     src = (const char *)w->vbuf + (textured ? w->tex_offset : 0) + (size_t)first * vs;
     if (it->clip) draw_clipped(w, src, count, vs, it->side_depth, textured, sampled);
     else draw_run(w, src, count, textured, sampled);
+}
+
+/* ---- tree wind sway (docs/ART.md 5, sway.h) ----
+ * PSP: unclipped cells blend the morph pairs on the GE. Desktop, and PSP cells that need the CPU clipper,
+ * blend them on the CPU into this scratch (reset every frame; the PSP syncs the GE at frame end, so the
+ * memory is free again by the next wr_draw). Cells that do not fit draw their trees at rest. */
+#ifdef __PSP__
+#define SWAY_SCRATCH_BYTES (64u << 10)
+#else
+#define SWAY_SCRATCH_BYTES (2u << 20)
+#endif
+static uint64_t g_sway_mem[SWAY_SCRATCH_BYTES / 8] __attribute__((aligned(64)));
+static uint32_t g_sway_used;
+/* Beyond this the sway is under a pixel or two; those cells draw their trees at rest within the plain
+ * range (no extra draw). */
+#define SWAY_DIST 55.0f
+static int g_sway_off = -1;            /* PN_NO_SWAY=1 turns it off (A/B perf captures) */
+static float g_sway_t;
+static double g_sway_cpu;    /* PN_SWAY_PROF=N logs the CPU cost every N frames */
+static int g_sway_prof, g_sway_frames;
+static uint32_t g_sway_verts, g_sway_cpu_verts;
+
+static void draw_sway(const DrawItem *it) {
+    const WChunk *w = it->w;
+    const WCell *c = it->cell;
+    int vs = mesh_vsize(w->fmt);
+    uint32_t n = c->n_sway, bytes = n * (uint32_t)vs;
+    const char *pairs = (const char *)w->sway + (size_t)c->sway_first * 2 * vs;
+    double t0 = g_sway_prof ? plat_time() : 0;   /* cost of the sway itself: clipping is not counted */
+    float s = sway_cell_weight(g_sway_t, (c->bmin[0] + c->bmax[0]) * 0.5f, (c->bmin[2] + c->bmax[2]) * 0.5f);
+    char *dst;
+    g_sway_verts += n;
+#ifdef __PSP__
+    /* the GE blends: unclipped cells in one morph draw; clipped cells decode the pairs blended (in place of
+     * the plain decode the clipper does anyway) and send their unclipped runs as morph draws */
+    if (g_sway_prof) g_sway_cpu += plat_time() - t0;
+    if (!it->clip) {
+        r_draw_mesh_morph(pairs, (int)n, w->fmt, w->mo, w->ms, 0.5f + 0.5f * s);
+        count_draw(n, 0, 0);
+    } else {
+        g_clip_pairs = 1;
+        g_clip_sway = s;
+        draw_clipped(w, pairs, n, vs, it->side_depth, 0, 0);
+        g_clip_pairs = 0;
+        g_sway_cpu_verts += n;
+    }
+    (void)bytes; (void)dst;
+    return;
+#endif
+    if (g_sway_used + bytes > SWAY_SCRATCH_BYTES) {   /* out of scratch: at rest */
+        submit(it, c->start, n, 0, 0);
+        return;
+    }
+    dst = (char *)g_sway_mem + g_sway_used;
+    g_sway_used += (bytes + 15) & ~15u;
+    mesh_blend(w->fmt, dst, pairs, n, s);
+    plat_cache_flush(dst, bytes);
+    g_sway_cpu_verts += n;
+    if (g_sway_prof) g_sway_cpu += plat_time() - t0;
+    if (it->clip) draw_clipped(w, dst, n, vs, it->side_depth, 0, 0);
+    else draw_run(w, dst, n, 0, 0);
 }
 
 /* Only complete, unclipped spans can use the immutable PSP lists. */
@@ -401,6 +488,7 @@ void wr_draw(ChunkCache *cc, const float eye[3], const float planes[6][4], float
             it->tex_next = c->tex_first;
             it->tex_end = c->tex_first + (near_view ? c->tex_count : 0);
             it->side_depth = side_depth(c);
+            it->d = cd[k];
             it->clip = cell_needs_clip(planes, c, it->side_depth, near_pad);
         }
         if (nitems > start) nnear += near_view;
@@ -413,10 +501,29 @@ void wr_draw(ChunkCache *cc, const float eye[3], const float planes[6][4], float
     g_near_pad = near_pad;
     g_tex_batch.used = 0;
     words = (nitems + 31) / 32;
+    if (g_sway_off < 0) {
+        const char *e = getenv("PN_NO_SWAY");
+        g_sway_off = e && atoi(e) != 0;
+        e = getenv("PN_SWAY_PROF");
+        g_sway_prof = e ? atoi(e) : 0;
+    }
+    {   /* PN_SWAY_T=S: deterministic sway clock (S + frame / 60) for frame-pair captures */
+        static int fixed = -1;
+        static double t0;
+        if (fixed < 0) { const char *e = getenv("PN_SWAY_T"); fixed = e != NULL; t0 = e ? atof(e) : 0; }
+        g_sway_t = sway_clock(fixed ? t0 + frame / 60.0 : plat_time());
+    }
+    g_sway_used = 0;
     for (i = 0; i < nitems; i++) {
         const DrawItem *it = &g_items[i];
+        uint32_t first = wc_first(it->cell, it->near_view), count = wc_count(it->cell, it->near_view);
         unsigned run;
-        submit(it, wc_first(it->cell, it->near_view), wc_count(it->cell, it->near_view), 0, 0);
+        if (it->near_view && it->cell->n_sway && it->w->sway && !g_sway_off && it->d < SWAY_DIST) {
+            draw_sway(it);
+            first += it->cell->n_sway;
+            count -= it->cell->n_sway;
+        }
+        submit(it, first, count, 0, 0);
         for (run = it->tex_next; run < it->tex_end; run++) {
             unsigned id = it->w->runs[run].material;
             visible |= wr_material_bit(id);
@@ -478,6 +585,11 @@ void wr_draw(ChunkCache *cc, const float eye[3], const float planes[6][4], float
             }
         }
         r_world_light(light->world_light);
+    }
+    if (g_sway_prof > 0 && ++g_sway_frames >= g_sway_prof) {
+        plat_log("sway: %.3f ms/frame CPU (GE morph submits + CPU blends, clipping excluded), %u verts/frame, %u CPU-blended",
+                 g_sway_cpu * 1000.0 / g_sway_frames, g_sway_verts / g_sway_frames, g_sway_cpu_verts / g_sway_frames);
+        g_sway_cpu = 0; g_sway_frames = 0; g_sway_verts = g_sway_cpu_verts = 0;
     }
     r_set_model(NULL);
 }

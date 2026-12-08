@@ -7,6 +7,8 @@
  *     far view (lod 0+2) each have one contiguous plain range. Emissive ranges repeat that layout,
  *     and textured near vertices follow in
  *     material-major vertex spans indexed by a cell-major run table;
+ *   - near trees come first in each cell's lod 1 range and also get morph-target pairs for the wind
+ *     sway (sway.h); a tree's triangles all go to the cell of its trunk, so a cell blends it as one;
  *   - PSP vertices use the static mesh codec (8 B plain, 12 B textured, 16 B with wide UVs);
  *   - chunks beyond near_load keep no lod 1 at all (dropped at load, or stripped later when the player
  *     moves away); coming back near re-reads the blob ("upgrade").
@@ -35,6 +37,8 @@ typedef struct {
     float bmin[3], bmax[3];
     uint32_t start;                      /* first vertex of the cell in the chunk's vertex buffer */
     uint32_t n_near, n_always, n_far;    /* vertex counts, laid out [lod 1][lod 0][lod 2] */
+    uint32_t n_sway, sway_first;         /* the first n_sway lod 1 vertices are near trees, with morph pairs
+                                          * from pair sway_first in WChunk.sway (docs/ART.md 5, sway.h) */
     uint32_t light_win;                  /* lit window panes (near only), right after the ordinary ranges */
     uint32_t light_near, light_always, light_far; /* emissive [lod 1][lod 0][lod 2] after the windows */
     uint16_t tex_first, tex_count;      /* material runs in the near view */
@@ -59,6 +63,7 @@ typedef struct {
     int tex_fmt;                /* MESH_TF32 / MESH_T16 / MESH_TWIDE */
     uint32_t tex_offset;        /* byte offset of the textured vertices in vbuf */
     WTexRun *runs;              /* material runs at the tail of vbuf */
+    void *sway;                 /* tree morph pairs (rest - D, rest + D) in fmt, after the runs; NULL = none */
 #ifdef __PSP__
     void *tex_calls;             /* immutable draw lists owned by vbuf */
 #endif

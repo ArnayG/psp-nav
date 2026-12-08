@@ -6,7 +6,6 @@ import re
 import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
-from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -360,22 +359,29 @@ def test_retry_failed_only_and_keeps_failures_outside_partial_run(tmp_path, monk
     monkeypatch.setattr(universities, "UNIVERSITIES", config)
     monkeypatch.setattr(universities.campus_config, "campus_row", lambda row, directory: row)
     monkeypatch.setattr(universities, "publish_indexes", lambda *a: None)
+    monkeypatch.setattr(universities, "publish_staged", lambda *a: None)
     monkeypatch.setattr(universities, "campus_pack_totals", lambda *a: {"available": 0, "total_pak_bytes": 0})
     calls = []
     failure = {"bravo", "charlie"}
 
-    def build(row, *a, force=False, **kw):
+    original_preflight = universities.pending_fingerprint
+
+    def preflight(row, *args, force, **kwargs):
+        calls.append((row["id"], force))
+        return original_preflight(row, *args, force=force, **kwargs)
+
+    def build(row, *args, **kwargs):
         uid = row["id"]
-        calls.append((uid, force))
         if uid in failure:
             if uid == "charlie":
-                return SimpleNamespace(source="flat", download_failed=True)
+                return "flat", True, uid
             raise downloads.DownloadError("download unavailable")
-        return SimpleNamespace(source="3DEP")
+        return "3DEP", False, uid
 
+    monkeypatch.setattr(universities, "pending_fingerprint", preflight)
     monkeypatch.setattr(universities, "build_one", build)
     path = tmp_path / "cache" / "failures.json"
-    args = ["--cache-dir", str(path.parent), "--data-dir", str(tmp_path / "data")]
+    args = ["--jobs", "1", "--cache-dir", str(path.parent), "--data-dir", str(tmp_path / "data")]
     assert universities.main(["--all", *args]) == 1
     assert json.loads(path.read_text()) == {"failed": ["bravo", "charlie"]}
     assert "1 succeeded, 0 skipped, 2 failed" in capsys.readouterr().out

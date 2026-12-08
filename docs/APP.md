@@ -141,13 +141,32 @@ Slopes from the heightfield slow you uphill and speed you up downhill. Hitting a
 | Stick (on the ground / in the air) | run / a little air control |
 | L (held, attached) | reel the line in. Reeled all the way in, you climb over the edge onto the roof |
 | release R | let go and fly ballistically, keeping your momentum |
-| ✕ | on the ground: jump. In the air: zip straight to the anchor (the current line, or the reticle's target) and pop up over the edge |
+| ✕ | jump. While hanging on the line (R held): zip straight to the anchor and pop up over the edge. ✕ never fires the grapple on its own |
 
 You land on terrain or on **roofs**, and you can walk around on a roof. Walking off a roof edge drops you. Touching a wall while swinging or flying stops the motion into the wall and slides you along it. The line is a thin camera-facing strip of triangles. In flight, the camera follows the direction of travel. It is smoothed and kept out of buildings.
 
+### Swimming
+
+Zones with a `water.bin` (docs/FORMATS.md, written by `tools/zone_water.py` from OSM: pools, ponds, lakes, rivers, fountain basins, and a home's own pool from private data) have swimmable water. Water deeper than about 1.1 m switches you to swimming in any free-roam gear: the badge shows **SWIM**, the avatar floats with its head above the surface, does a breaststroke when moving (a front crawl when sprinting) and treads water when still. From 0.3 to 1.1 m you wade: walking slows the deeper it gets and the footsteps become soft sloshes.
+
+| Button | Action (swimming) |
+|---|---|
+| Stick | swim relative to the camera, about 1.2 m/s |
+| R (held) | sprint (front crawl), about 2 m/s; with the Grapple gear R still fires the line |
+| ✕ | next to a bank or pool deck at most 0.8 m above the water (or a pool ladder): climb out. Otherwise a short dive to about 1.5 m (never through the bottom) and back up, with an underwater tint and fog |
+| △ | third / first person (the first-person eye sits just above the water) |
+
+You also get out by swimming into the shallows of a natural shore and standing up, or by swimming into a pool ladder. Pool walls and steep banks hold you in. The grapple works from the water: fire at a target and the line lifts you out.
+
+- **Bike:** it can't enter deep water. The front wheel stops at the edge ("Can't bike in deep water"), and wading slows it to a crawl. Falling in on the bike leaves you swimming on foot.
+- **Cars:** driving the nose into deep water stops the car dead where it is (it stays on the bank; it never sinks), and you come up swimming just ahead of it with a splash and a toast.
+- **Look:** the surface is a translucent overlay within about 110 m of the camera, fading into the chunk's own water paint beyond. It has a gentle animated ripple (a few cm of swell and a moving shimmer). Rivers are darker, with bands drifting downstream. Pools are turquoise, and lit pools glow at night. Lake Lagunita holds water from December to April.
+- **Sounds:** a quiet splash going in, climbing out and diving, and soft strokes while swimming. They're kept as quiet as the 30 % footsteps.
+- **NPCs:** walkers and cyclists never path into water (`zone_nav.py`).
+
 ### Driving
 
-Some zones have drivable cars parked at cool spots (zone.json `vehicles`, see FORMATS.md): the Stanford Oval, Hoover Tower and the Main Quad entrance, one near the arrival point of every university campus, and the cars at a home (private data). Cars are never spawned. Walk up to one: within about 3 m a **"△ get in"** prompt appears. △ gets in (the avatar hides; in live GPS mode the app switches to free roam, since you can't drive at your real position). △ again gets out beside the driver's door once you are below about 10 km/h ("Slow down to get out" otherwise, "No room to get out here" against a wall). The gear (Bike/Grapple), SELECT live sync and the first-person view are off while driving.
+Some zones have drivable cars parked at cool spots (zone.json `vehicles`, see FORMATS.md): the Stanford Oval, Hoover Tower and the Main Quad entrance, one near the arrival point of every university campus, and the cars at a home (private data). Cars are never spawned. Walk up to one: within about 3 m a **"△ get in"** prompt appears. △ gets in: the avatar walks to the driver's door (around the nose or tail from the far side), the door swings open, the avatar sits in and the door shuts, about 0.8 s at the door plus up to 0.45 s of walking; △ again skips to the end (in live GPS mode the app switches to free roam, since you can't drive at your real position). The camera eases from the walking boom to the car's chase boom without a cut. △ while driving gets out the same way in reverse (door opens, the avatar rises out and stands beside the door; the door shuts behind you), once you are below about 10 km/h ("Slow down to get out" otherwise, "No room to get out here" against a wall). The gear (Bike/Grapple), SELECT live sync and the first-person view are off while driving.
 
 | Button | Action |
 |---|---|

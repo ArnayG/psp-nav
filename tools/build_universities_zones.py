@@ -1,16 +1,20 @@
 #!/usr/bin/env python3
 """Build public university map regions and detailed campus zones from universities.yaml."""
 import argparse
+from concurrent.futures import ProcessPoolExecutor
+from contextlib import ExitStack
 import fcntl
 import hashlib
 import json
 import math
+import multiprocessing
 import tempfile
 import time
 from pathlib import Path
 
 import osm_common as oc
 import campus_config
+from build_workers import DEFAULT_JOBS, positive_jobs, worker_limit
 from downloads import cache_lock
 from pack import university_ready, write_json
 
@@ -31,13 +35,24 @@ def overpass_cache_key(region_id, query):
 
 
 class OverpassCache:
-    def __init__(self, path, offline=False, existing=None):
+    def __init__(self, path, offline=False, existing=None, request_clock=None):
         self.path = path
         self.offline = offline
         self.existing = existing
         self.last_request = None
+        self.request_clock = request_clock
 
     def before_request(self):
+        if self.request_clock is not None:
+            # Share the request start interval across campus processes, including retries.
+            with self.request_clock.get_lock():
+                self.last_request = self.request_clock.value or None
+                self._wait_for_interval()
+                self.request_clock.value = self.last_request
+            return
+        self._wait_for_interval()
+
+    def _wait_for_interval(self):
         if self.last_request is not None:
             time.sleep(max(0, OVERPASS_INTERVAL - (time.monotonic() - self.last_request)))
         self.last_request = time.monotonic()
@@ -114,7 +129,7 @@ def merge_manifest(manifest, built, generated=()):
     return result
 
 
-def publish_indexes(data_dir, universities):
+def publish_indexes(data_dir, universities, airports=None):
     """data/universities.json via build_universities.build (one writer: airports + links), linking only
     campuses whose packs are complete, then add those to the public manifest."""
     import build_universities
@@ -129,7 +144,9 @@ def publish_indexes(data_dir, universities):
             generated.add(asset_id)
     generated -= explicit
 
-    catalogue = build_universities.build(universities, build_universities.load_airports(), data_dir)
+    if airports is None:
+        airports = build_universities.load_airports()
+    catalogue = build_universities.build(universities, airports, data_dir)
     built = [row["zone"] for row in catalogue["universities"] if row.get("zone") in generated]
     manifest_path = data_dir / "manifest.json"
     manifest = json.loads(manifest_path.read_text()) if manifest_path.is_file() else {"format": 1}
@@ -150,14 +167,8 @@ def build_fingerprint(row, paloalto):
     return {"sha256": digest, "inputs": inputs}
 
 
-def build_one(row, paloalto, data_dir, cache, staging, *, force=False, offline=False, catalogue_row=None,
-              adopt=False):
-    import build_tiles
-    import build_zone
-    from university_dem import load_dem
-    from campus_lidar import HeightSurface
-    from zone_osm import SOURCE_RECORD
-
+def pending_fingerprint(row, paloalto, data_dir, *, force, adopt):
+    """Return the fingerprint for a campus that needs a fresh build."""
     rid = f"u_{row['id']}"
     if row.get("zone"):
         print(f"{rid}: uses the full zone {row['zone']!r}")
@@ -173,45 +184,59 @@ def build_one(row, paloalto, data_dir, cache, staging, *, force=False, offline=F
         return
     if not force and already_built(data_dir, rid):
         print(f"{rid}: configuration changed since the pack was built (or it has no fingerprint); rebuilding")
+    return fingerprint
+
+
+def build_one(row, paloalto, stage, catalogue_row, airports, fingerprint, jobs, *, cache):
+    import build_tiles
+    import build_zone
+    from university_dem import load_dem
+    from campus_lidar import HeightSurface
+
+    rid = f"u_{row['id']}"
     region, zone, dem_bbox = university_configs(row, paloalto)
     if "airport" not in zone:   # the same nearest curated airport as data/universities.json
         import build_universities
         zone["airport"], zone["airport_ll"] = build_universities.nearest_airport(
-            *zone["origin"], build_universities.load_airports())
+            *zone["origin"], airports)
     osm = cache.load(rid, region["bbox"])
-    with tempfile.TemporaryDirectory(prefix=f"{rid}_", dir=staging) as tmp:
-        stage = Path(tmp)
-        tiles, _ = build_tiles.build_region(rid, cfg=region, osm=osm, out_dir=stage / "region")
-        caps = campus_config.budgets(row, PAK_BUDGET)
-        allowance = caps["pack_bytes"] - tiles.stat().st_size
-        if allowance <= 0:
-            raise ValueError(f"{rid}: tiles.pak alone exceeds the {caps['pack_bytes']:,}-byte budget")
-        country = row.get("country", "US")
-        local_dem = cache.path.parent / "dem"
-        shared_dem = cache.existing / "dem" if cache.existing else None
-        old_row = catalogue_row or row
-        _, _, legacy_bbox = university_configs({**old_row, "radius_m": old_row.get("radius_m", 700)}, paloalto)
-        dem = load_dem(rid, dem_bbox, country, local_dem, offline=offline, existing=shared_dem,
-                       legacy_bbox=legacy_bbox)
-        height_surface = None
-        if country == "US":
-            for root in filter(None, (local_dem, shared_dem)):
-                height_surface = HeightSurface.load(root, rid, dem)
-                if height_surface is not None:
-                    break
-        report = build_zone.build(rid, cfg=zone, osm=osm, dem=dem, out_dir=stage / "zone",
-                                  pak_limit=allowance, height_surface=height_surface)
-        report.update(pack_budget=caps, tile_pak_bytes=tiles.stat().st_size,
-                      combined_pak_bytes=tiles.stat().st_size + report["pak_bytes"],
-                      elevation_source=dem.source)
-        write_json(stage / "zone" / "report.json", report)
-        write_json(stage / "zone" / FINGERPRINT, fingerprint)
-        publish_staged(stage, data_dir, rid, SOURCE_RECORD)
-        combined = report["pak_bytes"] + (data_dir / "regions" / rid / "tiles.pak").stat().st_size
-        print(f"{rid}: {combined:,} pak bytes, near max {report['tris_max']}, far max {report['far_view_max']}; {dem.source}")
-        return dem
+    tiles, _ = build_tiles.build_region(rid, cfg=region, osm=osm, out_dir=stage / "region")
+    caps = campus_config.budgets(row, PAK_BUDGET)
+    tile_bytes = tiles.stat().st_size
+    allowance = caps["pack_bytes"] - tile_bytes
+    if allowance <= 0:
+        raise ValueError(f"{rid}: tiles.pak alone exceeds the {caps['pack_bytes']:,}-byte budget")
+    country = row.get("country", "US")
+    local_dem = cache.path.parent / "dem"
+    shared_dem = cache.existing / "dem" if cache.existing else None
+    _, _, legacy_bbox = university_configs({**catalogue_row, "radius_m": catalogue_row.get("radius_m", 700)}, paloalto)
+    dem = load_dem(rid, dem_bbox, country, local_dem, offline=cache.offline, existing=shared_dem,
+                   legacy_bbox=legacy_bbox)
+    height_surface = None
+    if country == "US":
+        for root in filter(None, (local_dem, shared_dem)):
+            height_surface = HeightSurface.load(root, rid, dem)
+            if height_surface is not None:
+                break
+    report = build_zone.build(rid, cfg=zone, osm=osm, dem=dem, out_dir=stage / "zone",
+                              pak_limit=allowance, height_surface=height_surface, jobs=jobs)
+    combined = tile_bytes + report["pak_bytes"]
+    report.update(pack_budget=caps, tile_pak_bytes=tile_bytes, combined_pak_bytes=combined,
+                  elevation_source=dem.source)
+    write_json(stage / "zone" / "report.json", report)
+    write_json(stage / "zone" / FINGERPRINT, fingerprint)
+    message = (f"{rid}: {combined:,} pak bytes, near max {report['tris_max']}, "
+               f"far max {report['far_view_max']}; {dem.source}")
+    return dem.source, getattr(dem, "download_failed", False), message
 
 
+def _init_campus_worker(cache):
+    global _worker_cache
+    _worker_cache = cache
+
+
+def _campus_worker(build_args):
+    return build_one(*build_args, cache=_worker_cache)
 
 # zone assets published from the staging directory; zone.json goes last (it marks the zone complete)
 STAGED_ZONE_FILES = ("chunks.pak", "height.bin", "lights.bin", "report.json")
@@ -241,6 +266,7 @@ def publish_staged(stage, data_dir, rid, source_record):
     (data_dir / "zones" / rid / "zone.json").unlink(missing_ok=True)
     (data_dir / "zones" / rid / FINGERPRINT).unlink(missing_ok=True)
     fingerprinted = (FINGERPRINT,) if (stage / "zone" / FINGERPRINT).is_file() else ()
+    fingerprinted = (("nav.bin",) if (stage / "zone" / "nav.bin").is_file() else ()) + fingerprinted  # zone_nav
     for subdir, staged, files in (
         ("regions", "region", ("tiles.pak", "region.json")),
         ("zones", "zone", STAGED_ZONE_FILES + (source_record, *fingerprinted, "zone.json")),
@@ -285,6 +311,8 @@ def main(argv=None):
     parser.add_argument("--adopt-unfingerprinted", action="store_true",
                         help="stamp complete packs that predate build fingerprints with the current configuration "
                              "instead of rebuilding them (only when they are known to be current)")
+    parser.add_argument("--jobs", type=positive_jobs, default=DEFAULT_JOBS,
+                        help="maximum build processes, limited by available memory (default %(default)s)")
     parser.add_argument("--stage", choices=("build", "reference", "compare"), default="build")
     parser.add_argument("--cache-dir", type=Path, default=oc.REPO / "build" / "university-cache",
                         help="writable cache for new downloads")
@@ -296,7 +324,7 @@ def main(argv=None):
     if args.retry_failed and args.stage != "build":
         parser.error("--retry-failed requires --stage build")
     universities = oc.load_config(UNIVERSITIES)["universities"]
-    from build_universities import validate_ids
+    from build_universities import load_airports, validate_ids
     try:
         validate_ids(universities)
     except ValueError as exc:
@@ -323,7 +351,7 @@ def main(argv=None):
     args.cache_dir.mkdir(parents=True, exist_ok=True)
     failed, skipped = [], 0
     elevation = {}
-    with (staging / "lock").open("a") as lock, cache_lock(failures_path):
+    with (staging / "lock").open("a") as lock, cache_lock(failures_path), ExitStack() as stack:
         fcntl.flock(lock, fcntl.LOCK_EX)
         pending = set(json.loads(failures_path.read_text())["failed"]) if failures_path.is_file() else set()
         pending.intersection_update(by_id)
@@ -332,17 +360,56 @@ def main(argv=None):
         if not selected:
             print("Campus build summary: no failed campuses to retry.")
             return 0
-        publish_indexes(data_dir, universities)
+        from zone_osm import SOURCE_RECORD
+
+        airports = load_airports()
+        publish_indexes(data_dir, universities, airports)
+        work = Path(stack.enter_context(tempfile.TemporaryDirectory(dir=staging)))
+        fingerprints, preflight_errors = {}, {}
         for uid in selected:
             try:
-                dem = build_one(by_id[uid], paloalto, data_dir, cache, staging,
-                                force=args.force or uid in pending, offline=args.offline,
-                                catalogue_row=catalogue[uid], adopt=args.adopt_unfingerprinted)
-                if dem is None:
+                fingerprint = pending_fingerprint(by_id[uid], paloalto, data_dir,
+                                                  force=args.force or uid in pending,
+                                                  adopt=args.adopt_unfingerprinted)
+                if fingerprint is not None:
+                    fingerprints[uid] = fingerprint
+            except Exception as exc:
+                preflight_errors[uid] = exc
+        processes = worker_limit(args.jobs, len(fingerprints))
+        # A single build may use chunk workers. A campus pool already owns this job budget.
+        chunk_jobs = 1 if processes > 1 else args.jobs
+        build_args = {uid: (by_id[uid], paloalto, work / f"u_{uid}",
+                            catalogue[uid], airports, fingerprint, chunk_jobs)
+                      for uid, fingerprint in fingerprints.items()}
+        futures = {}
+        if processes > 1:
+            ctx = multiprocessing.get_context("spawn")
+            cache.request_clock = ctx.Value("d", 0.0)
+            pool = stack.enter_context(ProcessPoolExecutor(
+                max_workers=processes, mp_context=ctx, initializer=_init_campus_worker, initargs=(cache,),
+            ))
+            futures = {uid: pool.submit(_campus_worker, build_args[uid]) for uid in build_args}
+        # Publish completed stages in selection order, as in a serial build.
+        for uid in selected:
+            try:
+                if uid in preflight_errors:
+                    raise preflight_errors[uid]
+                if uid not in build_args:
                     skipped += 1
                 else:
-                    elevation[dem.source] = elevation.get(dem.source, 0) + 1
-                    if getattr(dem, "download_failed", False):
+                    if uid in futures:
+                        result = futures[uid].result()
+                    else:
+                        result = build_one(*build_args[uid], cache=cache)
+                    source, download_failed, message = result
+                    rid = f"u_{uid}"
+                    try:
+                        publish_staged(work / rid, data_dir, rid, SOURCE_RECORD)
+                    finally:
+                        publish_indexes(data_dir, universities, airports)
+                    print(message)
+                    elevation[source] = elevation.get(source, 0) + 1
+                    if download_failed:
                         raise RuntimeError("elevation coverage incomplete after 3DEP/Copernicus fallback")
             except Exception as exc:
                 oc.log(f"u_{uid}: {exc}")
@@ -350,8 +417,6 @@ def main(argv=None):
                 pending.add(uid)
             else:
                 pending.discard(uid)
-            finally:
-                publish_indexes(data_dir, universities)
             write_json(failures_path, {"failed": sorted(pending)})
         size_report = campus_pack_totals(data_dir, universities)
         write_json(data_dir / "university_pack_totals.json", size_report)
