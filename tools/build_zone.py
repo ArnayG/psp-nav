@@ -402,11 +402,14 @@ def enforce_budget(cd, cap, repaint, *, simplify_fixed=False, campus=False):
     def halve(lst):
         return lst[::2] if len(lst) > 1 else []
 
+    orig = {}
+
     def facades(target):
         changed = False
         for rec in sorted(cd.bld, key=lambda r: (r.get("detail_priority", 0), -len(r["P"]))):
             if rec["level"] > target and (simplify_fixed or not rec.get("fixed")):
                 changed = True
+                orig.setdefault(id(rec), rec["level"])
                 rec["level"] = target
                 rec["P"], rec["C"], _ = make_building(rec)
                 if not over():
@@ -438,6 +441,8 @@ def enforce_budget(cd, cap, repaint, *, simplify_fixed=False, campus=False):
                 steps.append("props_proc_all")
             continue
         facades(target)
+    if campus and orig and not over():
+        reraise(cd, cap, orig, steps)
     while over() and cd.trees_proc:
         cd.trees_proc = halve(cd.trees_proc)
         steps.append("trees_proc")
@@ -448,6 +453,32 @@ def enforce_budget(cd, cap, repaint, *, simplify_fixed=False, campus=False):
         cd.props = halve(cd.props)
         steps.append("props")
     return steps
+
+
+_RERAISE_KEYS = ("level", "P", "C", "eaves", "night", "textured", "textured_mask")
+
+
+def reraise(cd, cap, orig, steps, max_misses=4):
+    """The greedy facade cut overshoots: buildings stepped down early stay down after a later, bigger one
+    brought the chunk under the cap. Raise them back a level at a time (highest detail_priority first, then
+    the smallest) while the chunk still fits; stop after max_misses buildings in a row that do not."""
+    raised, misses = False, 0
+    for rec in sorted((r for r in cd.bld if id(r) in orig and r["level"] < orig[id(r)]),
+                      key=lambda r: (-r.get("detail_priority", 0), len(r["P"]))):
+        fitted = False
+        while rec["level"] < orig[id(rec)]:
+            keep = {k: rec[k] for k in _RERAISE_KEYS if k in rec}
+            rec["level"] += 1
+            rec["P"], rec["C"], _ = make_building(rec)
+            if cd.tri_count() > cap:
+                rec.update(keep)
+                break
+            fitted = raised = True
+        misses = 0 if fitted else misses + 1
+        if misses >= max_misses:
+            break
+    if raised:
+        steps.append("facade_reraise")
 
 
 def fit_campus_near(cd, cap):

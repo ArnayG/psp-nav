@@ -597,7 +597,7 @@ chunk blob: u16 piece_count, 0;
   bottom is `min(terrain, surface - depth)`, so a basin the terrain already models (Lake Lagunita) keeps it.
 - **Drawn surface**: the mask cells (two triangles each) plus the triangles, which cover the rest of the
   body inside the exact chunk square without overlap. Pools and fountains are triangulated on a 2 m grid so
-  the ripple has vertices to move; natural water puts whole 8 m cells in the mask and earcuts the rest. Drawn
+  the ripple has vertices to move (4 m or 8 m for a big pool, so it keeps to about 48 grid cells); natural water puts whole 8 m cells in the mask and earcuts the rest. Drawn
   at `surface + draw_cm`.
 - **Sources.** `leisure=swimming_pool` (not indoor, covered or on a roof; hot tubs are spas), `amenity=fountain`
   areas, `natural=water` / `water=*` / `waterway=riverbank` / `landuse=reservoir`, and `waterway=river`,

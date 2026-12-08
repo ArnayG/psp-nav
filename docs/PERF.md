@@ -317,3 +317,25 @@ blocks a PNRF read for 120 frames to confirm that frames keep drawing and that a
 after its chunk is evicted. It also denies room for the roof index (#3). `make -f Makefile.desktop
 stream-tsan` builds it under ThreadSanitizer. That works on Linux, but on macOS 26 with Apple clang 17 both
 TSan and ASan fail at startup, even for a two-thread hello world, so no sanitizer run was possible here.
+
+
+## Swimmable water overlay (`src/world3d/water_draw.c`, 2026-12-08)
+
+These are PPSSPP runs of the real EBOOT in a private sandbox: fixed GPS fix, swimming, standing still, 30-frame
+windows, CPU at 222 MHz. They used a scratch build that times `wt_draw` alone; `env PN_NO_WATER=1` skips
+water.bin for whole-frame A/B runs.
+
+| `wt_draw` CPU (ms) | MIT, Charles River (open water) | Stanford, Avery/Baker pools |
+|---|---|---|
+| first version: 110 m, every triangle shaded and clipped on its own, 2 m pool grid | 2.94 | 1.18 |
+| shared vertices, coarser pool grid, 64 m | 0.84 | 0.87 |
+| + culling in triangle runs, piece boxes at load | 0.84 | 0.79 |
+| **40 m (pools 36 m), pools at most ~48 grid cells** | **0.45** (0.51 at the widest view) | **0.31** |
+
+Whole frame at the MIT spot with the first version: draw 6.3 ms with water vs 3.4 ms with `PN_NO_WATER=1`.
+At 64 m the parts measured as follows: bank lift 0.14 ms, ripple 0.07 ms, submit 0.03 ms. The rest is
+per-triangle work, so the cost tracks the drawn area, and the range is the main lever. The chunk paint
+carries the water beyond the overlay. Desktop bench (scratch, no GPU): at most 873 vertices per frame
+across all 51 zones (0.58 ms GE at 1.5 Mv/s), mostly 300-500. No allocation per frame: one static
+4800-vertex buffer; the piece and run boxes are allocated once at zone load. Real hardware timing is still
+to be confirmed.

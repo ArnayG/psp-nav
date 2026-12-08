@@ -157,3 +157,16 @@ def test_campus_budget_strips_facade_extras_before_trees(monkeypatch):
     cd = _budget_chunk()
     steps = build_zone.enforce_budget(cd, 1600, None)
     assert steps[0] == "trees_proc" and all(r["level"] == 3 for r in cd.bld)
+
+
+def test_campus_budget_reraises_overshoot(monkeypatch):
+    tri = np.zeros((1, 3, 3))
+    monkeypatch.setattr(build_zone, "make_building", lambda rec: (np.repeat(tri, rec["w"] * (rec["level"] + 1), 0), None, None))
+    cd = _budget_chunk(n_bld=0, n_trees=0)
+    # three small buildings (100 per level) cut first, then one big one (1000 per level) overshoots the cap
+    cd.bld = [{"level": 3, "w": 100, "P": np.repeat(tri, 400, 0)} for _ in range(3)]
+    cd.bld.append({"level": 3, "w": 1000, "P": np.repeat(tri, 4000, 0), "detail_priority": 1})
+    cap = 4500   # 5200 tris: the small ones (cut first) free only 300, the big one then frees 1000
+    steps = build_zone.enforce_budget(cd, cap, None, simplify_fixed=True, campus=True)
+    assert "facade_reraise" in steps and cd.tri_count() <= cap
+    assert sorted(r["level"] for r in cd.bld if r["w"] == 100) == [3, 3, 3]

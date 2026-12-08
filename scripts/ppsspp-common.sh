@@ -51,6 +51,12 @@ ppsspp_sandbox() {
     ln -s ../../memstick "$FAKE_HOME/.config/ppsspp"
   fi
 
+  # PPSSPP writes the backend it is starting into FailedGraphicsBackends.txt and clears it once the game
+  # runs. A PPSSPP killed during startup (a timeout, a hung run) leaves it behind, and every later launch
+  # skips that backend: Vulkan -> OpenGL, whose software-renderer path never returns from the first GE list
+  # enqueue (sceGuStart in plat_init), so the app hangs after "clocks:". Each launch starts on Vulkan again.
+  rm -f "$MS/PSP/SYSTEM/FailedGraphicsBackends.txt"
+
   local vol=0 en=False
   [[ "$sound" -eq 1 ]] && { vol=100; en=True; }
   # Applied on top of emu/memstick/PSP/SYSTEM/ppsspp.ini via --appendconfig.

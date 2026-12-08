@@ -213,3 +213,37 @@ def test_nav_edges_are_cut_at_water_but_keep_bridges():
     assert len(by_src[0]) == 1 and by_src[0][0].length == pytest.approx(100)     # bridges stay open
     assert len(by_src[1]) == 2 and all(not ln.intersects(river[1]) for ln in by_src[1])
     assert len(by_src[2]) == 2 and all(not ln.intersects(pool[1]) for ln in by_src[2])
+
+
+def test_big_pools_get_a_coarser_grid():
+    assert zw.pool_sub(9 * 5, 128) == 2.0                    # a back-yard pool keeps the 2 m ripple grid
+    assert zw.pool_sub(15 * 25, 128) == 4.0                  # a 25 m club pool: 4 m cells
+    assert zw.pool_sub(25 * 50, 128) == 8.0                  # a 50 m competition pool: 8 m cells
+    assert zw.pool_sub(100 * 100, 128) == 8.0                # never coarser than one mask cell
+    for area in (10, 300, 1250, 5000, 50000):
+        s = zw.pool_sub(area, 128)
+        assert (128 / s).is_integer() and (area / (s * s) <= zw.POOL_CELLS or s == 128 / zw.GRID)
+    big = box(0, 0, 50, 25)
+    _, tris = zw.draw_tris(big, (0, 0, 128, 128), 8.0, zw.pool_sub(big.area, 128))
+    assert len(tris) <= 2 * zw.POOL_CELLS * 1.5
+
+
+def test_osm_source_record_survives_a_moved_repo(tmp_path, monkeypatch):
+    zdir = tmp_path / "z"
+    zdir.mkdir()
+    (zdir / "zone.json").write_text('{"origin": [0, 0]}')
+    cache = tmp_path / "repo" / "tools" / "cache"
+    cache.mkdir(parents=True)
+    (cache / "x.osm").write_text("")
+    (zdir / ".osm-source").write_text('{"path": "/old/place/psp-nav/tools/cache/x.osm"}')
+    monkeypatch.setattr(zw, "ROOT", str(tmp_path / "repo"))
+    seen = {}
+
+    def fake_read(path, *a, **k):
+        seen["path"] = path
+        raise RuntimeError("stop")
+
+    monkeypatch.setattr(zw, "read_osm", fake_read)
+    with pytest.raises(RuntimeError):
+        zw.build("z", str(zdir))
+    assert seen["path"] == str(cache / "x.osm")

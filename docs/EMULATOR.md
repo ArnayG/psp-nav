@@ -32,6 +32,7 @@ That one command:
 | `--sound` | Unmute. Audio is off by default. |
 | `--keys app\|ppsspp\|keep` | Keyboard layout (see Controls). The default is `app` on the first run, then `keep`. |
 | `--timeout N` | Kill PPSSPP after N seconds, for smoke tests |
+| `--setup-only` | Prepare the sandbox and the emulated Memory Stick, then exit without launching (`scripts/ppsspp-autotest.sh` uses this) |
 
 Environment overrides:
 - `EBOOT=/path/EBOOT.PBP` uses a specific build. Otherwise the script looks in `./`, `build/psp/` and `build/`.
@@ -217,6 +218,7 @@ kernel plugins for that purpose, and its HLE `sceUsbGps` never talks to the netw
 | Window opens offscreen or tiny | Esc → Settings → Graphics, or pass `--fullscreen`. |
 | Log shows `ISO looks bogus, expected CD001`, `Exception handler not implemented`, `CreateFullPath(): Not yet supported` or `UNIMPL sceUtilityLoadUsbModule(2/5)` | These are harmless. PPSSPP probes every file as an ISO first. The USB module load is a no-op in PPSSPP, but `sceUsbGps*` still works (see GPS above). |
 | Two PPSSPP windows fight over `emu/` | There's one sandbox. Running two `run-emulator.sh` at once makes them resync the same memstick. Run one at a time. |
+| App log stops after `clocks: CPU 222 MHz` (hang at boot) | PPSSPP was killed during startup earlier and left `memstick/PSP/SYSTEM/FailedGraphicsBackends.txt`, so it fell back from Vulkan to OpenGL, where the software renderer never returns from the app's first GE list (`sceGuStart`). The scripts delete that file before every launch. Don't kill a PPSSPP that is still booting. |
 | Vulkan/MoltenVK errors | Esc → Settings → Graphics → Backend → OpenGL. This is saved in the sandbox's `ppsspp.ini`. |
 
 ## Dumping your own UMDs on a PSP-3000 with ARK-4

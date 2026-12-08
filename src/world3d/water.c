@@ -12,7 +12,7 @@
 #define MASK_BYTES (WT_MASK_CELLS * 2)
 #define MAX_BODIES 4096
 
-typedef struct { int16_t cx, cz; uint32_t off, size; } Dir;
+typedef struct { int16_t cx, cz; uint32_t off, size; int first; } Dir;   /* first: index into T.box */
 
 static struct {
     uint8_t *blob;
@@ -22,6 +22,10 @@ static struct {
     int nbodies, nchunks;
     WaterBody *bodies;
     Dir *dir;
+    float (*box)[4];          /* per piece, in file order: ring bounding box x0, z0, x1, z1 (m) */
+    int *tfirst;              /* per piece: its first run in T.tblk */
+    float (*tblk)[4];         /* bounding boxes of WT_TBLK-triangle runs (draw culling) */
+    int npieces, nblk;
     int month;
 } T;
 
@@ -38,6 +42,9 @@ void wt_free(void) {
     else if (T.owned == 2) plat_free_aligned(T.blob);
     free(T.bodies);
     free(T.dir);
+    free(T.box);
+    free(T.tfirst);
+    free(T.tblk);
     memset(&T, 0, sizeof(T));
 }
 
@@ -68,8 +75,10 @@ int wt_body_wet(int i) {
 
 static size_t pad4(size_t n) { return (n + 3) & ~(size_t)3; }
 
-/* Parse the piece at p (inside [p, end)). Returns its byte length (multiple of 4), 0 when malformed. */
-static size_t parse_piece(const uint8_t *p, const uint8_t *end, WaterPiece *o) {
+/* Parse the piece at p (inside [p, end)). Returns its byte length (multiple of 4), 0 when malformed.
+ * full: also check the ring lengths and compute the ring bounding box (at load; the per-frame calls take
+ * the box from T.box instead of rescanning every ring vertex). */
+static size_t parse_piece(const uint8_t *p, const uint8_t *end, WaterPiece *o, int full) {
     size_t n, off = PIECE_HDR;
     int i, sum = 0;
     if ((size_t)(end - p) < PIECE_HDR) return 0;
@@ -92,6 +101,7 @@ static size_t parse_piece(const uint8_t *p, const uint8_t *end, WaterPiece *o) {
     o->vert_xz = (const int16_t *)(p + off);
     off += (size_t)o->nverts * 4;
     o->tris = (const uint16_t *)(p + off);
+    if (!full) return n;
     for (i = 0; i < o->nrings; i++) {
         int l = o->ring_len[i];
         if (l < 3) return 0;
@@ -113,6 +123,7 @@ static size_t parse_piece(const uint8_t *p, const uint8_t *end, WaterPiece *o) {
 static int validate_and_index(void) {
     const uint8_t *b = T.blob;
     uint32_t i;
+    int pass;
     float cs;
     if (T.size < HDR_SIZE || memcmp(b, "PNWT", 4) || rd16(b + 4) != 1) return -1;
     memcpy(&cs, b + 8, 4);
@@ -161,15 +172,54 @@ static int validate_and_index(void) {
         end = p + d->size;
         np = rd16(p);
         p += 4;
+        d->first = T.npieces;
         for (k = 0; k < np; k++) {
             WaterPiece w;
-            size_t n = parse_piece(p, end, &w);
+            size_t n = parse_piece(p, end, &w, 1);
             int t;
             if (!n || w.body >= T.nbodies) return -1;
             for (t = 0; t < w.ntris * 3; t++)
                 if (w.tris[t] >= w.nverts) return -1;
             p += n;
         }
+        if (T.npieces > (1 << 24) - np) return -1;
+        T.npieces += np;
+    }
+    T.box = malloc((size_t)(T.npieces ? T.npieces : 1) * sizeof(*T.box));   /* once per zone load */
+    T.tfirst = malloc((size_t)(T.npieces ? T.npieces : 1) * sizeof(*T.tfirst));
+    if (!T.box || !T.tfirst) return -1;
+    for (pass = 0; pass < 2; pass++) {   /* 0: count the triangle runs, 1: fill the boxes */
+        T.nblk = 0;
+        for (i = 0; i < (uint32_t)T.nchunks; i++) {
+            const Dir *d = &T.dir[i];
+            const uint8_t *p = b + d->off, *end = p + d->size;
+            int np = rd16(p), k;
+            p += 4;
+            for (k = 0; k < np; k++) {
+                WaterPiece w;
+                int nb, t;
+                p += parse_piece(p, end, &w, 1);
+                T.box[d->first + k][0] = w.x0; T.box[d->first + k][1] = w.z0;
+                T.box[d->first + k][2] = w.x1; T.box[d->first + k][3] = w.z1;
+                T.tfirst[d->first + k] = T.nblk;
+                nb = (w.ntris + WT_TBLK - 1) / WT_TBLK;
+                if (pass)
+                    for (t = 0; t < nb; t++) {
+                        float *bx = T.tblk[T.nblk + t];
+                        int q, e = (t + 1) * WT_TBLK * 3 < w.ntris * 3 ? (t + 1) * WT_TBLK * 3 : w.ntris * 3;
+                        bx[0] = bx[1] = 1e9f; bx[2] = bx[3] = -1e9f;
+                        for (q = t * WT_TBLK * 3; q < e; q++) {
+                            float x = w.vert_xz[2 * w.tris[q]] * 0.125f, z = w.vert_xz[2 * w.tris[q] + 1] * 0.125f;
+                            if (x < bx[0]) bx[0] = x;
+                            if (z < bx[1]) bx[1] = z;
+                            if (x > bx[2]) bx[2] = x;
+                            if (z > bx[3]) bx[3] = z;
+                        }
+                    }
+                T.nblk += nb;
+            }
+        }
+        if (!pass && !(T.tblk = malloc((size_t)(T.nblk ? T.nblk : 1) * sizeof(*T.tblk)))) return -1;
     }
     return 0;
 }
@@ -193,8 +243,10 @@ int wt_load_mem(void *blob, size_t size, int owned) {
 
 int wt_load(const char *path) {
     size_t size = 0;
-    void *blob = plat_load_file(path, &size);
+    void *blob;
     int r;
+    if (getenv("PN_NO_WATER")) { wt_free(); return -1; }   /* A/B cost runs (autotest "env PN_NO_WATER=1") */
+    blob = plat_load_file(path, &size);
     if (!blob) { wt_free(); return -1; }
     r = wt_load_mem(blob, size, 2);
     if (r == 0) plat_log("water: %s: %d bodies, %d wet chunks, %u bytes", path, T.nbodies, T.nchunks, (unsigned)size);
@@ -223,8 +275,11 @@ int wt_chunk_pieces(int cx, int cz, WaterPiece *out, int max) {
     np = rd16(p);
     p += 4;
     for (k = 0; k < np && n < max; k++) {
-        size_t len = parse_piece(p, end, &out[n]);
+        size_t len = parse_piece(p, end, &out[n], 0);
+        const float *bx = T.box[d->first + k];
         if (!len) break;
+        out[n].x0 = bx[0]; out[n].z0 = bx[1]; out[n].x1 = bx[2]; out[n].z1 = bx[3];
+        out[n].tblk = (const float (*)[4])T.tblk + T.tfirst[d->first + k];
         p += len;
         n++;
     }

@@ -4,7 +4,7 @@
 #
 #   scripts/run-emulator.sh [--gps sim|fixed|usb] [--fullscreen] [--no-build]
 #                           [--no-sync] [--sound] [--keys app|ppsspp|keep]
-#                           [--timeout SECS]
+#                           [--timeout SECS] [--setup-only]
 #
 # Isolation details: see scripts/ppsspp-common.sh.
 set -euo pipefail
@@ -20,6 +20,7 @@ BUILD=1
 SYNC=1
 SOUND=0
 TIMEOUT=0
+SETUP_ONLY=0
 KEYS=""
 
 usage() {
@@ -37,6 +38,7 @@ usage() {
                  first run), ppsspp = PPSSPP defaults, keep = leave controls.ini
                  as is (default once it exists, so GUI remaps survive)
   --timeout N    kill PPSSPP after N seconds (smoke tests)
+  --setup-only   prepare the sandbox and the emulated Memory Stick, don't launch
 Env: PPSSPP_APP=/path/to/PPSSPP.app, EBOOT=/path/to/EBOOT.PBP, MAKE_ARGS="...",
      PN_PUBLIC=1 (copy data/ without the private overlay data/private/)
 EOF
@@ -54,6 +56,7 @@ while [[ $# -gt 0 ]]; do
     --keys=*) KEYS="${1#*=}"; shift ;;
     --timeout) TIMEOUT="${2:-}"; shift 2 ;;
     --timeout=*) TIMEOUT="${1#*=}"; shift ;;
+    --setup-only) SETUP_ONLY=1; shift ;;
     -h|--help) usage; exit 0 ;;
     *) echo "unknown option: $1" >&2; usage >&2; exit 2 ;;
   esac
@@ -139,6 +142,7 @@ if [[ $SYNC -eq 1 ]]; then
 fi
 
 # ---- 4. controls & launch ---------------------------------------------------
+[[ $SETUP_ONLY -eq 1 ]] && { echo "Sandbox ready: $EMU"; exit 0; }
 ppsspp_print_controls
 echo "GPS backend: $GPS   sound: $([[ $SOUND -eq 1 ]] && echo on || echo muted)   log: $LOG"
 echo

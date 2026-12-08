@@ -35,7 +35,10 @@ typedef struct {
     const int16_t *vert_xz;    /* q8 */
     const uint16_t *tris;
     float x0, z0, x1, z1;      /* ring bounding box (m) */
+    const float (*tblk)[4];    /* triangles in runs of WT_TBLK (file order, spatially coherent): x0, z0, x1, z1 (m) */
 } WaterPiece;
+
+#define WT_TBLK 16
 
 /* Load data/zones/<id>/water.bin. 0 = loaded, -1 = missing (fine: no water), -2 = invalid (rejected,
  * logged; the zone has no water). Replaces any previous file. */

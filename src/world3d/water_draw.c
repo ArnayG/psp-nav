@@ -12,14 +12,17 @@
 #include <math.h>
 #include <string.h>
 
-#define DRAW_R 110.0f        /* overlay range (m); faded out over the last FADE_M */
-#define FADE_M 30.0f
+#define DRAW_R 40.0f         /* overlay range (m), faded out over the last FADE_M: the PSP CPU cost grows with */
+#define FADE_M 12.0f         /* its area (PPSSPP: 0.84 ms at 64 m, 0.49 ms at 40 m over open river) */
+#define SMALL_R 36.0f        /* pools, spas, fountains: the chunk paint shows them beyond this */
+#define SMALL_FADE 10.0f
 #define VERT_MAX 4800        /* output vertices per frame (1600 triangles) */
 #define NEAR_MARGIN 0.3f
 #define PIECES_MAX 8
 #define TAB 256
+#define VC_MAX 1024         /* shared-vertex cache per piece (larger pieces fall back to per-corner work) */
 
-typedef struct { float x, y, z; float r, g, b, a; } CV;
+typedef struct { float x, y, z; float r, g, b, a; uint32_t abgr; unsigned oc; } CV;   /* oc: outside-plane bits */
 
 static struct {
     Vertex out[VERT_MAX];
@@ -29,12 +32,21 @@ static struct {
     const float (*planes)[4];
     float eye[3], t, night;
     float wl[3];            /* world light multiplier (0..1 per channel) */
-    float corner_y[(WT_MASK_CELLS + 1) * (WT_MASK_CELLS + 1)];
-    float corner_s[(WT_MASK_CELLS + 1) * (WT_MASK_CELLS + 1)];
+    CV corner_v[(WT_MASK_CELLS + 1) * (WT_MASK_CELLS + 1)];   /* mask-grid corners of the current piece */
     unsigned corner_stamp[(WT_MASK_CELLS + 1) * (WT_MASK_CELLS + 1)], stamp;
+    CV vc[VC_MAX];          /* explicit-triangle vertices of the current piece, computed once on first use */
+    unsigned vc_stamp[VC_MAX];
 } D;
 
 int wt_draw_stats(void) { return D.tris; }
+
+static void next_stamp(void) {   /* one stamp for both caches; on wrap-around both are cleared */
+    if (++D.stamp == 0) {
+        memset(D.corner_stamp, 0, sizeof(D.corner_stamp));
+        memset(D.vc_stamp, 0, sizeof(D.vc_stamp));
+        D.stamp = 1;
+    }
+}
 
 static float tsin(float ph) {   /* sin(ph) from the table, ph in radians (any sign) */
     float f = ph * (TAB / 6.2831853f) + TAB * 4096.0f;   /* positive for |ph| < 25000 rad: truncation = floor */
@@ -76,33 +88,31 @@ static void ripple_far(const WaterBody *b, float x, float z, float *dy, float *s
     *sh = 1.0f + s;
 }
 
-#define NEAR_RIPPLE_M 45.0f
-
-static void corner(const WaterBody *b, int G, int i, int j, float x, float z, float *dy, float *sh) {
-    int k = j * G + i;
-    if (D.corner_stamp[k] != D.stamp) {
-        float dx = x - D.eye[0], dz = z - D.eye[2];
-        if (dx * dx + dz * dz < NEAR_RIPPLE_M * NEAR_RIPPLE_M) ripple(b, x, z, &D.corner_y[k], &D.corner_s[k]);
-        else ripple_far(b, x, z, &D.corner_y[k], &D.corner_s[k]);
-        D.corner_stamp[k] = D.stamp;
-    }
-    *dy = D.corner_y[k];
-    *sh = D.corner_s[k];
-}
+#define NEAR_RIPPLE_M 25.0f
 
 static float plane_d(int k, const CV *v) {
     const float *pl = D.planes[k];
     return pl[0] * v->x + pl[1] * v->y + pl[2] * v->z + pl[3] - (k == 4 ? NEAR_MARGIN : 0);
 }
 
-static void emit_v(const CV *v) {
-    Vertex *o = &D.out[D.nout++];
+static uint32_t pack(const CV *v) {
     int r = (int)(v->r + .5f), g = (int)(v->g + .5f), b = (int)(v->b + .5f), a = (int)(v->a + .5f);
     r = r < 0 ? 0 : r > 255 ? 255 : r;
     g = g < 0 ? 0 : g > 255 ? 255 : g;
     b = b < 0 ? 0 : b > 255 ? 255 : b;
     a = a < 0 ? 0 : a > 255 ? 255 : a;
-    o->abgr = (uint32_t)a << 24 | (uint32_t)b << 16 | (uint32_t)g << 8 | (uint32_t)r;
+    return (uint32_t)a << 24 | (uint32_t)b << 16 | (uint32_t)g << 8 | (uint32_t)r;
+}
+
+static void emit_v(const CV *v) {   /* a shared vertex: colour packed once in make_cv */
+    Vertex *o = &D.out[D.nout++];
+    o->abgr = v->abgr;
+    o->x = v->x; o->y = v->y; o->z = v->z;
+}
+
+static void emit_clipped(const CV *v) {
+    Vertex *o = &D.out[D.nout++];
+    o->abgr = pack(v);
     o->x = v->x; o->y = v->y; o->z = v->z;
 }
 
@@ -111,7 +121,11 @@ static void tri(const CV *a, const CV *b, const CV *c) {
     CV pa[9], pb[9], *in = pa, *out = pb;
     int n = 3, k, j;
     if (D.nout + 3 > VERT_MAX) return;
-    if (D.accept) { emit_v(a); emit_v(b); emit_v(c); D.tris++; return; }
+    if (D.accept || !(a->oc | b->oc | c->oc)) {   /* wholly inside (most of them): no clipping */
+        emit_v(a); emit_v(b); emit_v(c); D.tris++;
+        return;
+    }
+    if (a->oc & b->oc & c->oc) return;               /* wholly outside one plane */
     pa[0] = *a; pa[1] = *b; pa[2] = *c;
     for (k = 0; k < 5 && n >= 3; k++) {
         float d[9];
@@ -138,17 +152,38 @@ static void tri(const CV *a, const CV *b, const CV *c) {
         { CV *t = in; in = out; out = t; }
     }
     if (n < 3 || D.nout + 3 * (n - 2) > VERT_MAX) return;
-    for (j = 1; j + 1 < n; j++) { emit_v(&in[0]); emit_v(&in[j]); emit_v(&in[j + 1]); D.tris++; }
+    for (j = 1; j + 1 < n; j++) { emit_clipped(&in[0]); emit_clipped(&in[j]); emit_clipped(&in[j + 1]); D.tris++; }
 }
 
-typedef struct { float r, g, b, a, y0, cx, cz; const WaterBody *body; } PieceLook;
+typedef struct { float r, g, b, a, y0, range, fade; const WaterBody *body; } PieceLook;
 
 static void make_cv(const PieceLook *L, float x, float z, float dy, float sh, CV *v) {
-    float dx = x - D.eye[0], dz = z - D.eye[2], d = sqrtf(dx * dx + dz * dz), f = (DRAW_R - d) / FADE_M;
+    float dx = x - D.eye[0], dz = z - D.eye[2], d = sqrtf(dx * dx + dz * dz), f = (L->range - d) * L->fade;
     f = f < 0 ? 0 : f > 1 ? 1 : f;
     v->x = x; v->y = wt_lift_surface(x, z, L->y0) + dy; v->z = z;   /* never under the chunk's water paint */
     v->r = L->r * sh; v->g = L->g * sh; v->b = L->b * sh;
     v->a = L->a * f;
+    v->abgr = pack(v);
+    v->oc = 0;
+    if (!D.accept) {   /* an accepted cell or piece lies wholly inside, so its corners do too */
+        int k;
+        for (k = 0; k < 5; k++) v->oc |= (unsigned)(plane_d(k, v) < 0) << k;
+    }
+}
+
+/* Mask-grid corner (i, j) of the current piece: ripple, fade and bank lift once per corner, shared by up
+ * to four cells. */
+static const CV *corner(const PieceLook *L, int G, int i, int j, float x, float z) {
+    int k = j * G + i;
+    CV *v = &D.corner_v[k];
+    if (D.corner_stamp[k] != D.stamp) {
+        float dx = x - D.eye[0], dz = z - D.eye[2], dy, sh;
+        if (dx * dx + dz * dz < NEAR_RIPPLE_M * NEAR_RIPPLE_M) ripple(L->body, x, z, &dy, &sh);
+        else ripple_far(L->body, x, z, &dy, &sh);
+        make_cv(L, x, z, dy, sh, v);
+        D.corner_stamp[k] = D.stamp;
+    }
+    return v;
 }
 
 static int sphere_state(float x, float y, float z, float r) {   /* -1 outside, 1 inside (no clipping), 0 crossing */
@@ -179,13 +214,18 @@ static void draw_piece(const WaterPiece *p, float cs, int cx, int cz) {
         L.r *= D.wl[0]; L.g *= D.wl[1]; L.b *= D.wl[2];
     }
     L.a = b->kind == WK_POOL || b->kind == WK_SPA ? 196 : b->kind == WK_FOUNTAIN ? 170 : 214;
+    {
+        int small = b->kind == WK_POOL || b->kind == WK_SPA || b->kind == WK_FOUNTAIN;
+        L.range = small ? SMALL_R : DRAW_R;
+        L.fade = 1.0f / (small ? SMALL_FADE : FADE_M);
+    }
     {   /* cull / accept by the piece's footprint within the chunk */
         float px0 = fmaxf(p->x0, x0), px1 = fminf(p->x1, x0 + cs), pz0 = fmaxf(p->z0, z0), pz1 = fminf(p->z1, z0 + cs);
         float mx = (px0 + px1) * 0.5f, mz = (pz0 + pz1) * 0.5f;
         float r = sqrtf((px1 - px0) * (px1 - px0) + (pz1 - pz0) * (pz1 - pz0)) * 0.5f + 0.2f;
         float dx = mx - D.eye[0], dz = mz - D.eye[2];
         if (px1 < px0 || pz1 < pz0) return;
-        if (sqrtf(dx * dx + dz * dz) - r > DRAW_R) return;
+        if (sqrtf(dx * dx + dz * dz) - r > L.range) return;
         st = sphere_state(mx, L.y0, mz, r);
         if (st < 0) return;
         D.accept = st > 0;
@@ -195,48 +235,94 @@ static void draw_piece(const WaterPiece *p, float cs, int cx, int cz) {
         int have = 0;
         for (i = 0; i < WT_MASK_CELLS; i++) have |= p->mask[i];
         if (have) {
+            int piece_accept = D.accept;
             /* corners are shared by up to four cells: each one's ripple is computed once, on first use */
-            if (++D.stamp == 0) { memset(D.corner_stamp, 0, sizeof(D.corner_stamp)); D.stamp = 1; }
+            next_stamp();
             for (j = 0; j < WT_MASK_CELLS; j++) {
                 unsigned row = p->mask[j];
                 if (!row) continue;
                 for (i = 0; i < WT_MASK_CELLS; i++) {
-                    CV v[4];
-                    float cxm = x0 + (i + 0.5f) * cell, czm = z0 + (j + 0.5f) * cell, ccx = cxm - D.eye[0], ccz = czm - D.eye[2], dy, sh;
-                    int q, out = 0;
+                    const CV *v[4];
+                    float cxm = x0 + (i + 0.5f) * cell, czm = z0 + (j + 0.5f) * cell, ccx = cxm - D.eye[0], ccz = czm - D.eye[2];
+                    int cs_;
                     if (!(row >> i & 1)) continue;
-                    if (ccx * ccx + ccz * ccz > (DRAW_R + cell) * (DRAW_R + cell)) continue;
-                    for (q = 0; q < 4 && !out; q++) {   /* cell off screen: skip before any ripple work */
-                        const float *pl = D.planes[q];
-                        out = pl[0] * cxm + pl[1] * L.y0 + pl[2] * czm + pl[3] < -cell * 0.75f;
+                    if (ccx * ccx + ccz * ccz > (L.range + cell) * (L.range + cell)) continue;
+                    if (piece_accept) D.accept = 1;
+                    else {   /* off screen: skip before any ripple work; wholly on screen: no clipping */
+                        cs_ = sphere_state(cxm, L.y0, czm, cell * 0.75f);
+                        if (cs_ < 0) continue;
+                        D.accept = cs_ > 0;
                     }
-                    if (out) continue;
-                    corner(b, G, i, j, x0 + i * cell, z0 + j * cell, &dy, &sh);
-                    make_cv(&L, x0 + i * cell, z0 + j * cell, dy, sh, &v[0]);
-                    corner(b, G, i + 1, j, x0 + (i + 1) * cell, z0 + j * cell, &dy, &sh);
-                    make_cv(&L, x0 + (i + 1) * cell, z0 + j * cell, dy, sh, &v[1]);
-                    corner(b, G, i + 1, j + 1, x0 + (i + 1) * cell, z0 + (j + 1) * cell, &dy, &sh);
-                    make_cv(&L, x0 + (i + 1) * cell, z0 + (j + 1) * cell, dy, sh, &v[2]);
-                    corner(b, G, i, j + 1, x0 + i * cell, z0 + (j + 1) * cell, &dy, &sh);
-                    make_cv(&L, x0 + i * cell, z0 + (j + 1) * cell, dy, sh, &v[3]);
-                    if (v[0].a + v[1].a + v[2].a + v[3].a <= 0) continue;
-                    tri(&v[0], &v[1], &v[2]);
-                    tri(&v[0], &v[2], &v[3]);
+                    v[0] = corner(&L, G, i, j, x0 + i * cell, z0 + j * cell);
+                    v[1] = corner(&L, G, i + 1, j, x0 + (i + 1) * cell, z0 + j * cell);
+                    v[2] = corner(&L, G, i + 1, j + 1, x0 + (i + 1) * cell, z0 + (j + 1) * cell);
+                    v[3] = corner(&L, G, i, j + 1, x0 + i * cell, z0 + (j + 1) * cell);
+                    if (v[0]->a + v[1]->a + v[2]->a + v[3]->a <= 0) continue;
+                    tri(v[0], v[1], v[2]);
+                    tri(v[0], v[2], v[3]);
                 }
             }
+            D.accept = piece_accept;
         }
     }
-    for (k = 0; k + 2 < p->ntris * 3; k += 3) {
-        CV v[3];
-        int q;
-        for (q = 0; q < 3; q++) {
-            int vi = p->tris[k + q];
-            float x = p->vert_xz[2 * vi] * 0.125f, z = p->vert_xz[2 * vi + 1] * 0.125f, dy, sh;
-            ripple(b, x, z, &dy, &sh);
-            make_cv(&L, x, z, dy, sh, &v[q]);
+    if (p->ntris > 0) {
+        /* a triangulated polygon shares each vertex between ~3 triangles: ripple, fade and bank lift are
+         * done once per vertex (stamped cache). Triangles are culled in file-order runs of WT_TBLK (the tool
+         * writes them grid by grid, so a run is compact), then one by one only in runs that cross an edge. */
+        int cache = p->nverts <= VC_MAX, blk, nblk = (p->ntris + WT_TBLK - 1) / WT_TBLK, piece_accept = D.accept;
+        if (cache) next_stamp();
+        for (blk = 0; blk < nblk; blk++) {
+            const float *bb = p->tblk[blk];
+            float mx = (bb[0] + bb[2]) * 0.5f, mz = (bb[1] + bb[3]) * 0.5f, ex = bb[2] - bb[0], ez = bb[3] - bb[1];
+            float r = sqrtf(ex * ex + ez * ez) * 0.5f + 0.2f, dx = mx - D.eye[0], dz = mz - D.eye[2], dc = sqrtf(dx * dx + dz * dz);
+            int in_range, kend = (blk + 1) * WT_TBLK * 3 < p->ntris * 3 ? (blk + 1) * WT_TBLK * 3 : p->ntris * 3;
+            if (dc - r >= L.range) continue;
+            in_range = dc + r < L.range;
+            if (piece_accept) D.accept = 1;
+            else {
+                int st = sphere_state(mx, L.y0, mz, r);
+                if (st < 0) continue;
+                D.accept = st > 0;
+            }
+            for (k = blk * WT_TBLK * 3; k < kend; k += 3) {
+                const CV *v[3];
+                CV tmp[3];
+                float px[3], pz[3];
+                int q, side = 0;
+                for (q = 0; q < 3; q++) {
+                    int vi = p->tris[k + q];
+                    px[q] = p->vert_xz[2 * vi] * 0.125f; pz[q] = p->vert_xz[2 * vi + 1] * 0.125f;
+                }
+                if (!in_range) {   /* wholly beyond the fade range: alpha 0 everywhere, skip before any vertex work */
+                    float r2 = L.range * L.range, ax = px[0] - D.eye[0], az = pz[0] - D.eye[2], bx = px[1] - D.eye[0],
+                          bz = pz[1] - D.eye[2], cx_ = px[2] - D.eye[0], cz_ = pz[2] - D.eye[2];
+                    if (ax * ax + az * az >= r2 && bx * bx + bz * bz >= r2 && cx_ * cx_ + cz_ * cz_ >= r2) continue;
+                }
+                if (!D.accept)
+                    for (q = 0; q < 4 && !side; q++) {
+                        const float *pl = D.planes[q];
+                        side = pl[0] * px[0] + pl[1] * L.y0 + pl[2] * pz[0] + pl[3] < -0.3f &&
+                               pl[0] * px[1] + pl[1] * L.y0 + pl[2] * pz[1] + pl[3] < -0.3f &&
+                               pl[0] * px[2] + pl[1] * L.y0 + pl[2] * pz[2] + pl[3] < -0.3f;
+                    }
+                if (side) continue;
+                for (q = 0; q < 3; q++) {
+                    int vi = p->tris[k + q];
+                    CV *c = cache ? &D.vc[vi] : &tmp[q];
+                    if (!cache || D.vc_stamp[vi] != D.stamp) {
+                        float ddx = px[q] - D.eye[0], ddz = pz[q] - D.eye[2], dy, sh;
+                        if (ddx * ddx + ddz * ddz < NEAR_RIPPLE_M * NEAR_RIPPLE_M) ripple(b, px[q], pz[q], &dy, &sh);
+                        else ripple_far(b, px[q], pz[q], &dy, &sh);
+                        make_cv(&L, px[q], pz[q], dy, sh, c);
+                        if (cache) D.vc_stamp[vi] = D.stamp;
+                    }
+                    v[q] = c;
+                }
+                if (v[0]->a + v[1]->a + v[2]->a <= 0) continue;
+                tri(v[0], v[1], v[2]);
+            }
         }
-        if (v[0].a + v[1].a + v[2].a <= 0) continue;
-        tri(&v[0], &v[1], &v[2]);
+        D.accept = piece_accept;
     }
 }
 

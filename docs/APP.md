@@ -160,7 +160,7 @@ You also get out by swimming into the shallows of a natural shore and standing u
 
 - **Bike:** it can't enter deep water. The front wheel stops at the edge ("Can't bike in deep water"), and wading slows it to a crawl. Falling in on the bike leaves you swimming on foot.
 - **Cars:** driving the nose into deep water stops the car dead where it is (it stays on the bank; it never sinks), and you come up swimming just ahead of it with a splash and a toast.
-- **Look:** the surface is a translucent overlay within about 110 m of the camera, fading into the chunk's own water paint beyond. It has a gentle animated ripple (a few cm of swell and a moving shimmer). Rivers are darker, with bands drifting downstream. Pools are turquoise, and lit pools glow at night. Lake Lagunita holds water from December to April.
+- **Look:** the surface is a translucent overlay within about 40 m of the camera (36 m for pools and fountains), fading into the chunk's own water paint beyond. It has a gentle animated ripple (a few cm of swell and a moving shimmer). Rivers are darker, with bands drifting downstream. Pools are turquoise, and lit pools glow at night. Lake Lagunita holds water from December to April.
 - **Sounds:** a quiet splash going in, climbing out and diving, and soft strokes while swimming. They're kept as quiet as the 30 % footsteps.
 - **NPCs:** walkers and cyclists never path into water (`zone_nav.py`).
 

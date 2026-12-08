@@ -29,7 +29,8 @@ EMU_RE="$(printf '%s' "$EMU" | sed -E 's#/psp-nav(\.nosync)?/#/psp-nav(\\.nosync
 if pgrep -f "[P]PSSPPSDL.*$EMU_RE/" >/dev/null; then
   echo "A PPSSPP is already using $EMU. Close it first." >&2; exit 1
 fi
-EMU_DIR="$EMU" "$REPO/scripts/run-emulator.sh" --no-build --gps "$GPS" --timeout 2 >/dev/null 2>&1 || true
+# Setup only: a PPSSPP killed mid-boot would leave Vulkan marked failed (see ppsspp-common.sh).
+EMU_DIR="$EMU" "$REPO/scripts/run-emulator.sh" --no-build --gps "$GPS" --setup-only >/dev/null 2>&1 || true
 if [ -n "${PN_LATLON:-}" ]; then
   sed -i '' -e "s/^fixed_lat *=.*/fixed_lat = ${PN_LATLON%,*}/" -e "s/^fixed_lon *=.*/fixed_lon = ${PN_LATLON#*,}/" "$G/data/config.ini"
 fi

@@ -80,7 +80,8 @@ SHORE_STEP = 2.0              # shoreline sample spacing (m)
 SURFACE_PCT = 5               # surface = this percentile of the shoreline terrain
 SPLIT_RANGE = 1.5             # split a river whose shoreline spans more than this (m)
 SPLIT_TILE, SPLIT_MIN = 160.0, 20.0
-POOL_SUB = 2.0                # pools/fountains are triangulated on this sub-grid (m)
+POOL_SUB = 2.0                # pools/fountains are triangulated on this sub-grid (m) ...
+POOL_CELLS = 48               # ... coarsened (4 m, 8 m) so a big pool keeps to about this many grid cells (PSP budget)
 SIMPLIFY = 0.6                # natural shorelines (m)
 DRAW_SIMPLIFY = 1.2           # ... and their drawn surface (the chunk's water paint lies under it)
 MIN_AREA = 1.0                # slivers below this are dropped (m^2)
@@ -775,6 +776,15 @@ def index_tris(tris):
     return verts, out
 
 
+def pool_sub(area, cs):
+    """Pool/fountain triangulation grid: POOL_SUB, doubled while the body would need more than POOL_CELLS
+    cells, up to one mask cell; always a divisor of the chunk size so the grid stays aligned."""
+    step = POOL_SUB
+    while step * 2 <= cs / GRID and area / (step * step) > POOL_CELLS and (cs / (step * 2)).is_integer():
+        step *= 2
+    return step
+
+
 def chunk_pieces(bodies, cs):
     """-> {(cx, cz): [piece dict]} with body, mask, rings, verts, tris."""
     cell = cs / GRID
@@ -792,7 +802,7 @@ def chunk_pieces(bodies, cs):
                 if b.flags & F_NODRAW:
                     mask, tris = [0] * GRID, []
                 else:
-                    sub = POOL_SUB if b.kind in (POOL, SPA, FOUNTAIN) else None
+                    sub = pool_sub(b.geom.area, cs) if b.kind in (POOL, SPA, FOUNTAIN) else None
                     g = b.geom if sub else b.geom.simplify(DRAW_SIMPLIFY, preserve_topology=True)
                     mask, tris = draw_tris(g, cb, cell, sub)
                 verts, tri = index_tris(tris)
@@ -958,6 +968,11 @@ def zone_inputs(zone_id, zdir=None, osm_src=None):
             raise FileNotFoundError(f"{zone_id}: no .osm-source record in {zdir}")
         r = json.load(open(rec))
         osm_src, bbox = r["path"], r.get("bbox")
+        for mark in ("/tools/cache/", "/build/university-cache/"):    # the repo moved since the build
+            if not os.path.exists(osm_src) and mark in osm_src:
+                moved = ROOT + mark + osm_src.split(mark, 1)[1]
+                if os.path.exists(moved):
+                    osm_src = moved
     if not os.path.exists(osm_src):
         raise FileNotFoundError(f"{zone_id}: cached OSM extract {osm_src} is missing")
     areas, lines, nodes, bridges = read_osm(osm_src, bbox, campus_edits(zone.get("id", zone_id)), zone["origin"])
