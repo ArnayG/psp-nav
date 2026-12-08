@@ -9,6 +9,7 @@ Our own low-poly geometry from public facts and Google 3D / Street View (referen
   uc_range           University College's ranges: steep slate hips and two storeys of round-headed windows
   uc_tower           University College's Norman Romanesque centre tower (structure): grey-brown rubble shaft over
                      the gabled round-arched portal, paired belfry arches, corbelled parapet with corner turrets
+  uc_spire_tower     UC's square corner towers with steep pyramidal slate spires (structures; NE and SE)
   front_campus_memorial  the white stone obelisk with a cross on a plinth at the north edge of Front Campus
                      (structure; placed from the 2023 Commons photo, not mapped in OSM)
 """
@@ -198,7 +199,7 @@ def uc_range(poly, ground, body_top, params, stone, roof):
     with m.material("slate_roof"):
         body_roof(m, poly, body_top, float(params.get("roof_rise_m", 7.0)), slate, wall)
     footprint_windows(m, poly, ground + 1.4, body_top - 1.2, min_edge=4.0, bay=float(params.get("bay_m", 3.5)),
-                      rows=2, w=1.25, h=2.5, arch=0.62, colour=GLASS)
+                      rows=2, w=1.25, h=2.5, arch=0.62, round_arch=True, colour=GLASS)
     return m
 
 
@@ -247,10 +248,48 @@ def uc_tower(p):
         prims.frustum(m, k * (pw / 2 + 0.5), -w / 2 - pd, 0.6, 0.6, 0, ph + 1.5, 8, trim, cap=False)
         prims.frustum(m, k * (pw / 2 + 0.5), -w / 2 - pd, 0.7, 0.0, ph + 1.5, ph + 3.8, 8, slate)
     _face_windows(m, w, 4.0, hgt - 8.0, faces="sew", bay=w / 2.2, storey=7.0, w=1.1, h=2.6, arch=0.55,
-                colour=GLASS)
+                round_arch=True, colour=GLASS)
     _face_windows(m, w, 13.0, hgt - 8.0, faces="n", bay=w / 2.2, storey=7.0, w=1.1, h=2.6, arch=0.55,
-                colour=GLASS)
+                round_arch=True, colour=GLASS)
     cols.append((sbox(-w / 2, -w / 2, w / 2, w / 2), hgt - 0.6))
+    return m, cols
+
+
+def uc_spire_tower(p):
+    """A square stone tower of University College with a steep pyramidal slate spire (structure; local: front = -z,
+    ground at y=0): plain shaft with arched windows, a belfry stage of paired round arches under a string course and
+    the spire with four small corner spirelets. The NE tower on the east range is 7 m square, 24 m to the eaves and
+    10 m of spire (OSM part w/1039490552: 33 m, pyramidal; ref 03)."""
+    m, cols = Mesh(), []
+    st = col(p, "stone_colour", "#8C8475")
+    trim = col(p, "trim_colour", "#A99D86")
+    slate = col(p, "roof_colour", "#5E646B")
+    w = float(p.get("width_m", 7.0))
+    hgt = float(p.get("height_m", 24.0))
+    spire = float(p.get("spire_m", 10.0))
+    prims.box(m, 0, 0, w, w, -0.5, hgt, st)
+    prims.box(m, 0, 0, w + 0.4, w + 0.4, hgt - 5.6, hgt - 5.2, trim)                  # string course
+    prims.box(m, 0, 0, w + 0.5, w + 0.5, hgt - 0.5, hgt, trim)                        # eaves course
+    for sx, sz in ((0, -1), (0, 1), (-1, 0), (1, 0)):                                # paired belfry arches
+        for k in (-1, 1):
+            off, hw, y0, y1 = k * w * 0.2, w * 0.09, hgt - 4.6, hgt - 1.6
+            if sz:
+                z = sz * (w / 2 + 0.04)
+                a, b, c, d = (off - hw, y0, z), (off + hw, y0, z), (off + hw, y1, z), (off - hw, y1, z)
+                m.quad(a, b, c, d, DARK, out=(0, 0, sz))
+                m.tri(d, c, (off, y1 + hw, z), DARK, out=(0, 0, sz))
+            else:
+                x = sx * (w / 2 + 0.04)
+                a, b, c, d = (x, y0, off - hw), (x, y0, off + hw), (x, y1, off + hw), (x, y1, off - hw)
+                m.quad(a, b, c, d, DARK, out=(sx, 0, 0))
+                m.tri(d, c, (x, y1 + hw, off), DARK, out=(sx, 0, 0))
+    _face_windows(m, w, 3.0, hgt - 6.5, bay=w, storey=6.0, w=0.9, h=2.2, margin=w * 0.3, arch=0.45, round_arch=True, colour=GLASS)
+    with m.material("slate_roof"):
+        prims.frustum(m, 0, 0, w * 0.74, 0.0, hgt, hgt + spire, 4, slate, phase=math.pi / 4)
+    for sx in (-1, 1):                                                                 # corner spirelets
+        for sz in (-1, 1):
+            prims.frustum(m, sx * w * 0.45, sz * w * 0.45, 0.45, 0.0, hgt, hgt + 2.4, 4, slate, phase=math.pi / 4)
+    cols.append((sbox(-w / 2, -w / 2, w / 2, w / 2), hgt))
     return m, cols
 
 
@@ -282,4 +321,4 @@ def front_campus_memorial(p):
 
 
 MODELS = {"soldiers_tower": soldiers_tower, "convocation_hall": convocation_hall, "uc_range": uc_range}
-STRUCTURES = {"uc_tower": uc_tower, "front_campus_memorial": front_campus_memorial}
+STRUCTURES = {"uc_tower": uc_tower, "uc_spire_tower": uc_spire_tower, "front_campus_memorial": front_campus_memorial}

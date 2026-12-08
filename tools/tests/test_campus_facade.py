@@ -128,3 +128,32 @@ def test_raised_neighbour_cuts_only_its_height_band():
     zb._edge_quads(*shared, 0.0, -0.4, 12.0, st, 0, Q, Cq)
     zb.cut_covered(Q, Cq, 0, *shared, [(box(10, 0, 20, 10), 5.0, 12.0)])
     assert Q and max(max(p[1] for p in q) for q in Q) <= 5.0 + 1e-6      # only the band below the raised part stays
+
+
+def _budget_chunk(n_bld=4, n_trees=40):
+    """Chunk stand-in for enforce_budget: a building's triangle count is 100 per facade level above -1;
+    every procedural tree is 10 triangles."""
+    tri = np.zeros((1, 3, 3))
+    cd = type("CD", (), {})()
+    cd.parts, cd.paint, cd.props, cd.tex, cd.trees = {}, [], [], [], []
+    cd.trees_proc = [(np.repeat(tri, 10, 0), None) for _ in range(n_trees)]
+    cd.bld = [{"level": 3, "P": np.repeat(tri, 400, 0)} for _ in range(n_bld)]
+    cd.tri_count = lambda: build_zone.ChunkData.tri_count(cd)
+    return cd
+
+
+def test_campus_budget_strips_facade_extras_before_trees(monkeypatch):
+    tri = np.zeros((1, 3, 3))
+    monkeypatch.setattr(build_zone, "make_building", lambda rec: (np.repeat(tri, 100 * (rec["level"] + 1), 0), None, None))
+    # 4 x 400 + 400 tree tris = 2000; level 3 -> 2 on every building frees 400: trees untouched
+    cd = _budget_chunk()
+    steps = build_zone.enforce_budget(cd, 1600, None, simplify_fixed=True, campus=True)
+    assert len(cd.trees_proc) == 40 and steps == ["facade_2"]
+    # deeper cut: trees keep 3/4 density until every facade level is spent
+    cd = _budget_chunk()
+    steps = build_zone.enforce_budget(cd, 700, None, simplify_fixed=True, campus=True)
+    assert len(cd.trees_proc) == 30 and "trees_proc" not in steps and cd.tri_count() <= 700
+    # non-campus zones keep the old order (procedural trees first)
+    cd = _budget_chunk()
+    steps = build_zone.enforce_budget(cd, 1600, None)
+    assert steps[0] == "trees_proc" and all(r["level"] == 3 for r in cd.bld)

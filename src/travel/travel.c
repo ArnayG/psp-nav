@@ -90,46 +90,63 @@ static void setv(Vertex *v, float x, float y, float z, uint32_t c) {
     *v = (Vertex){c, x, y, z};
 }
 
-#ifdef __PSP__
 typedef struct {
     const uint8_t *buf;
     size_t size;
+    const uint8_t *biomes;
+    size_t biome_size;
     int result;
 } WorldMapLoad;
 
+#ifdef __PSP__
 static void wm_decode_job(void *arg) {
     WorldMapLoad *load = arg;
-    if (plat_running()) load->result = flight_map_decode(&WM, load->buf, load->size);
+    if (plat_running())
+        load->result = flight_map_decode(&WM, load->buf, load->size, load->biomes, load->biome_size);
 }
 #endif
 
-static int wm_prepare(const uint8_t *buf, size_t size) {
+static int wm_prepare(const uint8_t *buf, size_t size, const uint8_t *biomes, size_t biome_size) {
 #ifdef __PSP__
     PspIoJob job = {0};
-    WorldMapLoad load = { buf, size, -1 };
+    WorldMapLoad load = { buf, size, biomes, biome_size, -1 };
     if (psp_io_submit(&job, wm_decode_job, &load) != 0) return -1;
     psp_io_collect(&job, 1);
-    int result = load.result;
+    return load.result;
 #else
-    int result = flight_map_decode(&WM, buf, size);
+    return flight_map_decode(&WM, buf, size, biomes, biome_size);
 #endif
-    return result;
 }
 
 static int wm_load(void) {
     static const char *const paths[] = {"world/world.bin", "world/conus.bin"};
+    size_t biome_size = 0, city_size = 0;
+    uint8_t *biomes = plat_load_file(app_path("world/biomes.bin"), &biome_size);
+    uint8_t *cities;
+    int result = -1;
     unsigned i;
     for (i = 0; i < sizeof(paths) / sizeof(paths[0]); i++) {
         size_t size;
         uint8_t *buf = plat_load_file(app_path(paths[i]), &size);
-        int result;
         if (!buf) continue;
-        result = wm_prepare(buf, size);
+        result = wm_prepare(buf, size, biomes, biome_size);
         plat_free_aligned(buf);
-        if (result == 0) return 0;
+        if (result == 0) break;
     }
-    plat_log("travel: world map missing or invalid, flying over the ocean");
-    return wm_prepare(NULL, 0);
+    if (biomes) plat_free_aligned(biomes);
+    if (result != 0) {
+        plat_log("travel: world map missing or invalid, flying over the ocean");
+        result = wm_prepare(NULL, 0, NULL, 0);
+    }
+    if (result == 0 && WM.tv) {
+        cities = plat_load_file(app_path("world/places.bin"), &city_size);
+        if (cities) {
+            if (flight_map_decode_cities(&WM, cities, city_size) != 0)
+                plat_log("travel: city light file invalid");
+            plat_free_aligned(cities);
+        }
+    }
+    return result;
 }
 
 /* ------------------------------------------------------------------ plane model */
@@ -738,7 +755,10 @@ static void draw_ground(void) {
         while (a < GROUND_EXTENT) {
             for (side = 0; side < 4; side++) {
                 const float *p = SQ[side], *q = SQ[(side + 1) & 3];
+                float lo[3] = {ex + fminf(p[0], q[0]) * b, 0, ez + fminf(p[1], q[1]) * b};
+                float hi[3] = {ex + fmaxf(p[0], q[0]) * b, 0, ez + fmaxf(p[1], q[1]) * b};
                 Vertex po, qo, pi, qi;
+                if (!mat_aabb_visible((const float (*)[4])F.planes, lo, hi)) continue;   /* behind / beside */
                 setv(&po, ex + p[0] * b, 0, ez + p[1] * b, FLIGHT_WATER);
                 setv(&qo, ex + q[0] * b, 0, ez + q[1] * b, FLIGHT_WATER);
                 setv(&pi, ex + p[0] * a, 0, ez + p[1] * a, FLIGHT_WATER);
@@ -766,8 +786,47 @@ static void draw_ground(void) {
     draw_runways();
 }
 
-static void draw_clouds(void) {
+/* Each visible city is a small camera-facing quad, batched before the clouds. */
+static void draw_city_lights(float night) {
+    const float scale = 2.0f / (SCR_H * F.proj[5]);
+    float shift = WM.wraps ? WORLD_WIDTH * floorf(F.eye[0] / WORLD_WIDTH + 0.5f) : 0;
+    int i;
+    if (night <= 0 || !WM.city_count) return;
+    for (i = 0; i < WM.city_count; i++) {
+        const FlightCity *city = &WM.cities[i];
+        const float y = 0.03f, z = city->z;
+        float x = city->x + shift, sx, sy, depth, radius, alpha;
+        float rx, ry, rz, ux, uy, uz;
+        uint32_t color;
+        Vertex *v;
+        if (WM.wraps) {
+            if (x - F.eye[0] > WORLD_WIDTH * 0.5f) x -= WORLD_WIDTH;
+            if (F.eye[0] - x > WORLD_WIDTH * 0.5f) x += WORLD_WIDTH;
+        }
+        if (fabsf(x - F.eye[0]) >= 115 || fabsf(z - F.eye[2]) >= 115) continue;   /* cheap reject: 1,024 cities */
+        if (!mat_project(F.clip, x, y, z, &sx, &sy, &depth) || depth < 1 || depth >= 115 ||
+            sx < 0 || sx >= SCR_W || sy < 0 || sy >= SCR_H) continue;
+        if (g_ntmp + 6 > TMPV_MAX) tmp_flush();
+        radius = (0.8f + 0.45f * city->size) * depth * scale;
+        alpha = night * (1 - smooth01(45, 115, depth));
+        color = RGBA(255, 198, 108, (unsigned)((90 + 50 * city->size) * alpha));
+        rx = F.view[0] * radius; ry = F.view[4] * radius; rz = F.view[8] * radius;
+        ux = F.view[1] * radius; uy = F.view[5] * radius; uz = F.view[9] * radius;
+        v = &g_tmp[g_ntmp];
+        setv(&v[0], x - rx - ux, y - ry - uy, z - rz - uz, color);
+        setv(&v[1], x + rx - ux, y + ry - uy, z + rz - uz, color);
+        setv(&v[2], x + rx + ux, y + ry + uy, z + rz + uz, color);
+        v[3] = v[0]; v[4] = v[2];
+        setv(&v[5], x - rx + ux, y - ry + uy, z - rz + uz, color);
+        g_ntmp += 6;
+    }
+    tmp_flush();
+}
+
+static void draw_clouds(float night) {
     float rx = F.view[0], ry = F.view[4], rz = F.view[8], ux = F.view[1], uy = F.view[5], uz = F.view[9];
+    uint32_t core = RGBA(255 - (int)(178 * night), 255 - (int)(174 * night), 255 - (int)(152 * night), 215);
+    uint32_t edge = RGBA(236 - (int)(173 * night), 242 - (int)(175 * night), 250 - (int)(157 * night), 70);
     int i, k, j;
     for (i = 0; i < NCLOUD; i++) {
         const Cloud *c = &F.cloud[i];
@@ -777,7 +836,7 @@ static void draw_clouds(void) {
         for (j = 0; j < 3; j++) {   /* three puffs per cloud */
             float ox = (j - 1) * c->r * 0.9f, oy = j == 1 ? c->r * 0.25f : 0, r = c->r * (j == 1 ? 1.0f : 0.7f);
             float cx = c->x + rx * ox + ux * oy, cy = c->y + ry * ox + uy * oy, cz = c->z + rz * ox + uz * oy;
-            uint32_t ci = RGBA(255, 255, 255, 215), co = RGBA(236, 242, 250, 70);
+            uint32_t ci = core, co = edge;
             if (depth > 90) { ci = WITH_ALPHA(ci, (unsigned)(215 * (140 - depth) / 50)); co = WITH_ALPHA(co, (unsigned)(70 * (140 - depth) / 50)); }
             for (k = 0; k < 8; k++) {
                 float a0 = 6.2831853f * k / 8, a1 = 6.2831853f * (k + 1) / 8;
@@ -792,7 +851,7 @@ static void draw_clouds(void) {
     tmp_flush();
 }
 
-static void draw_plane(void) {
+static void draw_plane(uint32_t world_light) {
     float f[3], r[3], u[3], m[16], L[3] = {-0.35f, 0.82f, 0.45f}, lm[3], cr = cosf(F.roll * D2R), sr = sinf(F.roll * D2R);
     float cp = cosf(F.pitch * D2R), sp = sinf(F.pitch * D2R), l;
     int t;
@@ -850,9 +909,16 @@ static void draw_plane(void) {
         mat_perspective(pr, 55.0f, (float)SCR_W / SCR_H, F.pnear, ZFAR * F.k);
         r_set_projection(pr);
     }
+    {   /* the plane dims with the ground at night, but less, so it stays readable */
+        uint32_t pl = 0xff000000u;
+        int c;
+        for (c = 0; c < 24; c += 8) pl |= (uint32_t)((((world_light >> c) & 255) * 3 + 255 * 2) / 5) << c;
+        r_world_light(pl);
+    }
     r_set_model(m);
     r_draw_tris(g_pv, F.pos[1] < 0.2f * CRUISE_Y ? g_npv : g_npv_body, 0);   /* gear down low */
     r_set_model(F.worldm);
+    r_world_light(UINT32_MAX);
 }
 
 static void fmt_miles(double mi, char *buf, int n) {
@@ -970,12 +1036,15 @@ void travel_draw(void) {
     r_depth(0);
     r_blend(0);
     r_fog(1, FOG_START, FOG_END, light->fog);
+    r_world_light(light->world_light);
     draw_ground();
+    r_world_light(UINT32_MAX);
     r_blend(1);
-    draw_clouds();
+    draw_city_lights(light->night);
+    draw_clouds(light->night);
     r_depth(1);
     r_blend(0);
-    draw_plane();
+    draw_plane(light->world_light);
     r_fog(0, 0, 0, 0);
     d2_begin();
     label3d(F.lat0, F.lon0, F.code0, F.city0);

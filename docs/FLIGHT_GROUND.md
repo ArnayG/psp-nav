@@ -1,17 +1,43 @@
 # Flight ground
 
-The flight renderer uses the existing PNWM triangles with cached vertex colours. Land blends between green temperate and tropical bands, tan subtropical bands, and pale polar ice. One blue plane fills the ocean and inland water cutouts, and the coastlines retain their own contrasting linework. The flight samples the existing daylight model along the route and uses its fog colour for both distance haze and the sky gradient at the horizon. PNWM has no population layer, so the flight has no city-light overlay.
+The global PNWM fill defines the flight shoreline, including major lakes. The
+renderer samples land cover when decoding the triangles, blends the palette at
+shared vertices, and caches the resulting mesh. Shrublands and bare land use
+warm ochre and sand, forests use dark green, and cropland uses several muted
+greens to suggest large patches. In the absence of a raster sample, broad
+regional tints cover areas such as the Great Basin, Corn Belt and Greenland
+ice sheet.
 
-The shipped world map was rebaked from the available cached Natural Earth 1:50m sources with major lakes cut out of the land mesh. The new binary is 297,908 bytes against the existing 300,000-byte cap and uses the same PNWM v2 layout. The 1:110m download returned a proxy 403, and the escalation attempt was rejected with an approval request failure. [Natural Earth physical vectors](https://www.naturalearthdata.com/downloads/50m-physical-vectors/)
+The daylight model supplies the ground's RGB multiplier and the city-light
+fade. Natural Earth city positions are projected on the ground and drawn as
+small amber quads, with size based on population. The light pass skips daytime
+and submits all visible dots in a single draw. Cached land and transient ocean
+geometry share the same multiplier and fog. The plane dims too, but only
+three fifths as much, so it stays readable at night. The city pass rejects
+cities more than 115 units away along x or z before projecting any, so its
+1,024 entries cost little when most of the world is out of range.
 
-The ground pass uses no textures or per-frame heap allocation. It clips a single ocean quad, uses its footprint to restrict cell culling, and batches contiguous far cells from the cached mesh. The desktop and PSP builds share ground geometry, vertex colours, and fog parameters.
+## Rebuild the flight assets
 
-## Verification
+`python tools/build_world.py` builds the global PNWM basemap and two optional
+files alongside it. Use `--flight-data-only` to keep an existing `world.bin`, or
+`--basemap-only` to build just the geometry. `--cache` selects a source cache
+directory and defaults to `tools/cache/naturalearth/`.
 
-- `make -f Makefile.desktop test` passed. The main suite passed 40,353 checks, recent modules passed 290, and the audio queue passed 4. The ground lookup checks mid-Pacific water, Lake Superior water, green land in central Kansas, longitude wrapping, tan Sahara land, and Antarctic ice tint.
-- `make -f Makefile.desktop autotest` built the desktop application and passed its headless flight and input smoke tests.
-- The two tests in `tools/tests/test_world.py` passed, covering lake subtraction from a synthetic input and structural checks on the shipped PNWM.
-- `make` produced `EBOOT.PBP`. The SDK reported that import stubs were out of order during fixup. A clean build of the baseline reproduced the same warning.
-- A desktop CPU harness exercised ground submission from six cruise viewpoints, including the date line. It checked the submitted surface under each sample point. The largest sampled submission was 36 draws and 3,031 vertices. The longest sampled mean was 0.005 ms with stubbed draw calls, which excludes graphics driver and GE time.
-- Desktop image capture was blocked by the lack of an SDL display and an offscreen OpenGL context. Pixel parity and the 1.5 ms PSP target remain unverified on hardware.
-- Git could read the current branch, `codex/flight-ground`, but staging failed because the sandbox denied access to the shared worktree index lock. The escalation attempt was rejected with an approval request failure. The changes remain in the worktree.
+- `biomes.bin` uses the 2012 NASA/USGS MODIS MCD12C1 Majority Land Cover Type 1
+  (IGBP) raster. The baker requests a single-band WGS84 export from Esri's MODIS
+  image service and caches it as `MCD12C1-2012-igbp.tif`. It chooses the most
+  common grouped land class in each 1° cell, excluding water and nodata.
+  Forest wins from 4/5 of the leading class's votes, since canopy reads darkest
+  from the air: the Colorado Rockies (~47 % forest over steppe valleys) stay
+  green instead of turning into Great Plains tan. [NASA MODIS land cover](https://modis-land.gsfc.nasa.gov/landcover.html), [MODIS image service](https://sampleserver6.arcgisonline.com/arcgis/rest/services/ScientificData/MODIS_Landcover/ImageServer)
+- `places.bin` uses the public-domain Natural Earth 1:50m Populated Places
+  (Simple) GeoJSON (1:110m has only 14 places in the contiguous US, too few
+  for a night flight). The cache filename is
+  `ne_50m_populated_places_simple.geojson`. Coordinates are quantized to
+  1/128° and stored with one of three population sizes. The bake caps the
+  list at 1,024 cities by population. [Natural Earth source](https://github.com/nvkelso/natural-earth-vector/blob/master/geojson/ne_50m_populated_places_simple.geojson)
+
+The Memory Stick installer copies both files when present. The renderer also
+supports existing PNWM-only installs. The two flight asset files are separate
+from the PNWM geometry.

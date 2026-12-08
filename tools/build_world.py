@@ -1,4 +1,4 @@
-"""Bake the worldwide PNWM flight map from public-domain Natural Earth vectors."""
+"""Bake the PNWM basemap, MODIS land cover and Natural Earth city lights."""
 import argparse
 import json
 import math
@@ -12,6 +12,10 @@ from shapely.geometry import box, shape
 REPO = Path(__file__).resolve().parent.parent
 CACHE = REPO / "tools" / "cache" / "naturalearth"
 NE_URL = "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/{}.geojson"
+PLACES = "ne_50m_populated_places_simple"
+MODIS_TIF = "MCD12C1-2012-igbp.tif"
+MODIS_URL = ("https://sampleserver6.arcgisonline.com/arcgis/rest/services/"
+             "ScientificData/MODIS_Landcover/ImageServer/exportImage")
 SOURCES = {
     "110m": ("ne_110m_land", "ne_110m_coastline", "ne_110m_lakes"),
     "50m": ("ne_50m_admin_0_countries", "ne_50m_coastline", "ne_50m_lakes"),
@@ -23,20 +27,80 @@ BOUNDS = (-HALF_LON, -HALF_LAT, HALF_LON, HALF_LAT)
 K_LAND, K_COAST = 2, 4
 G_LINE, G_TRI = 2, 3
 MAX_BYTES = 300_000
+MAX_CITIES = 1024
+# FlightBiome values in flight_map.h, indexed by IGBP class (0 is water).
+UNKNOWN, FOREST, GREEN, STEPPE, ARID, FARM, ICE = range(7)
+IGBP = [UNKNOWN, FOREST, FOREST, FOREST, FOREST, FOREST, STEPPE, ARID,
+        GREEN, GREEN, STEPPE, GREEN, FARM, GREEN, FARM, ICE, ARID]
+
+
+def download(path, url, force=False, params=None):
+    if path.is_file() and path.stat().st_size and not force:
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    print(f"downloading {path.name} ...", flush=True)
+    response = requests.get(url, params=params, timeout=90)
+    response.raise_for_status()
+    tmp = path.with_suffix(".tmp")
+    tmp.write_bytes(response.content)
+    tmp.replace(path)
 
 
 def fetch(cache, names, force=False):
-    cache.mkdir(parents=True, exist_ok=True)
     for name in names:
-        path = cache / f"{name}.geojson"
-        if path.is_file() and path.stat().st_size and not force:
+        download(cache / f"{name}.geojson", NE_URL.format(name), force)
+
+
+def fetch_modis(cache, force=False):
+    download(cache / MODIS_TIF, MODIS_URL, force, {
+        "bbox": "-180,-90,180,90", "size": "3600,1800", "bboxSR": "4326", "imageSR": "4326",
+        "time": "1325376000000",  # 2012-01-01 UTC
+        "format": "tiff", "pixelType": "U8", "interpolation": "RSP_NearestNeighbor", "f": "image",
+    })
+
+
+def bake_biomes(path):
+    import numpy as np
+    import tifffile
+
+    raster = tifffile.imread(path)
+    if (raster.shape != (1800, 3600) or raster.dtype != np.uint8 or
+            not np.isin(raster, [*range(17), 255]).all() or not np.any(raster == 15)):
+        raise ValueError("expected the global 3600×1800 MODIS IGBP raster in WGS84")
+    classes = np.zeros(256, dtype=np.uint8)
+    classes[:len(IGBP)] = IGBP
+    # Group 10×10 source samples per one-degree cell. Ocean and nodata don't
+    # vote, since the PNWM mesh already determines the shoreline.
+    cells = classes[raster].reshape(180, 10, 360, 10)
+    votes = np.stack([(cells == biome).sum(axis=(1, 3)) for biome in range(1, 7)])
+    # Forest reads darkest from the air: it wins from 4/5 of the leading class, so mountain
+    # ranges with forested slopes over steppe valleys (the Colorado Rockies, ~47 %) stay green.
+    votes[FOREST - 1] = votes[FOREST - 1] * 5 // 4
+    grid = np.where(votes.max(axis=0), votes.argmax(axis=0) + 1, UNKNOWN)
+    return b"PNB1" + grid.astype(np.uint8).tobytes()
+
+
+def bake_places(path):
+    with path.open(encoding="utf-8") as stream:
+        features = json.load(stream)["features"]
+    cities = {}
+    for ft in features:
+        geom = ft.get("geometry")
+        if not geom or geom["type"] != "Point":
             continue
-        print(f"downloading {name} ...", flush=True)
-        response = requests.get(NE_URL.format(name), timeout=30)
-        response.raise_for_status()
-        tmp = path.with_suffix(".tmp")
-        tmp.write_bytes(response.content)
-        tmp.replace(path)
+        lon, lat = geom["coordinates"][:2]
+        if not -180 <= lon <= 180 or not -90 <= lat <= 90:
+            continue
+        props = ft.get("properties") or {}
+        pop = props.get("POP_MAX", props.get("pop_max")) or 0
+        point = quantize((lon, lat))
+        cities[point] = max(pop, cities.get(point, 0))
+    by_population = sorted(cities.items(), key=lambda item: (-item[1], item[0]))
+    out = bytearray(b"PNC1")
+    for (x, y), pop in by_population[:MAX_CITIES]:
+        size = 3 if pop >= 2_000_000 else 2 if pop >= 350_000 else 1
+        out += struct.pack("<hhH", x, y, size)
+    return bytes(out)
 
 
 def load(cache, name):
@@ -168,15 +232,26 @@ def main(argv=None):
     parser.add_argument("--source", choices=SOURCES, default="110m")
     parser.add_argument("--preview", type=Path, help="also write a PNG preview (needs Pillow)")
     parser.add_argument("--force", action="store_true", help="refresh the cached inputs")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--basemap-only", action="store_true", help="build only the PNWM geometry")
+    mode.add_argument("--flight-data-only", action="store_true", help="build only the biome and city sidecars")
     args = parser.parse_args(argv)
-    names = SOURCES[args.source]
-    fetch(args.cache, names, args.force)
-    data = bake(args.cache, names)
+    outputs = {}
+    if not args.basemap_only:
+        fetch_modis(args.cache, args.force)
+        fetch(args.cache, (PLACES,), args.force)
+        outputs[args.out.with_name("biomes.bin")] = bake_biomes(args.cache / MODIS_TIF)
+        outputs[args.out.with_name("places.bin")] = bake_places(args.cache / f"{PLACES}.geojson")
+    if not args.flight_data_only:
+        names = SOURCES[args.source]
+        fetch(args.cache, names, args.force)
+        outputs[args.out] = bake(args.cache, names)
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_bytes(data)
-    print(f"wrote {args.out} ({len(data):,} bytes)")
-    if args.preview:
-        preview(data, args.preview)
+    for path, data in outputs.items():
+        path.write_bytes(data)
+        print(f"wrote {path} ({len(data):,} bytes)")
+    if args.preview and not args.flight_data_only:
+        preview(outputs[args.out], args.preview)
 
 
 if __name__ == "__main__":

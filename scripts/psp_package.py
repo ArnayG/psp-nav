@@ -71,6 +71,9 @@ def install_files(data):
             "textures/world.ptx", "models/vehicles.json", "models/mercedes_190d.pnmd",
         )
     }
+    for name in ("world/biomes.bin", "world/places.bin"):
+        if (data / name).is_file():
+            files.add(PurePosixPath(name))
     for kind, metadata, assets in (
         ("regions", "region.json", (("pak", "tiles.pak"),)),
         ("zones", "zone.json", (("pak", "chunks.pak"), ("height", "height.bin"))),

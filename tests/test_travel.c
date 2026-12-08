@@ -356,18 +356,23 @@ static void test_robustness(const char *test_data) {
 
 static void test_ground_colors(const char *data) {
     FlightMap map = {0};
+    static uint8_t test_grid[4 + FLIGHT_BIOME_COLS * FLIGHT_BIOME_ROWS];
+    static const uint8_t cities[] = {'P', 'N', 'C', '1', 0x00, 0xc0, 0x00, 0x14, 3, 0};
     char path[512];
     size_t size;
     uint8_t *bytes;
-    uint32_t kansas, sahara, antarctica;
+    uint32_t kansas, sahara, antarctica, mojave, iowa, greenland, band;
+    double lat, lon, miles;
     int loaded;
 
     snprintf(path, sizeof(path), "%s/world/world.bin", data);
     bytes = plat_load_file(path, &size);
-    loaded = bytes && flight_map_decode(&map, bytes, size) == 0;
+    loaded = bytes && flight_map_decode(&map, bytes, size, NULL, 0) == 0;
     CHECK(loaded, "decode the shipped PNWM flight map");
-    if (bytes) plat_free_aligned(bytes);
-    if (!loaded) return;
+    if (!loaded) {
+        if (bytes) plat_free_aligned(bytes);
+        return;
+    }
 
     CHECK(flight_map_color_at(&map, 0, -150) == FLIGHT_WATER, "mid-Pacific is blue water");
     CHECK(flight_map_color_at(&map, 47.6, -87) == FLIGHT_WATER, "Lake Superior is blue water");
@@ -378,7 +383,63 @@ static void test_ground_colors(const char *data) {
     CHECK(sahara != FLIGHT_WATER && (sahara & 255) > ((sahara >> 8) & 255), "the Sahara is tan land");
     antarctica = flight_map_color_at(&map, -84, 40);
     CHECK(antarctica != FLIGHT_WATER && (antarctica & 255) > 220, "Antarctica has pale ice tint");
+
+    mojave = flight_map_color_at(&map, 35.2, -116.1);
+    iowa = flight_map_color_at(&map, 42.4, -93.5);
+    greenland = flight_map_color_at(&map, 72.5, -42.2);
+    CHECK((mojave & 255) > ((mojave >> 8) & 255) + 20, "Mojave fallback is arid");
+    CHECK(((iowa >> 8) & 255) > (iowa & 255) && iowa != kansas, "Iowa farmland has varied green tones");
+    CHECK((greenland & 255) > 220, "Greenland interior is ice");
+
+    /* Reproduce the SJC–IND band viewpoint used in the GL capture. */
+    miles = geo_distance_m(37.3626, -121.9291, 39.7173, -86.2944) / 1609.344;
+    gc_interp(37.3626, -121.9291, 39.7173, -86.2944, 1880 / miles, &lat, &lon);
+    band = flight_map_color_at(&map, lat, lon);
+    CHECK(band != FLIGHT_WATER && (band & 255) < 160, "the 1,880-mile sample is green inland ground");
+    CHECK(!map.lv, "independent v2 coastlines never reach the flight draw pass");
+
+    memcpy(test_grid, "PNB1", 4);
+    test_grid[4 + 54 * 360 + 63] = FLIGHT_BIOME_ARID;
+    test_grid[4 + 47 * 360 + 86] = FLIGHT_BIOME_FARM;
+    test_grid[4 + 17 * 360 + 137] = FLIGHT_BIOME_ICE;
+    CHECK(flight_biome_at(test_grid, sizeof(test_grid), 35.2, -116.1) == FLIGHT_BIOME_ARID, "Mojave raster lookup");
+    CHECK(flight_biome_at(test_grid, sizeof(test_grid), 42.4, -93.5) == FLIGHT_BIOME_FARM, "Iowa raster lookup");
+    CHECK(flight_biome_at(test_grid, sizeof(test_grid), 72.5, 317.8) == FLIGHT_BIOME_ICE, "wrapped Greenland raster lookup");
+    memset(test_grid + 4, FLIGHT_BIOME_FOREST, sizeof(test_grid) - 4);
+    CHECK(flight_map_decode(&map, bytes, size, test_grid, sizeof(test_grid)) == 0, "decode flight with a biome asset");
+    CHECK((flight_map_color_at(&map, 42.4, -93.5) & 255) == 55, "cached flight vertices use the decoded raster");
+    CHECK(flight_map_decode_cities(&map, cities, sizeof(cities)) == 0 && map.city_count == 1 &&
+          map.cities[0].x == -1024 && map.cities[0].z == -400 && map.cities[0].size == 3,
+          "baked city size and coordinates survive projection");
+    CHECK(flight_map_decode_cities(&map, cities, sizeof(cities) - 1) != 0 && !map.city_count,
+          "truncated city asset leaves the light pass empty");
+    plat_free_aligned(bytes);
     flight_map_free(&map);
+
+    /* the shipped land-cover and city sidecars (tools/build_world.py, MODIS 2012 + Natural Earth 1:50m) */
+    snprintf(path, sizeof(path), "%s/world/biomes.bin", data);
+    bytes = plat_load_file(path, &size);
+    if (bytes) {
+        CHECK(flight_biome_at(bytes, size, 35.2, -116.1) == FLIGHT_BIOME_ARID, "shipped biomes: Mojave is arid");
+        CHECK(flight_biome_at(bytes, size, 42.4, -93.5) == FLIGHT_BIOME_FARM, "shipped biomes: Iowa is farmland");
+        CHECK(flight_biome_at(bytes, size, 39.5, -106.5) == FLIGHT_BIOME_FOREST, "shipped biomes: Colorado Rockies are forest");
+        CHECK(flight_biome_at(bytes, size, 72.5, -42.2) == FLIGHT_BIOME_ICE, "shipped biomes: Greenland is ice");
+        CHECK(flight_biome_at(bytes, size, -4.5, -62.5) == FLIGHT_BIOME_FOREST, "shipped biomes: Amazon is forest");
+        plat_free_aligned(bytes);
+    }
+    snprintf(path, sizeof(path), "%s/world/places.bin", data);
+    bytes = plat_load_file(path, &size);
+    if (bytes) {
+        FlightMap all = {0};
+        int us = 0, i;
+        all.xmin = -180; all.xmax = 180; all.ymin = -90; all.ymax = 90;
+        CHECK(flight_map_decode_cities(&all, bytes, size) == 0 && all.city_count > 500, "shipped city lights decode (%d)", all.city_count);
+        for (i = 0; i < all.city_count; i++)
+            if (all.cities[i].x > -125 * FLIGHT_X_DEG && all.cities[i].x < -66 * FLIGHT_X_DEG &&
+                all.cities[i].z > -50 * FLIGHT_Z_DEG && all.cities[i].z < -24 * FLIGHT_Z_DEG) us++;
+        CHECK(us >= 60, "shipped city lights cover the contiguous US (%d)", us);
+        plat_free_aligned(bytes);
+    }
 }
 
 void test_travel_all(const char *test_data, const char *real_data) {

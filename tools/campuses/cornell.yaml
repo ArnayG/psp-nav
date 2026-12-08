@@ -70,5 +70,15 @@ osm_edits:
   - {retag: w/468552432, tags: {landuse: null, landcover: grass}}
   # the slope's paths read as pale ribbons on the grass (light asphalt in sun), not dark road asphalt
   - {retag_where: {match: {highway: [footway, path, steps]}, in: [lines], ring: *libe, tags: {surface: concrete}}}
-  # Wee Stinky Creek in Willard Straight's garden is a rocky trickle about a metre wide, not a 3 m swimmable stream
-  - {retag: w/841085879, tags: {width: "1.2"}}
+  # Wee Stinky Creek west of Willard Straight runs underground: the photosphere standing on this way (ref 04) shows a
+  # flagstone path and shrubs, no water. OSM tags only the next piece east as a culvert.
+  - {retag: w/841085879, tags: {tunnel: culvert, layer: "-1"}}
+tree_free:
+  # the open part of Libe Slope (Google 3D, Street View, the Commons photo from in front of Uris): the north half and
+  # the upper lawn below Uris and McGraw. The real tree group on the lower south slope stays outside the ring.
+  - name: "Libe Slope open lawn"
+    ring: [[42.45132, -76.48668], [42.45133, -76.48632], [42.45062, -76.48630], [42.45063, -76.48572],
+           [42.44950, -76.48576], [42.44827, -76.48550], [42.44795, -76.48565], [42.44757, -76.48567],
+           [42.44731, -76.48503], [42.44682, -76.48503], [42.44676, -76.48606], [42.44700, -76.48625],
+           [42.44780, -76.48620], [42.44780, -76.48768], [42.44912, -76.48772], [42.44962, -76.48776],
+           [42.45015, -76.48727], [42.45132, -76.48668]]

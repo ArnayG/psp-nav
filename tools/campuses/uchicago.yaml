@@ -29,6 +29,9 @@ landmarks:
     parameters: {model: uchicago.mitchell, body_windows: false, height_m: 40, front_deg: 0, wall_material: limestone_ashlar,
                  wall_colour: "#B8B0A0", roof_colour: "#8E8676"}
     note: "after Magdalen Tower: belfry lancets, crenellated parapet, octagonal corner turrets with pinnacles"
+# LiDAR canopy denser than the e099b57 default (5 m / 8 m): the Main Quad and Hutchinson Court elms read as one
+# close canopy in the Google aerials (ref 01, 09); 3.5 m / 5 m was the pre-e099b57 density
+lidar_canopy: {min_m: 4.0, spacing_m: 6.0}
 extra_detail_areas:
   - {name: "Main Quad", centre: {lat: 41.7896, lon: -87.6}, radius_m: 120}
 x-gothic-tags: &gothic {"roof:shape": gabled, "building:material": limestone}

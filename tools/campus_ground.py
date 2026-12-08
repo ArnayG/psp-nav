@@ -29,7 +29,8 @@ def surface(tags, default):
 def stream_width(tags):
     natural = {"stream": 1.5, "river": 12, "canal": 6, "ditch": 1.2}
     kind = tags.get("waterway")
-    if kind not in natural or tags.get("tunnel") not in (None, "no") or tags.get("covered") == "yes":
+    if kind not in natural or tags.get("tunnel") not in (None, "no") or tags.get("covered") == "yes" \
+            or tags.get("location") == "underground":       # culverts and buried streams: no water paint
         return None
     value = parse_len(tags.get("width"))
     return value if value is not None and 0.4 <= value <= 80 else natural[kind]

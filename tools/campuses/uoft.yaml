@@ -7,6 +7,9 @@ centre: {lat: 43.6625, lon: -79.3955}
 radius_m: 700
 # least baked light a face gets: sun-averted stone (UC, Hart House, Knox) reads as shaded stone, not muddy brown
 ambient_floor: 0.72
+# Front Campus is open turf inside King's College Circle: no procedural trees (outline w/1558376199 grown 1 m)
+tree_free:
+  - {ring: [[43.661787, -79.396143], [43.661497, -79.396053], [43.661276, -79.395834], [43.661113, -79.395467], [43.661067, -79.395117], [43.661087, -79.394886], [43.661175, -79.394676], [43.661306, -79.394482], [43.661543, -79.394288], [43.661801, -79.394214], [43.662036, -79.394278], [43.662257, -79.394479], [43.662366, -79.394685], [43.662425, -79.395088], [43.662399, -79.395415], [43.662213, -79.395875], [43.662031, -79.396070]]}
 landmarks:
   # (stone walls use the textured sandstone_ashlar tile tinted grey: gothic_rubble has no campus texture)
   # Campus-fidelity pass (2026-12-07; colours sampled from the street photos, not the over-saturated aerials):
@@ -47,6 +50,12 @@ structures:
   - {name: "University College tower", type: model, at: {lat: 43.66261, lon: -79.39552}, yaw_deg: 164,
      parameters: {model: uoft.uc_tower, width_m: 11, height_m: 36, stone_colour: "#8C8475", trim_colour: "#A99D86",
                   roof_colour: "#5E646B"}}
+  # UC's square stone towers with steep pyramidal slate spires: NE on the east range (OSM part w/1039490552, 33 m,
+  # ~7 m square; the spire in ref 03) and the smaller SE pavilion tower (w/1039490571, 24 m, ~6 m square)
+  - {name: "University College NE tower", type: model, at: {lat: 43.663068, lon: -79.395198}, yaw_deg: 164,
+     parameters: {model: uoft.uc_spire_tower, width_m: 7, height_m: 24, spire_m: 10}}
+  - {name: "University College SE tower", type: model, at: {lat: 43.662791, lon: -79.395023}, yaw_deg: 164,
+     parameters: {model: uoft.uc_spire_tower, width_m: 6, height_m: 18, spire_m: 6.5}}
   # white stone obelisk with a cross, ~3.8 m, facing the photographer of ref 04 (Commons, Sdkb 2023: Pixel 7 EXIF
   # 24 mm, geotag 43.662403,-79.395458, ~14 m away at bearing ~156 by its size in frame); not mapped in OSM
   - {name: "Front Campus memorial", type: model, at: {lat: 43.662265, lon: -79.395387}, yaw_deg: 336,
@@ -110,9 +119,10 @@ osm_edits:
   # facade windows show. Rings: each outline grown 1.5 m (parts w/1039490545-589 and w/1108032025-049)
   - {remove_where: {in: [areas, lines], match: {"building:part": ["yes", roof, university]}, ring: [[43.663172, -79.396759], [43.663000, -79.396723], [43.663033, -79.396369], [43.662933, -79.396305], [43.662576, -79.396132], [43.662531, -79.396319], [43.662448, -79.396293], [43.662362, -79.396361], [43.662293, -79.396289], [43.662302, -79.396174], [43.662383, -79.396125], [43.662459, -79.395872], [43.662496, -79.395872], [43.662545, -79.395643], [43.662508, -79.395549], [43.662538, -79.395422], [43.662604, -79.395376], [43.662665, -79.394942], [43.662817, -79.394972], [43.662834, -79.395035], [43.663349, -79.395286], [43.663319, -79.395433], [43.663383, -79.395475], [43.663227, -79.396184], [43.663015, -79.396090], [43.663155, -79.395465], [43.662799, -79.395288], [43.662798, -79.395209], [43.662743, -79.395698], [43.662692, -79.395696], [43.662633, -79.395965], [43.663206, -79.396196], [43.663164, -79.396492], [43.663220, -79.396530]]}}
   - {remove_where: {in: [areas, lines], match: {"building:part": ["yes", roof, university]}, ring: [[43.661602, -79.397183], [43.660992, -79.396940], [43.661153, -79.396183], [43.661886, -79.396474], [43.661820, -79.396773], [43.661491, -79.396594], [43.661428, -79.396885], [43.661634, -79.397008]]}}
-  # Front Campus and the Back Campus fields are artificial turf sports fields (Google 3D), not tree groves
-  - {retag: w/1558376199, tags: {leisure: pitch, sport: soccer, surface: artificial_turf}}
-  - {retag: w/6146166, tags: {leisure: pitch, surface: artificial_turf}}
+  # the Back Campus fields are an artificial turf sports pitch (Google 3D), not a tree grove
+  # Front Campus: one open lawn. As two overlapping pitches its auto field markings drew bounding-box lines
+  # diagonally across the oval; tree_free (top level) keeps the procedural canopy off it
+  - {retag: w/1558376199, tags: {leisure: null, landuse: grass}}
   - {retag: w/890560465, tags: {leisure: pitch, sport: field_hockey, surface: artificial_turf}}
   - {remove_where: {in: [nodes], match: {natural: tree}, inside: "name=Front Campus"}}
   # UC is mapped building:colour=grey (which beats an override's colour): the sampled grey-brown rubble stone

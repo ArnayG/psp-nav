@@ -174,9 +174,22 @@ def _json_relation(el):
     return po.buffer(0)
 
 
-def read_osm(src, bbox=None):
+def campus_edits(zone_id):
+    """A campus zone's `osm_edits` (tools/campuses/<id>.yaml), so water sees the same corrected OSM as the zone
+    (e.g. a stream the yaml marks as a culvert) -> list or None."""
+    if not str(zone_id).startswith("u_"):
+        return None
+    path = Path(__file__).resolve().parent / "campuses" / f"{str(zone_id)[2:]}.yaml"
+    if not path.is_file():
+        return None
+    import yaml
+    return (yaml.safe_load(path.read_text()) or {}).get("osm_edits") or None
+
+
+def read_osm(src, bbox=None, edits=None, origin=None):
     """-> areas [(tags, lon/lat geom)], lines [(tags, lon/lat LineString)], nodes [(tags, lon, lat)],
-    bridges [(tags, lon/lat LineString)] (highways on a bridge or above ground)."""
+    bridges [(tags, lon/lat LineString)] (highways on a bridge or above ground). `edits`: campus osm_edits applied
+    to an .osm extract first (origin = the zone origin they are measured from)."""
     areas, lines, nodes, bridges = [], [], [], []
 
     def take_line(t, g):
@@ -207,6 +220,9 @@ def read_osm(src, bbox=None):
     else:
         import osm_common
         osm = osm_common.load_osm(src, bbox=tuple(bbox) if bbox else None)
+        if edits:
+            import campus_osm_edits
+            osm = campus_osm_edits.apply(osm, edits, tuple(origin), log=lambda *a: None)
         for f in osm.areas:
             if area_kind(f.tags) is not None:
                 areas.append((f.tags, f.geom))
@@ -944,7 +960,7 @@ def zone_inputs(zone_id, zdir=None, osm_src=None):
         osm_src, bbox = r["path"], r.get("bbox")
     if not os.path.exists(osm_src):
         raise FileNotFoundError(f"{zone_id}: cached OSM extract {osm_src} is missing")
-    areas, lines, nodes, bridges = read_osm(osm_src, bbox)
+    areas, lines, nodes, bridges = read_osm(osm_src, bbox, campus_edits(zone.get("id", zone_id)), zone["origin"])
     frame = zone_nav.zone_frame(zone, zdir, proj)
     hts = zone_nav.Height(zdir / zone.get("height", "height.bin"), 1)
     hts.step = max(1, int(round(zone.get("terrain_mesh_m", 2 * hts.cell) / hts.cell)))

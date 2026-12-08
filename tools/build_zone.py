@@ -390,20 +390,40 @@ def party_walls(chunks):
     return len(todo), saved
 
 
-def enforce_budget(cd, cap, repaint, *, simplify_fixed=False):
+def enforce_budget(cd, cap, repaint, *, simplify_fixed=False, campus=False):
     """Thin a chunk until it fits the hard triangle cap. Order: half the procedural props,
     procedural trees, ground decals, facade windows -> ribbons, remaining procedural props,
-    facade ribbons -> plain, mapped trees, OSM furniture. Returns the steps taken."""
+    facade ribbons -> plain, mapped trees, OSM furniture. Returns the steps taken.
+    campus: the street-level facade extras (level 3) go before any tree, and the procedural trees keep
+    3/4 of their density until every facade level is spent (a dense gothic quad stays detailed)."""
     steps = []
     over = lambda: cd.tri_count() > cap
 
     def halve(lst):
         return lst[::2] if len(lst) > 1 else []
+
+    def facades(target):
+        changed = False
+        for rec in sorted(cd.bld, key=lambda r: (r.get("detail_priority", 0), -len(r["P"]))):
+            if rec["level"] > target and (simplify_fixed or not rec.get("fixed")):
+                changed = True
+                rec["level"] = target
+                rec["P"], rec["C"], _ = make_building(rec)
+                if not over():
+                    break
+        if changed:
+            steps.append(f"facade_{target}")
     if over() and any(p[2] > 0 for p in cd.props):
         proc = [p for p in cd.props if p[2] > 0]
         cd.props = [p for p in cd.props if p[2] == 0] + proc[::2]
         steps.append("props_half")
-    while over() and cd.trees_proc:
+    if campus:
+        if over():
+            facades(2)                    # 3 -> 2 drops campus street-level extras (tools/campus_facade.py)
+        if over() and len(cd.trees_proc) > 1:
+            cd.trees_proc = [t for i, t in enumerate(cd.trees_proc) if i % 4 != 3]
+            steps.append("trees_proc_3_4")
+    while over() and cd.trees_proc and not campus:
         cd.trees_proc = halve(cd.trees_proc)
         steps.append("trees_proc")
     if over() and repaint is not None:
@@ -417,16 +437,10 @@ def enforce_budget(cd, cap, repaint, *, simplify_fixed=False):
                 cd.props = [p for p in cd.props if p[2] == 0]
                 steps.append("props_proc_all")
             continue
-        changed = False
-        for rec in sorted(cd.bld, key=lambda r: (r.get("detail_priority", 0), -len(r["P"]))):
-            if rec["level"] > target and (simplify_fixed or not rec.get("fixed")):
-                changed = True
-                rec["level"] = target
-                rec["P"], rec["C"], _ = make_building(rec)
-                if not over():
-                    break
-        if changed:
-            steps.append(f"facade_{target}")
+        facades(target)
+    while over() and cd.trees_proc:
+        cd.trees_proc = halve(cd.trees_proc)
+        steps.append("trees_proc")
     while over() and cd.trees:
         cd.trees = halve(cd.trees)
         steps.append("trees")
@@ -438,7 +452,7 @@ def enforce_budget(cd, cap, repaint, *, simplify_fixed=False):
 
 def fit_campus_near(cd, cap):
     # Rebuild only the detail layers. Opening plans and collision rings stay with each record.
-    steps = enforce_budget(cd, cap, None, simplify_fixed=True)
+    steps = enforce_budget(cd, cap, None, simplify_fixed=True, campus=True)
     for rec in sorted(cd.bld, key=lambda r: (bool(r.get("landmark")), -len(r["P"]))):
         if cd.tri_count() <= cap:
             return steps, []

@@ -1464,10 +1464,18 @@ static uint32_t lbl_alpha(uint32_t c, float a) {
     return (c & 0x00ffffffu) | ((uint32_t)((float)(c >> 24) * a) << 24);
 }
 
+/* The landmark of the campus whose zone we are standing in (its pin would float mid-scene), or -1. */
+static int own_campus_lm(void) {
+    int u;
+    for (u = 0; u < g_app.nuni; u++)
+        if (g_app.uni[u].zone == W.zi && g_app.uni[u].lm >= 0) return g_app.uni[u].lm;
+    return -1;
+}
+
 static void draw_labels(void) {
     LblCand c[LBL_MAX];
     float avoid[2][4], dt = (float)g_app.dt;
-    int i, n = 0, na = 0;
+    int i, n = 0, na = 0, own = W.zone ? own_campus_lm() : -1;
     if (g_app.cfg.minimap != MINIMAP_OFF) {   /* disc (68 px) + frame + LIVE/FREE tag below it */
         avoid[na][0] = SCR_W - 6 - 2 * MM_SCREEN_R - 10; avoid[na][1] = 0;
         avoid[na][2] = SCR_W; avoid[na][3] = 14 + 6 + 2 * MM_SCREEN_R + 4 + 16; na++;
@@ -1481,7 +1489,7 @@ static void draw_labels(void) {
         char dist[24];
         const char *nm = l->shortname[0] ? l->shortname : l->name;
         int wn, wd;
-        if (!l->show3d) continue;
+        if (!l->show3d || i == own) continue;
         if (!landmark_zone_xz(i, &x, &z)) geo_zone_fwd(&W.zone->geo, l->lat, l->lon, &x, &z);
         d = sqrtf((x - W.px) * (x - W.px) + (z - W.pz) * (z - W.pz));
         if (!landmark_label_visible(i, d)) continue;   /* tier 1 to 700 m, tier 2 to 160 m */

@@ -6,6 +6,10 @@
 
 #define WM_HEADER_SIZE 24
 #define WM_MAX_SIZE 300000
+#define BIOME_HEADER "PNB1"
+#define BIOME_SIZE (4 + FLIGHT_BIOME_COLS * FLIGHT_BIOME_ROWS)
+#define CITY_HEADER "PNC1"
+#define CITY_BYTES 6
 
 void flight_map_project(const FlightMap *map, double lat, double lon, float *x, float *z) {
     *x = (float)((lon - map->lon0) * FLIGHT_X_DEG);
@@ -21,27 +25,85 @@ static int cell_of(const FlightMap *map, double lat, double lon) {
     return flight_map_grid_index(lat, map->south, map->nz) * map->nx + flight_map_grid_index(lon, map->west, map->nx);
 }
 
-/* The vector basemap has no landcover. Blend across latitude bands for a coarse climate tint. */
-static uint32_t land_col(int kind, double lat) {
-    static const struct { float lat; uint32_t color; } palette[] = {
-        { 0, RGB(55, 111, 73)}, {14, RGB(68, 124, 77)}, {27, RGB(197, 163, 107)},
-        {32, RGB(177, 155, 97)}, {40, RGB(107, 141, 83)}, {55, RGB(76, 116, 83)},
-        {66, RGB(134, 147, 127)}, {78, RGB(220, 230, 231)}, {90, RGB(239, 245, 249)}
+static const uint8_t *biome_grid(const uint8_t *buf, size_t size) {
+    return buf && size == BIOME_SIZE && !memcmp(buf, BIOME_HEADER, 4) ? buf + 4 : NULL;
+}
+
+static FlightBiome grid_biome(const uint8_t *grid, int x, int y) {
+    unsigned value = grid[y * FLIGHT_BIOME_COLS + x];
+    return value < FLIGHT_BIOME_COUNT ? (FlightBiome)value : FLIGHT_BIOME_UNKNOWN;
+}
+
+FlightBiome flight_biome_at(const uint8_t *buf, size_t size, double lat, double lon) {
+    const uint8_t *grid = biome_grid(buf, size);
+    int x, y;
+    if (!grid || !isfinite(lat) || !isfinite(lon) || lat < -90 || lat > 90)
+        return FLIGHT_BIOME_UNKNOWN;
+    x = (int)(fmod(fmod(lon, 360) + 540, 360));
+    y = lat == -90 ? FLIGHT_BIOME_ROWS - 1 : (int)(90 - lat);
+    return grid_biome(grid, x, y);
+}
+
+/* Coarse colours for legacy installs and raster cells with no land samples. */
+static FlightBiome fallback_biome(double lat, double lon) {
+    static const struct { float lat, lon, dy, dx; FlightBiome biome; } regions[] = {
+        {72, -42, 10, 15, FLIGHT_BIOME_ICE},     /* Greenland ice sheet */
+        {35, -114, 5, 7, FLIGHT_BIOME_ARID},     /* Mojave and Sonoran deserts */
+        {40, -115, 5, 6, FLIGHT_BIOME_STEPPE},   /* Great Basin */
+        {42, -94, 6, 11, FLIGHT_BIOME_FARM},     /* Corn Belt */
+        {24, 14, 11, 33, FLIGHT_BIOME_ARID},     /* Sahara and Arabia */
+        {-25, 134, 10, 20, FLIGHT_BIOME_ARID},   /* inland Australia */
+        {45, 88, 9, 31, FLIGHT_BIOME_STEPPE},    /* Central Asian steppe */
+        {-6, -62, 12, 20, FLIGHT_BIOME_FOREST},  /* Amazon */
     };
-    float latitude = (float)fabs(lat);
-    unsigned i = 1;
-    if (kind == 3) return FLIGHT_WATER;
-    while (i + 1 < sizeof(palette) / sizeof(palette[0]) && latitude > palette[i].lat) i++;
-    {
-        float t = (latitude - palette[i - 1].lat) / (palette[i].lat - palette[i - 1].lat);
-        uint32_t a = palette[i - 1].color, b = palette[i].color, color = RGB(0, 0, 0);
-        int shift;
-        for (shift = 0; shift < 24; shift += 8) {
-            int from = (a >> shift) & 255, to = (b >> shift) & 255;
-            color |= (uint32_t)(from + (to - from) * t + 0.5f) << shift;
-        }
-        return color;
+    unsigned i;
+    if (lat < -68 || lat > 83) return FLIGHT_BIOME_ICE;
+    for (i = 0; i < sizeof(regions) / sizeof(regions[0]); i++) {
+        float x = (lon - regions[i].lon) / regions[i].dx;
+        float y = (lat - regions[i].lat) / regions[i].dy;
+        if (x * x + y * y < 1) return regions[i].biome;
     }
+    return fabs(lat) > 48 && fabs(lat) < 66 ? FLIGHT_BIOME_FOREST : FLIGHT_BIOME_GREEN;
+}
+
+static uint32_t biome_color(FlightBiome biome, int x, int y) {
+    static const uint32_t colors[] = {
+        RGB(106, 136, 86), RGB(55, 100, 69), RGB(101, 133, 79),
+        RGB(155, 133, 86), RGB(195, 152, 99), RGB(124, 146, 81),
+        RGB(232, 239, 242)
+    };
+    static const uint32_t fields[] = {
+        RGB(111, 145, 77), RGB(125, 148, 83), RGB(146, 148, 85), RGB(132, 154, 93)
+    };
+    unsigned patch = ((unsigned)x * 1973u + (unsigned)y * 9277u) * 0x9e3779b9u;
+    return biome == FLIGHT_BIOME_FARM ? fields[patch >> 30] : colors[biome];
+}
+
+static uint32_t land_col(const uint8_t *grid, int kind, double lat, double lon) {
+    /* The raster uses pixel centres. Bilinear palette sampling gives shared
+     * vertices identical colours across PNWM cells and across +/-180 degrees. */
+    double gx = lon + 179.5, gy = 89.5 - lat;
+    int x = (int)floor(gx), y = (int)floor(gy);
+    float fx = (float)(gx - x), fy = (float)(gy - y);
+    uint32_t c[4], result = RGB(0, 0, 0);
+    int i, shift;
+    if (kind == 3) return FLIGHT_WATER;
+    for (i = 0; i < 4; i++) {
+        int col = (x + (i & 1) + FLIGHT_BIOME_COLS) % FLIGHT_BIOME_COLS;
+        int row = y + (i >> 1);
+        FlightBiome biome;
+        if (row < 0) row = 0;
+        if (row >= FLIGHT_BIOME_ROWS) row = FLIGHT_BIOME_ROWS - 1;
+        biome = grid ? grid_biome(grid, col, row) : FLIGHT_BIOME_UNKNOWN;
+        if (biome == FLIGHT_BIOME_UNKNOWN) biome = fallback_biome(89.5 - row, col - 179.5);
+        c[i] = biome_color(biome, col, row);
+    }
+    for (shift = 0; shift < 24; shift += 8) {
+        float north = (1 - fx) * ((c[0] >> shift) & 255) + fx * ((c[1] >> shift) & 255);
+        float south = (1 - fx) * ((c[2] >> shift) & 255) + fx * ((c[3] >> shift) & 255);
+        result |= (uint32_t)((1 - fy) * north + fy * south + 0.5f) << shift;
+    }
+    return result;
 }
 static uint32_t line_col(int kind) {
     if (kind == 4) return RGB(164, 194, 183);
@@ -49,7 +111,7 @@ static uint32_t line_col(int kind) {
     return RGB(128, 108, 84);
 }
 /* pass 0: count per cell; pass 1: write */
-static int wm_walk(FlightMap *map, const uint8_t *buf, size_t size, int pass) {
+static int wm_walk(FlightMap *map, const uint8_t *buf, size_t size, const uint8_t *grid, int pass) {
     uint16_t nl;
     size_t off = WM_HEADER_SIZE;
     int li;
@@ -94,10 +156,13 @@ static int wm_walk(FlightMap *map, const uint8_t *buf, size_t size, int pass) {
                     for (j = 0; j < 3; j++) {
                         float x, z;
                         flight_map_project(map, LAT(k + j), LON(k + j), &x, &z);
-                        map->tv[c->t0 + c->nt++] = (Vertex){land_col(kind, LAT(k + j)), x, 0, z};
+                        map->tv[c->t0 + c->nt++] = (Vertex){land_col(grid, kind, LAT(k + j), LON(k + j)), x, 0, z};
                     }
                 }
             } else if (geom == 2) {
+                /* The global fill already defines the shore. Its independently
+                 * simplified coastline can streak across the fill and ocean. */
+                if (map->version == 2 && kind == 4) continue;
                 for (k = 0; k + 1 < cnt; k++) {
                     FlightMapCell *c = &map->cell[cell_of(map, (LAT(k) + LAT(k + 1)) / 2, (LON(k) + LON(k + 1)) / 2)];
                     float x, z;
@@ -124,7 +189,7 @@ void flight_map_free(FlightMap *map) {
     memset(map, 0, sizeof(*map));
 }
 
-static int decode(FlightMap *map, const uint8_t *buf, size_t size) {
+static int decode(FlightMap *map, const uint8_t *buf, size_t size, const uint8_t *grid) {
     int i, t = 0, l = 0;
     uint16_t version = 2;
     uint32_t span = 180 | (90u << 16);
@@ -154,7 +219,7 @@ static int decode(FlightMap *map, const uint8_t *buf, size_t size) {
     map->nz = (int)ceil((map->ymax - map->south) / 2);
     if (!buf) return 0;  /* Ocean alone needs no cached vertices or cells. */
     map->cell = calloc((size_t)map->nx * map->nz, sizeof(*map->cell));
-    if (!map->cell || wm_walk(map, buf, size, 0) != 0) return -1;
+    if (!map->cell || wm_walk(map, buf, size, grid, 0) != 0) return -1;
     for (i = 0; i < map->nx * map->nz; i++) {
         FlightMapCell *c = &map->cell[i];
         c->t0 = t; t += c->nt; c->nt = 0;
@@ -162,7 +227,7 @@ static int decode(FlightMap *map, const uint8_t *buf, size_t size) {
     }
     if (t) map->tv = plat_alloc_aligned((size_t)t * sizeof(Vertex));
     if (l) map->lv = plat_alloc_aligned((size_t)l * sizeof(Vertex));
-    if ((t && !map->tv) || (l && !map->lv) || wm_walk(map, buf, size, 1) != 0) return -1;
+    if ((t && !map->tv) || (l && !map->lv) || wm_walk(map, buf, size, grid, 1) != 0) return -1;
     for (i = 0; i < map->nx * map->nz; i++) {
         FlightMapCell *c = &map->cell[i];
         int k;
@@ -182,11 +247,38 @@ static int decode(FlightMap *map, const uint8_t *buf, size_t size) {
     return 0;
 }
 
-int flight_map_decode(FlightMap *map, const uint8_t *buf, size_t size) {
+int flight_map_decode(FlightMap *map, const uint8_t *buf, size_t size,
+                      const uint8_t *biomes, size_t biome_size) {
     flight_map_free(map);
-    if (decode(map, buf, size) == 0) return 0;
+    if (decode(map, buf, size, biome_grid(biomes, biome_size)) == 0) return 0;
     flight_map_free(map);
     return -1;
+}
+
+int flight_map_decode_cities(FlightMap *map, const uint8_t *buf, size_t size) {
+    size_t offset;
+    map->city_count = 0;
+    if (!buf || size < 4 || size > 4 + CITY_BYTES * FLIGHT_MAX_CITIES ||
+        (size - 4) % CITY_BYTES || memcmp(buf, CITY_HEADER, 4)) return -1;
+    for (offset = 4; offset < size; offset += CITY_BYTES) {
+        int16_t xy[2];
+        uint16_t rank;
+        double lon, lat;
+        memcpy(xy, buf + offset, sizeof(xy));
+        memcpy(&rank, buf + offset + sizeof(xy), sizeof(rank));
+        lon = xy[0] / 128.0;
+        lat = xy[1] / 128.0;
+        if (lon < -180 || lon > 180 || lat < -90 || lat > 90 || rank < 1 || rank > 3) {
+            map->city_count = 0;
+            return -1;
+        }
+        if (lon >= map->xmin && lon <= map->xmax && lat >= map->ymin && lat <= map->ymax) {
+            FlightCity *city = &map->cities[map->city_count++];
+            flight_map_project(map, lat, lon, &city->x, &city->z);
+            city->size = rank;
+        }
+    }
+    return 0;
 }
 
 static float edge(const Vertex *a, const Vertex *b, float x, float z) {

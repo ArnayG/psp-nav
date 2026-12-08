@@ -51,7 +51,7 @@ def test_bakes_from_cached_fixture(tmp_path, monkeypatch):
         }), encoding="utf-8")
 
     path = tmp_path / "data/world/world.bin"
-    world.main(["--cache", str(tmp_path), "--out", str(path)])
+    world.main(["--cache", str(tmp_path), "--out", str(path), "--basemap-only"])
     data = path.read_bytes()
     assert data == world.bake(tmp_path, names)
     assert len(data) < world.MAX_BYTES
@@ -93,3 +93,45 @@ def test_shipped_world_geometry():
     data = path.read_bytes()
     assert len(data) <= world.MAX_BYTES
     check_geometry(data)
+
+
+def test_biome_and_city_bake_from_cached_sources(tmp_path, monkeypatch):
+    import numpy as np
+    import tifffile
+
+    def fail_download(*args, **kwargs):
+        raise AssertionError("complete cache should never use the network")
+
+    monkeypatch.setattr(world.requests, "get", fail_download)
+    raster = np.zeros((1800, 3600), dtype=np.uint8)
+    points = [
+        (35.0, -116.0, 16, world.ARID),   # Mojave
+        (39.5, -116.5, 7, world.ARID),    # Great Basin shrublands
+        (46.0, 105.0, 10, world.STEPPE),  # Mongolian grassland
+        (42.0, -93.5, 12, world.FARM),    # Iowa cropland
+        (72.0, -40.0, 15, world.ICE),     # Greenland inland ice
+        (-3.5, -61.5, 2, world.FOREST),   # Amazon forest
+    ]
+    for lat, lon, igbp, _ in points:
+        row, col = int(90 - lat) * 10, int(lon + 180) * 10
+        raster[row:row + 3, col:col + 10] = igbp  # water/nodata do not outvote land
+        raster[row + 3:row + 4, col:col + 10] = 255
+    tifffile.imwrite(tmp_path / world.MODIS_TIF, raster)
+
+    places = [
+        {"properties": {"POP_MAX": pop}, "geometry": {"type": "Point", "coordinates": [lon, lat]}}
+        for lon, lat, pop in [(179.9, 0, 10), (-122.4, 37.8, 3_000_000), (-122.4, 37.8, 350_000)]
+    ]
+    (tmp_path / f"{world.PLACES}.geojson").write_text(json.dumps({"features": places}))
+    out = tmp_path / "world/world.bin"
+    world.main(["--cache", str(tmp_path), "--out", str(out), "--flight-data-only"])
+    biomes = out.with_name("biomes.bin").read_bytes()
+    assert biomes[:4] == b"PNB1" and len(biomes) == 4 + 360 * 180
+    for lat, lon, _, biome in points:
+        assert biomes[4 + int(90 - lat) * 360 + int(180 + lon)] == biome
+    assert biomes[4 + 90 * 360 + 30] == world.UNKNOWN  # Pacific
+    places = out.with_name("places.bin").read_bytes()
+    assert places[:4] == b"PNC1"
+    assert list(struct.iter_unpack("<hhH", places[4:])) == [
+        (*world.quantize((-122.4, 37.8)), 3), (*world.quantize((179.9, 0)), 1),
+    ]

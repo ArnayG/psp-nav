@@ -99,6 +99,19 @@ osm_edits:
   - {retag: w/320602425, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate, "building:levels": 4}}
   - {retag: w/320602426, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate, "building:levels": 4}}
   - {retag: w/320602427, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate, "building:levels": 4}}
+  # Houston Hall: 3 storeys of schist under a 5 m slate gable (the finish-only override can't set the roof height,
+  # and the style's roof angle over its 25 m depth brought the eaves down to the ground)
+  - {retag: w/51469194, tags: {height: "14", "roof:height": "5", "building:levels": "3"}}
+  # College Green: OSM maps no trees here, and the procedural ones are the first thing the chunk budget sheds,
+  # so the big London planes in front of College Hall (Commons photo) go in as mapped tree rows (8 m spacing):
+  # either side of the hall's entrance axis and along the north edge of Locust Walk; the central lawns stay open
+  - {line: {natural: tree_row, note: "College Hall front, west"}, coords: [[39.95186, -75.19442], [39.95186, -75.19398]]}
+  - {line: {natural: tree_row, note: "College Hall front, east"}, coords: [[39.95186, -75.19352], [39.95186, -75.19308]]}
+  - {line: {natural: tree_row, note: "Locust Walk north edge"}, coords: [[39.95222, -75.19462], [39.95222, -75.19332]]}
+  # The Quad's Hamilton Walk frontage: a lawn strip behind the iron fence (not bare paved ground)
+  - {area: {landuse: grass}, note: "Quad south lawn strip", ring: [[39.95006, -75.19800], [39.94999, -75.19750],
+      [39.94993, -75.19694], [39.94987, -75.19650], [39.94981, -75.19600], [39.94992, -75.19600], [39.94999, -75.19650],
+      [39.95005, -75.19694], [39.95011, -75.19750], [39.95017, -75.19800]]}
   # University City around the campus: red-brown brick rowhouses and brownstones, flat roofs
   - {retag_buildings: {outside: "amenity=university", types: ["yes", house, terrace, residential, apartments, commercial, retail],
                        unless: ["building:material", "building:colour"], tags: {"roof:shape": flat},

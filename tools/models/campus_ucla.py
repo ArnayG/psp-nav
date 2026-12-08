@@ -1,6 +1,7 @@
 """UCLA landmark models (`type: model` in tools/campuses/ucla.yaml).
 
-Our own low-poly geometry from public facts and Google 3D aerials (visual reference only), Lombard Romanesque
+Our own low-poly geometry from public facts (Royce and Powell are Romanesque: every arch is round-headed;
+Kerckhoff is Gothic, pointed) and Google 3D aerials (visual reference only), Lombard Romanesque
 north campus (Allison & Allison, George Kelham, 1929-31):
   royce_hall  red-brick auditorium: twin square campanili (~33 m, two arcaded belfry stages, low tile pyramid caps)
               framing a triple-arched portal with an arcaded gallery and a red-tile gable; ground-floor arcade
@@ -39,13 +40,25 @@ def _bands(m, poly, ground, bands, colour, proud=0.15):
                    (a[0], ground + y1, a[1]), colour, out=(nx, 0, nz))
 
 
-def _arches(m, x0, x1, n, y0, y1, z, colour, facing=-1, rise=None):
-    """n dark round-headed openings evenly across [x0, x1] on the plane z (front = -z)."""
+def _semi(m, c, u, r, colour, out, n=3):
+    """A semicircular arch head (Romanesque): a fan of n triangles over centre c, in the plane spanned by the unit
+    horizontal direction u = (ux, uz) and +y."""
+    cx, cy, cz = c
+    pts = [(cx + u[0] * r * math.cos(t), cy + r * math.sin(t), cz + u[1] * r * math.cos(t))
+           for t in (math.pi * k / n for k in range(n + 1))]
+    for p0, p1 in zip(pts, pts[1:]):
+        m.tri(c, p0, p1, colour, out=out)
+
+
+def _arches(m, x0, x1, n, y0, y1, z, colour, facing=-1):
+    """n dark round-headed openings evenly across [x0, x1] on the plane z (front = -z): the head adds half the
+    opening's width above y1."""
     w = (x1 - x0) / n
     for k in range(n):
         a = x0 + w * (k + 0.16)
         b = x0 + w * (k + 0.84)
-        prims.panel_z(m, a, b, y0, y1, z, colour, facing=facing, arch=rise if rise is not None else (b - a) * 0.5)
+        prims.panel_z(m, a, b, y0, y1, z, colour, facing=facing)
+        _semi(m, ((a + b) / 2, y1, z), (1.0, 0.0), (b - a) / 2, colour, (0, 0, facing))
 
 
 def _belfry_tower(m, x, z, w, y0, y1, brick, stone, tile, cap_h, foot=None):
@@ -66,16 +79,16 @@ def _belfry_tower(m, x, z, w, y0, y1, brick, stone, tile, cap_h, foot=None):
                 if sz:
                     zz = z + sz * (w / 2 + 0.04)
                     m.quad((x + a, ya, zz), (x + b, ya, zz), (x + b, yb, zz), (x + a, yb, zz), DARK, out=out)
-                    m.tri((x + a, yb, zz), (x + b, yb, zz), (x + (a + b) / 2, yb + ar, zz), DARK, out=out)
+                    _semi(m, (x + (a + b) / 2, yb, zz), (1.0, 0.0), ar, DARK, out)
                 else:
                     xx = x + sx * (w / 2 + 0.04)
                     m.quad((xx, ya, z + a), (xx, ya, z + b), (xx, yb, z + b), (xx, yb, z + a), DARK, out=out)
-                    m.tri((xx, yb, z + a), (xx, yb, z + b), (xx, yb + ar, z + (a + b) / 2), DARK, out=out)
+                    _semi(m, (xx, yb, z + (a + b) / 2), (0.0, 1.0), ar, DARK, out)
     hw = w / 2
     for a, b, o in (((x - hw, z - hw), (x + hw, z - hw), (0, -1)), ((x + hw, z + hw), (x - hw, z + hw), (0, 1)),
                     ((x - hw, z + hw), (x - hw, z - hw), (-1, 0)), ((x + hw, z - hw), (x + hw, z + hw), (1, 0))):
         wall_windows(m, a, b, y0 + h * 0.44, y0 + h * 0.60, o, bay=w, w=0.9, h=2.6, arch=0.45, rows=1, margin=0.5,
-                     colour=DARK)                                                                    # shaft lights
+                     colour=DARK, round_arch=True)                                                                    # shaft lights
     prims.box(m, x, z, w + 0.8, w + 0.8, y1 - 0.5, y1, stone)                                       # cornice
     prims.frustum(m, x, z, (w + 0.8) * 0.72, 0.0, y1, y1 + cap_h, 4, tile, phase=math.pi / 4)
     return y1 + cap_h
@@ -138,7 +151,8 @@ def royce_hall(poly, ground, body_top, params, stone, roof):
     if g > 4.0:                                                        # the lower floor down the hill behind
         footprint_windows(out, poly, ground + 1.5, ground + g - 0.5, skip=on_front, bay=4.0, w=1.4, h=2.2, rows=1)
     footprint_windows(out, poly, ground + g + 1.5, ground + g + hf * 0.5, skip=on_front, bay=4.0, w=1.4, h=2.2, rows=1)
-    footprint_windows(out, poly, ground + g + hf * 0.56, ground + h - 1.2, bay=6.0, w=2.0, h=3.6, arch=1.0, rows=1)
+    footprint_windows(out, poly, ground + g + hf * 0.56, ground + h - 1.2, bay=6.0, w=2.0, h=3.6, arch=1.0, rows=1,
+                      round_arch=True)
     body_roof(out, poly, body_top, float(params.get("roof_rise_m", 3.5)), tile, brick)    # tile over the halls
     return out
 
@@ -166,7 +180,7 @@ def powell(poly, ground, body_top, params, stone, roof):
         p = [(cx - tx * hw, y0, cz - tz * hw), (cx + tx * hw, y0, cz + tz * hw), (cx + tx * hw, y1, cz + tz * hw),
              (cx - tx * hw, y1, cz - tz * hw)]
         m.quad(*p, DARK, out=(math.cos(am), 0, math.sin(am)))
-        m.tri(p[3], p[2], (cx, y1 + hw, cz), DARK, out=(math.cos(am), 0, math.sin(am)))
+        _semi(m, (cx, y1, cz), (tx, tz), hw, DARK, (math.cos(am), 0, math.sin(am)))
     roof_top = drum_top + float(params.get("drum_roof_m", 4.5))
     prims.frustum(m, 0, zr, r * 1.08, r * 0.42, drum_top, roof_top, 8, tile)
     lr = r * 0.42
@@ -194,7 +208,8 @@ def powell(poly, ground, body_top, params, stone, roof):
     _bands(out, poly, ground, ((0.0, g + 1.3), (g + hf * 0.36, g + hf * 0.36 + 0.9), (h - 0.7, h)), trim)
     # small square ground-storey windows, tall round-headed reading-room windows above (photo 09)
     footprint_windows(out, poly, ground + g + 1.6, ground + g + hf * 0.34, bay=3.6, w=1.3, h=2.4, rows=1)
-    footprint_windows(out, poly, ground + g + hf * 0.42, ground + h - 1.0, bay=5.0, w=2.2, h=5.0, arch=1.1, rows=1)
+    footprint_windows(out, poly, ground + g + hf * 0.42, ground + h - 1.0, bay=5.0, w=2.2, h=5.0, arch=1.1, rows=1,
+                      round_arch=True)
     body_roof(out, poly, body_top, float(params.get("roof_rise_m", 4.0)), tile, brick)
     return out
 
