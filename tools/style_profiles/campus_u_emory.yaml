@@ -1,0 +1,12 @@
+# Emory University: campus-specific look (starter profile; refined in the campus's fidelity pass). Facts only.
+# Inherits campus_neoclassical_limestone; the `campus` block overrides the builder defaults.
+id: campus_u_emory
+kind: campus_site
+parent: campus_neoclassical_limestone
+campus:
+  wall_material: limestone_ashlar
+  wall_colour: '#D9CFC4'
+  roof_material: clay_tile_roof
+  roof_colour: '#A85A44'
+  roof_shape: hipped
+  flat_roof_material: membrane_roof

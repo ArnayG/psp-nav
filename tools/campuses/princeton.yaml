@@ -75,23 +75,24 @@ building_overrides:
   - {osm: r/1901893, height: 24.8, note: "Jadwin Hall"}
   - {osm: w/27341386, height: 24.0, note: "Frist Campus Center"}
   # Campus-fidelity pass: the historic core's finishes from the Commons photos and Google 3D (heights: the LiDAR fit
-  # of the last build). Collegiate Gothic ranges: dark grey-brown rubble with limestone trim under steep grey slate,
+  # of the last build, raised where it left a Gothic range's walls under 11.5 m: three storeys stand under the slate
+  # in every photo). Collegiate Gothic ranges: dark grey-brown rubble with limestone trim under steep grey slate,
   # one hip ridge per wing (roof_height ~ the range's half depth x tan 55); Victorian brownstone (Dod, Brown,
   # Alexander, Murray); stuccoed Georgian (Stanhope, West College); Whig and Clio, the white marble temples.
   - {osm: w/40719660, height: 18, roof_shape: hipped, roof_height: 5.5, wall_material: gothic_rubble, wall_colour: "#85796A", roof_colour: "#6E6F6E", note: "Buyers Hall"}
   - {osm: w/40719650, height: 19.3, roof_shape: hipped, roof_height: 6.5, wall_material: gothic_rubble, wall_colour: "#85796A", roof_colour: "#6E6F6E", note: "Little Hall"}
-  - {osm: w/141297739, height: 13.0, roof_shape: hipped, roof_height: 5.9, wall_material: gothic_rubble, wall_colour: "#85796A", roof_colour: "#6E6F6E", note: "Hamilton Hall"}
+  - {osm: w/141297739, height: 17.4, roof_shape: hipped, roof_height: 5.9, wall_material: gothic_rubble, wall_colour: "#85796A", roof_colour: "#6E6F6E", note: "Hamilton Hall"}
   - {osm: w/141297740, height: 23.3, roof_shape: hipped, roof_height: 8.2, wall_material: gothic_rubble, wall_colour: "#85796A", roof_colour: "#6E6F6E", note: "Madison Hall"}
-  - {osm: w/40719683, height: 12.7, roof_shape: hipped, roof_height: 5.7, wall_material: gothic_rubble, wall_colour: "#85796A", roof_colour: "#6E6F6E", note: "Campbell Hall"}
-  - {osm: w/40719679, height: 13.5, roof_shape: hipped, roof_height: 6.1, wall_material: gothic_rubble, wall_colour: "#85796A", roof_colour: "#6E6F6E", note: "Joline Hall"}
-  - {osm: w/40719733, height: 13.9, roof_shape: hipped, roof_height: 6.1, wall_material: gothic_rubble, wall_colour: "#85796A", roof_colour: "#6E6F6E", note: "Laughlin/1901 Hall"}
-  - {osm: w/40719708, height: 16.1, roof_shape: hipped, roof_height: 5.9, wall_material: gothic_rubble, wall_colour: "#85796A", roof_colour: "#6E6F6E", note: "Lockhart Hall"}
-  - {osm: w/40719729, height: 16.2, roof_shape: hipped, roof_height: 5.7, wall_material: gothic_rubble, wall_colour: "#85796A", roof_colour: "#6E6F6E", note: "Foulke Hall"}
-  - {osm: w/40719730, height: 17.0, roof_shape: hipped, roof_height: 5.6, wall_material: gothic_rubble, wall_colour: "#85796A", roof_colour: "#6E6F6E", note: "Henry Hall"}
-  - {osm: w/40719737, height: 15.0, roof_shape: hipped, roof_height: 6.4, wall_material: gothic_rubble, wall_colour: "#85796A", roof_colour: "#6E6F6E", note: "Pyne Hall"}
-  - {osm: w/141447893, height: 14.7, roof_shape: hipped, roof_height: 5.9, wall_material: gothic_rubble, wall_colour: "#85796A", roof_colour: "#6E6F6E", note: "1903 Hall"}
+  - {osm: w/40719683, height: 17.2, roof_shape: hipped, roof_height: 5.7, wall_material: gothic_rubble, wall_colour: "#85796A", roof_colour: "#6E6F6E", note: "Campbell Hall"}
+  - {osm: w/40719679, height: 17.6, roof_shape: hipped, roof_height: 6.1, wall_material: gothic_rubble, wall_colour: "#85796A", roof_colour: "#6E6F6E", note: "Joline Hall"}
+  - {osm: w/40719733, height: 17.6, roof_shape: hipped, roof_height: 6.1, wall_material: gothic_rubble, wall_colour: "#85796A", roof_colour: "#6E6F6E", note: "Laughlin/1901 Hall"}
+  - {osm: w/40719708, height: 17.4, roof_shape: hipped, roof_height: 5.9, wall_material: gothic_rubble, wall_colour: "#85796A", roof_colour: "#6E6F6E", note: "Lockhart Hall"}
+  - {osm: w/40719729, height: 17.2, roof_shape: hipped, roof_height: 5.7, wall_material: gothic_rubble, wall_colour: "#85796A", roof_colour: "#6E6F6E", note: "Foulke Hall"}
+  - {osm: w/40719730, height: 17.1, roof_shape: hipped, roof_height: 5.6, wall_material: gothic_rubble, wall_colour: "#85796A", roof_colour: "#6E6F6E", note: "Henry Hall"}
+  - {osm: w/40719737, height: 17.9, roof_shape: hipped, roof_height: 6.4, wall_material: gothic_rubble, wall_colour: "#85796A", roof_colour: "#6E6F6E", note: "Pyne Hall"}
+  - {osm: w/141447893, height: 17.4, roof_shape: hipped, roof_height: 5.9, wall_material: gothic_rubble, wall_colour: "#85796A", roof_colour: "#6E6F6E", note: "1903 Hall"}
   - {osm: w/40718042, height: 19.9, roof_shape: hipped, roof_height: 5.6, wall_material: gothic_rubble, wall_colour: "#85796A", roof_colour: "#6E6F6E", note: "McCosh Hall"}
-  - {osm: w/40718052, height: 15.3, roof_shape: hipped, roof_height: 5.3, wall_material: gothic_rubble, wall_colour: "#85796A", roof_colour: "#6E6F6E", note: "Dickinson Hall"}
+  - {osm: w/40718052, height: 16.8, roof_shape: hipped, roof_height: 5.3, wall_material: gothic_rubble, wall_colour: "#85796A", roof_colour: "#6E6F6E", note: "Dickinson Hall"}
   - {osm: w/40719652, height: 21.6, roof_shape: hipped, roof_height: 6.5, wall_material: gothic_rubble, wall_colour: "#8E877A", roof_colour: "#62666A", note: "Witherspoon Hall"}
   - {osm: w/40719644, height: 19.4, roof_shape: hipped, roof_height: 5.3, wall_material: gothic_rubble, wall_colour: "#8E877A", roof_colour: "#62666A", note: "Edwards Hall"}
   - {osm: w/40719586, height: 8.1, roof_shape: gabled, roof_height: 3.6, wall_material: sandstone_ashlar, wall_colour: "#7A5646", roof_colour: "#5E6266", note: "Murray Theater"}
@@ -126,3 +127,13 @@ tree_free:
   - name: "Cannon Green"
     ring: [[40.348262, -74.659500], [40.347950, -74.659358], [40.348118, -74.658700], [40.348450, -74.658843],
            [40.348262, -74.659500]]
+  # Nassau's south lawn between the green and the Faculty Room wing: open so the cupola and pediment show from the
+  # green (Commons view 12)
+  - name: "Nassau south lawn"
+    ring: [[40.348520, -74.659660], [40.348700, -74.658970], [40.348450, -74.658840], [40.348260, -74.659500],
+           [40.348520, -74.659660]]
+  # Blair Walk lawn below the arch: open grass (Commons view 13); fewer crowns also keep the chunk's facades
+  # (the budget stripped the Blair/Buyers range windows)
+  - name: "Blair lawn"
+    ring: [[40.348050, -74.660350], [40.347700, -74.660100], [40.347450, -74.660850], [40.347800, -74.661100],
+           [40.348050, -74.660350]]

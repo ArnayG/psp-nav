@@ -1,0 +1,12 @@
+# Washington University in St. Louis: campus-specific look (starter profile; refined in the campus's fidelity pass). Facts only.
+# Inherits campus_collegiate_gothic; the `campus` block overrides the builder defaults.
+id: campus_u_washu
+kind: campus_site
+parent: campus_collegiate_gothic
+campus:
+  wall_material: gothic_rubble
+  wall_colour: '#9C7F6C'
+  roof_material: slate_roof
+  roof_colour: '#4F5559'
+  roof_shape: gabled
+  flat_roof_material: membrane_roof

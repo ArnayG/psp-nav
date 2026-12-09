@@ -1,0 +1,17 @@
+# Washington University in St. Louis (Missouri). Public; schema in docs/UNIVERSITIES.md, style profiles in tools/style_profiles/
+# (docs/CAMPUS_STYLES.md). Facts only: OSM ids from Overpass, heights from public descriptions.
+# Danforth Campus: pink-red Missouri granite Collegiate Gothic (Cope & Stewardson) behind Brookings Hall's arch.
+style_profile: campus_u_washu
+centre: {lat: 38.6478, lon: -90.308}
+radius_m: 800
+landmarks:
+  - name: "Brookings Hall"
+    osm_type: way
+    osm_id: 44076778
+    type: collegiate_gothic_quad
+    parameters: {height_m: 18}
+  - name: "Graham Chapel"
+    osm_type: way
+    osm_id: 185357811
+    type: chapel
+    parameters: {height_m: 16}

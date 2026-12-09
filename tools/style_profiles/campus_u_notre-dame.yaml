@@ -1,0 +1,12 @@
+# University of Notre Dame: campus-specific look (starter profile; refined in the campus's fidelity pass). Facts only.
+# Inherits campus_collegiate_gothic; the `campus` block overrides the builder defaults.
+id: campus_u_notre-dame
+kind: campus_site
+parent: campus_collegiate_gothic
+campus:
+  wall_material: brick_buff
+  wall_colour: '#C9B28A'
+  roof_material: slate_roof
+  roof_colour: '#555B60'
+  roof_shape: gabled
+  flat_roof_material: membrane_roof

@@ -1,0 +1,12 @@
+# University of Southern California: campus-specific look (starter profile; refined in the campus's fidelity pass). Facts only.
+# Inherits campus_southern_red_brick; the `campus` block overrides the builder defaults.
+id: campus_u_usc
+kind: campus_site
+parent: campus_southern_red_brick
+campus:
+  wall_material: brick_red
+  wall_colour: '#9A4E3A'
+  roof_material: clay_tile_roof
+  roof_colour: '#A85A44'
+  roof_shape: hipped
+  flat_roof_material: membrane_roof

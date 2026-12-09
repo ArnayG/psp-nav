@@ -63,6 +63,7 @@ building_overrides:
   - {osm: w/29530699, wall_material: limestone_ashlar, wall_colour: "#B9B3A6", note: "Boylston Hall: grey granite"}
 # Widener's limestone front faces north onto Tercentenary Theatre; the baked 0.60 ambient turns it grey
 ambient_floor: 0.72
+budgets: {near_triangles: 3250}   # GE headroom: densest street view <= 24 ms (tools/bench_campus.py --fit: 23.3 ms)
 structures:
   # Johnston Gate (1889): OSM gate node n/8699773897; the gate line runs ~14 deg (pedestrian gates n/8699773911, n/8699773898)
   - {name: "Johnston Gate", type: model, at: {lat: 42.374679, lon: -71.1184904}, yaw_deg: 284,

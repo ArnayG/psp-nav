@@ -1,0 +1,12 @@
+# UNC Chapel Hill: campus-specific look (starter profile; refined in the campus's fidelity pass). Facts only.
+# Inherits campus_southern_red_brick; the `campus` block overrides the builder defaults.
+id: campus_u_unc
+kind: campus_site
+parent: campus_southern_red_brick
+campus:
+  wall_material: brick_red
+  wall_colour: '#8E4E3C'
+  roof_material: slate_roof
+  roof_colour: '#4F5458'
+  roof_shape: gabled
+  flat_roof_material: membrane_roof

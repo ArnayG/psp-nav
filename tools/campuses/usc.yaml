@@ -1,0 +1,22 @@
+# University of Southern California (California). Public; schema in docs/UNIVERSITIES.md, style profiles in tools/style_profiles/
+# (docs/CAMPUS_STYLES.md). Facts only: OSM ids from Overpass, heights from public descriptions.
+# University Park: Romanesque red brick and cast stone under red tile on Trousdale Parkway; Bovard's tower, Doheny Library.
+style_profile: campus_u_usc
+centre: {lat: 34.021, lon: -118.2855}
+radius_m: 800
+landmarks:
+  - name: "Bovard Administration Building"
+    osm_type: way
+    osm_id: 406923885
+    type: clock_tower
+    parameters: {height_m: 24}
+  - name: "Doheny Memorial Library"
+    osm_type: relation
+    osm_id: 6095470
+    type: classical_portico
+    parameters: {height_m: 22, columns: 4}
+  - name: "Mudd Hall of Philosophy"
+    osm_type: relation
+    osm_id: 6095464
+    type: clock_tower
+    parameters: {height_m: 10}

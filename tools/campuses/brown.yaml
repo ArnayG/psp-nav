@@ -1,0 +1,22 @@
+# Brown University (Rhode Island). Public; schema in docs/UNIVERSITIES.md, style profiles in tools/style_profiles/
+# (docs/CAMPUS_STYLES.md). Facts only: OSM ids from Overpass, heights from public descriptions.
+# College Hill: the Georgian brick Front Green (University Hall, 1770) behind the Van Wickle Gates, the Main Green and Carrie Tower.
+style_profile: campus_u_brown
+centre: {lat: 41.8262, lon: -71.403}
+radius_m: 800
+landmarks:
+  - name: "University Hall"
+    osm_type: way
+    osm_id: 166668947
+    type: clock_tower
+    parameters: {height_m: 16}
+  - name: "Carrie Tower"
+    osm_type: way
+    osm_id: 185021519
+    type: clock_tower
+    parameters: {height_m: 29}
+  - name: "Sayles Hall"
+    osm_type: way
+    osm_id: 166668957
+    type: chapel
+    parameters: {height_m: 16}

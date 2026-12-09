@@ -1,0 +1,12 @@
+# Brown University: campus-specific look (starter profile; refined in the campus's fidelity pass). Facts only.
+# Inherits campus_georgian_red_brick; the `campus` block overrides the builder defaults.
+id: campus_u_brown
+kind: campus_site
+parent: campus_georgian_red_brick
+campus:
+  wall_material: brick_red
+  wall_colour: '#8A4B3B'
+  roof_material: slate_roof
+  roof_colour: '#4F545A'
+  roof_shape: hipped
+  flat_roof_material: membrane_roof

@@ -1,0 +1,22 @@
+# Johns Hopkins University (Maryland). Public; schema in docs/UNIVERSITIES.md, style profiles in tools/style_profiles/
+# (docs/CAMPUS_STYLES.md). Facts only: OSM ids from Overpass, heights from public descriptions.
+# Homewood: Federal-style red brick with white marble trim round the Keyser and Decker Quads; Gilman Hall's clock cupola.
+style_profile: campus_u_jhu
+centre: {lat: 39.329, lon: -76.6205}
+radius_m: 800
+landmarks:
+  - name: "Gilman Hall"
+    osm_type: way
+    osm_id: 180508492
+    type: clock_tower
+    parameters: {height_m: 18}
+  - name: "Milton S. Eisenhower Library"
+    osm_type: way
+    osm_id: 180508454
+    type: classical_portico
+    parameters: {height_m: 12, columns: 6}
+  - name: "Shriver Hall"
+    osm_type: way
+    osm_id: 134680371
+    type: classical_portico
+    parameters: {height_m: 13, columns: 6}

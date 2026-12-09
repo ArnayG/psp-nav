@@ -441,3 +441,75 @@ universities:
     lat: 36.0014
     lon: -78.9396
     colors: ["#012169", "#FFFFFF"]
+  - id: brown
+    listed: false
+    name: "Brown University"
+    where: "Rhode Island"
+    abbr: ""
+    lat: 41.8262
+    lon: -71.4025
+    colors: ["#4E3629", "#C00404"]
+  - id: dartmouth
+    listed: false
+    name: "Dartmouth College"
+    where: "New Hampshire"
+    abbr: ""
+    lat: 43.7044
+    lon: -72.2887
+    colors: ["#00693E", "#FFFFFF"]
+  - id: caltech
+    listed: false
+    name: "Caltech"
+    where: "California"
+    abbr: ""
+    lat: 34.1377
+    lon: -118.1253
+    colors: ["#FF6C0C", "#FFFFFF"]
+  - id: jhu
+    listed: false
+    name: "Johns Hopkins University"
+    where: "Maryland"
+    abbr: "JHU"
+    lat: 39.3299
+    lon: -76.6205
+    colors: ["#002D72", "#68ACE5"]
+  - id: notre-dame
+    listed: false
+    name: "University of Notre Dame"
+    where: "Indiana"
+    abbr: "ND"
+    lat: 41.703
+    lon: -86.2389
+    colors: ["#0C2340", "#C99700"]
+  - id: washu
+    listed: false
+    name: "Washington University in St. Louis"
+    where: "Missouri"
+    abbr: "WashU"
+    lat: 38.648
+    lon: -90.305
+    colors: ["#A51417", "#007360"]
+  - id: emory
+    listed: false
+    name: "Emory University"
+    where: "Georgia"
+    abbr: ""
+    lat: 33.7906
+    lon: -84.324
+    colors: ["#012169", "#F2A900"]
+  - id: unc
+    listed: false
+    name: "UNC Chapel Hill"
+    where: "North Carolina"
+    abbr: "UNC"
+    lat: 35.9105
+    lon: -79.0503
+    colors: ["#7BAFD4", "#13294B"]
+  - id: usc
+    listed: false
+    name: "University of Southern California"
+    where: "California"
+    abbr: "USC"
+    lat: 34.0224
+    lon: -118.2851
+    colors: ["#990000", "#FFC72C"]

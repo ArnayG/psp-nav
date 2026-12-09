@@ -1,0 +1,22 @@
+# University of Notre Dame (Indiana). Public; schema in docs/UNIVERSITIES.md, style profiles in tools/style_profiles/
+# (docs/CAMPUS_STYLES.md). Facts only: OSM ids from Overpass, heights from public descriptions.
+# South Bend: cream 'Notre Dame brick' Gothic and Second Empire halls; the Golden Dome, the Basilica's spire, God Quad.
+style_profile: campus_u_notre-dame
+centre: {lat: 41.702, lon: -86.2375}
+radius_m: 900
+landmarks:
+  - name: "Main Building"
+    osm_type: relation
+    osm_id: 16131680
+    type: dome
+    parameters: {height_m: 30}
+  - name: "Basilica of the Sacred Heart"
+    osm_type: relation
+    osm_id: 16131678
+    type: chapel
+    parameters: {height_m: 22}
+  - name: "Notre Dame Stadium"
+    osm_type: relation
+    osm_id: 287545
+    type: stadium_bowl
+    parameters: {tiers: 4, capacity: 77622}

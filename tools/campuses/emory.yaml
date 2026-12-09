@@ -1,0 +1,22 @@
+# Emory University (Georgia). Public; schema in docs/UNIVERSITIES.md, style profiles in tools/style_profiles/
+# (docs/CAMPUS_STYLES.md). Facts only: OSM ids from Overpass, heights from public descriptions.
+# Druid Hills: Italian Renaissance pink-and-grey Georgia marble under red tile round the Quadrangle.
+style_profile: campus_u_emory
+centre: {lat: 33.7905, lon: -84.324}
+radius_m: 800
+landmarks:
+  - name: "Administration Building"
+    osm_type: way
+    osm_id: 41109061
+    type: classical_portico
+    parameters: {height_m: 13, columns: 4}
+  - name: "Michael C. Carlos Museum"
+    osm_type: way
+    osm_id: 51284602
+    type: classical_portico
+    parameters: {height_m: 13, columns: 4}
+  - name: "Glenn Memorial"
+    osm_type: way
+    osm_id: 51294626
+    type: chapel
+    parameters: {height_m: 14}

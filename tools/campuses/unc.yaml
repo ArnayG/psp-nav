@@ -1,0 +1,22 @@
+# UNC Chapel Hill (North Carolina). Public; schema in docs/UNIVERSITIES.md, style profiles in tools/style_profiles/
+# (docs/CAMPUS_STYLES.md). Facts only: OSM ids from Overpass, heights from public descriptions.
+# McCorkle Place and Polk Place: red brick Georgian halls, the Old Well rotunda, Wilson Library's dome and the Bell Tower.
+style_profile: campus_u_unc
+centre: {lat: 35.9105, lon: -79.05}
+radius_m: 800
+landmarks:
+  - name: "Morehead-Patterson Bell Tower"
+    osm_type: way
+    osm_id: 44341889
+    type: bell_tower
+    parameters: {height_m: 52}
+  - name: "Louis Round Wilson Library"
+    osm_type: way
+    osm_id: 30677827
+    type: dome
+    parameters: {height_m: 20}
+  - name: "South Building"
+    osm_type: way
+    osm_id: 44342886
+    type: clock_tower
+    parameters: {height_m: 14}

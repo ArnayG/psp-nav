@@ -1,0 +1,22 @@
+# Caltech (California). Public; schema in docs/UNIVERSITIES.md, style profiles in tools/style_profiles/
+# (docs/CAMPUS_STYLES.md). Facts only: OSM ids from Overpass, heights from public descriptions.
+# Pasadena: Mediterranean/Spanish Colonial stucco and red tile on the Olive Walk, Beckman Auditorium's round drum to the north.
+style_profile: campus_u_caltech
+centre: {lat: 34.1375, lon: -118.125}
+radius_m: 700
+landmarks:
+  - name: "Beckman Auditorium"
+    osm_type: way
+    osm_id: 30086742
+    type: dome
+    parameters: {height_m: 12}
+  - name: "The Athenaeum"
+    osm_type: relation
+    osm_id: 364267
+    type: classical_portico
+    parameters: {height_m: 13, columns: 4}
+  - name: "Dabney Hall"
+    osm_type: way
+    osm_id: 44635060
+    type: classical_portico
+    parameters: {height_m: 13, columns: 4}
