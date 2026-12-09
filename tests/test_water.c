@@ -291,6 +291,29 @@ static void test_car_water(void) {
     TCHECK(fabsf(phys_floor(&e, 60, 3, 0, NULL) - (-0.2f)) < 1e-4f, "cars don't sink: phys_floor ignores water");
 }
 
+/* Live GPS sync runs no physics step: phys_live_water gives a fix the free-roam water state (release QA
+ * 2026-12-08: a live fix inside a pool stood on the water in the walk pose). */
+static void test_live_water(void) {
+    PEnv e = env();
+    float feet = 99, surf = 99, depth = 99;
+    int s;
+    s = phys_live_water(&e, SWIM_NONE, 20, 3, 0.15f, &feet, &surf, &depth);
+    TCHECK(s == SWIM_NONE && feet == 99, "live fix on the deck: dry, feet left to the caller");
+    s = phys_live_water(&e, SWIM_NONE, 5, 3, 0.15f, &feet, &surf, &depth);
+    TCHECK(s == SWIM_SWIM && fabsf(surf) < 1e-4f && fabsf(depth - 1.6f) < 1e-4f, "live fix in the pool: swimming (state %d)", s);
+    TCHECK(fabsf(feet + SWIM_FEET) < 1e-4f, "afloat like free roam: waterline at the surface (feet %.2f)", feet);
+    s = phys_live_water(&e, SWIM_SWIM, 5, 3, feet, &feet, NULL, NULL);
+    TCHECK(s == SWIM_SWIM && fabsf(feet + SWIM_FEET) < 1e-4f, "still swimming from the floating height");
+    s = phys_live_water(&e, SWIM_NONE, 41, 3, 0, &feet, &surf, &depth);
+    TCHECK(s == SWIM_WADE && fabsf(feet - (-0.7f)) < 1e-3f, "pond shallows: wading on the bottom (state %d, feet %.2f)", s, feet);
+    s = phys_live_water(&e, SWIM_NONE, 42.1f, 3, 0, NULL, NULL, &depth);
+    TCHECK(s == SWIM_WADE && depth < SWIM_DEPTH, "just under swim depth, walking in: wading");
+    s = phys_live_water(&e, SWIM_SWIM, 42.1f, 3, 0, NULL, NULL, NULL);
+    TCHECK(s == SWIM_SWIM, "same spot swimming out: keeps swimming (shallows hysteresis, no GPS-jitter flicker)");
+    s = phys_live_water(&e, SWIM_SWIM, 40.2f, 3, 0, NULL, NULL, NULL);
+    TCHECK(s == SWIM_NONE, "out on the bank: dry");
+}
+
 void test_water_all(void) {
     test_reader();
     test_swim();
@@ -298,4 +321,5 @@ void test_water_all(void) {
     test_bike_edge();
     test_grapple_from_water();
     test_car_water();
+    test_live_water();
 }

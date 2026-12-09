@@ -36,6 +36,7 @@
 #include "ambient.h"
 #include "nightlights.h"
 #include "water.h"
+#include "fclip.h"
 #include "../app.h"
 #include "../audio/audio_out.h"
 #include "../core/mat.h"
@@ -135,7 +136,7 @@ static void footstep_distance(float dx, float dz, float x, float z, int on_roof)
     W.step_distance += sqrtf(dx * dx + dz * dz);
     while (W.step_distance >= stride) {
         int paved = on_roof || (W.have_chunks && cc_is_paved(&W.cc, x, z));
-        if (!W.live && W.P.swim == SWIM_WADE) {   /* wading: a soft slosh instead of a step */
+        if (W.P.swim == SWIM_WADE) {   /* wading (free roam or a live fix in the shallows): a soft slosh instead of a step */
             snd_play(SFX_SWIM_STROKE, 0.16f, 0.0f, 0.0f);
             W.step_distance -= stride;
             continue;
@@ -713,7 +714,7 @@ static void update_actors(float fdt) {
         st.speed = W.speed;
         st.sprint = gear == GEAR_BIKE ? W.P.bike_v > g_app.cfg.tun.bike_speed * 1.05f : W.speed > st.walk_speed * 1.3f;
         st.on_ground = W.live || W.P.on_ground || hg_active() || W.P.swim == SWIM_SWIM;
-        if (!W.live && W.P.swim == SWIM_SWIM) st.sprint = W.speed > 1.55f;   /* the crawl */
+        if (W.P.swim == SWIM_SWIM) st.sprint = W.speed > 1.55f;   /* the crawl */
         st.vy = W.live || hg_active() ? 0 : W.P.vel[1];
         st.reach = !W.live && W.P.attached;
         st.anchor[0] = c * dx + sn * dz;      /* world -> model space (inverse of mat_yaw_translate) */
@@ -828,12 +829,30 @@ int world_update(const Input *in, double dt, int overlay_open) {
         }
         /* camera drifts back behind the walking direction 3 s after a manual orbit */
         if (g_app.now - W.last_orbit > 3.0) W.cam_yaw = wrap360(W.cam_yaw + angdiff(W.yaw, W.cam_yaw) * (1.0f - expf(-1.5f * fdt)));
-        {   /* keep the avatar on the ground */
-            float gy = ground(W.px, W.pz);
+        gather_rings(W.px, W.pz, RING_R);
+        {   /* keep the avatar on the ground, or afloat when the GPS fix is in a pool or lake (the free-roam
+             * water check, phys_live_water): swim pose, head above the surface */
+            float gy = ground(W.px, W.pz), surf = 0, depth = 0;
+            int was = W.P.swim;
+            if (W.have_water) {
+                PEnv e = env();
+                W.P.swim = phys_live_water(&e, W.P.swim, W.px, W.pz, W.py, &gy, &surf, &depth);
+            } else W.P.swim = SWIM_NONE;
+            W.P.attached = W.P.zipping = 0;
+            W.P.dive_t = 0;
+            if (W.P.swim != SWIM_NONE) { W.P.water_y = surf; W.P.water_depth = depth; }
+            else W.P.water_depth = 0;
+            if (W.P.swim == SWIM_SWIM) {   /* the stroke rhythm phys.c keeps in free roam */
+                float rate = W.speed > 0.25f ? 3.2f + W.speed * 1.6f : 2.4f;
+                W.P.stroke_phase = fmodf(W.P.stroke_phase + rate * fdt, 6.2831853f);
+            }
+            if (W.P.swim == SWIM_SWIM && was != SWIM_SWIM) {
+                if (!overlay_open) snd_play(SFX_SPLASH, 0.6f, 0.0f, 0.0f);
+                plat_log("water: live fix in deep water at %.1f,%.1f (surface %.2f, depth %.1f)", W.px, W.pz, surf, depth);
+            }
             W.py += (gy - W.py) * (1.0f - expf(-15.0f * fdt));
             if (fabsf(gy - W.py) > 3) W.py = gy;
         }
-        gather_rings(W.px, W.pz, RING_R);
     } else {
         PInput pi;
         PEnv e;
@@ -967,12 +986,12 @@ static void setup_camera(void) {
     if (first) {
         W.cam_init = 0;
         W.eye[0] = W.px; W.eye[1] = W.py + (gear == GEAR_BIKE ? 1.55f : EYE_H); W.eye[2] = W.pz;
-        if (!W.live && W.P.swim == SWIM_SWIM) W.eye[1] = W.py + SWIM_FEET + 0.12f;   /* eyes just above the water */
+        if (W.P.swim == SWIM_SWIM) W.eye[1] = W.py + SWIM_FEET + 0.12f;   /* eyes just above the water */
         W.at[0] = W.px + fx * cosf(p); W.at[1] = W.eye[1] - sinf(p); W.at[2] = W.pz + fz * cosf(p);
     } else {
         PEnv e = env();
         float pivot[3] = {W.px, W.py + (gear == GEAR_BIKE ? 1.3f : 1.4f), W.pz};
-        if (!W.live && W.P.swim == SWIM_SWIM) pivot[1] = fmaxf(W.P.water_y + 0.45f, W.py + SWIM_FEET + 0.45f);
+        if (W.P.swim == SWIM_SWIM) pivot[1] = fmaxf(W.P.water_y + 0.45f, W.py + SWIM_FEET + 0.45f);
         float boom[3] = {-fx * cosf(p), sinf(p), -fz * cosf(p)};
         float desired[3], dir[3], dist, d = W.cam_dist + W.cam_extra;
         float tangent = tanf(W.cam_fov * (0.5f * DEG2RAD)), aspect = (float)SCR_W / SCR_H;
@@ -1073,7 +1092,7 @@ static void draw_avatar(void) {
         r_set_model(NULL);
         return;
     }
-    if (!W.live && W.P.swim == SWIM_SWIM && !W.P.attached) {   /* swimming: posed about the waterline point */
+    if (W.P.swim == SWIM_SWIM && !W.P.attached) {   /* swimming (free roam, or a live fix in deep water): posed about the waterline point */
         float oy = W.py + SWIM_FEET, pitch = W.P.dive_t > 0 ? fmaxf(-50.0f, fminf(30.0f, W.P.vel[1] * 22.0f)) : 0;
         int swim = W.speed > 0.25f || W.P.dive_t > 0;
         v = avatar_pose_mesh(swim ? AV_SWIM : AV_TREAD, W.P.stroke_phase, &n);
@@ -1196,7 +1215,7 @@ static void draw_gear_badge(int gear) {
     int x = 4, y = SCR_H - 35, lw;
     char lab[32];
     uint32_t acc = ui_accent();
-    int swim = !W.live && W.P.swim == SWIM_SWIM;
+    int swim = W.P.swim == SWIM_SWIM;
     snprintf(lab, sizeof(lab), "%s", swim ? "SWIM" : gear == GEAR_WALK ? "WALK" : gear == GEAR_BIKE ? "BIKE" : "GRAPPLE");
     lw = d2_text_width(lab, 1);
     ui_panel(x, y, 22 + lw + 8, 19, acc, UI_BAR_LEFT | UI_SHADOW, 255);
@@ -1258,15 +1277,20 @@ static void draw_hints(int gear) {
     d2_text(4, SCR_H - 10, buf, COL_TEXT_LIGHT, 1);
 }
 
-/* Landmark beams (3D) – vertical crossed quads, transient vertices. */
+/* Landmark beams (3D) - vertical crossed quads, transient vertices, clipped on the CPU (fclip.h): a beam
+ * behind or beside the camera (70 m tall, so its top is far past the guard band from close by) came out of
+ * the GE as a mirrored sliver across the view. The campus you stand in gets no beam (its pin is the campus
+ * centroid, mid-scene; draw_labels skips it too). */
+#define BEAM_VERTS (12 * 7 * 3)   /* a clipped quad is at most a 9-gon: 7 triangles */
+static int own_campus_lm(void);
 static void draw_beams(void) {
-    Vertex v[12 * 16];
-    int i, nv = 0;
-    for (i = 0; i < g_app.nlm && nv + 12 <= (int)(sizeof(v) / sizeof(v[0])); i++) {
+    static Vertex v[BEAM_VERTS];
+    int i, nv = 0, own = own_campus_lm();
+    for (i = 0; i < g_app.nlm && nv + 2 * 7 * 3 <= BEAM_VERTS; i++) {
         const Landmark *l = &g_app.lm[i];
         float x, z, y0, y1 = 0, w = 0.8f, d2;
         uint32_t c, ct;
-        if (!l->show3d || l->icon == ICON_HOME) continue;     /* homes get draw_home_markers() */
+        if (!l->show3d || l->icon == ICON_HOME || i == own) continue;   /* homes get draw_home_markers() */
         if (l->tier > 1) continue;                            /* beams only for major (tier 1) and your own pins */
         if (!landmark_zone_xz(i, &x, &z)) geo_zone_fwd(&W.zone->geo, l->lat, l->lon, &x, &z);
         d2 = (x - W.px) * (x - W.px) + (z - W.pz) * (z - W.pz);
@@ -1275,12 +1299,15 @@ static void draw_beams(void) {
         y1 = y0 + 70.0f;
         c = WITH_ALPHA(l->color, 170);
         ct = WITH_ALPHA(l->color, 20);
-#define V(X, Y, Z, C) v[nv].abgr = C; v[nv].x = X; v[nv].y = Y; v[nv].z = Z; nv++
-        V(x - w, y0, z, c); V(x + w, y0, z, c); V(x + w, y1, z, ct);
-        V(x - w, y0, z, c); V(x + w, y1, z, ct); V(x - w, y1, z, ct);
-        V(x, y0, z - w, c); V(x, y0, z + w, c); V(x, y1, z + w, ct);
-        V(x, y0, z - w, c); V(x, y1, z + w, ct); V(x, y1, z - w, ct);
+        {
+#define V(X, Y, Z, C) {(C), (X), (Y), (Z)}
+            const Vertex q[2][4] = {
+                {V(x - w, y0, z, c), V(x + w, y0, z, c), V(x + w, y1, z, ct), V(x - w, y1, z, ct)},
+                {V(x, y0, z - w, c), V(x, y0, z + w, c), V(x, y1, z + w, ct), V(x, y1, z - w, ct)}};
 #undef V
+            nv += fclip_poly((const float (*)[4])W.planes, NEARCLIP_D, q[0], 4, v + nv, BEAM_VERTS - nv);
+            nv += fclip_poly((const float (*)[4])W.planes, NEARCLIP_D, q[1], 4, v + nv, BEAM_VERTS - nv);
+        }
     }
     if (nv) {
         r_blend(1);
@@ -1305,10 +1332,11 @@ static uint32_t shade_c(uint32_t c, float k) {
 #define HOME_ICON_TOP 30.0f        /* screen y the icon top must stay below (HUD bar + label room) */
 static float g_home_sx[MAX_LANDMARKS], g_home_sy[MAX_LANDMARKS];
 static int g_home_ok[MAX_LANDMARKS];
+#define SHAFT_VERTS (2 * 2 * 7 * 3)   /* two homes, two clipped quads each */
 static void draw_home_markers(void) {
     Vertex v[2 * 72];
     int i, nv = 0, nb = 0;
-    Vertex b[2 * 12];
+    static Vertex b[SHAFT_VERTS];
     memset(g_home_ok, 0, sizeof(g_home_ok));
     for (i = 0; i < g_app.nlm && nv + 60 <= 2 * 72; i++) {
         const Landmark *l = &g_app.lm[i];
@@ -1425,16 +1453,18 @@ static void draw_home_markers(void) {
             }
             nv = w;
         }
-        /* light shaft from under the icon down to the ground: crossed quads fading out */
-        if (nb + 12 <= 2 * 12) {
+        /* light shaft from under the icon down to the ground: crossed quads fading out (clipped like the
+         * beams: standing at home puts the shaft beside the camera) */
+        if (nb + 2 * 7 * 3 <= SHAFT_VERTS) {
             float w = 0.22f * s, y0 = ground(x, z), y1 = y;
             uint32_t ct = RGBA(255, 214, 110, 120), cb = RGBA(255, 214, 110, 0);
-#define VB(X, Y, Z, C) b[nb].abgr = (C); b[nb].x = (X); b[nb].y = (Y); b[nb].z = (Z); nb++
-            VB(x - w, y1, z, ct); VB(x + w, y1, z, ct); VB(x + w, y0, z, cb);
-            VB(x - w, y1, z, ct); VB(x + w, y0, z, cb); VB(x - w, y0, z, cb);
-            VB(x, y1, z - w, ct); VB(x, y1, z + w, ct); VB(x, y0, z + w, cb);
-            VB(x, y1, z - w, ct); VB(x, y0, z + w, cb); VB(x, y0, z - w, cb);
+#define VB(X, Y, Z, C) {(C), (X), (Y), (Z)}
+            const Vertex q[2][4] = {
+                {VB(x - w, y1, z, ct), VB(x + w, y1, z, ct), VB(x + w, y0, z, cb), VB(x - w, y0, z, cb)},
+                {VB(x, y1, z - w, ct), VB(x, y1, z + w, ct), VB(x, y0, z + w, cb), VB(x, y0, z - w, cb)}};
 #undef VB
+            nb += fclip_poly((const float (*)[4])W.planes, NEARCLIP_D, q[0], 4, b + nb, SHAFT_VERTS - nb);
+            nb += fclip_poly((const float (*)[4])W.planes, NEARCLIP_D, q[1], 4, b + nb, SHAFT_VERTS - nb);
         }
 #undef QUAD
 #undef VP

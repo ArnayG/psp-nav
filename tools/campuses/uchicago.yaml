@@ -91,3 +91,5 @@ osm_edits:
                              {weight: 3, tags: {"building:material": brick, "building:colour": "#8C5A45", "roof:shape": flat}},
                              {weight: 2, tags: {"building:material": stone, "building:colour": "#BDB4A2", "roof:shape": flat}},
                              {weight: 1, tags: {"building:material": brick, "building:colour": "#9A6B52", "roof:shape": gabled}}]}}
+# GE perf (bench_campus --fit, 2026-12-09): the largest near-triangle cap whose worst spot stays <= 24 ms
+budgets: {near_triangles: 3500}

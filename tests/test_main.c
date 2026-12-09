@@ -30,6 +30,7 @@ void test_avatar_all(void);
 void test_credits_all(void);
 void test_water_all(void);
 void test_sway_all(void);
+void test_fclip_all(void);
 #define CHECK(c, ...) do { if (c) g_pass++; else { g_fail++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
 #define NEAR(a, b, eps) (fabs((double)(a) - (double)(b)) <= (eps))
 
@@ -246,6 +247,7 @@ int main(int argc, char **argv) {
     test_credits_all();
     test_water_all();
     test_sway_all();
+    test_fclip_all();
     g_pass += g_tpass; g_fail += g_tfail;
     printf("%d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;

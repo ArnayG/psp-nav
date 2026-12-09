@@ -6,36 +6,81 @@ style_profile: campus_u_yale
 centre: {lat: 41.3098, lon: -72.9285}
 radius_m: 900
 landmarks:
+  # Campus-fidelity pass (2026-12-08): own low-poly models in tools/models/campus_yale.py from Google 3D aerials and
+  # Street View (reference only). height_m is the flat-roofed body the builder extrudes; the model adds the rest.
   - name: "Harkness Tower"
     osm_type: way
     osm_id: 800042604
-    type: gothic_tower
-    parameters: {height_m: 66, width_m: 15, cap: pinnacles, tiers: 4}
+    type: model
+    parameters: {model: yale.harkness_tower, body_windows: false, height_m: 34, front_deg: 118, top_m: 66,
+                 wall_material: gothic_rubble, wall_colour: "#A8977E", dial_colour: "#8FA39A", far_decoration_max: 260}
+    note: "216 ft collegiate gothic tower: buttressed square shaft, clock stage, pinnacled belfry, octagonal lantern, pinnacle crown"
   - name: "Sterling Memorial Library"
     osm_type: relation
     osm_id: 2840329
-    type: chapel
-    parameters: {height_m: 40, spire: false, nave_m: 110}
-    note: "cathedral-like library with central tower"
+    type: model
+    parameters: {model: yale.sterling, body_windows: false, height_m: 15, front_deg: 118, wall_material: gothic_rubble,
+                 wall_colour: "#A8977E", roof_colour: "#5D6268", tower_top_m: 46, far_decoration_max: 160}
+    note: "cathedral of books: slate ranges, nave and great window facing the Women's Table plaza, stack tower behind"
   - name: "Beinecke Library"
     osm_type: way
     osm_id: 114134159
-    type: modern_glass_box
-    parameters: {height_m: 18, cladding: marble_panel, columns: 4}
-    note: "translucent marble cube on corner piers"
-  - name: "Battell Chapel"
+    type: model
+    parameters: {model: yale.beinecke, body_windows: false, height_m: 4.2, front_deg: 118, top_m: 18.5,
+                 wall_material: glass_curtain, wall_colour: "#2F3A40", marble_colour: "#F4EEDD", granite_colour: "#B9B7AF",
+                 far_decoration_max: 120}
+    note: "translucent Vermont marble panels in a grey granite grid over a recessed glass storey, on four corner piers"
+  - name: "Phelps Gate"
     osm_type: way
-    osm_id: 139753873
-    type: chapel
-    parameters: {height_m: 34, spire: false}
-    note: "Victorian Gothic brownstone"
+    osm_id: 139759941
+    type: model
+    parameters: {model: yale.phelps_gate, body_windows: false, height_m: 22, front_deg: 118, wall_material: brick_red,
+                 wall_colour: "#8C5646", copper_colour: "#7FA39B", far_decoration_max: 200}
+    note: "brownstone gate tower on College Street into Old Campus: pointed carriage arch, copper-capped corner turrets"
   - name: "Old Campus"
     osm_type: way
     osm_id: 211737531
     type: collegiate_gothic_quad
     parameters: {height_m: 16}
-    note: "enclosed quad, Phelps Gate"
+    note: "enclosed quad (the court pin keeps the elm lawn open)"
 extra_detail_areas:
   - {name: "Old Campus", centre: {lat: 41.30875, lon: -72.92867}, radius_m: 130}
   - {name: "Cross Campus", centre: {lat: 41.3105, lon: -72.9282}, radius_m: 100}
-budgets: {near_triangles: 4300}   # GE headroom: densest street view <= 24 ms (bench_render, worst of 16 yaws)
+budgets: {near_triangles: 3000}   # GE headroom: densest street view <= 24 ms (tools/bench_campus.py --fit: 23.3 ms)
+# the warm grey-tan stone reads grey-brown under the baked 0.60 ambient
+ambient_floor: 0.72
+# Campus-fidelity pass: the ranges round Old Campus and the gothic colleges by their real material (Google 3D and
+# Street View, reference only). The archetype mix otherwise paints most of them brick, and with no LiDAR here the
+# style default leaves the five-storey ranges at about 10 m: heights are eaves read off the street photos.
+building_overrides:
+  # collegiate gothic in warm grey-tan stone under slate gables
+  - {osm: r/2837570, height: 17, wall_material: gothic_rubble, wall_colour: "#A8977E", roof_shape: gabled, roof_colour: "#5D6268", note: "Branford College (Memorial Quadrangle)"}
+  - {osm: r/2837571, height: 17, wall_material: gothic_rubble, wall_colour: "#A8977E", roof_shape: gabled, roof_colour: "#5D6268", note: "Saybrook College"}
+  - {osm: r/6084168, height: 16, wall_material: gothic_rubble, wall_colour: "#A59479", roof_shape: gabled, roof_colour: "#5D6268", note: "Berkeley College"}
+  - {osm: w/139420893, height: 16, wall_material: gothic_rubble, wall_colour: "#A59479", roof_shape: gabled, roof_colour: "#5D6268", note: "Berkeley College (North)"}
+  - {osm: w/139759952, height: 16, wall_material: gothic_rubble, wall_colour: "#A59479", roof_shape: gabled, roof_colour: "#5D6268", note: "Berkeley College (South)"}
+  - {osm: r/3634728, height: 16, wall_material: gothic_rubble, wall_colour: "#A8977E", roof_shape: gabled, roof_colour: "#5D6268", note: "Trumbull College"}
+  - {osm: r/2840328, height: 15, wall_material: gothic_rubble, wall_colour: "#A8977E", roof_shape: gabled, roof_colour: "#5D6268", note: "Hopper College"}
+  - {osm: w/363808899, height: 15, wall_material: gothic_rubble, wall_colour: "#A08C74", roof_shape: gabled, roof_colour: "#5D6268", note: "Jonathan Edwards College: stone and brick gothic"}
+  - {osm: r/2840491, wall_material: gothic_rubble, wall_colour: "#A8977E", roof_colour: "#5D6268", note: "Sterling Law Building"}
+  - {osm: r/2845114, wall_material: gothic_rubble, wall_colour: "#A8977E", roof_colour: "#5D6268", note: "Humanities Quadrangle (Hall of Graduate Studies)"}
+  - {osm: w/139420880, wall_material: gothic_rubble, wall_colour: "#A8977E", roof_shape: gabled, roof_colour: "#5D6268", note: "William L. Harkness Hall"}
+  - {osm: w/139759942, height: 19, wall_material: gothic_rubble, wall_colour: "#A8977E", roof_shape: gabled, roof_colour: "#5D6268", note: "Bingham Hall: gothic stone on Old Campus"}
+  - {osm: w/139759946, height: 16, wall_material: gothic_rubble, wall_colour: "#A8977E", roof_shape: gabled, roof_colour: "#5D6268", note: "Lanman-Wright Hall"}
+  - {osm: w/139753884, wall_material: gothic_rubble, wall_colour: "#9E8B72", roof_shape: gabled, roof_colour: "#5D6268", note: "Linsly-Chittenden Hall"}
+  - {osm: w/49602467, wall_material: gothic_rubble, wall_colour: "#A8977E", note: "Payne Whitney Gymnasium"}
+  # Victorian brownstone
+  - {osm: w/139753861, height: 17, wall_material: gothic_rubble, wall_colour: "#8A5E4C", roof_shape: gabled, roof_colour: "#5D6268", note: "Vanderbilt Hall: brownstone"}
+  - {osm: w/139753858, wall_material: gothic_rubble, wall_colour: "#86604F", roof_shape: gabled, roof_colour: "#5D6268", note: "Dwight Hall: brownstone gothic"}
+  - {osm: w/139759934, height: 14, wall_material: gothic_rubble, wall_colour: "#8A5E4C", roof_shape: gabled, roof_colour: "#5D6268", note: "Durfee Hall: brownstone"}
+  - {osm: w/139753873, wall_material: gothic_rubble, wall_colour: "#7E5444", roof_shape: gabled, roof_colour: "#5D6268", note: "Battell Chapel: Victorian Gothic brownstone"}
+  - {osm: w/139753868, wall_material: gothic_rubble, wall_colour: "#8A5E4C", roof_shape: gabled, roof_colour: "#5D6268", note: "Street Hall: brownstone"}
+  # Old Campus red brick, the Victorian halls under green copper
+  - {osm: w/139759953, height: 17, wall_material: brick_red, wall_colour: "#8E4B3C", roof_shape: gabled, roof_colour: "#7FA39B", note: "Farnam Hall: red brick, copper roof"}
+  - {osm: w/139759938, height: 17, wall_material: brick_red, wall_colour: "#8E4B3C", roof_shape: gabled, roof_colour: "#5D6268", note: "Lawrance Hall: red brick, slate with dormers"}
+  - {osm: w/230503538, height: 15, wall_material: brick_red, wall_colour: "#8E4B3C", roof_shape: gabled, roof_colour: "#5D6268", note: "Welch Hall"}
+  - {osm: w/139759943, height: 15, wall_material: brick_red, wall_colour: "#8E4B3C", roof_shape: gabled, roof_colour: "#5D6268", note: "McClellan Hall"}
+  - {osm: w/139759948, height: 12, wall_material: brick_red, wall_colour: "#9A5A48", roof_shape: gabled, roof_colour: "#5D6268", note: "Connecticut Hall (1752): Georgian red brick"}
+  # Beaux-Arts limestone on Hewitt Plaza
+  - {osm: w/139759935, wall_material: limestone_ashlar, wall_colour: "#CFC7B5", note: "Woolsey Hall"}
+  - {osm: w/363426802, wall_material: limestone_ashlar, wall_colour: "#CFC7B5", note: "Schwarzman Center (Commons)"}

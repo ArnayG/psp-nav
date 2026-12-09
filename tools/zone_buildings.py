@@ -228,7 +228,13 @@ def _edge_quads(a, b, ground, y0, eave, st, level, Q, Cq):
         if segs:
             # campus facades (tools/campus_facade.py): ground-floor spans kept plain for a door, keyed by edge
             gaps = (getattr(st, "door_gaps", None) or {}).get((round(ax, 2), round(az, 2), round(bx, 2), round(bz, 2)))
+            # st.plain_ground(ax, az, bx, bz) -> True: no ground-floor windows on this edge (a wall in an arcade's
+            # shade, behind its piers; the Main Quad's PSP budget)
+            plain_g = getattr(st, "plain_ground", None)
+            plain_g = plain_g is not None and plain_g(ax, az, bx, bz)
             for i in range(min(floors, st.ribbon_rows) if level == 1 else floors):
+                if i == 0 and plain_g:
+                    continue
                 fb = ground + i * fh
                 sill = fb + (st.first_sill if i == 0 else 0.9 * fh / 3.6 + 0.3)
                 head = sill + wh

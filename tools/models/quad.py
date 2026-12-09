@@ -88,6 +88,7 @@ def build(courtyard: Polygon, ground_y, skip=None, simplify=1.5, outward=False, 
 
 ROOF_UNDER = hexrgb("#8E6B55")      # tile underside / rafters seen from the walkway
 POST_TOP = BAND_TOP                  # collider top of a pier (the arcade roof edge)
+GROUP_DY = 0.15                      # max ground step (m) inside one merged arcade span
 
 
 def arcade_runs(segs, ground_y, roof_col=ROOF, stone=STONE, bay=BAY, wall_h=None):
@@ -110,40 +111,53 @@ def arcade_runs(segs, ground_y, roof_col=ROOF, stone=STONE, bay=BAY, wall_h=None
         back = -float(depth)
         ys = [float(ground_y(ax + ux * (k + .5) * bw - nx * PIER / 2, az + uz * (k + .5) * bw - nz * PIER / 2)) for k in range(n_bays)]
 
-        for k in range(n_bays):
-            s_a, s_b = k * bw, (k + 1) * bw
-            y0 = ys[k]
+        # bays whose ground differs by under GROUP_DY share one band / soffit / roof / underside span per run
+        # (PSP budget: 8 of a bay's 18 triangles; S2 2026-12-08, the Inner Quad chunks were ~1.2k over)
+        groups, g0 = [], 0
+        for k in range(1, n_bays + 1):
+            if k == n_bays or abs(ys[k] - ys[g0]) > GROUP_DY:
+                groups.append((g0, k))
+                g0 = k
+        gy = [sum(ys[a:b]) / (b - a) for a, b in groups]
+        for gi, (ka, kb) in enumerate(groups):
+            yg = gy[gi]
 
-            def P(s, d, y):
-                return (ax + ux * s + nx * d, y0 + y, az + uz * s + nz * d)
+            def G(s, d, y):
+                return (ax + ux * s + nx * d, yg + y, az + uz * s + nz * d)
             out = (nx, 0, nz)
-            for sp in ([s_a, s_b] if k == n_bays - 1 else [s_a]):
-                sp_c = min(max(sp, PIER / 2), L - PIER / 2)
-                d0, d1 = -PIER, 0.0
-                q = [(sp_c - PIER / 2, d1), (sp_c + PIER / 2, d1), (sp_c + PIER / 2, d0), (sp_c - PIER / 2, d0)]
-                for i in range(4):
-                    (s1, e1), (s2, e2) = q[i], q[(i + 1) % 4]
-                    mm = ((s1 + s2) / 2 - sp_c, (e1 + e2) / 2 - (d0 + d1) / 2)
-                    o = (ux * mm[0] + nx * mm[1], 0, uz * mm[0] + nz * mm[1])
-                    m.quad(P(s1, e1, -0.3), P(s2, e2, -0.3), P(s2, e2, spring), P(s1, e1, spring), stone, out=o)
-                cq = [(sp_c - 0.55, 0.1), (sp_c + 0.55, 0.1), (sp_c + 0.55, -1.0), (sp_c - 0.55, -1.0)]
-                posts.append([(P(s, e, 0)[0], P(s, e, 0)[2]) for s, e in cq])     # 1.1 m: colliders under 1 m2 are dropped
-            d = 0.0
-            m.quad(P(s_a, d, crown), P(s_b, d, crown), P(s_b, d, band_top), P(s_a, d, band_top), stone, out=out)
-            h = (s_b - s_a) * 0.36
-            m.tri(P(s_a, d, spring), P(s_a, d, crown), P(s_a + h, d, crown), shade, out=out)
-            m.tri(P(s_b, d, spring), P(s_b - h, d, crown), P(s_b, d, crown), shade, out=out)
-            m.quad(P(s_a, d, crown), P(s_b, d, crown), P(s_b, d - PIER, crown), P(s_a, d - PIER, crown), shade, out=(0, -1, 0))
+            for k in range(ka, kb):
+                s_a, s_b = k * bw, (k + 1) * bw
+                y0 = ys[k]
+
+                def P(s, d, y):
+                    return (ax + ux * s + nx * d, y0 + y, az + uz * s + nz * d)
+                for sp in ([s_a, s_b] if k == n_bays - 1 else [s_a]):
+                    sp_c = min(max(sp, PIER / 2), L - PIER / 2)
+                    d0, d1 = -PIER, 0.0
+                    q = [(sp_c - PIER / 2, d1), (sp_c + PIER / 2, d1), (sp_c + PIER / 2, d0), (sp_c - PIER / 2, d0)]
+                    for i in (0, 1, 3):     # no back face (towards the wall): from the walk the front face's back shows
+                        (s1, e1), (s2, e2) = q[i], q[(i + 1) % 4]
+                        mm = ((s1 + s2) / 2 - sp_c, (e1 + e2) / 2 - (d0 + d1) / 2)
+                        o = (ux * mm[0] + nx * mm[1], 0, uz * mm[0] + nz * mm[1])
+                        m.quad(P(s1, e1, -0.3), P(s2, e2, -0.3), P(s2, e2, spring + yg - y0), P(s1, e1, spring + yg - y0), stone, out=o)
+                    cq = [(sp_c - 0.55, 0.1), (sp_c + 0.55, 0.1), (sp_c + 0.55, -1.0), (sp_c - 0.55, -1.0)]
+                    posts.append([(P(s, e, 0)[0], P(s, e, 0)[2]) for s, e in cq])     # 1.1 m: colliders under 1 m2 are dropped
+                h = (s_b - s_a) * 0.36
+                m.tri(G(s_a, 0.0, spring), G(s_a, 0.0, crown), G(s_a + h, 0.0, crown), shade, out=out)
+                m.tri(G(s_b, 0.0, spring), G(s_b - h, 0.0, crown), G(s_b, 0.0, crown), shade, out=out)
+            s_a, s_b, d = ka * bw, kb * bw, 0.0
+            m.quad(G(s_a, d, crown), G(s_b, d, crown), G(s_b, d, band_top), G(s_a, d, band_top), stone, out=out)
+            m.quad(G(s_a, d, crown), G(s_b, d, crown), G(s_b, d - PIER, crown), G(s_a, d - PIER, crown), shade, out=(0, -1, 0))
             # lean-to tile roof from the band up to the set-back wall, and its underside
-            m.quad(P(s_a, d + 0.5, band_top - 0.2), P(s_b, d + 0.5, band_top - 0.2), P(s_b, back, roof_back), P(s_a, back, roof_back),
+            m.quad(G(s_a, d + 0.5, band_top - 0.2), G(s_b, d + 0.5, band_top - 0.2), G(s_b, back, roof_back), G(s_a, back, roof_back),
                    roof_col, out=(nx * 0.4, 1, nz * 0.4))
-            m.quad(P(s_a, d - PIER, crown + 0.05), P(s_b, d - PIER, crown + 0.05), P(s_b, back, roof_back - 0.35), P(s_a, back, roof_back - 0.35),
+            m.quad(G(s_a, d - PIER, crown + 0.05), G(s_b, d - PIER, crown + 0.05), G(s_b, back, roof_back - 0.35), G(s_a, back, roof_back - 0.35),
                    ROOF_UNDER, out=(nx * 0.3, -1, nz * 0.3))
             # close the wedge between the roof and its underside at the ends of a run and where the
-            # next bay steps with the ground (its dark underside showed through the open end)
-            for sc, other, sg in ((s_a, ys[k - 1] if k else None, -1), (s_b, ys[k + 1] if k + 1 < n_bays else None, 1)):
-                if other is None or y0 - other > 0.02:
-                    m.quad(P(sc, d + 0.5, band_top - 0.2), P(sc, back, roof_back), P(sc, back, roof_back - 0.35), P(sc, d - PIER, crown + 0.05),
+            # next span steps down with the ground (its dark underside showed through the open end)
+            for sc, other, sg in ((s_a, gy[gi - 1] if gi else None, -1), (s_b, gy[gi + 1] if gi + 1 < len(groups) else None, 1)):
+                if other is None or yg - other > 0.02:
+                    m.quad(G(sc, d + 0.5, band_top - 0.2), G(sc, back, roof_back), G(sc, back, roof_back - 0.35), G(sc, d - PIER, crown + 0.05),
                            shade, out=(ux * sg, 0, uz * sg))
     return m, posts
 
@@ -152,7 +166,7 @@ RIM = hexrgb("#CDB48C")
 RIM_TOP = hexrgb("#E2D2B2")
 
 
-def planter_rim(poly, ground_y, h=0.45, w=0.45, segs=20):
+def planter_rim(poly, ground_y, h=0.45, w=0.45, segs=14):
     """Low sandstone rim around an Inner Quad planting circle (OSM polygon, any shape: resampled
     to `segs` points on its outline). -> Mesh."""
     m = Mesh()
@@ -171,5 +185,5 @@ def planter_rim(poly, ground_y, h=0.45, w=0.45, segs=20):
         mo = ((oa + ob) / 2)
         m.quad((A[0], gy - 0.2, A[1]), (B[0], gy - 0.2, B[1]), (B[0], gy + h, B[1]), (A[0], gy + h, A[1]), RIM, out=(mo[0], 0, mo[1]))
         m.quad((Ai[0], gy + h, Ai[1]), (Bi[0], gy + h, Bi[1]), (B[0], gy + h, B[1]), (A[0], gy + h, A[1]), RIM_TOP, out=(0, 1, 0))
-        m.quad((Ai[0], gy, Ai[1]), (Bi[0], gy, Bi[1]), (Bi[0], gy + h, Bi[1]), (Ai[0], gy + h, Ai[1]), RIM * 0.85, out=(-mo[0], 0, -mo[1]))
+        # (no inner face: the planting hides it; PSP budget)
     return m, gy + h

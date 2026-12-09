@@ -248,7 +248,9 @@ class Style:
 
 STYLES = {
     # Stanford roofs: weathered terracotta (S1 reference set), not the brighter generic clay red
-    "stanford": Style("stanford", pal_over={"tile_roof": "#B4684F"}, dry_hills=True, campus=True),
+    # Stanford daylight (S3): a deeper Californian blue over a dry, slightly grey summer haze
+    "stanford": Style("stanford", pal_over={"tile_roof": "#B4684F"}, dry_hills=True, campus=True,
+                      sky=(122, 172, 228), fog=(200, 213, 226)),
     "campus_lite": Style("campus_lite", tri_cap=4000),
     "campus": Style("campus", tri_cap=5000),
     "midwest_suburb": Style(

@@ -39,7 +39,10 @@ def _mosaic(m, x0, x1, y0, y1, z, peak, *, n_x=8, n_y=4):
     m.tri((xm - w, y1 + 0.3, z - 0.06), (xm + w, y1 + 0.3, z - 0.06), (xm, y1 + (peak - y1) * 0.7, z - 0.06), MOSAIC[0], out=(0, 0, -1))
 
 
-def build(L=62.0, W=40.0):
+def build(L=62.0, W=40.0, *, facade_only=False, mosaic_tex=False, peak=24.0):
+    """facade_only: just the front block (porch, mosaic wall, gable, turrets), for the hybrid with the Open Campus
+    Map body (tools/stanford_heroes.py). mosaic_tex: the mosaic as S4's two textured elements
+    (stanford_ocm_materials.mosaic_facade) instead of coloured triangles."""
     m = Mesh()
     zf, zb = -L / 2, L / 2               # facade / back
     nave_w = max(14.0, W * 0.42)
@@ -49,6 +52,13 @@ def build(L=62.0, W=40.0):
     nave_end = zb - apse_r
     eave, ridge = 14.0, 21.0
 
+    if not facade_only:
+        _body(m, L, W, zf, zb, nave_w, tr_z0, tr_z1, apse_r, nave_end, eave, ridge)
+    _facade(m, zf, fac_w, mosaic_tex, peak)
+    return m
+
+
+def _body(m, L, W, zf, zb, nave_w, tr_z0, tr_z1, apse_r, nave_end, eave, ridge):
     # nave
     box(m, 0, (zf + 3 + nave_end) / 2, nave_w, nave_end - zf - 3, 0, eave, STONE, top=False)
     gable(m, -nave_w / 2 - 0.4, nave_w / 2 + 0.4, zf + 3, nave_end, eave, ridge, STONE, ROOF, "z", gable_ends=False)
@@ -67,6 +77,9 @@ def build(L=62.0, W=40.0):
     rc = nave_w * 0.55
     frustum(m, 0, zc, rc, rc, ridge - 2, ridge + 5, 8, STONE_LIGHT, cap=False)
     frustum(m, 0, zc, rc + 0.4, 0.0, ridge + 5, ridge + 10, 8, ROOF)
+
+
+def _facade(m, zf, fac_w, mosaic_tex, peak):
     # facade: the upper wall (mosaic, gable) stands on a porch of three round arches; the portals
     # are recessed PORCH metres behind the arches (not panels on the front plane)
     fz0, fz1 = zf, zf + 3.0 + PORCH
@@ -89,7 +102,6 @@ def build(L=62.0, W=40.0):
         # recessed portal (dark door with a round head) in the back wall of the porch
         xm, w = (xa + xb) / 2, (1.9 if k == 1 else 1.5)
         panel_z(m, xm - w, xm + w, 0.0, 4.6 if k == 1 else 4.0, fz0 + PORCH - 0.06, DARK, arch=w * 0.8)
-    peak = 24.0
     m.tri((-fac_w / 2, 16, fz0), (fac_w / 2, 16, fz0), (0, peak, fz0), STONE, out=(0, 0, -1))
     m.tri((-fac_w / 2, 16, fz1), (fac_w / 2, 16, fz1), (0, peak, fz1), STONE, out=(0, 0, 1))
     m.quad((-fac_w / 2, 16, fz0), (0, peak, fz0), (0, peak, fz1), (-fac_w / 2, 16, fz1), ROOF, out=(-1, 1, 0))
@@ -102,8 +114,11 @@ def build(L=62.0, W=40.0):
     # the mosaic fills the wall between the porch and the gable, and the gable itself
     zm = fz0 - 0.12
     panel_z(m, -fac_w / 2 + 0.6, fac_w / 2 - 0.6, top_lo + 0.1, top_lo + 0.6, zm, STONE_LIGHT)     # cornice band
-    _mosaic(m, -fac_w / 2 + 1.0, fac_w / 2 - 1.0, top_lo + 0.7, 15.6, zm, peak - 1.2)
-    return m
+    if mosaic_tex:
+        from stanford_ocm_materials import mosaic_facade
+        mosaic_facade(m, -fac_w / 2 + 1.0, fac_w / 2 - 1.0, top_lo + 0.7, 15.6, zm, peak - 1.2)
+    else:
+        _mosaic(m, -fac_w / 2 + 1.0, fac_w / 2 - 1.0, top_lo + 0.7, 15.6, zm, peak - 1.2)
 
 
 def porch_layout(L=62.0, W=40.0):

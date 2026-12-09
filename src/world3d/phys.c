@@ -515,6 +515,20 @@ static void water_state(Player *p, const PEnv *e) {
     }
 }
 
+/* Live GPS sync has no physics step: the water state at the GPS position, with the free-roam thresholds
+ * (and their shallows hysteresis) and the same float height, so a GPS fix inside a pool swims there. */
+int phys_live_water(const PEnv *e, int prev, float x, float z, float y, float *feet_y, float *surface, float *depth) {
+    PWater w;
+    float fl, d;
+    int swim;
+    if (!phys_water(e, x, z, &w) || !water_at(e, x, z, fmaxf(y, w.surface), &w, &fl, &d)) return SWIM_NONE;
+    swim = d >= (prev == SWIM_SWIM ? SWIM_DEPTH - 0.1f : SWIM_DEPTH) ? SWIM_SWIM : d >= WADE_DEPTH ? SWIM_WADE : SWIM_NONE;
+    if (surface) *surface = w.surface;
+    if (depth) *depth = d;
+    if (feet_y) *feet_y = swim == SWIM_SWIM ? fmaxf(w.surface - SWIM_FEET, fl + SWIM_BODY - SWIM_FEET) : fl;
+    return swim;
+}
+
 /* Swimming: stroke toward the stick at swim speed (R sprints, a crawl), float with the head above the
  * surface, X dives briefly or climbs out at a bank. Water drag instead of gravity. */
 static void swim_controls(Player *p, const PInput *in, const Tunables *t, const PEnv *e, float wx, float wz, float dt) {

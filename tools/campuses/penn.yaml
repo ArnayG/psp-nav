@@ -122,3 +122,5 @@ osm_edits:
                              {weight: 1, tags: {"building:material": brick, "building:colour": "#A8957C"}}]}}
   # (no synthetic sidewalk strips: bare ground is already concrete via ground_materials.terrain, so the strips
   # would only add ~17k draped tris of the same grey)
+# GE perf (bench_campus --fit, 2026-12-09): the largest near-triangle cap whose worst spot stays <= 24 ms
+budgets: {near_triangles: 2750}

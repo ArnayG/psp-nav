@@ -49,4 +49,11 @@ receiver. `docs/GPSEMU_TESTING.md` covers real-hardware setup.
   from [Overture Maps Foundation](https://overturemaps.org) buildings (ODbL / CDLA-Permissive-2.0), and take roof
   colours from USDA NAIP aerial imagery via USGS The National Map (public domain). Each campus shows its sources on
   arrival and under START > About / Credits.
+- Stanford buildings: Contains data from the Stanford Open Campus Map and © OpenStreetMap contributors, ODbL 1.0.
+  The Stanford zone draws its buildings from the [Stanford Open Campus Map](https://huggingface.co/datasets/Alexanderyue/stanford-open-campus-map)
+  1.0 (building models; database [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/), contents
+  [DbCL 1.0](https://opendatacommons.org/licenses/dbcl/1-0/)), decimated and baked for the PSP by
+  `tools/stanford_ocm.py`. The derived Stanford pack is shared under ODbL 1.0 (`data/zones/stanford/NOTICE-ODbL.txt`).
+  Its building heights come from U.S. Geological Survey, 3D Elevation Program LiDAR. The dataset is unofficial and
+  not affiliated with Stanford University.
 - PSP Nav isn't affiliated with Stanford, any university, or Sony.

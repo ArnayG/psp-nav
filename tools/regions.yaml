@@ -32,6 +32,9 @@ zones:
     region: paloalto
     night_glow: {azimuth: 35, strength: 0.8}   # downtown Palo Alto / the Bay to the north-east (lights.bin)
     airport: SFO
+    # S3 baked lighting (tools/zone_bake.py): AO + sun shadows in the vertex colours; crisp ground shadow outlines
+    # cost up to 150 near triangles a chunk (bench_render: +0.7 ms GE at the Main Quad, 90 m near)
+    baked_lighting: {ground_cut_max: 150}
     # S4 textures (tools/stanford_ocm_materials.py): the hand-model landmarks get their Stanford Open Campus Map
     # tiles, and every generic sandstone wall / clay roof in the zone takes the dataset's own (tools/textures/stanford_ocm)
     hero_materials: [quad, memchu, hoover]
@@ -41,3 +44,28 @@ zones:
       - {model: corvette_c6, near: [37.4306, -122.1705]}     # the Oval loop road
       - {model: tesla_model_3, near: [37.4274, -122.1662]}   # Hoover Tower
       - {model: tesla_model_x, near: [37.4290, -122.1700]}   # Main Quad entrance (Memorial Court)
+    # S1 hero landmarks from the Stanford Open Campus Map (tools/stanford_heroes.py): Hoover Tower whole, Memorial
+    # Church as our facade + the dataset body; near / far triangle targets after decimation
+    ocm_heroes:
+      hoover: {near: 1500, far: 160}
+      memchu: {near: 1400, far: 140}
+    # Stanford Open Campus Map building meshes (tools/stanford_ocm.py; ODbL 1.0, credit in zone.json): every OSM
+    # building the dataset models is drawn from its decimated mesh; the hero models (Hoover, Main Quad, MemChu) stay
+    ocm_buildings:
+      enabled: false                            # parked until the four Stanford views bench <= 24 ms with it
+      near_chunk_tris: 2600
+      far_chunk_tris: 380
+      # procedural zone_landmarks buildings the dataset models better (the fountains, Claw, Rodin garden stay ours)
+      replace_landmarks: [green_library_bing, green_library_east, stanford_stadium, cantor_arts_center, tresidder,
+                          gates, huang, packard, spilker, allen, hewlett, shriram]
+      # hero models keep the near view; the dataset gives their far stand-ins (Main Quad, Hoover Tower, MemChu)
+      landmark_far: [r35820]
+      keep_ours: [w232805688, w836474103]       # Hoover, MemChu: S1's hero models use the dataset body themselves
+      force_mesh: [r18564360]                   # the stadium bowl is no extrusion
+      wall_tint: {r35820: "#D4B994"}            # the Quad's dressed stone bakes too grey
+      saturation: 1.15
+      roof_tint: "#B4684F"                      # clay tile roofs match S1's hero terracotta
+    # lower near caps where the 90 m view is densest (bench_render: Main Quad inner and front, Hoover top <= 24 ms GE)
+    near_cap_areas:
+      - {centre: [37.42821, -122.17020], radius_m: 200, cap: 3600}    # Main Quad, Memorial Court, the Oval end
+      - {centre: [37.42760, -122.16692], radius_m: 120, cap: 4000}    # Hoover Tower

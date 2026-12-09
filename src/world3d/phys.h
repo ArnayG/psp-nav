@@ -143,6 +143,11 @@ int   phys_water(const PEnv *e, float x, float z, PWater *w);
 /* Pressing X while swimming near a bank: the point to climb out to (feet), or 0 when there is none
  * within reach (a bank at most SWIM_CLIMB above the surface, or a pool ladder). */
 int   phys_swim_exit(const PEnv *e, const Player *p, float out[3]);
+/* Live GPS sync (no physics step): SWIM_NONE / SWIM_WADE / SWIM_SWIM for the player at (x,z) with feet
+ * last at y (prev = the state last frame, for the shallows hysteresis). When wet, *surface and *depth are the
+ * water there and *feet_y where the feet go: afloat (surface - SWIM_FEET, off the bottom) when swimming,
+ * the water's floor when wading. Any out pointer may be NULL. */
+int   phys_live_water(const PEnv *e, int prev, float x, float z, float y, float *feet_y, float *surface, float *depth);
 /* A car at (x,z) heading yaw_deg with its nose nose_len ahead: 1 when the nose is in deep water (the car
  * must stop there), with out = where the driver comes up swimming (feet) and *w the water there. */
 int   phys_car_water(const PEnv *e, float x, float z, float yaw_deg, float nose_len, float out[3], PWater *w);

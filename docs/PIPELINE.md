@@ -285,7 +285,28 @@ outside. Palette (`tools/zone_style.py`):
 | windows / sandstone trim / white trim | `#434A53` or `#4A4440` / `#ECE0C6` / `#EEEAE2` |
 | tile roof variants / copper / flat roofs | `#B5523B` `#A9493A` `#BE5F42` `#9F4532` `#B25A3E` / `#5E9A84` / `#9C9890`... |
 | oaks / curbs / centre line / crosswalks & stalls | `#3F5A2C` / `#C9C4B8` / `#E2B93B` / `#ECEAE2` |
-| sky / fog (`zone.json`) | `[140,196,242]` / `[206,224,240]`, fog 120-220 m |
+| sky / fog (`zone.json`) | `[140,196,242]` / `[206,224,240]`, fog 120-220 m (Stanford: `[122,172,228]` / `[200,213,226]`, a deeper blue over grey summer haze) |
+
+### Baked lighting (`tools/zone_bake.py`, opt-in per zone)
+`baked_lighting: true` (or a mapping of `zone_bake.DEFAULTS` knobs) in a regions.yaml zone or a campus yaml
+adds ambient occlusion and sun shadows to the vertex colours. It runs last, on the finished chunk submeshes
+just before encoding, so it lights every source the same way: extruded OSM buildings, hand landmark models,
+Open Campus Map meshes, trees, props and draped ground. The GE draws it for free.
+- Occluder heightmaps at 0.5 m: `H` (buildings, landmarks, props), `R` (their non-vertical faces), `T` (tree
+  canopies). Sun shadow maps `S`/`ST` sweep them along the bake sun.
+- Per vertex: a shadow test offset along the normal (1.5 m for walls, past eaves and cornices, which a
+  heightmap sees as solid columns), and an 8-direction horizon scan of `H` for sky visibility (wall bases,
+  courtyards, narrow lanes). Then a cover test for arcades and porches, an eave band, canopy shade and wall
+  contact darkening. The colour is scaled by new/old light under `shade()`'s model, and shadowed light leans
+  slightly blue. Water, lit windows and emissive overlays are untouched. Ground vertices hidden inside
+  footprints don't smear their darkness outward.
+- `ground_cut`: near ground (paint first, then terrain not under paint) is split along the building shadow
+  outlines, then the tree shadow outlines. Biggest triangles go first, within `min(ground_cut_max, the chunk's
+  spare near budget after night overlays)`, so the cut never costs a lit window or pushes a chunk past its cap.
+  Outline vertices sample the sun just inside their own piece, which makes the edge a step rather than an
+  8 m lerp.
+- Stanford: `{ground_cut_max: 150}`. That is about +110k triangles over 812 chunks, and +0.7 ms GE at the worst
+  bench view. The bake takes about 45 s of the build. Tests: `tools/tests/test_zone_bake.py`.
 
 ### Adding another zone (another campus)
 1. Add an entry under `zones:` in `tools/regions.yaml`: `name`, `origin` (lat, lon; the 3D origin and

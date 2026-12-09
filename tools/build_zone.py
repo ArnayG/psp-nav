@@ -40,7 +40,9 @@ from fetch_dem import Dem                           # noqa: E402
 import zone_detail                                  # noqa: E402
 import zone_decals                                  # noqa: E402
 import zone_lights                                   # noqa: E402
+import zone_bake                                    # noqa: E402
 import zone_landmarks                               # noqa: E402
+import stanford_heroes                              # noqa: E402
 import zone_props                                   # noqa: E402
 from build_workers import DEFAULT_JOBS, positive_jobs, worker_limit
 import campus_buildings
@@ -214,10 +216,15 @@ def night_profile(tags, house=False):
 
 def make_building(rec, roof_parts=None):
     """Mesh a building record at rec['level'] -> (P, C baked, walk_top per part)."""
+    ocm = rec.get("ocm")                       # Stanford Open Campus Map mesh (tools/stanford_ocm.py)
+    if ocm is not None:
+        import stanford_ocm
+        if not ocm["hybrid"] or rec.get("ocm_piece"):
+            return stanford_ocm.make(rec, roof_parts, split_tex=split_tex)
     m, walks, night = Mesh(), [], zone_lights.night_mesh(rec.get("night_profile", "default"))
     rec.pop("night", None)
     finish = rec.get("finish")
-    roof_factory = None
+    roof_factory = stanford_ocm.roof_factory(rec) if ocm is not None else None     # hybrid: the dataset's roof
     if finish is not None:
         base, top = rec["base_y"], rec["top_y"]
         landmark = rec.get("landmark")
@@ -306,6 +313,8 @@ def make_building(rec, roof_parts=None):
             bay_colour=getattr(rec["st"], "bay", None) if rec["level"] == 1 else None,
             bay_spacing=rec["st"].spacing, bay_floor=rec["st"].floor_h)
         rec["textured"], rec["textured_mask"] = textured, used
+    elif ocm is not None:
+        P, C, rec["T"] = split_tex(m)          # the dataset roof keeps its tiles (stanford_ocm_materials)
     else:
         P, C = m.bake()
     if rec.get("decoration") is not None:
@@ -1457,6 +1466,15 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
         x, z = Z.proj.fwd(*campus_config.coordinates(area["centre"]))
         detail_areas.append(Point(float(x), float(z)).buffer(float(area["radius_m"])))
     hot_chunks = {ck for ck in chunks if any(Z.chunk_box(*ck).intersects(g) for g in detail_areas)}
+    # zone `near_cap_areas` [{centre: [lat, lon], radius_m, cap}]: a lower near cap where views are densest (the GE
+    # sums every near chunk in a 90 m view: the Main Quad and Hoover views must stay <= 24 ms by bench_render)
+    chunk_cap = {}
+    for area in Z.cfg.get("near_cap_areas", []):
+        x, z = Z.proj.fwd(*campus_config.coordinates(area["centre"]))
+        disk = Point(float(x), float(z)).buffer(float(area["radius_m"]))
+        for ck in chunks:
+            if Z.chunk_box(*ck).intersects(disk):
+                chunk_cap[ck] = min(chunk_cap.get(ck, 10 ** 9), int(area["cap"]))
 
     # ------------------------------------------------------------ landmarks (first: they remove OSM buildings)
     removed_ids, footprint_cut, paint_suppress = set(), [], set()
@@ -1470,6 +1488,8 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
     open_fps = []                      # full footprints whose arcades/passages are walkable (prop exclusion)
     report = {"landmarks": {}}
 
+    OCM_HEROES = dict(Z.cfg.get("ocm_heroes") or {}) if S.campus else {}    # S1 dataset heroes (tools/stanford_heroes.py)
+    HERO_FAR = []                      # (footprint, far Mesh): dataset far stand-ins of the hero landmarks
     hv = find_feature(polys, HOOVER) if S.campus else None
     hoover_fp = None
     if hv is not None:
@@ -1479,8 +1499,15 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
         e = (mrr[1][0] - mrr[0][0], mrr[1][1] - mrr[0][1])
         yaw = math.degrees(math.atan2(e[0], -e[1])) % 90.0
         gy = T.min_under(fp)
-        tower = hoover.build().transformed(yaw_deg=yaw, tx=c.x, ty=gy - 0.3, tz=c.y)
-        campus_tex(tower, hoover.STONE, hoover.DOME, walls=(hoover.STONE_LIGHT,), hero="hoover")
+        ds_hoover = "hoover" in OCM_HEROES and stanford_heroes.available("hoover")
+        if ds_hoover:       # Open Campus Map tower + base wings (S1: more accurate than models/hoover.py)
+            tower = stanford_heroes.mesh("hoover", OCM_HEROES["hoover"].get("near", 1500), Z.proj, gy, T.y_ref,
+                                         textured=TEXTURED)
+            HERO_FAR.append((fp, stanford_heroes.mesh("hoover", OCM_HEROES["hoover"].get("far", 160), Z.proj, gy,
+                                                      T.y_ref, textured=False)))
+        else:
+            tower = hoover.build().transformed(yaw_deg=yaw, tx=c.x, ty=gy - 0.3, tz=c.y)
+            campus_tex(tower, hoover.STONE, hoover.DOME, walls=(hoover.STONE_LIGHT,), hero="hoover")
         landmark_mesh.extend(tower)
         landmark_lights.extend(hoover.floodlights().transformed(yaw_deg=yaw, tx=c.x, ty=gy - 0.3, tz=c.y))
         removed_ids.add(hv["id"])
@@ -1494,9 +1521,12 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
         # low sandstone base wings around the shaft, from the real footprint
         st = zone_detail.facade_style("campus", PAL["sandstone"], hv["id"], levels=2)
         roof_meshes = []
-        base, base_walk, _ = detailed_building(fp.simplify(0.5), gy - 0.4, gy + 12.0, st, PAL["tile_roof"], roof="hip",
-                                               level=2, night=landmark_windows, roof_triangles=roof_meshes)
-        campus_tex(base, st, PAL["tile_roof"], hero="hoover")
+        if ds_hoover:       # the dataset mesh has the wings; their collider tops at the wing eaves
+            base, base_walk = Mesh(), gy + 10.5
+        else:
+            base, base_walk, _ = detailed_building(fp.simplify(0.5), gy - 0.4, gy + 12.0, st, PAL["tile_roof"], roof="hip",
+                                                   level=2, night=landmark_windows, roof_triangles=roof_meshes)
+            campus_tex(base, st, PAL["tile_roof"], hero="hoover")
         landmark_mesh.extend(base)
         wings = fp.difference(shaft)
         if not wings.is_empty:
@@ -1505,7 +1535,8 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
         lat, lon = Z.proj.inv(c.x, c.y)
         report["landmarks"]["hoover_tower"] = {"x": round(c.x, 2), "z": round(c.y, 2), "yaw": round(yaw, 1),
                                                "lat": float(lat), "lon": float(lon), "tris": len(tower) + len(base),
-                                               "top_y": round(gy - 0.3 + hoover.HEIGHT, 1), "shaft_top_m": round(shaft_top, 1)}
+                                               "top_y": round(gy - 0.3 + hoover.HEIGHT, 1), "shaft_top_m": round(shaft_top, 1),
+                                               "source": "open_campus_map" if ds_hoover else "hand"}
 
     mq = find_feature(polys, MAINQUAD) if S.campus else None
     quad_center = (0.0, 0.0)
@@ -1523,8 +1554,17 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
         memchu_fp = mc["xz"]
         cx_, cz_, yaw, L, W = memchu.fit_from_footprint(memchu_fp, quad_center)
         gy = T.min_under(memchu_fp)
-        church = memchu.build(L, W).transformed(yaw_deg=yaw, tx=cx_, ty=gy - 0.3, tz=cz_)
+        ds_memchu = "memchu" in OCM_HEROES and stanford_heroes.available("memchu")
+        # hybrid (S1): our facade and porch (+ S4's mosaic art) in front of the Open Campus Map body
+        church = memchu.build(L, W, facade_only=ds_memchu, mosaic_tex=TEXTURED and "memchu" in HERO_TEX,
+                              peak=22.5 if ds_memchu else 24.0).transformed(yaw_deg=yaw, tx=cx_, ty=gy - 0.3, tz=cz_)
         campus_tex(church, memchu.STONE, memchu.ROOF, walls=(memchu.STONE_LIGHT,), hero="memchu")
+        if ds_memchu:
+            mcfg = OCM_HEROES["memchu"]
+            church.extend(stanford_heroes.mesh("memchu", mcfg.get("near", 1400), Z.proj, gy, T.y_ref, textured=TEXTURED,
+                                               keep=stanford_heroes.memchu_body_keep(cx_, cz_, yaw, L)))
+            HERO_FAR.append((memchu_fp, stanford_heroes.mesh("memchu", mcfg.get("far", 140), Z.proj, gy, T.y_ref,
+                                                             textured=False)))
         landmark_mesh.extend(church)
         landmark_lights.extend(memchu.floodlights(L, W).transformed(yaw_deg=yaw, tx=cx_, ty=gy - 0.3, tz=cz_))
         footprint_cut.append(memchu_fp.buffer(0.5))
@@ -1542,7 +1582,7 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
         lat, lon = Z.proj.inv(cx_, cz_)
         report["landmarks"]["memorial_church"] = {"x": round(cx_, 2), "z": round(cz_, 2), "yaw": round(yaw, 1),
                                                   "L": round(L, 1), "W": round(W, 1), "lat": float(lat), "lon": float(lon),
-                                                  "tris": len(church)}
+                                                  "tris": len(church), "source": "hybrid" if ds_memchu else "hand"}
     if mq_poly is not None:
         # The Quad buildings: a landmark (split across chunks by triangle, never downgraded by the
         # chunk budget). OSM's footprint includes the arcades and the arched passages; the paths
@@ -1559,11 +1599,27 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
         # 3.3 m (ground-floor windows underground, upper ones half under the arcade roofs)
         quad_ground = max(base_y + 0.4, float(np.median(T.heights_under(g))))
         st = zone_detail.facade_style("campus", PAL["sandstone"], mq["id"], levels=2)
-        st.spacing, st.win_w, st.win_h = 4.6, 1.6, 2.1
+        st.spacing, st.win_w, st.win_h = 5.0, 1.6, 2.1     # one upper window per arcade bay (quad.BAY)
         qminz = mq_poly.bounds[1]
         qcx = quad_center[0]
         big_courts = [Polygon(r).buffer(6.5) for r in mq_poly.interiors if Polygon(r).area > 2000]
         front_band = box(qcx - 140, qminz - 5, qcx + 140, qminz + 30)
+
+        def arcade_backed(strips):
+            """plain_ground for the walls behind this footprint's arcades: their ground floor stands in the arcade's
+            shade behind the piers, so it is drawn without windows (PSP budget, S1 2026-12-09: the Inner Quad view)"""
+            su = unary_union([sg for sg, _ in strips]) if strips else None
+            if su is None or su.is_empty:
+                return None
+            shapely.prepare(su)
+
+            def plain(ax, az, bx, bz):
+                L = math.hypot(bx - ax, bz - az)
+                if L < 1e-6:
+                    return False
+                ux, uz = (bx - ax) / L, (bz - az) / L
+                return bool(su.contains(Point((ax + bx) / 2 + uz * 0.8, (az + bz) / 2 - ux * 0.8)))
+            return plain
 
         def quad_edge_level(ri, a, b):
             """windows on the courts and the Memorial Court front, ribbons on the back/sides,
@@ -1587,6 +1643,7 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
             if p.area < 6.0:
                 continue
             plan = plan_openings(p, qpaths)
+            st.plain_ground = arcade_backed(plan["strips"])
             for sp in plan["solid"]:
                 if sp.area < 20.0:
                     continue
@@ -1644,7 +1701,13 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
                                             "x": round(quad_center[0], 2), "z": round(quad_center[1], 2)}
 
     # new campus landmarks (tools/zone_landmarks.py)
+    ocm_cfg = Z.cfg.get("ocm_buildings") or {}       # S2 dataset buildings: opt-in per zone, `enabled: false` parks them
+    ocm_on = bool(ocm_cfg) and bool(ocm_cfg.get("enabled", True)) and not university
+    ocm_replace = set(ocm_cfg.get("replace_landmarks") or ()) if ocm_on else set()
     for lm in (zone_landmarks.build_extra_landmarks(polys, T, Z.proj, nodes) if S.campus else []):
+        if lm["key"] in ocm_replace:        # the Stanford Open Campus Map mesh stands in (tools/stanford_ocm.py)
+            report.setdefault("ocm_replaced_landmarks", []).append(lm["key"])
+            continue
         removed_ids |= set(lm["remove_ids"])
         landmark_mesh.extend(lm["mesh"])
         landmark_cols += list(lm["colliders"])
@@ -1694,6 +1757,12 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
     # ------------------------------------------------------------ suburb plan (houses, driveways, props ...)
     bbox_poly = box(*Z.bbox_xz)
     bld_feats = [f for f in polys if building_ok(f, removed_ids, bbox_poly)]
+    OCM = None
+    if ocm_on:                     # dataset building meshes (tools/stanford_ocm.py, S2)
+        import stanford_ocm
+        OCM = stanford_ocm.Importer(Z.cfg, Z.proj, Z.cs, log)
+        report["ocm_buildings"] = OCM.prepare(bld_feats, jobs=jobs)
+    OCM_FAR = OCM.landmark_far_meshes(T, polys) if OCM is not None else {}
     sub = None
     if S.suburb:
         sub = zone_suburb.plan(Z, T, S, ways, polys, nodes, bld_feats, Z.cfg)
@@ -2106,6 +2175,31 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
                 stats["part_of"] = list(f["parent"])
             rec["stats"] = stats
             building_stats.append(stats)
+        ocm = OCM.records(f, g, ground_y, Z.chunk_box) if OCM is not None and not university else []
+        if ocm:     # the dataset mesh replaces the extrusion; one record per chunk piece, colliders stay on rec
+            main = next((e for ck_, e in ocm if ck_ == (cxk, czk)), None)
+            if main is None:
+                main = max(ocm, key=lambda t: len(t[1]["lods"]["2"]["P"]))[1]
+            for ck_, e in ocm:
+                e["importer"] = OCM
+                if e is main:
+                    rec["ocm"] = e
+                    if e["hybrid"]:     # our facade walls to the dataset's measured eave, its roof above
+                        rec["top_y"] = max(base_y + 2.5, e["eave_y"])
+                        rec["roof"], rec["boxes"] = "flat", False
+                        rec["st"].wall = np.clip(e["wall"], 0, 1)
+                        rec["far"] = OCM.mesh(e["rid"], e["lods"]["far"], e["dy"]).bake()
+                    continue
+                if ck_ not in chunks:
+                    continue
+                xr = {"parts": [q for q in zone_osm.iter_polygons(e["fp"])] or parts[:1], "base_y": base_y,
+                      "top_y": top_y, "st": st, "roof_col": roof_col, "roof": roof, "level": level, "id": f["id"],
+                      "ocm": e, "ocm_piece": True, "boxes": False, "passages": [], "canopy": False,
+                      "min_h": minimum}
+                xr["P"], xr["C"], xr["walks"] = make_building(xr)
+                chunks[ck_].bld.append(xr)
+            if not main["hybrid"]:
+                arc_segs = []       # the dataset models its own arcades
         posts = []
         if arc_segs:
             am, posts = quad.arcade_runs(arc_segs, T.y_at, roof_col=roof_col, stone=st.wall, wall_h=top_y - base_y - 0.4)
@@ -2476,6 +2570,16 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
     lm_polys = [(p if p.geom_type == "Polygon" else p, t) for poly, t in landmark_cols for p in zone_osm.iter_polygons(poly)]
     lm_tree = shapely.STRtree([p for p, _ in lm_polys]) if lm_polys else None
     log(f"prop colliders: {report.setdefault('prop_colliders', {})}")
+    hero_far, hero_far_fps = {}, None
+    for fp_, fm_ in HERO_FAR:             # split each hero far mesh by triangle centroid into its chunks
+        P_, C_ = fm_.bake()
+        cen_ = P_.mean(axis=1)
+        kx_, kz_ = np.floor(cen_[:, 0] / Z.cs).astype(int), np.floor(cen_[:, 2] / Z.cs).astype(int)
+        for k_ in set(zip(kx_.tolist(), kz_.tolist())):
+            sel_ = (kx_ == k_[0]) & (kz_ == k_[1])
+            hero_far.setdefault(k_, []).append((P_[sel_], C_[sel_]))
+        hero_far_fps = fp_ if hero_far_fps is None else hero_far_fps.union(fp_)
+
     def far_geometry(ck, cd, limit=None):
         cx, cz = ck
         lm = cd.parts.get(F.SUB_LANDMARK, [])
@@ -2485,7 +2589,9 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
         # textured landmark parts are near-only, so such chunks always get the far stand-in
         lm_lod = 0 if (not university and len(lmP) <= zone_far.LANDMARK_LOD0_MAX and not n_lm_tex) else 1
         fixed = []
-        if lm_lod == 1 and lm_tree is not None:
+        if lm_lod == 1 and ck in OCM_FAR:      # dataset stand-ins of the hero landmarks (tools/stanford_ocm.py)
+            fixed.extend(OCM_FAR[ck])
+        elif lm_lod == 1 and lm_tree is not None:
             cb = Z.chunk_box(cx, cz)
             cols_ = [lm_polys[int(i)] for i in lm_tree.query(cb, predicate="intersects")]
             lt_ = [t for t in cd.tex if t[0] == F.SUB_LANDMARK]
@@ -2495,7 +2601,11 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
             sC = np.concatenate([lmC] + [pack_abgr(np.clip(zone_far._abgr_to_rgb(t[2])
                                                            * materials()[int(t[4])]["mean_rgb"], 0, 1))
                                          for t in lt_]) if lt_ else lmC
+            if hero_far_fps:          # hero footprints get their dataset far mesh below, not a box
+                cols_ = [(p_, t_) for p_, t_ in cols_ if p_.intersection(hero_far_fps).area < 0.5 * p_.area]
             fixed.append(zone_far.landmark_standin(cb, cols_, sP, sC))
+        if lm_lod == 1 and ck in hero_far:
+            fixed.extend(hero_far[ck])
         gfar = far_ground[ck]
         ground_count = sum(len(P_) for _, P_, _ in gfar)
         budget = far_limit - ground_count if university else FAR_CAP
@@ -2537,7 +2647,7 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
                 dropped_chunks.add((cx, cz))
                 dropped_buildings.extend(dropped)
         else:
-            actions = enforce_budget(cd, cap, lambda: painter.near(
+            actions = enforce_budget(cd, min(cap, chunk_cap.get((cx, cz), cap)), lambda: painter.near(
                 cx, cz, tex_here((cx + 0.5) * Z.cs, (cz + 0.5) * Z.cs), {}, with_decals=False
             )[0])
         steps.update(actions)
@@ -2558,6 +2668,7 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
         log(f"campus facade levels after the budget fit: {dict(sorted(final_levels.items()))}")
         report["facade_levels"] = {str(k): v for k, v in sorted(final_levels.items())}
     prop_colliders.prune(chunks)
+    pending, spare = {}, {}                 # encoded after the lighting bake
     for (cx, cz), cd in chunks.items():
         ck = (cx, cz)
         if university and ck not in dropped_chunks:
@@ -2620,7 +2731,7 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
             windows.append(campus_windows[(cx, cz)])
         # Use spare near-budget triangles. Retain complete panes instead of truncating a triangle list.
         near_count = cd.tri_count()
-        remaining = max(0, (near_caps[(cx, cz)] if university else cap) - near_count)
+        remaining = max(0, (near_caps[(cx, cz)] if university else min(cap, chunk_cap.get((cx, cz), cap))) - near_count)
         light_items, window_items = list(cd.night_extra), []
         for it in lamps + windows:
             if len(it[0]) <= remaining:
@@ -2659,8 +2770,16 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
         key = F.chunk_key(cx, cz)
         if has_roof:
             blobs[(*key[:2], F.ROOF_KEY)] = roof_colliders.encode(roof_records, roof_rings)
-        blobs[key] = F.encode_chunk_np(cx, cz, subs, cd.colliders + [(r, t) for r, t, *_ in cd.prop_cols],
-                                      textured=tex, collider_minor=F.ROOF_MINOR if has_roof else 0)
+        pending[key] = (cx, cz, subs, cd.colliders + [(r, t) for r, t, *_ in cd.prop_cols], tex,
+                        F.ROOF_MINOR if has_roof else 0)
+        spare[key] = remaining
+    bake_cfg = zone_bake.config(Z.cfg)          # S3 baked AO + sun shadows on the finished chunks (opt-in per zone)
+    if bake_cfg is not None:
+        report["baked_lighting"] = zone_bake.Baker(bake_cfg, log=log).run(
+            {k: (v[2], v[4]) for k, v in pending.items()}, spare, T, Z.cs, jobs=max(1, jobs))
+    for key, (cx, cz, subs, cols, tex, minor) in pending.items():
+        blobs[key] = F.encode_chunk_np(cx, cz, subs, cols, textured=tex, collider_minor=minor)
+    pending.clear()
     if UV_WIDE:
         log(f"textures: triangles too wide for int16 UVs drawn plain, by material: {dict(sorted(UV_WIDE.items()))}")
         report["uv_wide_plain"] = {str(k): v for k, v in sorted(UV_WIDE.items())}
@@ -2746,6 +2865,10 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
             zj["attribution"] += "; USGS 3DEP surface heights (public domain)"
         import campus_sources                    # arrival toast + START > About/Credits (docs/FORMATS.md)
         zj["credits"] = campus_sources.credits(Z.cfg, zj["attribution"])
+    if OCM is not None:                         # ODbL: the dataset credit on load and the licence with the data
+        zj["attribution"] = stanford_ocm.CREDIT + " Elevation: USGS 3DEP (public domain)."
+        zj["credits"] = stanford_ocm.credits()
+        stanford_ocm.write_notice(Z.out_dir)
     with open(os.path.join(Z.out_dir, "zone.json"), "w") as f:
         json.dump(zj, f, indent=2, ensure_ascii=False)
         f.write("\n")

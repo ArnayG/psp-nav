@@ -104,6 +104,11 @@ def apply(cfg, features, proj, *, zone_id=None, pinned=(), lidar=None, log=print
     origin = (proj.lat0, proj.lon0)
     bbox = fetch_bbox(origin, radius)
     offline = bool(cfg.get("offline_sources"))
+    from shapely.geometry import box
+    zone_box = box(-radius, -radius, radius, radius)       # build_zone's bbox_xz: the OSM extract is far larger
+
+    def in_zone(f):
+        return f["xz"].intersects(zone_box)
     try:
         check_public(zone_id, cfg, bbox)
     except PrivateZoneError as e:
@@ -115,6 +120,9 @@ def apply(cfg, features, proj, *, zone_id=None, pinned=(), lidar=None, log=print
             path = overture.fetch(campus_id, fetch_bbox(origin, radius, 200.0), offline=offline, log=log)
             records = overture.project(overture.load(path), proj, radius + 400)
             added, st = overture.gap_fill(features, records)
+            # only footprints build_zone will build (it skips buildings off the zone box): honest counts
+            added = [f for f in added if f["xz"].intersects(zone_box)]
+            st["added"] = len(added)
             if lidar is not None and added:          # LiDAR roof fits for the new footprints too
                 import campus_sources
                 fits = campus_sources.lidar_records(added, lidar, set(), pinned)
@@ -137,7 +145,7 @@ def apply(cfg, features, proj, *, zone_id=None, pinned=(), lidar=None, log=print
             import naip
             try:
                 mosaic = naip.fetch(campus_id, bbox, offline=offline, log=log)
-                naip_samples, st = naip.sample_features(features, mosaic, proj)
+                naip_samples, st = naip.sample_features([f for f in features if in_zone(f)], mosaic, proj)
                 stats["naip"] = st
                 log(f"worldcraft: naip: {st}")
             except Exception as e:      # noqa: BLE001
@@ -148,7 +156,7 @@ def apply(cfg, features, proj, *, zone_id=None, pinned=(), lidar=None, log=print
         import campus_config
         style = campus_config.load_style(cfg.get("style_profile"))
         skip = {str(o["osm"]) for o in cfg.get("building_overrides") or []}
-        st = building_class.annotate(features, style, naip_samples, pinned=pinned, skip_refs=skip,
+        st = building_class.annotate([f for f in features if in_zone(f)], style, naip_samples, pinned=pinned, skip_refs=skip,
                                      classify_buildings=enabled(cfg, "building_class"))
         stats["building_class"] = st
         log(f"worldcraft: building_class: {st}")
