@@ -1,9 +1,11 @@
 """Campus street-level facades (tools/campus_facade.py), level-1 bay tiles, party walls and footprint cleaning
 (tools/zone_buildings.py, tools/build_zone.py). Synthetic geometry only, offline."""
+import math
 import sys
 from pathlib import Path
 
 import numpy as np
+import shapely
 from shapely.geometry import Polygon, box
 from shapely.geometry.polygon import orient
 
@@ -215,3 +217,37 @@ def test_courtyard_building_keeps_its_court_open():
     walls_ = P[np.ptp(P[:, :, 1], axis=1) > 1e-6]
     on_court = [t for t in walls_ if np.all((np.isclose(t[:, 0], 15) | np.isclose(t[:, 0], 45)) & (t[:, 2] >= 10) & (t[:, 2] <= 30))]
     assert on_court                                                                    # court walls face inward
+
+
+def test_landmark_model_keeps_footprint_courts_open():
+    # a chapel crown is a gable over the footprint's extent: it must not roof the court of a courtyard footprint
+    court = Polygon([(0, 0), (40, 0), (40, 30), (0, 30)], [[(10, 8), (30, 8), (30, 22), (10, 22)]])
+    rec = {"landmark": {"type": "chapel"}, "parts": [court]}
+    courts = build_zone.landmark_courts(rec)
+    span = [[0.0, 9.0, 0.0], [20.0, 12.0, 30.0], [40.0, 9.0, 0.0]]          # gable face across the court
+    inside = [[12.0, 9.0, 10.0], [28.0, 9.0, 10.0], [20.0, 9.0, 20.0]]     # all over the court
+    upright = [[15.0, 9.0, 15.0], [25.0, 9.0, 15.0], [25.0, 12.0, 15.0]]   # gable end standing in the court
+    on_ring = [[10.0, 2.0, 8.0], [30.0, 2.0, 8.0], [30.0, 9.0, 8.0]]       # court wall
+    P = np.array([span, inside, upright, on_ring])
+    C = np.arange(12, dtype=np.uint32).reshape(4, 3)
+    Q, QC = build_zone.cut_courts(P, C, courts, 1.0)
+    assert len(Q) == len(QC) and len(Q) > 2
+    assert any(np.allclose(t, on_ring) for t in Q)                         # walls on the ring stay
+    cen = Q[:, :, [0, 2]].mean(axis=1)
+    assert not shapely.contains_xy(courts, cen[:, 0], cen[:, 1]).any()     # nothing left over the court
+    a = np.array(span)
+    n = np.cross(a[1] - a[0], a[2] - a[0])
+    rest = Q[(QC == C[0]).all(axis=1)]
+    assert len(rest)                                                       # the gable outside the court survives
+    assert np.allclose(((rest - a[0]) @ n), 0, atol=1e-6)                  # on the source plane
+    assert (np.cross(rest[:, 1] - rest[:, 0], rest[:, 2] - rest[:, 0])[:, 1] * n[1] > 0).all()   # same facing
+    plan = sum(Polygon(t[:, [0, 2]]).area for t in rest)
+    assert math.isclose(plan, Polygon(a[:, [0, 2]]).difference(courts).area, rel_tol=1e-6)
+    wings = [box(0, 0, 40, 8), box(0, 22, 40, 30), box(0, 8, 10, 22), box(30, 8, 40, 22)]   # a court of building:parts
+    assert build_zone.landmark_courts({"landmark": {"type": "chapel"}, "parts": wings}).equals(courts)
+    wing = {"landmark": {"type": "chapel"}, "parts": [box(0, 0, 40, 8)], "base_outline": court}   # pin on one part
+    assert build_zone.landmark_courts(wing).equals(courts)
+    assert build_zone.landmark_courts({"landmark": {"type": "chapel"}, "parts": [box(0, 0, 40, 8)]}) is None
+    assert build_zone.landmark_courts({"landmark": {"type": "stadium_bowl"}, "parts": [court]}) is None
+    assert build_zone.landmark_courts({"landmark": {"type": "collegiate_gothic_quad"}, "parts": [court]}) is None
+    assert build_zone.landmark_courts({"landmark": None, "parts": [court]}) is None

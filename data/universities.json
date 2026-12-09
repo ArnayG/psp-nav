@@ -597,7 +597,9 @@
       "airport_ll": [
         12.9613,
         74.8901
-      ]
+      ],
+      "region": "u_manipal",
+      "zone": "u_manipal"
     },
     {
       "id": "colgate",

@@ -1,0 +1,262 @@
+"""WorldCraft-style campus building pass (docs/research/WORLDCRAFT.md strategies 2-4): building archetypes
+(tools/building_class.py), NAIP roof sampling and calibration (tools/naip.py), Overture gap-fill
+(tools/overture.py) and the gated, public-only hook (tools/worldcraft.py). All offline: synthetic data only."""
+import colorsys
+from pathlib import Path
+import sys
+
+import numpy as np
+import pytest
+from shapely.geometry import Polygon, box
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import building_class as BC
+import campus_buildings
+import campus_facade
+import campus_sources
+import naip
+import overture
+import worldcraft
+from zone_common import Proj
+
+PROJ = Proj(42.0, -83.0)
+STYLE = {**__import__("campus_config").STYLE, "wall_material": "brick_red", "wall_colour": "#B5603F",
+         "wall_mix": [{"material": "brick_red", "colour": "#B5603F", "weight": 0.6},
+                      {"material": "limestone_ashlar", "colour": "#C8BFA8", "weight": 0.2},
+                      {"material": "precast_panel", "colour": "#CBC8C0", "weight": 0.2}],
+         "roof_shape": "flat", "roof_material": "slate_roof", "roof_colour": "#545A63",
+         "flat_roof_material": "membrane_roof", "flat_roof_colour": "#DCDAD5",
+         "historic_roof_shapes": {"hipped": 0.3, "gabled": 0.2}}
+
+
+def feature(identifier, geom, tags=None, **extra):
+    return {"id": identifier, "kind": "way", "xz": geom, "tags": dict(tags or {"building": "yes"}), **extra}
+
+
+# ------------------------------------------------------------------ Overture
+
+def rec(geom, datasets=("Microsoft ML Buildings",), **props):
+    return ({"id": props.pop("id", "ov1"), "datasets": list(datasets), "height": None, "num_floors": None, **props}, geom)
+
+
+def test_overture_adds_only_footprints_osm_lacks():
+    osm = [feature(1, box(0, 0, 20, 20))]
+    records = [rec(box(14, 14, 34, 34), id="a"),             # 9 % covered by OSM: missing -> added
+               rec(box(2, 2, 18, 18), id="b"),               # fully covered: already mapped
+               rec(box(100, 100, 120, 115), id="c", height=14.0),
+               rec(box(200, 200, 220, 220), id="d", datasets=("OpenStreetMap",)),
+               rec(box(300, 300, 320, 320), id="e", datasets=("Google Open Buildings",)),
+               rec(box(400, 400, 402, 402), id="f")]          # 4 m2 shed: too small
+    added, st = overture.gap_fill(osm, records)
+    assert {f["tags"]["_overture"] for f in added} == {"a", "c"}
+    assert st["added"] == 2 and st["skipped_overlap"] == 1 and st["skipped_osm_or_google"] == 2 and st["skipped_size"] == 1
+    c = next(f for f in added if f["tags"]["_overture"] == "c")
+    assert c["tags"]["height"] == "14.00" and c["tags"]["building"] == "yes" and c["id"] < 0
+    assert "_src" not in c["tags"]                       # LiDAR may still measure it
+    assert len({f["id"] for f in added}) == 2
+
+
+def test_overture_heights_only_where_osm_has_none():
+    a = feature(1, box(0, 0, 30, 20))
+    b = feature(2, box(50, 0, 80, 20), {"building": "yes", "building:levels": "4"})
+    c = feature(3, box(100, 0, 130, 20), {"building": "yes", "_src": "cambridge_gis"})
+    records = [rec(box(0, 0, 30, 21), datasets=("OpenStreetMap", "USGS Lidar"), height=17.5, id="x"),
+               rec(box(50, 0, 80, 21), datasets=("OpenStreetMap",), height=40.0, id="y"),
+               rec(box(100, 0, 130, 21), num_floors=5, id="z")]
+    added, st = overture.gap_fill([a, b, c], records)
+    assert not added and st["heights_added"] == 1
+    assert a["tags"]["height"] == "17.50" and a["tags"]["_height_src"] == "overture"
+    assert "height" not in b["tags"] and "height" not in c["tags"]
+
+
+def test_overture_height_of():
+    assert overture.height_of({"height": 22.0}) == 22.0
+    assert overture.height_of({"height": None, "num_floors": 3}) == pytest.approx(9.6)
+    assert overture.height_of({"height": 900.0}) is None
+    assert overture.useful({"datasets": ["OpenStreetMap", "Microsoft ML Buildings"]})
+    assert not overture.useful({"datasets": ["OpenStreetMap"]})
+    assert not overture.useful({"datasets": ["Google Open Buildings", "Microsoft ML Buildings"]})
+
+
+# ------------------------------------------------------------------ NAIP
+
+def mosaic(paint, size_m=200.0):
+    """A synthetic 0.5 m NAIP mosaic centred on PROJ's origin; paint(img, to_px) draws on it."""
+    half_lon, half_lat = size_m / 2 / PROJ.kx, size_m / 2 / PROJ.kz
+    bbox = [PROJ.lon0 - half_lon, PROJ.lat0 - half_lat, PROJ.lon0 + half_lon, PROJ.lat0 + half_lat]
+    n = int(size_m / 0.5)
+    img = np.zeros((n, n, 4), np.uint8)
+    img[...] = (95, 130, 70, 200)                  # lawn: high NDVI
+    m = naip.Mosaic(img, bbox)
+
+    def to_px(x, z):
+        lat, lon = PROJ.inv(np.asarray(x, float), np.asarray(z, float))
+        px, py = m.to_px(lat, lon)
+        return int(round(float(px))), int(round(float(py)))
+    paint(img, to_px)
+    return m
+
+
+def fill(img, to_px, x0, z0, x1, z1, value):
+    a, b = to_px(x0, z0), to_px(x1, z1)
+    img[min(a[1], b[1]):max(a[1], b[1]), min(a[0], b[0]):max(a[0], b[0])] = value
+
+
+def test_naip_median_rejects_trees_and_shadow():
+    def paint(img, to_px):
+        fill(img, to_px, -20, -10, 20, 10, (160, 70, 55, 90))         # red tile roof
+        fill(img, to_px, -20, -10, -8, 10, (60, 120, 50, 210))        # a tree crown over the west end
+        fill(img, to_px, 8, -10, 20, -2, (20, 22, 25, 15))            # a shadow
+    s = naip.sample(mosaic(paint), box(-20, -10, 20, 10), PROJ, height_m=1.0)
+    assert s is not None
+    assert s["rgb"] == pytest.approx([160, 70, 55], abs=2)
+    assert BC.roof_family(s["rgb"]) == "red"
+    assert s["valid"] < 0.9
+
+
+def test_naip_finds_displaced_roof():
+    def paint(img, to_px):
+        fill(img, to_px, -14, -10, 26, 10, (200, 200, 198, 120))      # roof leaning 6 m east (relief displacement)
+        fill(img, to_px, -20, -10, -14, 10, (120, 118, 112, 110))     # the paving the footprint's west strip sees
+    s = naip.sample(mosaic(paint), box(-20, -10, 20, 10), PROJ, height_m=30.0)
+    assert s["shift_m"] >= 4
+    assert s["rgb"] == pytest.approx([200, 200, 198], abs=3)
+
+
+def test_naip_pitch_cue():
+    def gable(img, to_px):
+        fill(img, to_px, -20, -8, 20, 0, (150, 150, 150, 90))         # sunlit face
+        fill(img, to_px, -20, 0, 20, 8, (95, 95, 95, 60))             # shaded face (still above the shadow cut)
+
+    def flat(img, to_px):
+        fill(img, to_px, -20, -8, 20, 8, (150, 150, 150, 90))
+    assert naip.sample(mosaic(gable), box(-20, -8, 20, 8), PROJ, 1.0)["cue"] == "pitched"
+    assert naip.sample(mosaic(flat), box(-20, -8, 20, 8), PROJ, 1.0)["cue"] == "flat"
+
+
+def test_naip_calibration_tames_saturation():
+    lo, hi, smax = naip.palette_range()
+    assert 0.05 < lo < hi <= 0.9 and 0.1 < smax <= 0.55
+    raw = [215, 80, 40]                                # punchy NAIP terracotta
+    out = naip.calibrate(raw)
+    s_in = colorsys.rgb_to_hls(*(np.array(raw) / 255))[2]
+    h, l, s = colorsys.rgb_to_hls(*out)
+    assert s < s_in and s <= smax + 1e-6 and lo <= l <= hi
+    white = naip.calibrate([250, 250, 250])
+    assert max(white) <= hi + 0.01                     # no blown-out membrane roofs
+    gains = naip.white_balance([[200, 205, 230]] * 10 + [[90, 60, 50]] * 20)
+    assert gains[2] < 1 and all(0.88 <= g <= 1.12 for g in gains)
+
+
+# ------------------------------------------------------------------ archetypes
+
+def test_classify_rules():
+    big = box(0, 0, 60, 40)
+    assert BC.classify({"building": "church"}, box(0, 0, 30, 15), STYLE)[0] == "church"
+    assert BC.classify({"building": "parking"}, big, STYLE)[0] == "parking"
+    assert BC.classify({"building": "house"}, box(0, 0, 12, 10), STYLE, height=7)[0] == "house"
+    assert BC.classify({"building": "university", "building:architecture": "brutalist"}, big, STYLE)[0] == "brutalist"
+    assert BC.classify({"building": "university", "name": "Chemistry Research Laboratory"}, big, STYLE, height=20)[0] == "modern_lab"
+    red = {"rgb": [170, 80, 60], "cue": "pitched"}
+    assert BC.classify({"building": "university"}, big, STYLE, red, 14)[0] == "romanesque_brick"
+    slate = {"rgb": [60, 62, 68], "cue": "pitched"}
+    assert BC.classify({"building": "university", "start_date": "1902"}, big, STYLE, slate, 14)[0] in (
+        "georgian_brick", "collegiate_gothic")
+    assert BC.classify({"building": "university"}, box(0, 0, 80, 70), STYLE, {"rgb": [235, 235, 232], "cue": "flat"},
+                       18)[0] in ("modern_lab", "midcentury_brick")
+    # gothic needs stone on the campus: a brick-only campus does not get a gothic hall from a name alone
+    brick_only = {**STYLE, "wall_mix": [{"material": "brick_red", "colour": "#A05040", "weight": 1}]}
+    assert BC.classify({"building": "yes", "name": "North Quad"}, big, brick_only)[0] != "collegiate_gothic"
+
+
+def test_archetype_knobs_drive_finish():
+    g = box(0, 0, 40, 18)
+    tags = {"building": "university"}
+    sample = {"rgb": [170, 80, 60], "cue": "pitched", "colour": naip.calibrate([170, 80, 60])}
+    feats = [feature(7, g, tags)]
+    st = BC.annotate(feats, STYLE, {id(feats[0]): sample})
+    t = feats[0]["tags"]
+    assert t["_arch"] == "romanesque_brick" and st["classified"] == 1 and st["naip_coloured"] == 1
+    fin = campus_buildings.finish(t, STYLE, key=7, height=14, area=g.area)
+    assert fin["wall"]["name"] == "brick_red"                  # the campus's own brick ...
+    assert fin["shape"] in ("gabled", "hipped")                 # ... NAIP saw a pitch
+    assert fin["roof"]["name"] == "clay_tile_roof"
+    assert fin["trim_colour"] == BC.ARCHETYPES["romanesque_brick"]["trim"]
+    r, gch, b = fin["roof_col"]
+    assert r > gch and r > b                                    # NAIP's red, calibrated
+    # facade class (window pattern) follows the archetype through the campus_facade hook
+    assert campus_facade.building_class("georgian", fin, t, STYLE) == "beaux_arts"
+
+
+def test_explicit_tags_and_pins_win():
+    g = box(0, 0, 40, 18)
+    tagged = feature(1, g, {"building": "university", "building:material": "stone", "roof:colour": "#336699",
+                            "roof:shape": "flat"})
+    pinned = feature(2, g)
+    override = feature(3, g, {"building": "yes", "building:colour": "#FFFFFF"})
+    feats = [tagged, pinned, override]
+    sample = {"rgb": [170, 80, 60], "cue": "pitched", "colour": naip.calibrate([170, 80, 60])}
+    st = BC.annotate(feats, STYLE, {id(f): sample for f in feats}, pinned={("way", 2)}, skip_refs={"w/3"})
+    assert st["skipped_pinned"] == 1 and st["skipped_override"] == 1
+    assert "_arch" not in pinned["tags"] and "_arch" not in override["tags"]
+    fin = campus_buildings.finish(tagged["tags"], STYLE, key=1, height=14, area=g.area)
+    assert fin["shape"] == "flat"
+    assert np.allclose(fin["roof_col"], np.array([0x33, 0x66, 0x99]) / 255)
+    assert fin["wall"]["name"] == "sandstone_ashlar"            # OSM's stone, not the archetype's pick
+
+
+def test_parts_follow_parent_archetype():
+    parent = feature(10, box(0, 0, 40, 20), {"building": "church"})
+    part = feature(11, box(0, 0, 10, 20), {"building:part": "yes", "building": "yes"}, parent=("way", 10))
+    BC.annotate([part, parent], STYLE, {})
+    assert part["tags"]["_arch"] == parent["tags"]["_arch"] == "church"
+
+
+def test_style_for_is_a_noop_without_archetype():
+    assert BC.style_for({"building": "yes"}, STYLE) is STYLE
+    fin = campus_buildings.finish({"building": "yes"}, STYLE, key=5, height=10, area=400)
+    assert fin["trim_colour"] is None
+    assert campus_facade.building_class("georgian", fin, {"building": "yes"}, STYLE) == campus_facade.building_class(
+        "georgian", fin, {"building": "yes"}, STYLE)
+
+
+# ------------------------------------------------------------------ gate and privacy
+
+def test_flags_default_off_and_hook_noop():
+    feats = [feature(1, box(0, 0, 20, 20))]
+    out, st = worldcraft.apply({"region": "u_test"}, feats, PROJ)
+    assert out is feats and st == {} and not worldcraft.any_enabled({})
+    assert worldcraft.credits({}) == []
+    names = [e["name"] for e in worldcraft.credits({"overture_fill": True, "naip_roofs": True})]
+    assert "Overture Maps Foundation" in names and any("NAIP" in n for n in names)
+    lines = campus_sources.credits({"overture_fill": True})["lines"]
+    assert any("Overture" in line for line in lines)
+
+
+@pytest.mark.parametrize("zone_id,cfg", [
+    ("h_private", {"category": "home"}),
+    ("u_x", {"home": [1, 2]}),
+    ("u_x", {"_private": True}),
+    ("stanford", {"category": "university"}),
+])
+def test_private_zones_never_fetch(zone_id, cfg):
+    with pytest.raises(worldcraft.PrivateZoneError):
+        worldcraft.check_public(zone_id, cfg, [-83.1, 41.9, -83.0, 42.0])
+
+
+def test_private_zone_hook_skips_before_any_request(monkeypatch):
+    def boom(*a, **k):
+        raise AssertionError("fetched for a private zone")
+    monkeypatch.setattr(overture, "fetch", boom)
+    monkeypatch.setattr(naip, "fetch", boom)
+    feats = [feature(1, box(0, 0, 20, 20))]
+    out, st = worldcraft.apply({"region": "h_private", "home": [0, 0], "overture_fill": True, "naip_roofs": True},
+                               feats, PROJ)
+    assert "skipped" in st and out is feats
+
+
+def test_private_bbox_is_refused(monkeypatch):
+    monkeypatch.setattr(worldcraft, "_private_boxes", lambda: [[-83.05, 41.95, -83.04, 41.96]])
+    with pytest.raises(worldcraft.PrivateZoneError):
+        worldcraft.check_public("u_x", {}, [-83.1, 41.9, -83.0, 42.0])
+    worldcraft.check_public("u_x", {}, [-70.1, 41.9, -70.0, 42.0])      # far away: fine

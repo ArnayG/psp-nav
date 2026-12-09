@@ -189,10 +189,12 @@ def main(argv=None):
     ap.add_argument("--publish", action="store_true", help="copy the checked scratch build into data/ and exit")
     ap.add_argument("--game", action="store_true",
                     help="street views only: capture the published pack with the real desktop build (sbs_game_NN.png)")
+    ap.add_argument("--ref-root", default=str(REF),
+                    help="reference sets root (default .orchestrator/ref/campus-fidelity; e.g. .orchestrator/ref/worldcraft)")
     a = ap.parse_args(argv)
     if a.publish:
         return publish(a.campus)
-    ref = REF / a.campus
+    ref = Path(a.ref_root) / a.campus
     views = yaml.safe_load((ref / "views.yaml").read_text())["views"]
     zone_dir = Path(a.data) / f"u_{a.campus}"
     (ref / "renders").mkdir(parents=True, exist_ok=True)

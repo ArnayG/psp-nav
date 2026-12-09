@@ -304,7 +304,12 @@ def make_building(rec, roof_parts=None):
         P, C = m.bake()
     if rec.get("decoration") is not None:
         positions, colours = rec["decoration"]
-        P, C = np.concatenate([P, positions]), np.concatenate([C, colours])
+        courts = landmark_courts(rec)
+        if courts is not None and len(positions):
+            # landmark crowns (chapel gable, pagoda tiers, clock tower ...) mass on the footprint's extent: keep
+            # its courts open
+            positions, colours = cut_courts(positions, colours, courts, rec["base_y"] + 1.0)
+        P, C = np.concatenate([P.reshape(-1, 3, 3), positions]), np.concatenate([C, colours])
     if rec.get("arcade") is not None and len(rec["arcade"][0]):
         aP, aC = rec["arcade"]
         if rec.get("hidden"):           # the facade over an arcade on a party wall goes with the wall
@@ -313,6 +318,72 @@ def make_building(rec, roof_parts=None):
         P = np.concatenate([P.reshape(-1, 3, 3), aP])
         C = np.concatenate([C, aC])
     return P, C, walks
+
+
+def landmark_courts(rec, min_area=25.0):
+    """Courtyards (inner rings >= min_area m2) of a landmark record's footprint, shrunk clear of the court walls'
+    trim and prepared, or None. The stadium bowl and the gothic quad (parapets along the rings) keep theirs open."""
+    kind = (rec.get("landmark") or {}).get("type") if isinstance(rec.get("landmark"), dict) else None
+    if not rec.get("landmark") or kind in ("stadium_bowl", "collegiate_gothic_quad"):
+        return None
+    # the holes of the parts' union: a court ring of one footprint, a court enclosed by several building:parts, or
+    # (a pin on one building:part, whose crown spans its building) the courts of the part's building outline
+    whole = unary_union([p for p in [*rec["parts"], rec.get("base_outline")] if p is not None and p.is_valid
+                         and p.geom_type in ("Polygon", "MultiPolygon")])
+    courts = [Polygon(r).buffer(-0.6) for p in getattr(whole, "geoms", [whole]) if p.geom_type == "Polygon"
+              for r in p.interiors if Polygon(r).area >= min_area]
+    courts = [c for c in courts if not c.is_empty]
+    if not courts:
+        return None
+    u = unary_union(courts)
+    shapely.prepare(u)
+    return u
+
+
+def cut_courts(P, C, courts, y_min):
+    """Triangles (n,3,3) with colours (n,3) less what floats over a courtyard above y_min: sloped and flat
+    triangles are clipped to the court outline in plan (re-triangulated on their own plane), upright ones over
+    the court are dropped. -> (P, C)."""
+    P = np.asarray(P, float).reshape(-1, 3, 3)
+    if not len(P):
+        return P, C
+    above = P[:, :, 1].min(axis=1) > y_min
+    xz = P[:, :, [0, 2]]
+    area2 = np.abs((xz[:, 1, 0] - xz[:, 0, 0]) * (xz[:, 2, 1] - xz[:, 0, 1])
+                   - (xz[:, 2, 0] - xz[:, 0, 0]) * (xz[:, 1, 1] - xz[:, 0, 1]))
+    flat = area2 > 1e-4
+    tris = shapely.polygons(xz)
+    hit = above & shapely.intersects(courts, tris)
+    if not hit.any():
+        return P, C
+    upright = hit & ~flat
+    cen = xz.mean(axis=1)
+    drop = upright & shapely.contains_xy(courts, cen[:, 0], cen[:, 1])
+    clip = np.nonzero(hit & flat)[0]
+    keep = ~(drop | (hit & flat))
+    outP, outC = [P[keep]], [C[keep]]
+    for i in clip:
+        rest = tris[i].difference(courts)
+        if rest.is_empty:
+            continue
+        a, b, c = P[i]
+        n = np.cross(b - a, c - a)
+        if abs(n[1]) < 1e-9:
+            continue
+        for g in getattr(rest, "geoms", [rest]):
+            if g.geom_type != "Polygon" or g.area < 1e-4:
+                continue
+            T = zone_common.earcut_polygon(g)
+            if not len(T):
+                continue
+            Y = a[1] - (n[0] * (T[:, :, 0] - a[0]) + n[2] * (T[:, :, 1] - a[2])) / n[1]
+            Q = np.stack([T[:, :, 0], Y, T[:, :, 1]], axis=2)
+            # keep the source winding (the face's facing)
+            qn = np.cross(Q[:, 1] - Q[:, 0], Q[:, 2] - Q[:, 0])[:, 1]
+            Q[qn * n[1] < 0] = Q[qn * n[1] < 0][:, ::-1]
+            outP.append(Q)
+            outC.append(np.repeat(C[i][None], len(Q), axis=0))
+    return np.concatenate(outP), np.concatenate(outC).astype(C.dtype)
 
 
 def clean_footprint(g, w=0.02):
@@ -1865,8 +1936,9 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
             if lp.get("roof_colour"):
                 finish["roof_col"], finish["roof_tint"] = campus_buildings.colour(lp["roof_colour"], "#8A9096"), True
             st = zone_detail.facade_style("campus", finish["wall_col"], f["id"], levels)
-            if campus_style.get("trim_colour"):          # campus trim stone (not Stanford's sandstone)
-                st.trim = campus_buildings.colour(campus_style["trim_colour"], "#C9C1AF")
+            trim = finish.get("trim_colour") or campus_style.get("trim_colour")   # archetype trim (building_class)
+            if trim:                                     # campus trim stone (not Stanford's sandstone)
+                st.trim = campus_buildings.colour(trim, "#C9C1AF")
             st.floor_h = 3.2
             roof, roof_col = finish["shape"], finish["roof_col"]
             fcls = campus_facade.building_class(FACADE_CLASS, finish, tg, campus_style)
@@ -1977,6 +2049,8 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
             rec.update(finish=finish, landmark=spec, fixed=pinned, collider_refs=[], crown_top=crown_top, facade=facade,
                        detail_priority=3 if pinned else 2 if spec else 1 if (cxk, czk) in hot_chunks else 0)
             if spec is not None:
+                if f.get("base_outline") is not None:
+                    rec["base_outline"] = f["base_outline"]     # a pinned building:part: its building's courts
                 major = max(parts, key=lambda p: p.area)
                 if spec["type"] != "stadium_bowl":
                     rec["decoration"] = campus_landmarks.detail(major, ground_y, top_y, crown_top,

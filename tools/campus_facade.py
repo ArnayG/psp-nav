@@ -87,6 +87,8 @@ def campus_class(profile_id, style=None):
 
 def building_class(campus_cls, finish, tags, style):
     wall = finish["wall"]["name"]
+    if tags.get("_facade") in PARAMS:       # the building's archetype (tools/building_class.py) picked it
+        return "curtain" if wall == "glass_curtain" else tags["_facade"]
     if wall == "glass_curtain":
         return "curtain"
     year = str(tags.get("start_date", tags.get("building:start_date", ""))).strip()[:4]

@@ -9,6 +9,7 @@ from shapely.geometry import LineString, Polygon
 from shapely.ops import split, unary_union
 import yaml
 
+import building_class
 import campus_config
 from zone_common import earcut_polygon, orient, pack_abgr, shade
 from zone_osm import iter_polygons
@@ -249,6 +250,8 @@ def historic_roof(tags, style, key, height=None, area=None):
 
 
 def finish(tags, style, landmark=None, *, key=0, height=None, area=None):
+    style = building_class.style_for(tags, style)   # per-building archetype knobs (tools/building_class.py)
+
     def choose(raw, default, aliases):
         def resolve(name):
             key = str(name).strip().lower()
@@ -300,6 +303,7 @@ def finish(tags, style, landmark=None, *, key=0, height=None, area=None):
         "shape": shape, "roof_height": parse_len(tags.get("roof:height")),
         "roof_angle": parse_len(tags.get("roof:angle")) or float(style["roof_angle"]),
         "across": tags.get("roof:orientation") == "across", "direction": parse_len(tags.get("roof:direction")),
+        "trim_colour": style.get("_arch_trim"),      # None unless an archetype set it
     }
 
 

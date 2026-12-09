@@ -161,17 +161,17 @@
   "fog_start": 110,
   "fog_end": 220,
   "default_spawn": [
-    51.284074909335324,
-    9.232929000259361,
-    145.0
+    12.29562335308752,
+    -28.75913892992869,
+    200.0
   ],
   "attribution": "© OpenStreetMap contributors (ODbL); elevation: USGS 3DEP (public domain)",
   "style": "campus",
   "vehicles": [
     {
       "model": "corvette_c6",
-      "x": 55.8,
-      "z": -0.89,
+      "x": 50.86,
+      "z": -3.1,
       "yaw_deg": 294.0,
       "variant": "default"
     }
@@ -185,8 +185,8 @@
     -77.3197
   ],
   "home": [
-    38.0344165,
-    -78.5034151
+    38.034760089523125,
+    -78.50385976718675
   ],
   "credits": {
     "toast": "Data: OpenStreetMap, USGS 3DEP",

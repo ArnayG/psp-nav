@@ -1,0 +1,20 @@
+{
+  "id": "u_manipal",
+  "name": "Manipal Institute of Technology",
+  "format": 1,
+  "bbox": [
+    74.77433461409831,
+    13.334412565340857,
+    74.81126538590169,
+    13.370587434659141
+  ],
+  "data_zooms": [
+    12,
+    14,
+    16
+  ],
+  "min_view_zoom": 11,
+  "max_view_zoom": 19,
+  "pak": "tiles.pak",
+  "attribution": "© OpenStreetMap contributors"
+}

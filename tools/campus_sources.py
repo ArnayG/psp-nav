@@ -334,6 +334,9 @@ def apply(cfg, features, proj, log=print, pinned=(), lidar=None):
             st["pitched"] += (rec["roof_shape"] or "flat") != "flat"
         stats["lidar"] = st
         log(f"sources: lidar: {st}")
+    import worldcraft           # Overture gap-fill, NAIP roofs, building archetypes: per-campus flags, default off
+    if worldcraft.any_enabled(cfg):
+        features, stats["worldcraft"] = worldcraft.apply(cfg, features, proj, pinned=pinned, lidar=lidar, log=log)
     return features, stats
 
 
@@ -350,7 +353,8 @@ def credits(cfg, attribution=None):
     if attribution and "3DEP" in attribution:
         short.append("USGS 3DEP")
         lines.append("Elevation: USGS 3DEP (public domain)")
-    for e in entries:
+    import worldcraft
+    for e in [*entries, *worldcraft.credits(cfg)]:
         label = e["name"] + (f" by {e['author']}" if e.get("author") else "")
         if e.get("short", True) and e.get("toast", label) not in short:
             short.append(e.get("toast", label))

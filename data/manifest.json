@@ -49,7 +49,8 @@
     "u_northeastern",
     "u_uw",
     "u_georgetown",
-    "u_uchicago"
+    "u_uchicago",
+    "u_manipal"
   ],
   "zones": [
     "stanford",
@@ -100,6 +101,7 @@
     "u_northeastern",
     "u_uw",
     "u_georgetown",
-    "u_uchicago"
+    "u_uchicago",
+    "u_manipal"
   ]
 }
