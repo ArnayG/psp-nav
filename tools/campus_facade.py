@@ -400,9 +400,10 @@ def door_width(cls):
     return {"gothic": 1.5, "georgian": 1.3, "beaux_arts": 1.8, "modern": 2.2, "brutalist": 2.2, "curtain": 2.4}.get(cls, 1.4)
 
 
-def extras(poly, base_y, eave, st, info, *, y_at=None, roof="flat", wall_h=None):
+def extras(poly, base_y, eave, st, info, *, y_at=None, roof="flat", wall_h=None, entrances_only=False):
     """Extra near-LOD geometry for one building part -> Mesh (unlit; colours keyed for campus_buildings.finish_mesh:
-    st.wall -> wall tile, st.trim -> trim tile, info['base_col'] -> base tile, door colours stay untextured)."""
+    st.wall -> wall tile, st.trim -> trim tile, info['base_col'] -> base tile, door colours stay untextured).
+    entrances_only: just the doors, steps and porticos (a level-2 building the budget stripped of its trim)."""
     m = Mesh()
     cls = info["cls"]
     ground = base_y + 0.4
@@ -422,7 +423,9 @@ def extras(poly, base_y, eave, st, info, *, y_at=None, roof="flat", wall_h=None)
             door_at.setdefault(id(e), []).append((x - e[0][0]) * e[3] + (z - e[0][1]) * e[4])
     clear = lambda e, s_, half: all(abs(s_ - d) > half + door_width(cls) / 2 + 0.9 for d in door_at.get(id(e), ()))
 
-    if cls == "gothic":
+    if entrances_only:
+        pass
+    elif cls == "gothic":
         # drip course over the ground floor and a plain coping/cornice line
         if h > 6.5 and rows:
             y = rows[0][1] + 0.18           # drip course just over the ground-floor heads

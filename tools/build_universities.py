@@ -46,6 +46,14 @@ def validate_ids(universities):
         seen.add(ident)
 
 
+def listed(school):
+    """`listed` of a catalogue row (default false). Only a real YAML boolean counts."""
+    value = school.get("listed", False)
+    if not isinstance(value, bool):
+        raise ValueError(f"{school.get('id')}: listed must be true or false")
+    return value
+
+
 def build(universities, airports, data_dir):
     if not airports:
         raise ValueError("the airport table is empty")
@@ -53,6 +61,9 @@ def build(universities, airports, data_dir):
     entries = []
     for school in universities:
         entry = {key: school[key] for key in ("id", "name", "where", "abbr", "lat", "lon", "colors")}
+        # The listing gate (docs/UNIVERSITIES.md "Listing a campus"): only a campus the user has declared
+        # perfected is shown in the app; a row without `listed` stays hidden.
+        entry["listed"] = listed(school)
         code, ll = nearest_airport(entry["lat"], entry["lon"], airports)
         entry.update(airport=code, airport_ll=ll)
         asset_id = f"u_{entry['id']}"

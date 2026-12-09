@@ -7,6 +7,7 @@ set -euo pipefail
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 WT="$HOME/Desktop/psp-nav-stable.nosync"
 EXTRA=()
+unset PN_SHOW_UNLISTED   # the user's launch: only listed campuses (an agent shell's override never leaks in)
 [ "${1:-}" = "--public" ] && export PN_PUBLIC=1 && shift
 EXTRA=("$@")
 

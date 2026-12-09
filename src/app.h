@@ -123,6 +123,9 @@ extern App g_app;
 const char *app_path(const char *rel);
 void app_toast(const char *msg);
 int  app_load_data(void);              /* manifest, regions, zones, landmarks; sets g_app.error */
+/* 1 = load campuses whose universities.json row says "listed": false ([debug] show_unlisted_campuses = 1 or
+ * PN_SHOW_UNLISTED=1; test harnesses only). Off by default: unlisted campuses are dropped at load. */
+int  app_show_unlisted(void);
 /* data/landmarks.json, then data/private/landmarks.json, then the universities (data/universities.json). */
 int  app_load_landmarks(void);
 int  app_save_landmarks(void);         /* writes only the LM_USER entries to data/landmarks.json */

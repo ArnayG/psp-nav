@@ -25,7 +25,7 @@ def test_airport_and_optional_assets(tmp_path):
         return out["universities"][0]
 
     base = {"id": "demo", "name": "Demo University", "where": "Demo", "abbr": "D", "lat": 30, "lon": 179,
-            "colors": ["#123456", "#FFFFFF"], "airport": "NER", "airport_ll": [30, -179]}
+            "colors": ["#123456", "#FFFFFF"], "listed": False, "airport": "NER", "airport_ll": [30, -179]}
     assert run() == base
     region = data / "regions/u_demo/region.json"
     zone = data / "zones/u_demo/zone.json"
@@ -66,3 +66,37 @@ def test_university_id_boundaries(tmp_path):
         universities.validate_ids([{"id": "a" * 24}])
     with pytest.raises(ValueError, match="asset link"):
         universities.validate_ids([{"id": "a", "region": "r" * 32}])
+
+
+def test_listed_gate(tmp_path):
+    """`listed` (the campus listing gate) defaults to false, must be a boolean, and is copied through."""
+    airports = {"AAA": [0, 0]}
+    rows = [{"id": "a", "name": "A", "where": "", "abbr": "", "lat": 1, "lon": 1, "colors": ["#000000", "#FFFFFF"]}]
+    assert universities.build(rows, airports, tmp_path)["universities"][0]["listed"] is False
+    rows[0]["listed"] = True
+    assert universities.build(rows, airports, tmp_path)["universities"][0]["listed"] is True
+    rows[0]["listed"] = "yes"
+    with pytest.raises(ValueError, match="listed"):
+        universities.build(rows, airports, tmp_path)
+
+
+def test_shipped_listing():
+    """Stanford is listed; every other campus stays hidden until the user declares it perfected
+    (scripts/list-campus.sh <id> on). Update the expected set here when you list one."""
+    tools = Path(__file__).resolve().parents[1]
+    schools = universities.read_yaml(tools / "universities.yaml", "universities")
+    assert all(isinstance(s.get("listed"), bool) for s in schools), "every catalogue row says listed: true|false"
+    shown = {s["id"] for s in schools if s["listed"]}
+    assert "stanford" in shown
+    actual = json.loads((tools.parent / "data" / "universities.json").read_text(encoding="utf-8"))
+    assert {row["id"] for row in actual["universities"] if row.get("listed")} == shown
+
+
+def test_listing_never_rebuilds_a_campus():
+    """Flipping `listed` must not change a campus pack's build fingerprint (no rebuild on listing)."""
+    import build_universities_zones as zones
+    paloalto = {"data_zooms": [14], "min_view_zoom": 11, "max_view_zoom": 19}
+    row = {"id": "demo", "name": "Demo", "lat": 1, "lon": 2}
+    base = zones.build_fingerprint(row, paloalto)["sha256"]
+    assert zones.build_fingerprint({**row, "listed": True}, paloalto)["sha256"] == base
+    assert zones.build_fingerprint({**row, "listed": False}, paloalto)["sha256"] == base

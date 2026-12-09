@@ -40,7 +40,9 @@ usage() {
   --timeout N    kill PPSSPP after N seconds (smoke tests)
   --setup-only   prepare the sandbox and the emulated Memory Stick, don't launch
 Env: PPSSPP_APP=/path/to/PPSSPP.app, EBOOT=/path/to/EBOOT.PBP, MAKE_ARGS="...",
-     PN_PUBLIC=1 (copy data/ without the private overlay data/private/)
+     PN_PUBLIC=1 (copy data/ without the private overlay data/private/),
+     PN_SHOW_UNLISTED=1 (agents' test sandboxes only: the emulated config.ini gets [debug]
+     show_unlisted_campuses = 1, so campuses not yet listed load; docs/UNIVERSITIES.md)
 EOF
 }
 
@@ -139,6 +141,9 @@ if [[ $SYNC -eq 1 ]]; then
     { print }
     END { if (ingps && !done) emit(); if (!seen) { print "[gps]"; print "backend = " be } }
   ' "$CFG" > "$CFG.tmp" && mv "$CFG.tmp" "$CFG"
+  # Agents' test runs only (ppsspp-autotest.sh sets it; play-stable.sh clears it): show the campuses not yet
+  # listed in data/universities.json. The user's own launch never gets this key.
+  if [[ "${PN_SHOW_UNLISTED:-0}" == 1 ]]; then printf '\n[debug]\nshow_unlisted_campuses = 1\n' >> "$CFG"; fi
 fi
 
 # ---- 4. controls & launch ---------------------------------------------------

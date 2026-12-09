@@ -150,6 +150,7 @@ def game_data():
     cfg = (ROOT / "data" / "config.ini").read_text() if (ROOT / "data" / "config.ini").is_file() else "[gfx]\n"
     cfg = _re.sub(r"(?m)^time_of_day\s*=.*\n?", "", cfg)
     cfg = cfg.replace("[gfx]", "[gfx]\ntime_of_day = day", 1) if "[gfx]" in cfg else cfg + "\n[gfx]\ntime_of_day = day\n"
+    cfg += "\n[debug]\nshow_unlisted_campuses = 1\n"   # captures cover campuses not yet listed (docs/UNIVERSITIES.md)
     (GAME_DATA / "config.ini").write_text(cfg)
     return GAME_DATA
 
@@ -173,7 +174,7 @@ def game_capture(campus, v, out):
         # with d-pad up held (the view starts 16 deg down and tilts 45 deg/s; captures step 1/60 s per frame)
         up = max(0, round((16.0 + float(v.get("pitch", 4))) / 45.0 * 60))
         cmd += ["--hold", "triangle:10:12"] + (["--hold", f"up:20:{20 + up}"] if up else [])
-    subprocess.run(cmd, check=True, cwd=ROOT, env={**os.environ, "PN_MUTE": "1"}, stdout=subprocess.DEVNULL,
+    subprocess.run(cmd, check=True, cwd=ROOT, env={**os.environ, "PN_MUTE": "1", "PN_SHOW_UNLISTED": "1"}, stdout=subprocess.DEVNULL,
                    stderr=subprocess.DEVNULL, timeout=180)
 
 

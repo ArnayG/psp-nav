@@ -35,6 +35,49 @@ less furniture coverage. It can also extend edge elevations from a matching
 legacy 3DEP terrain cache. Unavailable OSM is reported per campus and the run
 continues. No DEM coverage falls back to flat terrain.
 
+## Listing a campus
+
+A campus stays hidden from players until the user declares it perfected. Each row of
+`tools/universities.yaml` has `listed: true` or `listed: false` (a row without the key counts as false).
+Only Stanford is listed today. Stanford's full zone and the private homes aren't lite university zones,
+so the gate never hides them.
+
+```sh
+scripts/list-campus.sh mit on      # list MIT (flips the yaml line, regenerates data/universities.json)
+scripts/list-campus.sh mit off     # hide it again
+scripts/list-campus.sh             # print the listed campuses
+git commit -m "List MIT" -- tools/universities.yaml data/universities.json
+```
+
+The helper only edits that one yaml line and runs `tools/build_universities.py`. By hand it's the same:
+set `listed: true`, then run `tools/.venv/bin/python tools/build_universities.py`. `listed` is left out of
+the build fingerprint, so listing a campus never rebuilds its packs. `tools/tests/test_universities.py`
+(`test_shipped_listing`) checks that the yaml and the generated file agree.
+
+When the app loads `data/universities.json` (`src/app.c` `hide_unlisted`), it drops a row with
+`"listed": false` as if the row weren't there. The lite zone goes, found by the row's `zone` and by the
+`u_<id>` name, and so does the map region, unless a kept zone such as a private home uses it. The zone's
+landmark set and the school marker go too. A hidden campus gets no map pin, label or zone outline, no
+travel picker row or flight, no minimap pin, no "Hold △ to TP into ..." prompt and no GPS zone
+detection. Anything that names a hidden campus finds nothing and falls back the usual way: `--zone` and
+`--travel` show an "unknown" toast, and campus mode starts in zone 0 (Stanford).
+
+**Test override (agents only, off by default).** Set either of these to load the unlisted campuses:
+
+- `config.ini` `[debug] show_unlisted_campuses = 1`;
+- the environment variable `PN_SHOW_UNLISTED=1`, on desktop or through a PPSSPP `autotest.txt` line
+  `env PN_SHOW_UNLISTED=1`. `PN_SHOW_UNLISTED=0` forces the gate on over the config key.
+
+These harnesses set the override already:
+
+- `tools/campus_sbs.py --game`: the env var, plus the key in its capture config;
+- `scripts/ppsspp-autotest.sh`: the default, so pass `PN_SHOW_UNLISTED=0` to see the player's view;
+- `scripts/run-emulator.sh`: only with `PN_SHOW_UNLISTED=1`, and only in the emulated config.
+
+When you run `build/pspnav-desktop --latlon ...` or `--zone u_<id>` by hand, prefix the command with
+`PN_SHOW_UNLISTED=1`. The user's launch, `scripts/play-stable.sh`, unsets the variable, so it never sets
+the override.
+
 ## Campus configuration
 
 Add an optional public file at `tools/campuses/<id>.yaml`. Its values override the

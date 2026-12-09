@@ -25,6 +25,7 @@ typedef struct {
     int ambient;            /* [gfx] ambient = on | off: people, birds, flags, fountains (world3d/ambient.c) */
     int volume;             /* [audio] volume = 0..100 (percent) */
     int debug_perf;         /* [debug] perf = 1: profiler overlay on from the start */
+    int show_unlisted;      /* [debug] show_unlisted_campuses = 1: load campuses not yet "listed" (agents' tests) */
 } Config;
 
 /* [gfx] time_of_day values, in the order of DaylightMode (src/world3d/daylight.h). */

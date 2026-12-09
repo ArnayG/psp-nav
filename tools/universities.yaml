@@ -1,8 +1,12 @@
 # Universities shown on stanfordsimulator.com/world (51 unique, fetched 2026-12-06).
 # Facts only (name, place, coordinates, school colours); no code or assets from that site.
 # Each becomes a public map marker (category: university) and a flight destination; see docs/UNIVERSITIES.md.
+# `listed: false` keeps a campus off the map, the travel picker and GPS zone detection until it is perfected.
+# To list one: scripts/list-campus.sh <id> on (sets `listed: true` and regenerates data/universities.json);
+# docs/UNIVERSITIES.md "Listing a campus".
 universities:
   - id: stanford
+    listed: true
     name: "Stanford University"
     where: "California"
     abbr: "SU"
@@ -13,6 +17,7 @@ universities:
     region: paloalto
     zone: stanford
   - id: mit
+    listed: false
     name: "MIT"
     where: "Massachusetts"
     abbr: ""
@@ -20,6 +25,7 @@ universities:
     lon: -71.0942
     colors: ["#A31F34", "#8A8B8C"]
   - id: berkeley
+    listed: false
     name: "UC Berkeley"
     where: "California"
     abbr: ""
@@ -27,6 +33,7 @@ universities:
     lon: -122.2585
     colors: ["#003262", "#FDB515"]
   - id: yale
+    listed: false
     name: "Yale University"
     where: "Connecticut"
     abbr: "YALE"
@@ -34,6 +41,7 @@ universities:
     lon: -72.9223
     colors: ["#00356B", "#FFFFFF"]
   - id: columbia
+    listed: false
     name: "Columbia University"
     where: "New York"
     abbr: "CU"
@@ -41,6 +49,7 @@ universities:
     lon: -73.9626
     colors: ["#B9D9EB", "#1D4F91"]
   - id: vanderbilt
+    listed: false
     name: "Vanderbilt University"
     where: "Tennessee"
     abbr: "VU"
@@ -48,6 +57,7 @@ universities:
     lon: -86.8027
     colors: ["#CFAE70", "#1C1C1C"]
   - id: utd
+    listed: false
     name: "UT Dallas"
     where: "Texas"
     abbr: ""
@@ -55,6 +65,7 @@ universities:
     lon: -96.7501
     colors: ["#154734", "#E87500"]
   - id: harvard
+    listed: false
     name: "Harvard University"
     where: "Massachusetts"
     abbr: "H"
@@ -62,6 +73,7 @@ universities:
     lon: -71.1167
     colors: ["#A51C30", "#FFFFFF"]
   - id: uoft
+    listed: false
     name: "University of Toronto"
     where: "Ontario, Canada"
     country: CA
@@ -70,6 +82,7 @@ universities:
     lon: -79.3957
     colors: ["#1E3765", "#FFFFFF"]
   - id: northwestern
+    listed: false
     name: "Northwestern University"
     where: "Illinois"
     abbr: "NU"
@@ -77,6 +90,7 @@ universities:
     lon: -87.6753
     colors: ["#4E2A84", "#FFFFFF"]
   - id: uchicago
+    listed: false
     name: "University of Chicago"
     where: "Illinois"
     abbr: "UC"
@@ -84,6 +98,7 @@ universities:
     lon: -87.5987
     colors: ["#800000", "#FFFFFF"]
   - id: georgetown
+    listed: false
     name: "Georgetown University"
     where: "Washington, D.C."
     abbr: "GU"
@@ -91,6 +106,7 @@ universities:
     lon: -77.0723
     colors: ["#041E42", "#8D817B"]
   - id: penn
+    listed: false
     name: "University of Pennsylvania"
     where: "Pennsylvania"
     abbr: "PENN"
@@ -98,6 +114,7 @@ universities:
     lon: -75.1932
     colors: ["#011F5B", "#990000"]
   - id: northeastern
+    listed: false
     name: "Northeastern University"
     where: "Massachusetts"
     abbr: "NEU"
@@ -105,6 +122,7 @@ universities:
     lon: -71.0892
     colors: ["#D41B2C", "#000000"]
   - id: cornell
+    listed: false
     name: "Cornell University"
     where: "New York"
     abbr: "CU"
@@ -114,6 +132,7 @@ universities:
     lon: -76.4839
     colors: ["#B31B1B", "#FFFFFF"]
   - id: princeton
+    listed: false
     name: "Princeton University"
     where: "New Jersey"
     abbr: "PU"
@@ -121,6 +140,7 @@ universities:
     lon: -74.6551
     colors: ["#E77500", "#121212"]
   - id: cmu
+    listed: false
     name: "Carnegie Mellon University"
     where: "Pennsylvania"
     abbr: ""
@@ -128,6 +148,7 @@ universities:
     lon: -79.9436
     colors: ["#C41230", "#6D6E71"]
   - id: uw-madison
+    listed: false
     name: "University of Wisconsin–Madison"
     where: "Wisconsin"
     abbr: "UW"
@@ -135,6 +156,7 @@ universities:
     lon: -89.4125
     colors: ["#C5050C", "#FFFFFF"]
   - id: ucsb
+    listed: false
     name: "UC Santa Barbara"
     where: "California"
     abbr: ""
@@ -142,6 +164,7 @@ universities:
     lon: -119.8489
     colors: ["#003660", "#FEBC11"]
   - id: michigan
+    listed: false
     name: "University of Michigan"
     where: "Michigan"
     abbr: "UM"
@@ -149,6 +172,7 @@ universities:
     lon: -83.7382
     colors: ["#00274C", "#FFCB05"]
   - id: ucla
+    listed: false
     name: "UCLA"
     where: "California"
     abbr: ""
@@ -156,6 +180,7 @@ universities:
     lon: -118.4438
     colors: ["#2774AE", "#FFD100"]
   - id: wellesley
+    listed: false
     name: "Wellesley College"
     where: "Massachusetts"
     abbr: "WEL"
@@ -163,6 +188,7 @@ universities:
     lon: -71.3061
     colors: ["#002776", "#FFFFFF"]
   - id: tamu
+    listed: false
     name: "Texas A&M University"
     where: "Texas"
     abbr: "TAMU"
@@ -170,6 +196,7 @@ universities:
     lon: -96.3365
     colors: ["#500000", "#FFFFFF"]
   - id: uva
+    listed: false
     name: "University of Virginia"
     where: "Virginia"
     abbr: ""
@@ -177,6 +204,7 @@ universities:
     lon: -78.508
     colors: ["#232D4B", "#E57200"]
   - id: umass
+    listed: false
     name: "UMass Amherst"
     where: "Massachusetts"
     abbr: "UMASS"
@@ -185,6 +213,7 @@ universities:
     lon: -72.528268
     colors: ["#881C1C", "#FFFFFF"]
   - id: waterloo
+    listed: false
     name: "University of Waterloo"
     where: "Ontario, Canada"
     country: CA
@@ -193,6 +222,7 @@ universities:
     lon: -80.5449
     colors: ["#FFD54F", "#000000"]
   - id: ucsd
+    listed: false
     name: "UC San Diego"
     where: "California"
     abbr: ""
@@ -200,6 +230,7 @@ universities:
     lon: -117.234
     colors: ["#182B49", "#C69214"]
   - id: purdue
+    listed: false
     name: "Purdue University"
     where: "Indiana"
     abbr: "PU"
@@ -207,6 +238,7 @@ universities:
     lon: -86.9212
     colors: ["#CFB991", "#000000"]
   - id: uiuc
+    listed: false
     name: "University of Illinois Urbana-Champaign"
     where: "Illinois"
     abbr: "UIUC"
@@ -214,6 +246,7 @@ universities:
     lon: -88.2272
     colors: ["#E84A27", "#13294B"]
   - id: manipal
+    listed: false
     name: "Manipal Institute of Technology"
     where: "Karnataka, India"
     country: IN
@@ -222,6 +255,7 @@ universities:
     lon: 74.7928
     colors: ["#E36C0A", "#1F3A60"]
   - id: colgate
+    listed: false
     name: "Colgate University"
     where: "New York"
     abbr: "CLG"
@@ -229,6 +263,7 @@ universities:
     lon: -75.5378
     colors: ["#821019", "#FFFFFF"]
   - id: imperial
+    listed: false
     name: "Imperial College London"
     where: "London, UK"
     country: GB
@@ -237,6 +272,7 @@ universities:
     lon: -0.1749
     colors: ["#003E74", "#FFFFFF"]
   - id: alabama
+    listed: false
     name: "University of Alabama"
     where: "Alabama"
     abbr: "UA"
@@ -244,6 +280,7 @@ universities:
     lon: -87.5391
     colors: ["#9E1B32", "#FFFFFF"]
   - id: ecu
+    listed: false
     name: "East Carolina University"
     where: "North Carolina"
     abbr: ""
@@ -251,6 +288,7 @@ universities:
     lon: -77.3664
     colors: ["#592A8A", "#FDC82F"]
   - id: gatech
+    listed: false
     name: "Georgia Tech"
     where: "Georgia"
     abbr: "GT"
@@ -258,6 +296,7 @@ universities:
     lon: -84.3963
     colors: ["#B3A369", "#003057"]
   - id: bits-pilani
+    listed: false
     name: "BITS Pilani"
     where: "Rajasthan, India"
     country: IN
@@ -267,6 +306,7 @@ universities:
     lon: 75.588424
     colors: ["#1A4D8F", "#E8B000"]
   - id: ut-austin
+    listed: false
     name: "UT Austin"
     where: "Texas"
     abbr: "UT"
@@ -274,6 +314,7 @@ universities:
     lon: -97.7341
     colors: ["#BF5700", "#FFFFFF"]
   - id: vt
+    listed: false
     name: "Virginia Tech"
     where: "Virginia"
     abbr: "VT"
@@ -282,6 +323,7 @@ universities:
     lon: -80.426200
     colors: ["#861F41", "#E5751F"]
   - id: merrimack
+    listed: false
     name: "Merrimack College"
     where: "Massachusetts"
     abbr: "MC"
@@ -289,6 +331,7 @@ universities:
     lon: -71.1225
     colors: ["#003768", "#FFC72C"]
   - id: south-carolina
+    listed: false
     name: "University of South Carolina"
     where: "South Carolina"
     abbr: "USC"
@@ -297,6 +340,7 @@ universities:
     lon: -81.028894
     colors: ["#73000A", "#000000"]
   - id: eiu
+    listed: false
     name: "Eastern Illinois University"
     where: "Illinois"
     abbr: ""
@@ -305,6 +349,7 @@ universities:
     lon: -88.176720
     colors: ["#004B83", "#8E9093"]
   - id: babson
+    listed: false
     name: "Babson College"
     where: "Massachusetts"
     abbr: "BAB"
@@ -312,6 +357,7 @@ universities:
     lon: -71.265
     colors: ["#006644", "#FFFFFF"]
   - id: jadavpur
+    listed: false
     name: "Jadavpur University"
     where: "West Bengal, India"
     country: IN
@@ -320,6 +366,7 @@ universities:
     lon: 88.3714
     colors: ["#7A1F2B", "#F4C430"]
   - id: rice
+    listed: false
     name: "Rice University"
     where: "Texas"
     abbr: "RICE"
@@ -327,6 +374,7 @@ universities:
     lon: -95.4018
     colors: ["#00205B", "#C1C6C8"]
   - id: ohio-state
+    listed: false
     name: "Ohio State University"
     where: "Ohio"
     abbr: "OSU"
@@ -334,6 +382,7 @@ universities:
     lon: -83.0305
     colors: ["#BB0000", "#666666"]
   - id: uf
+    listed: false
     name: "University of Florida"
     where: "Florida"
     abbr: ""
@@ -341,6 +390,7 @@ universities:
     lon: -82.3549
     colors: ["#0021A5", "#FA4616"]
   - id: lsu
+    listed: false
     name: "Louisiana State University"
     where: "Louisiana"
     abbr: "LSU"
@@ -348,6 +398,7 @@ universities:
     lon: -91.18
     colors: ["#461D7C", "#FDD023"]
   - id: uw
+    listed: false
     name: "University of Washington"
     where: "Washington"
     abbr: "UW"
@@ -355,6 +406,7 @@ universities:
     lon: -122.3035
     colors: ["#4B2E83", "#B7A57A"]
   - id: uga
+    listed: false
     name: "University of Georgia"
     where: "Georgia"
     abbr: "UGA"
@@ -362,6 +414,7 @@ universities:
     lon: -83.3773
     colors: ["#BA0C2F", "#000000"]
   - id: ubc
+    listed: false
     name: "University of British Columbia"
     where: "British Columbia, Canada"
     country: CA
@@ -371,6 +424,7 @@ universities:
     lon: -123.251110
     colors: ["#002145", "#FFFFFF"]
   - id: pku
+    listed: false
     name: "Peking University"
     where: "Beijing, China"
     country: CN

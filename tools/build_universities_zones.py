@@ -160,7 +160,8 @@ def build_fingerprint(row, paloalto):
     override), its resolved style profile (parents merged and validated), the shared region settings, the
     pack budget and BUILDER_VERSION. A pack is reused only while this matches."""
     inputs = json.loads(json.dumps({
-        "builder_version": BUILDER_VERSION, "pak_budget": PAK_BUDGET, "campus": row,
+        "builder_version": BUILDER_VERSION, "pak_budget": PAK_BUDGET,
+        "campus": {k: v for k, v in row.items() if k != "listed"},   # listing a campus never rebuilds it
         "style": campus_config.load_style(row.get("style_profile")),
         "region": {k: paloalto[k] for k in ("data_zooms", "min_view_zoom", "max_view_zoom")},
     }, sort_keys=True, default=str))

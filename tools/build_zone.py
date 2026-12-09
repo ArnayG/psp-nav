@@ -247,8 +247,10 @@ def make_building(rec, roof_parts=None):
     for pi, p in enumerate(rec["parts"]):
         roof_triangles = [] if roof_parts is not None else None
         near = fac is not None and (rec["level"] >= 3 or (fac["cls"] == "curtain" and rec["level"] == 0))
+        # a campus chunk over budget strips level 3 down to 2 but keeps the entrances (doors, porticos)
+        entrances = fac is not None and not near and rec["level"] == 2 and rec.get("keep_entrances")
         doors = []
-        if near:                # street-level facade detail (tools/campus_facade.py): doors on the path side
+        if near or entrances:   # street-level facade detail (tools/campus_facade.py): doors on the path side
             doors = fac["doors"].get(pi)
             if doors is None:
                 doors = fac["doors"][pi] = fac["index"].doors(p, fac["cls"] in ("georgian", "beaux_arts")) if p.area >= 60 else []
@@ -257,7 +259,7 @@ def make_building(rec, roof_parts=None):
                                                               if ylo <= rec["base_y"] + 1.0]
         for g_ in blocked if doors else ():   # no door into a party wall
             doors = [d for d in doors if not shapely.contains_xy(g_, d[0] + d[2] * 0.6, d[1] + d[3] * 0.6)]
-        rec["st"].door_gaps = campus_facade.door_spans(p, doors, fac["cls"]) if near else None
+        rec["st"].door_gaps = campus_facade.door_spans(p, doors, fac["cls"]) if near or entrances else None
         rec["st"].hidden = hidden
         rec["st"].hidden_y = (rec.get("hidden_y") or {}).get(pi)
         bm, walk, eave = detailed_building(p, rec["base_y"], rec["top_y"], rec["st"], rec["roof_col"], rec["roof"],
@@ -277,6 +279,9 @@ def make_building(rec, roof_parts=None):
             campus_facade.STATS[fac["cls"]] += len(em)
             campus_facade.STATS["doors"] += len(doors)
             bm.extend(em)
+        elif entrances and doors:
+            bm.extend(campus_facade.extras(p, rec["base_y"], eave, rec["st"], dict(fac, doors=doors),
+                                           y_at=fac["y_at"], roof=rec["roof"], entrances_only=True))
         if roof_parts is not None:
             roof_parts.append(roof_triangles)
         m.extend(bm)
@@ -390,6 +395,11 @@ def party_walls(chunks):
     return len(todo), saved
 
 
+def courtyard_pin(spec, tags):
+    """A collegiate_gothic_quad pin on an area that is not a building (the quad's lawn): the open court."""
+    return spec.get("type") == "collegiate_gothic_quad" and "building" not in tags and "building:part" not in tags
+
+
 def enforce_budget(cd, cap, repaint, *, simplify_fixed=False, campus=False):
     """Thin a chunk until it fits the hard triangle cap. Order: half the procedural props,
     procedural trees, ground decals, facade windows -> ribbons, remaining procedural props,
@@ -410,6 +420,8 @@ def enforce_budget(cd, cap, repaint, *, simplify_fixed=False, campus=False):
             if rec["level"] > target and (simplify_fixed or not rec.get("fixed")):
                 changed = True
                 orig.setdefault(id(rec), rec["level"])
+                if campus and target == 2:
+                    rec["keep_entrances"] = True      # 3 -> 2 drops reveals and trim, not doors and porticos
                 rec["level"] = target
                 rec["P"], rec["C"], _ = make_building(rec)
                 if not over():
@@ -1794,6 +1806,14 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
                 if kind:
                     spec = {"type": kind}
             if "building" not in tg and "building:part" not in tg and spec is None:
+                continue
+            if spec is not None and courtyard_pin(spec, tg):
+                # a quad pin on the lawn itself (Yale Old Campus, UVA The Lawn: leisure=park): its ranges
+                # are the OSM buildings around it, so extruding the lawn would roof the whole quad over
+                log(f"landmark pin {key} ({spec.get('name', '?')}): {spec['type']} on a non-building area "
+                    f"is the open courtyard; not extruded")
+                report.setdefault("courtyard_pins", []).append(list(key))
+                built_pins.add(key)
                 continue
         elif "building" not in tg or f["id"] in removed_ids:
             continue

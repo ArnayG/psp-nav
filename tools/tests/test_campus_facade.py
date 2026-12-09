@@ -170,3 +170,48 @@ def test_campus_budget_reraises_overshoot(monkeypatch):
     steps = build_zone.enforce_budget(cd, cap, None, simplify_fixed=True, campus=True)
     assert "facade_reraise" in steps and cd.tri_count() <= cap
     assert sorted(r["level"] for r in cd.bld if r["w"] == 100) == [3, 3, 3]
+
+
+def test_entrances_survive_the_level_3_strip():
+    for cls in ("gothic", "georgian", "beaux_arts"):
+        st = _style(cls)
+        fp = box(0, 0, 40, 16)
+        info = {"cls": cls, "doors": [(20.0, 16.0, 0.0, 1.0, True)], "y_at": lambda x, z: 0.0,
+                "roof_col": np.array([0.5, 0.5, 0.5]), "base_col": None, "portico": cls in ("georgian", "beaux_arts")}
+        st.door_gaps = campus_facade.door_spans(fp, info["doors"], cls)
+        full = campus_facade.extras(fp, -0.4, 14.0, st, info, y_at=lambda x, z: 0.0, roof="flat")
+        door = campus_facade.extras(fp, -0.4, 14.0, st, info, y_at=lambda x, z: 0.0, roof="flat", entrances_only=True)
+        nodoor = campus_facade.extras(fp, -0.4, 14.0, st, dict(info, doors=[]), y_at=lambda x, z: 0.0, roof="flat",
+                                      entrances_only=True)
+        assert 0 < len(door) < len(full) and len(nodoor) == 0, cls
+
+
+def test_campus_budget_marks_stripped_buildings_to_keep_entrances(monkeypatch):
+    tri = np.zeros((1, 3, 3))
+    monkeypatch.setattr(build_zone, "make_building", lambda rec: (np.repeat(tri, 100 * (rec["level"] + 1), 0), None, None))
+    cd = _budget_chunk()
+    build_zone.enforce_budget(cd, 1600, None, simplify_fixed=True, campus=True)
+    assert all(r["level"] == 2 and r.get("keep_entrances") for r in cd.bld)
+
+
+def test_quad_pin_on_a_lawn_is_the_open_courtyard():
+    quad = {"type": "collegiate_gothic_quad"}
+    assert build_zone.courtyard_pin(quad, {"leisure": "park", "name": "Old Campus"})
+    assert not build_zone.courtyard_pin(quad, {"building": "university"})
+    assert not build_zone.courtyard_pin({"type": "stadium_bowl"}, {"leisure": "stadium"})
+
+
+def test_courtyard_building_keeps_its_court_open():
+    from zone_common import Mesh
+    court = Polygon([(0, 0), (60, 0), (60, 40), (0, 40)], [[(15, 10), (45, 10), (45, 30), (15, 30)]])
+    m = Mesh()
+    zb.walls(m, court, 0.0, 12.0, np.array([0.6, 0.5, 0.4]))
+    zb.flat_roof(m, court, 12.0, np.array([0.3, 0.3, 0.3]))
+    P, _ = m.bake()
+    P = np.asarray(P, float).reshape(-1, 3, 3)
+    roof = P[np.ptp(P[:, :, 1], axis=1) < 1e-6]
+    cx = roof[:, :, [0, 2]].mean(axis=1)
+    assert len(roof) and not any(15 < x < 45 and 10 < z < 30 for x, z in cx)       # no roof over the court
+    walls_ = P[np.ptp(P[:, :, 1], axis=1) > 1e-6]
+    on_court = [t for t in walls_ if np.all((np.isclose(t[:, 0], 15) | np.isclose(t[:, 0], 45)) & (t[:, 2] >= 10) & (t[:, 2] <= 30))]
+    assert on_court                                                                    # court walls face inward

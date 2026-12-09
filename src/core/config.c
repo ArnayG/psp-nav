@@ -111,6 +111,7 @@ int config_load(Config *c, const char *path) {
             if (!strcmp(k, "volume")) { if (in_range(v, 0, 100)) c->volume = (int)(atof(v) + 0.5); }
         } else if (!strcmp(sect, "debug")) {
             if (!strcmp(k, "perf")) c->debug_perf = atof(v) != 0;
+            else if (!strcmp(k, "show_unlisted_campuses")) c->show_unlisted = atof(v) != 0;
         } else if (!strcmp(sect, "game")) {
             if (!strcmp(k, "walk_speed")) { if (in_range(v, 0.1, 20)) c->walk_speed = (float)atof(v); }
             else if (!strcmp(k, "sprint_speed")) { if (in_range(v, 0.1, 40)) c->sprint_speed = (float)atof(v); }

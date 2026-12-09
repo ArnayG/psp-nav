@@ -410,6 +410,49 @@ def merge_campus_fixture(out):
         dest.write_text(json.dumps(content) + "\n", encoding="utf-8")
 
 
+def unlisted_fixture(out):
+    """unlisted/: the campus listing gate (universities.json "listed"). A full campus zone (Stanford-like,
+    listed), a listed lite campus, a legacy row without the key (listed), two unlisted lite campuses (one
+    whose region a private home shares, so the region stays) and an unlisted map-only marker. The app hides
+    the unlisted ones unless [debug] show_unlisted_campuses / PN_SHOW_UNLISTED is set."""
+    root = Path(out) / "unlisted"
+    box = lambda la, lo, d: [[la - d, lo - d], [la - d, lo + d], [la + d, lo + d], [la + d, lo - d]]
+    bbox = lambda la, lo, d: [lo - d, la - d, lo + d, la + d]
+    lite = lambda la, lo, rid: {"origin": [la, lo], "category": "university", "region": rid,
+                                "home": [la, lo], "polygon": box(la, lo, 0.01)}
+    uni = lambda ident, name, la, lo, **kw: {"id": ident, "name": name, "lat": la, "lon": lo,
+                                             "colors": ["#123456", "#FFFFFF"], **kw}
+    files = {
+        "manifest.json": {"format": 1, "regions": ["full", "u_shown", "u_hid", "u_hid2"],
+                          "zones": ["fullcampus", "u_shown", "u_hid", "u_hid2"]},
+        "regions/full/region.json": {"bbox": bbox(37.43, -122.17, 0.1)},
+        "regions/u_shown/region.json": {"name": "Shown U", "bbox": bbox(45, -90, 0.02)},
+        "regions/u_hid/region.json": {"name": "Hidden U", "bbox": bbox(40, -80, 0.02)},
+        "regions/u_hid2/region.json": {"name": "Hidden Two", "bbox": bbox(42, -85, 0.02)},
+        "zones/fullcampus/zone.json": {"name": "Big Campus", "origin": [37.43, -122.17], "region": "full",
+                                       "polygon": box(37.43, -122.17, 0.03)},
+        "zones/u_shown/zone.json": {"name": "Shown U", **lite(45, -90, "u_shown")},
+        "zones/u_hid/zone.json": {"name": "Hidden U", **lite(40, -80, "u_hid")},
+        "zones/u_hid2/zone.json": {"name": "Hidden Two", **lite(42, -85, "u_hid2")},
+        "landmarks/u_hid.json": {"landmarks": [{"name": "Hidden Quad", "lat": 40, "lon": -80, "tier": 1,
+                                                "radius": 50, "blurb": "x", "short": "HQ"}]},
+        "universities.json": {"format": 1, "universities": [
+            uni("stanford", "Stanford University", 37.4275, -122.1697, listed=True),
+            uni("shown", "Shown U", 45, -90, zone="u_shown", region="u_shown", listed=True),
+            uni("legacy", "Legacy College", 10, 10),
+            uni("hid", "Hidden U", 40, -80, zone="u_hid", region="u_hid", listed=False),
+            uni("hid2", "Hidden Two", 42, -85, zone="u_hid2", region="u_hid2", listed=False),
+            uni("ghost", "Ghost College", 20, 20, listed=False)]},
+        "private/manifest.json": {"format": 1, "regions": [], "zones": ["home_b"]},
+        "private/zones/home_b/zone.json": {"origin": [42.005, -85.005], "category": "home", "region": "u_hid2",
+                                           "polygon": box(42.005, -85.005, 0.001)},
+    }
+    for path, content in files.items():
+        dest = root / path
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(json.dumps(content) + "\n", encoding="utf-8")
+
+
 def pitched_roof_fixture(out):
     """Three roof shapes and a minor-0 chunk, independent of the production roof emitter."""
     def rect(x0, z0, x1, z1):
@@ -495,6 +538,7 @@ def main():
     many_zones_fixture(out)
     id_boundary_fixture(out)
     merge_campus_fixture(out)
+    unlisted_fixture(out)
     pitched_roof_fixture(out)
     os.makedirs(os.path.join(out, "textures"), exist_ok=True)
     shutil.copyfile(os.path.join(ROOT, "data", "textures", "default.ptx"),

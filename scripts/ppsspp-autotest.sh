@@ -15,9 +15,12 @@
 #      PN_CONFIG_EXTRA="text" is appended to the emulated config.ini (e.g. $'[gfx]\nnear_dist = 60').
 #      PN_AUTOTEST_SECS=N waits up to N s of wall time for the last shot (default 240; long soak runs).
 #      PN_PUBLIC=1 copies data/ without the private overlay (data/private/), to test public-only mode.
+#      PN_SHOW_UNLISTED=1 (the default here) loads the campuses not yet listed in data/universities.json, so
+#      every campus can be tested; PN_SHOW_UNLISTED=0 runs the player's view (docs/UNIVERSITIES.md).
 # Buttons: up down left right cross circle square triangle l r start select
 set -euo pipefail
 export PN_MUTE=1
+export PN_SHOW_UNLISTED="${PN_SHOW_UNLISTED:-1}"   # agent tooling sees every campus (run-emulator.sh writes it)
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="$1"; SCRIPT="$2"; shift 2
 GPS=fixed

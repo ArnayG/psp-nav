@@ -198,6 +198,63 @@ static void copy_id(char *dest, size_t capacity, const char *id) {
     if (valid_id(id, capacity)) copy(dest, capacity, id);
 }
 
+/* Campus listing gate (docs/UNIVERSITIES.md "Listing a campus"). A universities.json row with
+ * "listed": false is a campus that isn't perfected yet: the app drops it as if it were absent (no marker,
+ * picker row, zone outline, minimap pin, TP prompt or GPS zone detection). A row without the key is listed
+ * (older data, fixtures). [debug] show_unlisted_campuses = 1 or PN_SHOW_UNLISTED=1 loads them anyway, for
+ * agents' test harnesses; PN_SHOW_UNLISTED=0 forces the gate on. */
+int app_show_unlisted(void) {
+    const char *e = getenv("PN_SHOW_UNLISTED");
+    if (e && *e) return strcmp(e, "0") != 0;
+    return g_app.cfg.show_unlisted;
+}
+static int uni_listed(const JNode *row) {
+    return app_show_unlisted() || json_bool(json_get(row, "listed"), 1);
+}
+
+static int g_unlisted;   /* unlisted universities hidden by the last load (for the log line) */
+
+/* Before anything links to them: drop the public lite zones (category "university") of unlisted schools,
+ * found by the row's "zone" and by the u_<id> convention, and their map regions unless a kept zone (a full
+ * campus or a private home) sits in that region. Full campus zones such as Stanford and homes never drop. */
+static void hide_unlisted(void) {
+    unsigned char dropz[MAX_ZONES] = {0}, dropr[MAX_REGIONS] = {0}, used[MAX_REGIONS] = {0};
+    char *text;
+    JDoc d;
+    JNode *arr, *it;
+    int i, n;
+    g_unlisted = 0;
+    if (app_show_unlisted() || !(text = plat_load_file(app_path("universities.json"), NULL))) return;
+    if (json_parse(&d, text) == 0 && (arr = json_get(d.root, "universities")) && arr->type == J_ARR) {
+        for (it = arr->child; it; it = it->next) {
+            const char *id = it->type == J_OBJ ? json_str(json_get(it, "id"), "") : "", *ids[3];
+            char own[40];
+            int k;
+            if (!*id || uni_listed(it)) continue;
+            snprintf(own, sizeof(own), "u_%s", id);
+            ids[0] = own;
+            ids[1] = json_str(json_get(it, "zone"), "");
+            ids[2] = json_str(json_get(it, "region"), "");
+            for (k = 0; k < 3; k++) {
+                int zi = *ids[k] ? app_zone_by_id(ids[k]) : -1, ri = app_region_by_id(ids[k]);
+                if (zi >= 0 && !g_app.zones[zi].priv && !strcmp(g_app.zones[zi].category, "university")) dropz[zi] = 1;
+                if (ri >= 0 && !g_app.regions[ri].priv) dropr[ri] = 1;
+            }
+            g_unlisted++;
+        }
+    }
+    json_free(&d);
+    plat_free_aligned(text);
+    for (i = 0; i < g_app.nzones; i++)
+        if (!dropz[i] && g_app.zones[i].region >= 0) used[g_app.zones[i].region] = 1;
+    for (i = n = 0; i < g_app.nzones; i++)
+        if (!dropz[i]) { if (n != i) g_app.zones[n] = g_app.zones[i]; n++; }
+    g_app.nzones = n;
+    for (i = n = 0; i < g_app.nregions; i++)
+        if (!dropr[i] || used[i]) { if (n != i) g_app.regions[n] = g_app.regions[i]; n++; }
+    g_app.nregions = n;
+}
+
 /* data/universities.json (optional): g_app.uni[] plus one LM_UNI landmark each. */
 static void load_universities(void) {
     char *text = plat_load_file(app_path("universities.json"), NULL);
@@ -221,6 +278,7 @@ static void load_universities(void) {
             plat_log("universities.json: invalid university ID");
             continue;
         }
+        if (!uni_listed(it)) continue;   /* not perfected yet: no marker, no picker row (app_show_unlisted) */
         memset(u, 0, sizeof(*u));
         copy(u->id, sizeof(u->id), id);
         copy(u->name, sizeof(u->name), json_str(json_get(it, "name"), u->id));
@@ -529,19 +587,24 @@ static void load_manifest(const char *rel, int priv) {
 
 static int no_route = -1;   /* the map asks every frame: probe a zone without a route only once */
 
+/* link zones to regions: the "region" key, else the region whose bbox holds the zone origin */
+static void link_zone_regions(void) {
+    int zi;
+    for (zi = 0; zi < g_app.nzones; zi++) {
+        ZoneInfo *z = &g_app.zones[zi];
+        z->region = app_region_by_id(z->region_id);
+        if (z->region < 0) z->region = app_region_at(z->origin_lat, z->origin_lon);
+    }
+}
+
 int app_load_data(void) {
     g_app.nregions = g_app.nzones = 0;
     no_route = -1;
     load_manifest("manifest.json", 0);
     if (file_exists(app_path("private/manifest.json"))) load_manifest("private/manifest.json", 1);
-    {   /* link zones to regions: the "region" key, else the region whose bbox holds the zone origin */
-        int zi;
-        for (zi = 0; zi < g_app.nzones; zi++) {
-            ZoneInfo *z = &g_app.zones[zi];
-            z->region = app_region_by_id(z->region_id);
-            if (z->region < 0) z->region = app_region_at(z->origin_lat, z->origin_lon);
-        }
-    }
+    link_zone_regions();
+    hide_unlisted();       /* campuses not yet listed (universities.json "listed": false) */
+    link_zone_regions();   /* indices moved */
     app_load_landmarks();
     travel_destinations_load();   /* the travel picker and the flights read this list */
     {
@@ -550,6 +613,9 @@ int app_load_data(void) {
         for (i = 0; i < g_app.nregions; i++) np += g_app.regions[i].priv;
         plat_log("data: %s  regions=%d zones=%d landmarks=%d universities=%d%s", g_app.data_dir, g_app.nregions,
                  g_app.nzones, g_app.nlm, g_app.nuni, np ? "  (private overlay loaded)" : "");
+        if (g_unlisted) plat_log("data: %d unlisted campus(es) hidden ([debug] show_unlisted_campuses = 1 shows them)",
+                                 g_unlisted);
+        else if (app_show_unlisted()) plat_log("data: showing unlisted campuses (test override)");
     }
     return g_app.error[0] ? -1 : 0;
 }

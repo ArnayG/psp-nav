@@ -305,6 +305,9 @@ time_of_day = auto   ; auto (real daylight at the zone) | day | evening | night
 ambient = on         ; on | off - people, birds, squirrels, flags, fountain water (src/world3d/ambient.c)
 [audio]
 volume = 100         ; 0..100 percent
+[debug]
+perf = 0             ; 1 = profiler overlay from the start
+show_unlisted_campuses = 0 ; 1 = also load campuses with "listed": false (agents' tests; PN_SHOW_UNLISTED=1 too)
 ```
 The START menu rewrites `[gfx] time_of_day`, `[ui] units`, `[ui] landmark_popups`, `[gps] backend`, `[game] camera` and
 `[audio] volume` in place (docs/APP.md "START menu").
@@ -387,9 +390,13 @@ pipeline work without it, so a public clone builds and runs on the public data a
 ```json
 { "format": 1, "universities": [
   { "id": "mit", "name": "MIT", "where": "Massachusetts", "abbr": "MIT", "lat": 42.3601, "lon": -71.0942,
-    "colors": ["#A31F34", "#8A8B8C"], "airport": "BOS", "airport_ll": [42.3656, -71.0096],
+    "colors": ["#A31F34", "#8A8B8C"], "listed": false, "airport": "BOS", "airport_ll": [42.3656, -71.0096],
     "region": "u_mit", "zone": "u_mit" } ] }
 ```
+- `listed` is the campus listing gate. With `false`, the app drops the school as if it were absent: no
+  marker, no picker row, and its lite zone (`zone`, or `u_<id>`) and own region aren't loaded. A missing key
+  counts as listed in the app, for older data. The generator always writes the key from
+  `tools/universities.yaml`, where a missing key means false. See docs/UNIVERSITIES.md "Listing a campus".
 - Run `tools/build_universities.py` to refresh the file. It assigns the closest airport by great-circle distance from the curated `tools/airports.yaml` table.
 - Each university is a map marker (category `university`, school colour) and a flight destination.
 - `region` and `zone` are optional ids of a small 2D region and a lite 3D campus zone (`u_<id>`). When

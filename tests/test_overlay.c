@@ -437,12 +437,90 @@ static void test_tile_region_switch(const char *td) {
     tc_close_paks(&paks);
 }
 
+/* The campus listing gate (app.c hide_unlisted): universities.json "listed": false hides a campus from
+ * every list a player can reach (markers, picker, zone outline / minimap / TP prompt / GPS detection all
+ * read g_app.zones and g_app.lm), keeps a region a private home still uses, and leaves a row without the key
+ * (and the full campus zone) alone. [debug] show_unlisted_campuses and PN_SHOW_UNLISTED bring them back. */
+static int count_lm_named(const char *name) {
+    int i, n = 0;
+    for (i = 0; i < g_app.nlm; i++) n += !strcmp(g_app.lm[i].name, name);
+    return n;
+}
+static void test_unlisted(const char *td) {
+    char dir[256];
+    static Dest d[MAX_DESTS];
+    int n, pass;
+    snprintf(dir, sizeof(dir), "%s/unlisted", td);
+    unsetenv("PN_SHOW_UNLISTED");
+    load(dir);
+    CHECK(!g_app.error[0], "unlisted loads (%s)", g_app.error);
+    CHECK(!app_show_unlisted(), "the override is off by default");
+    CHECK(g_app.nzones == 3 && app_zone_by_id("fullcampus") >= 0 && app_zone_by_id("u_shown") >= 0 &&
+          app_zone_by_id("home_b") >= 0, "full campus, listed campus and home kept (%d zones)", g_app.nzones);
+    CHECK(app_zone_by_id("u_hid") < 0 && app_zone_by_id("u_hid2") < 0, "unlisted campus zones dropped");
+    CHECK(app_region_by_id("u_hid") < 0 && app_region_by_id("full") >= 0 && app_region_by_id("u_shown") >= 0,
+          "an unlisted campus's own map region dropped");
+    CHECK(app_region_by_id("u_hid2") >= 0 && g_app.zones[app_zone_by_id("home_b")].region == app_region_by_id("u_hid2"),
+          "a region a private home sits in stays (and the home relinks to it)");
+    CHECK(g_app.zones[app_zone_by_id("u_shown")].region == app_region_by_id("u_shown") &&
+          g_app.zones[app_zone_by_id("fullcampus")].region == app_region_by_id("full"), "kept zones relink");
+    CHECK(g_app.nuni == 3 && count_lm_named("Stanford University") == 1 && count_lm_named("Shown U") == 1 &&
+          count_lm_named("Legacy College") == 1, "listed + legacy universities load (%d)", g_app.nuni);
+    CHECK(count_lm_named("Hidden U") == 0 && count_lm_named("Hidden Two") == 0 && count_lm_named("Ghost College") == 0,
+          "no map marker for an unlisted school");
+    CHECK(count_lm_named("Hidden Quad") == 0, "an unlisted campus's landmark set doesn't load");
+    CHECK(app_zone_at(40, -80) < 0 && app_zone_at(42, -85) < 0, "no GPS zone detection / TP prompt inside them");
+    CHECK(app_zone_at(45, -90) == app_zone_by_id("u_shown"), "a listed campus is still detected");
+    n = dest_list(d, MAX_DESTS);
+    CHECK(find_dest(d, n, "hid") < 0 && find_dest(d, n, "hid2") < 0 && find_dest(d, n, "ghost") < 0 &&
+          find_dest(d, n, "u_hid") < 0 && find_dest(d, n, "u_hid2") < 0, "travel picker has no unlisted rows");
+    CHECK(find_dest(d, n, "stanford") >= 0 && find_dest(d, n, "shown") >= 0 && find_dest(d, n, "legacy") >= 0,
+          "listed rows stay in the picker (%d)", n);
+    CHECK(travel_destination_by_id("hid") < 0 && travel_destination_by_id("u_hid") < 0 &&
+          travel_destination_by_id("stanford") >= 0, "no flight to an unlisted campus");
+
+    for (pass = 0; pass < 2; pass++) {   /* the override: config key, then the environment */
+        memset(&g_app, 0, sizeof(g_app));
+        snprintf(g_app.data_dir, sizeof(g_app.data_dir), "%s/", dir);
+        if (pass == 0) g_app.cfg.show_unlisted = 1;
+        else setenv("PN_SHOW_UNLISTED", "1", 1);
+        app_load_data();
+        CHECK(app_show_unlisted(), "override %d on", pass);
+        CHECK(g_app.nzones == 5 && app_zone_by_id("u_hid") >= 0 && app_region_by_id("u_hid") >= 0 && g_app.nuni == 6,
+              "override %d: everything loads (%d zones, %d universities)", pass, g_app.nzones, g_app.nuni);
+        CHECK(app_zone_at(40, -80) == app_zone_by_id("u_hid") && count_lm_named("Hidden U") == 1 &&
+              count_lm_named("Hidden Quad") == 1, "override %d: zone detection and markers", pass);
+        n = dest_list(d, MAX_DESTS);
+        CHECK(find_dest(d, n, "hid") >= 0 && find_dest(d, n, "ghost") >= 0 && travel_destination_by_id("hid") >= 0,
+              "override %d: picker and flights list them", pass);
+    }
+    setenv("PN_SHOW_UNLISTED", "0", 1);   /* the environment can force the gate on over the config key */
+    memset(&g_app, 0, sizeof(g_app));
+    snprintf(g_app.data_dir, sizeof(g_app.data_dir), "%s/", dir);
+    g_app.cfg.show_unlisted = 1;
+    app_load_data();
+    CHECK(!app_show_unlisted() && app_zone_by_id("u_hid") < 0, "PN_SHOW_UNLISTED=0 beats the config key");
+    unsetenv("PN_SHOW_UNLISTED");
+    {   /* config.ini parsing */
+        Config c;
+        char path[300];
+        const char *ini = "[debug]\nshow_unlisted_campuses = 1 ; agents\n";
+        snprintf(path, sizeof(path), "%s/unlisted-config.ini", dir);
+        plat_write_file(path, ini, strlen(ini));
+        config_defaults(&c);
+        CHECK(c.show_unlisted == 0, "show_unlisted_campuses defaults off");
+        CHECK(config_load(&c, path) == 0 && c.show_unlisted == 1, "[debug] show_unlisted_campuses = 1 parses");
+        remove(path);
+    }
+}
+
 void test_overlay_all(const char *td) {
     test_many_zones(td);
     test_asset_id_boundaries(td);
     test_tile_pak_bound(td);
     test_tile_region_switch(td);
     test_merge_and_favorites(td);
+    test_unlisted(td);
     test_with_overlay(td);
     test_save_public_only(td);
     test_public_only(td);
