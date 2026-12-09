@@ -10,6 +10,7 @@
 /* Parse a zone.json text (modified in place). Returns the number of credit lines (0 = none / no key). */
 int  credits_parse(char *json_text);
 int  credits_load(const char *zone_json_path);   /* file wrapper; clears the previous zone's credits */
+void credits_clear(void);                        /* no zone credits: the panel shows the base sources (2D map) */
 const char *credits_toast(void);                 /* "" when the zone has none */
 int  credits_count(void);
 const char *credits_line(int i);

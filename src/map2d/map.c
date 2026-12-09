@@ -8,6 +8,7 @@
 #include "../ui/favorites.h"
 #include "../ui/settings.h"
 #include "../ui/appearance.h"
+#include "../ui/credits.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -303,7 +304,7 @@ static void drop_pin(void) {
 }
 
 /* START menu: actions around the shared settings sections (src/ui/settings.c). */
-enum { MI_RESUME, MI_TRAVEL, MI_QUIT };
+enum { MI_RESUME, MI_TRAVEL, MI_CREDITS, MI_QUIT };
 
 static void update_menu_items(void) {
     OptMenu *m = &M.menu;
@@ -311,6 +312,7 @@ static void update_menu_items(void) {
     opt_action(m, MI_RESUME, "Resume");
     opt_action(m, MI_TRAVEL, "Travel...");
     settings_add(m, ref_lat(), ref_lon(), g_app.cfg.camera_first);
+    opt_action(m, MI_CREDITS, "About / Credits...");
     opt_header(m, "");
     opt_action(m, MI_QUIT, "Quit");
 }
@@ -319,6 +321,7 @@ static void update_menu_items(void) {
 static int menu_pick(int id, int dir) {
     if (id == MI_RESUME) M.menu.open = 0;
     else if (id == MI_TRAVEL) { M.menu.open = 0; return MAP_TRAVEL; }
+    else if (id == MI_CREDITS) { credits_clear(); credits_open(); }   /* the map's sources, not the last zone's */
     else if (id == MI_QUIT) return MAP_QUIT;
     else settings_apply(id, dir, &g_app.cfg.camera_first);
     return MAP_NONE;
@@ -343,6 +346,7 @@ int map_update(const Input *in, double dt) {
     if (M.menu.open) {
         int dir, r;
         if (appearance_update(in)) return MAP_NONE;   /* START > Appearance panel open */
+        if (credits_update(in)) return MAP_NONE;      /* START > About / Credits panel open */
         r = opt_update(&M.menu, in, &dir);
         if (r >= 0) {
             int res = menu_pick(r, dir);
@@ -879,8 +883,9 @@ void map_draw(void) {
         }
     }
     draw_list();   /* draws nothing once its close easing is done */
-    if (!appearance_active()) opt_draw(&M.menu);
+    if (!appearance_active() && !credits_is_open()) opt_draw(&M.menu);
     appearance_draw();
+    credits_draw();
     hud_overlays();
     d2_flush();
 }

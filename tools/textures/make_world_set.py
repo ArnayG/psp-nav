@@ -20,8 +20,8 @@ from PIL import Image
 MEAN = 0.8
 
 HERE = Path(__file__).resolve().parent
-SETS = ("suburb", "campus", "campus_styles", "campus_facades")   # campus_styles: tools/textures/make_campus_tiles.py,
-# campus_facades: tools/textures/make_facade_tiles.py (bay tiles)
+SETS = ("suburb", "campus", "campus_styles", "campus_facades", "stanford_ocm")   # campus_styles: make_campus_tiles.py,
+# campus_facades: make_facade_tiles.py (bay tiles), stanford_ocm: make_ocm_tiles.py (Stanford Open Campus Map tiles)
 
 
 def neutral_tile(src, dst):

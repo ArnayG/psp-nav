@@ -17,8 +17,8 @@ campus:
   - {material: concrete, colour: '#B9B6AE', weight: 0.25}
   - {material: stucco, colour: '#E3D7BE', weight: 0.15}
   - {material: siding_lap, weight: 0.05}
-  - {material: brick_red, weight: 0.05}
-  - {material: glass_curtain, weight: 0.08}
+  - {material: brick_red, weight: 0.03}
+  - {material: glass_curtain, weight: 0.03}
   roof_shape: hipped
   historic_roof_shapes: {hipped: 0.56, gabled: 0.14}
   flat_roof_material: membrane_roof

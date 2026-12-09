@@ -7,22 +7,36 @@ style_profile: campus_u_berkeley
 centre: {lat: 37.8722, lon: -122.2595}
 radius_m: 1000
 landmarks:
+  # Campus-fidelity pass (2026-12-08): own low-poly models in tools/models/campus_berkeley.py from Street View and
+  # Google 3D aerials (reference only). height_m is the flat-roofed body the builder extrudes; the model adds the rest.
   - name: "Sather Tower (the Campanile)"
     osm_type: way
     osm_id: 24024507
-    type: bell_tower
-    parameters: {height_m: 93.6, width_m: 11.6, cap: pyramid, clock: true}
+    type: model
+    parameters: {model: berkeley.campanile, height_m: 58, total_m: 93.6, front_deg: 344, wall_material: limestone_ashlar,
+                 wall_colour: "#D8D5CC", stone_colour: "#D8D5CC", spire_colour: "#C2C1B8", lantern_colour: "#6E9A86",
+                 far_decoration_max: 160, body_windows: false}
+    note: "white granite shaft to the belfry gallery (~59 m), three round-arched openings a side, clock faces under them,
+      granite pyramid with corner pinnacles and a copper lantern to 93.6 m (Street View, Campanile Way)"
   - name: "Doe Memorial Library"
     osm_type: relation
     osm_id: 21101411
-    type: classical_portico
-    parameters: {columns: 16, height_m: 29.0, order: corinthian}
-    note: "LiDAR (Berkeley Simulator): hipped, eave 19.4 m, ridge 29.0 m, ~25 deg"
+    type: model
+    parameters: {model: berkeley.doe, height_m: 19.4, front_deg: 344, wall_material: rusticated_stone,
+                 wall_colour: "#D6D2C6", stone_colour: "#D6D2C6", roof_colour: "#A5553E", skylight_colour: "#6F8577",
+                 bays: 13, far_decoration_max: 220, body_windows: false}
+    note: "LiDAR (Berkeley Simulator): eave 19.4 m, ridge 29.0 m. Glade front: giant pilasters and tall reading-room
+      windows over a podium, a three-bay entrance pavilion; tile hips round the ranges, a hipped centre with the
+      green glass lantern (Google 3D)"
   - name: "Wheeler Hall"
     osm_type: way
     osm_id: 1410826203
-    type: classical_portico
-    parameters: {columns: 8, height_m: 22, order: ionic}
+    type: model
+    parameters: {model: berkeley.wheeler, height_m: 21, front_deg: 164, wall_material: rusticated_stone,
+                 wall_colour: "#E0D9CA", stone_colour: "#E2DACB", roof_colour: "#A5553E", door_colour: "#6E2A22",
+                 columns: 10, far_decoration_max: 220, body_windows: false}
+    note: "south front (Street View): terrace arcade of nine red arched doors, ten giant Ionic columns, attic storey,
+      end pavilions, the wide steps; tile hips round the light court"
   - name: "California Memorial Stadium"
     osm_type: way
     osm_id: 24025053
@@ -31,12 +45,23 @@ landmarks:
 extra_detail_areas:
   - {name: "Memorial Glade", centre: {lat: 37.87265, lon: -122.25945}, radius_m: 90}
   - {name: "Sather Gate", centre: {lat: 37.87035, lon: -122.25945}, radius_m: 60}
+tree_free:
+  # Sproul Plaza's open middle and the round plaza before Sather Gate (Street View): the planes stand at the edges
+  - name: "Sproul Plaza"
+    ring: [[37.86930, -122.25962], [37.86930, -122.25928], [37.87015, -122.25928], [37.87015, -122.25962]]
 sources:
   - {name: berkeley_sim, colours: none}   # its aerial-derived roof colours wash out the red tile (sbs 01); the style profile owns colour
 # South Hall (1873, red brick Second Empire) is a plain building with its LiDAR hip, not a chapel landmark
 building_overrides:
   - {osm: w/24024509, height: 21.6, roof_shape: hipped, roof_height: 4.1, wall_colour: "#8A4A36", roof_colour: "#5E6066", note: "South Hall: hip, eave 17.5, ridge 21.6"}
   - {osm: w/24024353, height: 21.7, roof_shape: hipped, roof_height: 7.1, wall_colour: "#DDD8CD", roof_colour: "#7E6F70", note: "Hearst Memorial Mining: hip, eave 14.6, ridge 21.7"}
+  # The Beaux-Arts core round Doe: white granite under red tile hips (Street View, Google 3D)
+  - {osm: w/24024512, height: 15, roof_shape: hipped, roof_height: 4.5, wall_material: rusticated_stone, wall_colour: "#D9D4C8", roof_colour: "#A5553E", note: "California Hall (1905): two granite storeys on a basement, tile hip"}
+  - {osm: w/24025026, roof_shape: hipped, roof_height: 4.5, wall_material: rusticated_stone, wall_colour: "#D9D4C8", roof_colour: "#A5553E", note: "Durant Hall: granite, tile hip"}
+  - {osm: w/24024508, roof_shape: hipped, roof_height: 5, wall_material: rusticated_stone, wall_colour: "#D6D2C6", roof_colour: "#A5553E", note: "Bancroft Library wing of Doe: granite, tile hip"}
+  - {osm: w/24024501, roof_shape: hipped, roof_height: 5, wall_material: concrete, wall_colour: "#DAD3C3", roof_colour: "#A5553E", note: "Birge Hall: cream, tile hip (was blue glass from the random mix)"}
+  - {osm: w/24025424, wall_material: stucco, wall_colour: "#D8CDB6", note: "Stephens Hall: cream Collegiate Gothic"}
+  - {osm: w/24025028, roof_shape: hipped, roof_height: 4.5, wall_material: rusticated_stone, wall_colour: "#D9D4C8", roof_colour: "#A5553E", note: "Sproul Hall: granite, tile hip"}
 structures:
   - {name: "Sather Gate", type: gate, at: {lat: 37.87023, lon: -122.25951}, yaw_deg: 0,
      parameters: {width_m: 12, height_m: 9, depth_m: 2.2, stone_colour: "#D9D3C5", metal_colour: "#4E5A4B"}}
@@ -44,6 +69,34 @@ structures:
      parameters: {inner_radius_m: 14, outer_radius_m: 44, arc_deg: 190, tiers: 14, colour: "#CFC7B5"}}
   - {name: "The Big C", type: hill_letter, at: {lat: 37.87459, lon: -122.24961}, yaw_deg: 0,
      parameters: {size_m: 20, stroke_m: 4.6, gap_deg: 80, colour: "#E9BE3E"}}
+osm_edits:
+  # building parts that would poke through the models
+  - {remove: w/1013163515}   # the Campanile's pyramid part
+  - {remove: w/558624075}    # Wheeler's light-court infill part
+  - {remove: r/7981332}      # Wheeler's perimeter part: it left the pinned outline as just the court
+  # the Gardner Main Stacks are underground below Memorial Glade (only light wells show); OSM's 4 levels
+  # stood a grey slab on the Glade in front of Doe
+  - {remove: r/21101300}
+  - {remove: r/21101303}
+  - {remove: r/21101301}     # the stacks' underground part (levels B-D) under the Glade
+  # South Hall (1873) is the campus's red brick hall; keep it out of the granite retag below
+  - {retag: w/24024509, tags: {"building:material": brick_red, "building:colour": "#8A4A36"}}
+  # the classical core: the random campus mix put brick and blue glass on granite halls
+  - {retag_buildings: {types: [university, "yes", library, college], unless: ["building:material"],
+                       ring: [[37.8698, -122.2617], [37.8698, -122.2562], [37.8734, -122.2562], [37.8734, -122.2617]],
+                       mix: [{weight: 5, tags: {"building:material": rusticated_stone, "building:colour": "#D9D4C8"}},
+                             {weight: 2, tags: {"building:material": stucco, "building:colour": "#E1D8C4"}},
+                             {weight: 2, tags: {"building:material": concrete, "building:colour": "#CFC8BA"}}]}}
+  # Sproul Plaza: the grey concrete plaza from Bancroft Way up to Sather Gate (Google 3D, Street View)
+  - {area: {"area:highway": pedestrian, surface: concrete}, note: "Sproul Plaza", ring: [[37.86880, -122.25985],
+      [37.86880, -122.25915], [37.87012, -122.25915], [37.87018, -122.25935], [37.87018, -122.25968], [37.87012, -122.25985]]}
+  # Campanile Esplanade: red brick paving round the tower (OSM: a paving-stone footway area)
+  - {retag: w/24026043, tags: {"area:highway": pedestrian, highway: null, surface: brick}}
+  - {retag: r/14645705, tags: {"area:highway": pedestrian, highway: null, surface: brick}}
+  # the round plaza before Sather Gate is open paving (Street View): mapped trees there drew broad low crowns
+  # across the gate view; the redwoods and planes at the plaza's edges stay
+  - {remove_where: {match: {natural: tree}, in: [nodes],
+                    ring: [[37.86960, -122.25960], [37.86960, -122.25928], [37.87012, -122.25928], [37.87012, -122.25960]]}}
 credits:
   - name: "Berkeley Simulator"
     author: rikh1l

@@ -495,21 +495,72 @@ GUIDED = ("trees", "walls", "roofs", "paths", "lawn")
 
 
 # ------------------------------------------------------------------ the search
-def run(campus, budget=30, passes=3, groups=None, resume=False):
+OCCLUDE_VEG, OCCLUDE_BUILT, OCCLUDE_REF_BUILT = 0.08, 0.06, 0.25
+
+
+def occlusion_flags(prev, cur, views):
+    """Street views where a tree newly hides the subject building: in the centre of the frame vegetation grew by
+    OCCLUDE_VEG while built shrank by OCCLUDE_BUILT, and the reference shows a building there (the UT 06 /
+    Toronto 03 failure mode of round 1)."""
+    flags = []
+    for v in views:
+        if v.get("type") != "street":
+            continue
+        n = view_name(v)
+        a, b = (prev.get(n) or {}).get("centre_ours"), (cur.get(n) or {}).get("centre_ours")
+        ref = (cur.get(n) or {}).get("centre_ref") or {}
+        if not a or not b:
+            continue
+        if (b["veg"] - a["veg"] >= OCCLUDE_VEG and a["built"] - b["built"] >= OCCLUDE_BUILT
+                and ref.get("built", 0) >= OCCLUDE_REF_BUILT):
+            flags.append(f"tree_hides_building:{n}")
+    return flags
+
+
+def review_sheet(campus, views, prev_n, cur_n, prev_res, cur_res, out):
+    """Eye-check sheet for an accepted trial: per view, reference | previous best | this trial, with scores."""
+    import campus_sbs
+    from PIL import Image
+    wd, rd = work_dir(campus), ref_dir(campus)
+    rows = []
+    for v in views:
+        n = view_name(v)
+        pa, pb = wd / "renders" / f"t{prev_n:02d}" / f"{n}.png", wd / "renders" / f"t{cur_n:02d}" / f"{n}.png"
+        sa, sb = (prev_res.get(n) or {}).get("score", 0), (cur_res.get(n) or {}).get("score", 0)
+        row = Image.new("RGB", (campus_sbs.W * 3, campus_sbs.H + 20))
+        for i, (path, label) in enumerate(((rd / v["file"], f"reference {n[:50]}"),
+                                           (pa, f"best t{prev_n:02d}: {sa:.3f}"), (pb, f"trial t{cur_n:02d}: {sb:.3f}"))):
+            row.paste(campus_sbs.panel(path, label), (campus_sbs.W * i, 0))
+        rows.append(row.resize((row.width // 2, row.height // 2)))
+    sheet = Image.new("RGB", (rows[0].width, sum(r.height for r in rows)))
+    y = 0
+    for r in rows:
+        sheet.paste(r, (0, y))
+        y += r.height
+    out.parent.mkdir(parents=True, exist_ok=True)
+    sheet.save(out)
+    return out
+
+
+def read_log(campus):
+    p = ref_dir(campus) / "log.jsonl"
+    return [json.loads(l) for l in p.read_text().splitlines() if l.strip()] if p.is_file() else []
+
+
+def current_best(trials):
+    return max((t for t in trials if t.get("accepted") and not t.get("vetoed")), key=lambda t: t["trial"])
+
+
+def run(campus, budget=30, passes=1, groups=None, resume=False):
+    """Trials for `groups` (default all) over `passes`, until `budget` trials exist in the log. Each group's step
+    halves with every earlier attempt of it, so repeated resumed runs go coarse to fine."""
     rd, wd = ref_dir(campus), work_dir(campus)
     wd.mkdir(parents=True, exist_ok=True)
     views = load_views(campus)
     log_path = rd / "log.jsonl"
-    best_path = rd / "best.yaml"
-    if resume and best_path.is_file() and log_path.is_file():
-        st = yaml.safe_load(best_path.read_text())
-        prof, camp = st["profile"], st["campus"]
-        trials = [json.loads(l) for l in log_path.read_text().splitlines() if l.strip()]
-        base_trial = next(t for t in trials if t["trial"] == 0)
-    else:
-        prof, camp = load_base(campus)
+    trials = read_log(campus) if resume else []
+    if not resume:
         log_path.write_text("")
-        trials = []
     base_prof, base_camp = load_base(campus)
     live = ROOT / "data" / "zones" / f"u_{campus}"
     report = json.loads((live / "report.json").read_text())
@@ -520,12 +571,13 @@ def run(campus, budget=30, passes=3, groups=None, resume=False):
     print(f"{campus}: {len(views)} views, bench spots {len(spots)}, live worst GE {live_ge:.1f} ms -> limit {ge_limit:.1f}",
           flush=True)
 
-    def trial(label, group, p, c):
+    def trial(label, group, p, c, prof, camp):
         n = len(trials)
         t0 = time.time()
         rec = {"trial": n, "group": group, "label": label, "changes": diff_params(
             {"profile": base_prof, "campus": base_camp}, {"profile": p, "campus": c}),
-            "step_changes": diff_params({"profile": prof, "campus": camp}, {"profile": p, "campus": c})}
+            "step_changes": diff_params({"profile": prof, "campus": camp}, {"profile": p, "campus": c}),
+            "params": {"profile": p, "campus": c}}
         errs = content_check(campus, p, c)
         data = wd / "trial"
         if errs:
@@ -542,9 +594,11 @@ def run(campus, budget=30, passes=3, groups=None, resume=False):
                 results, mean = render_and_score(campus, views, zone_dir, wd / "renders" / f"t{n:02d}")
                 ge, ge_spot = bench(zone_dir, spots)
                 pack = int(rep.get("combined_pak_bytes", 0))
+                trees = rep.get("trees")
                 guards = {"pack_bytes": pack, "pack_ok": pack <= PACK_LIMIT, "ge_ms": ge, "ge_spot": ge_spot,
-                          "ge_ok": ge <= ge_limit, "content": [], "budget_steps": rep.get("budget_steps"),
-                          "trees": sum((rep.get("trees") or {}).values()) if isinstance(rep.get("trees"), dict) else rep.get("trees")}
+                          "ge_ok": ge <= ge_limit, "ge_limit": ge_limit, "content": [],
+                          "budget_steps": rep.get("budget_steps"),
+                          "trees": sum(trees.values()) if isinstance(trees, dict) else trees}
                 rec.update(views=results, mean=round(mean, 4), guards=guards)
         rec["seconds"] = round(time.time() - t0, 1)
         trials.append(rec)
@@ -554,51 +608,67 @@ def run(campus, budget=30, passes=3, groups=None, resume=False):
         with open(log_path, "a") as f:
             f.write(json.dumps(rec, default=str) + "\n")
         g = rec.get("guards", {})
-        print(f"  t{rec['trial']:02d} {rec['group']:<11} {rec['label'][:60]:<60} "
+        flags = ",".join(rec.get("flags") or [])
+        print(f"  t{rec['trial']:02d} {rec['group']:<11} {rec['label'][:58]:<58} "
               f"mean {rec.get('mean')} {'ACCEPT' if rec['accepted'] else 'reject'} "
-              f"(pack {g.get('pack_bytes', 0) / 1e6:.1f} MB, GE {g.get('ge_ms', '-')}, {rec['seconds']} s)", flush=True)
+              f"(pack {g.get('pack_bytes', 0) / 1e6:.1f} MB, GE {g.get('ge_ms', '-')}, {rec['seconds']} s) {flags}",
+              flush=True)
 
     if not trials:
-        rec = trial("baseline (tracked params)", "baseline", prof, camp)
+        base = load_base(campus)
+        rec = trial("baseline (tracked params)", "baseline", *base, *base)
         if rec.get("mean") is None:
             raise SystemExit(f"baseline trial failed: {rec.get('guards')}")
         rec["accepted"] = True
         log(rec)
-        base_trial = rec
-        shutil.rmtree(wd / "best", ignore_errors=True)
-        (wd / "trial").rename(wd / "best")
-        best_path.write_text(yaml.safe_dump({"profile": prof, "campus": camp, "trial": 0, "mean": rec["mean"]},
-                                            sort_keys=False, width=120))
-    best = max((t for t in trials if t.get("accepted")), key=lambda t: t["trial"])
-    best_mean, best_results = best["mean"], best["views"]
     order = groups or list(KNOB_GROUPS)
-    step = 0.7
-    for p_i in range(passes):
+    for _ in range(passes):
         for g in order:
             if len(trials) >= budget:
                 break
-            if p_i > 0 and g not in GUIDED and g not in ("heights", "roof_shapes", "wall_mix"):
-                continue
-            ctx = {"results": best_results, "views": views, "step": step, "has_lidar": has_lidar}
+            best = current_best(trials)
+            prof, camp = best["params"]["profile"], best["params"]["campus"]
+            tries = sum(1 for t in trials if t["group"] == g)
+            step = 0.7 * 0.5 ** min(tries, 3) if g in GUIDED else 0.7 * 0.5 ** (tries // 2)
+            ctx = {"results": best["views"], "views": views, "step": step, "has_lidar": has_lidar,
+                   "tried_windows": {t["label"].split()[-1] for t in trials if t["group"] == "windows"}}
             for label, p, c in KNOB_GROUPS[g](prof, camp, ctx):
                 if len(trials) >= budget:
                     break
-                rec = trial(label, g, p, c)
+                if any(t.get("params") == {"profile": p, "campus": c} for t in trials):
+                    continue                     # already tried exactly these params
+                rec = trial(label, g, p, c, prof, camp)
                 gd = rec.get("guards", {})
                 ok = rec.get("mean") is not None and gd.get("pack_ok") and gd.get("ge_ok") and not gd.get("content")
-                rec["accepted"] = bool(ok and rec["mean"] > best_mean + MIN_GAIN)
-                rec["best_before"] = best_mean
+                rec["flags"] = occlusion_flags(best["views"], rec.get("views") or {}, views) if ok else []
+                rec["accepted"] = bool(ok and not rec["flags"] and rec["mean"] > best["mean"] + MIN_GAIN)
+                rec["best_before"] = {"trial": best["trial"], "mean": best["mean"]}
+                if rec["accepted"]:
+                    rec["review"] = str(review_sheet(campus, views, best["trial"], rec["trial"], best["views"],
+                                                     rec["views"], rd / "review" / f"t{rec['trial']:02d}.png"))
                 log(rec)
                 if rec["accepted"]:
-                    prof, camp, best_mean, best_results = p, c, rec["mean"], rec["views"]
-                    shutil.rmtree(wd / "best", ignore_errors=True)
-                    (wd / "trial").rename(wd / "best")
-                    best_path.write_text(yaml.safe_dump({"profile": prof, "campus": camp, "trial": rec["trial"],
-                                                         "mean": best_mean}, sort_keys=False, width=120))
-                    break               # re-derive this group's next proposal from the new best next pass
-        step *= 0.5
-    print(f"{campus}: {len(trials)} trials, mean {base_trial['mean']} -> {best_mean}", flush=True)
+                    break                        # the next proposal of this group derives from the new best
+    best = current_best(trials)
+    rd.joinpath("best.yaml").write_text(yaml.safe_dump({**best["params"], "trial": best["trial"], "mean": best["mean"]},
+                                                       sort_keys=False, width=120))
+    print(f"{campus}: {len(trials)} trials, mean {trials[0]['mean']} -> {best['mean']} (best t{best['trial']:02d})",
+          flush=True)
     return trials
+
+
+def veto(campus, n, reason):
+    """Eye check disagreed with an accepted trial: mark it vetoed (the previous accepted trial is the best again)."""
+    trials = read_log(campus)
+    t = trials[n]
+    if not t.get("accepted") or t["trial"] == 0:
+        raise SystemExit(f"t{n:02d} is not an accepted trial")
+    t["vetoed"], t["veto_reason"] = True, reason
+    (ref_dir(campus) / "log.jsonl").write_text("".join(json.dumps(x, default=str) + "\n" for x in trials))
+    best = current_best(trials)
+    ref_dir(campus).joinpath("best.yaml").write_text(yaml.safe_dump(
+        {**best["params"], "trial": best["trial"], "mean": best["mean"]}, sort_keys=False, width=120))
+    print(f"{campus}: vetoed t{n:02d}; best is t{best['trial']:02d} ({best['mean']})")
 
 
 # ------------------------------------------------------------------ references (Wikimedia Commons)
@@ -607,6 +677,27 @@ WINTER = re.compile(r"snow|winter|frozen|freez|ice\b|icy|night|interior|inside|l
 STOP = {"the", "of", "and", "university", "hall", "building", "campus", "college", "center", "centre", "rice",
         "vanderbilt", "northwestern", "houston", "texas", "nashville", "tennessee", "evanston", "illinois", "jpg",
         "png", "jpeg", "for", "at", "in", "a", "on", "from", "view", "with", "usa", "tn", "il", "tx", "s"}
+
+
+COMMONS_UA = {"User-Agent": "psp-nav-campus-ref/1.0 (reference photos for a game map pipeline; low request rate)"}
+
+
+def commons_get(url, spacing=2.0, backoff=(60, 120, 240)):
+    """GET with a descriptive generic User-Agent, `spacing` s between requests and >= 60 s back-off on HTTP 429."""
+    import urllib.error
+    import urllib.request
+    for attempt in range(len(backoff) + 1):
+        time.sleep(spacing)
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers=COMMONS_UA), timeout=90) as r:
+                return r.read()
+        except urllib.error.HTTPError as e:
+            if e.code != 429 or attempt == len(backoff):
+                raise
+            retry = e.headers.get("Retry-After")
+            wait = max(backoff[attempt], int(retry) if retry and retry.isdigit() else 0)
+            print(f"  commons 429: waiting {wait} s", flush=True)
+            time.sleep(wait)
 
 
 def tokens(text):
@@ -662,7 +753,7 @@ def hfov_from_exif(md, w, h):
 def refs(campus, max_views=8, radius=700):
     """Commons photos with a camera geotag, landscape, matched by title to a named OSM building -> views.yaml."""
     import campus_refs
-    import urllib.request
+    campus_refs.get = commons_get                 # polite: >= 60 s back-off on 429 for the API calls too
     rd = ref_dir(campus)
     rd.mkdir(parents=True, exist_ok=True)
     setup_cache()
@@ -717,14 +808,12 @@ def refs(campus, max_views=8, radius=700):
         c = v["c"]
         slug = re.sub(r"[^a-z0-9]+", "_", v["name"].lower()).strip("_")[:28]
         fn = f"{len(out) + 1:02d}_street_{slug}_{c['lat']:.5f}_{c['lon']:.5f}.jpg"
-        with urllib.request.urlopen(urllib.request.Request(v["url"], headers=campus_refs.UA), timeout=60) as r:
-            (rd / fn).write_bytes(r.read())
+        (rd / fn).write_bytes(commons_get(v["url"]))
         hd = round(campus_refs.bearing(c["lat"], c["lon"], v["blat"], v["blon"]), 1)
         out.append({"file": fn, "lat": round(c["lat"], 6), "lon": round(c["lon"], 6), "heading": hd, "heading_geo": hd,
                     "type": "street", **({"fov": v["fov"]} if v["fov"] else {}), "target": v["name"],
                     "source": "Wikimedia Commons", "page": c["page"], "author": c["author"], "licence": c["licence"],
                     "date": v["date"]})
-        time.sleep(1.0)
     existing = [x for x in (load_views(campus) if (rd / "views.yaml").is_file() else []) if x.get("type") == "ortho"]
     save_views(campus, out + existing)
     print(f"{campus}: wrote {len(out)} street views (+{len(existing)} ortho) to {rd / 'views.yaml'}")
@@ -743,36 +832,73 @@ def add_ortho(campus, size_m=600, cx=0.0, cz=0.0, name="90_ortho_core"):
     Image.fromarray(naip[..., :3]).save(ref_dir(campus) / f"{name}.png")
 
 
-def calibrate(campus, zone_dir=None):
-    """Register each street photo's camera once against the live pack: heading +-15 deg, pitch, and fov when EXIF
-    has none, maximising the structure terms (edges + layout). Frozen for every trial afterwards."""
+def building_index(campus):
+    """Shapely STRtree of the campus's OSM building footprints in zone-local x, z (for camera placement)."""
+    import osm_common as oc
+    from shapely import STRtree
+    from shapely.ops import transform
+    from zone_common import Proj
+    zone = json.loads((ROOT / "data" / "zones" / f"u_{campus}" / "zone.json").read_text())
+    proj = Proj(*zone["origin"])
+    path = max((CACHE / "overpass").glob(f"u_{campus}_*.osm"), key=lambda p: p.stat().st_size)
+    polys = [transform(lambda lon, lat, z=None: proj.fwd(lat, lon), a.geom) for a in oc.load_osm(path).areas
+             if "building" in a.tags and a.geom is not None]
+    return STRtree(polys), polys, proj
+
+
+def calibrate(campus, zone_dir=None, pos_m=10.0):
+    """Register each street photo's camera once against the live pack, then freeze it for every trial.
+    Commons geotags are off by 10-30 m, so the search covers position (a 3x3 grid, pos_m apart, along and across
+    the view; never inside or within 2 m of a footprint), heading (+-15 deg), pitch, and fov when EXIF has none,
+    maximising the structure terms (0.5 edges + 0.5 layout)."""
     import campus_sbs
     zone_dir = Path(zone_dir or ROOT / "data" / "zones" / f"u_{campus}")
     views = load_views(campus)
     tmp = work_dir(campus) / "calib"
     tmp.mkdir(parents=True, exist_ok=True)
+    tree, polys, proj = building_index(campus)
+    from shapely.geometry import Point
     for v in views:
         if v.get("type") != "street":
             continue
         ref = fs.load_panel(ref_dir(campus) / v["file"])
+        lat0, lon0 = v.get("lat_geo", v["lat"]), v.get("lon_geo", v["lon"])
+        x0, z0 = (float(t) for t in proj.fwd(lat0, lon0))
         h0 = float(v.get("heading_geo", v["heading"]))
+        fwd = np.array([math.sin(math.radians(h0)), -math.cos(math.radians(h0))])
+        side = np.array([-fwd[1], fwd[0]])
         fovs = [v["fov"]] if v.get("fov") and v.get("fov_exif", True) else [50.0, 62.0, 75.0]
         best = None
-        for fov in fovs:
-            for pitch in (2.0, 7.0, 12.0):
-                for dh in range(-15, 16, 3):
-                    w = dict(v, heading=(h0 + dh) % 360, pitch=pitch, fov=fov)
-                    p = tmp / "c.png"
-                    campus_sbs.render_view(w, zone_dir, p)
-                    r = fs.score_images(ref, fs.load_panel(p), "street")
-                    s = 0.5 * r["edges"] + 0.5 * r["layout"]
-                    if best is None or s > best[0]:
-                        best = (s, (h0 + dh) % 360, pitch, fov)
+        for da in (-pos_m, 0.0, pos_m):
+            for ds in (-pos_m, 0.0, pos_m):
+                x, z = np.array([x0, z0]) + da * fwd + ds * side
+                pt = Point(x, z)
+                if any(polys[i].distance(pt) < 2.0 for i in tree.query(pt.buffer(2.0))):
+                    continue
+                lat, lon = (float(t) for t in proj.inv(x, z))
+                for fov in fovs:
+                    for pitch in (2.0, 8.0):
+                        for dh in range(-15, 16, 5):
+                            w = dict(v, lat=lat, lon=lon, heading=(h0 + dh) % 360, pitch=pitch, fov=fov)
+                            p = tmp / "c.png"
+                            campus_sbs.render_view(w, zone_dir, p)
+                            r = fs.score_images(ref, fs.load_panel(p), "street")
+                            sc = 0.5 * r["edges"] + 0.5 * r["layout"]
+                            if best is None or sc > best[0]:
+                                best = (sc, lat, lon, (h0 + dh) % 360, pitch, fov, da, ds)
+        if best is None:
+            print(f"  {view_name(v)}: no free camera position near the geotag; dropped")
+            v["drop"] = True
+            continue
         if not v.get("fov"):
             v["fov_exif"] = False
-        v["heading"], v["pitch"], v["fov"] = round(best[1], 1), best[2], best[3]
-        print(f"  {view_name(v)}: heading {h0:.0f} -> {best[1]:.0f}, pitch {best[2]:.0f}, fov {best[3]:.0f} ({best[0]:.3f})")
-    save_views(campus, views)
+        v.setdefault("lat_geo", lat0)
+        v.setdefault("lon_geo", lon0)
+        v["lat"], v["lon"], v["heading"], v["pitch"], v["fov"] = (round(best[1], 6), round(best[2], 6),
+                                                                  round(best[3], 1), best[4], best[5])
+        print(f"  {view_name(v)}: moved {best[6]:+.0f} m along / {best[7]:+.0f} m across, heading {h0:.0f} -> "
+              f"{best[3]:.0f}, pitch {best[4]:.0f}, fov {best[5]:.0f} ({best[0]:.3f})", flush=True)
+    save_views(campus, [v for v in views if not v.get("drop")])
 
 
 # ------------------------------------------------------------------ outputs
@@ -812,7 +938,7 @@ def apply(campus):
     """Write the accepted params (best.yaml) into tools/style_profiles/campus_u_<id>.yaml and tools/campuses/<id>.yaml."""
     st = yaml.safe_load((ref_dir(campus) / "best.yaml").read_text())
     prof, camp = load_base(campus)
-    errs = content_check(campus, st["profile"], st["campus"])
+    errs = content_check(campus, st["profile"], st["campus"])  # best.yaml: {profile, campus, trial, mean}
     if errs:
         raise SystemExit(f"best params fail the content checks: {errs}")
     changes = diff_params({"profile": prof, "campus": camp}, {"profile": st["profile"], "campus": st["campus"]})
@@ -831,7 +957,7 @@ def main(argv=None):
     r = sub.add_parser("run")
     r.add_argument("campus")
     r.add_argument("--budget", type=int, default=30, help="maximum trials (builds) including the baseline")
-    r.add_argument("--passes", type=int, default=3)
+    r.add_argument("--passes", type=int, default=1)
     r.add_argument("--groups", default=None, help=f"comma-separated subset of {','.join(KNOB_GROUPS)}")
     r.add_argument("--resume", action="store_true")
     f = sub.add_parser("refs")
@@ -851,6 +977,10 @@ def main(argv=None):
     s.add_argument("--zone-dir", default=None)
     a_ = sub.add_parser("apply")
     a_.add_argument("campus")
+    v_ = sub.add_parser("veto")
+    v_.add_argument("campus")
+    v_.add_argument("trial", type=int)
+    v_.add_argument("--reason", required=True)
     a = ap.parse_args(argv)
     if a.cmd == "run":
         run(a.campus, a.budget, a.passes, a.groups.split(",") if a.groups else None, a.resume)
@@ -865,6 +995,8 @@ def main(argv=None):
         sbs(a.campus, a.tag, a.data, a.zone_dir)
     elif a.cmd == "apply":
         apply(a.campus)
+    elif a.cmd == "veto":
+        veto(a.campus, a.trial, a.reason)
 
 
 if __name__ == "__main__":

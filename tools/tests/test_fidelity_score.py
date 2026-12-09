@@ -195,3 +195,38 @@ def test_campus_style_dir_env(tmp_path):
     out = subprocess.run([sys.executable, "-c", code], cwd=TOOLS, capture_output=True, text=True,
                          env={"PN_CAMPUS_STYLE_DIR": str(tmp_path), "PATH": "/usr/bin:/bin"}).stdout.strip()
     assert out == str(tmp_path)
+
+
+def test_occlusion_flag_catches_a_tree_hiding_the_building():
+    views = [{"file": "01_street_x.jpg", "type": "street"}]
+    ref = scene()
+    clear = fs.score_images(ref, scene())
+    hidden_img = scene()
+    hidden_img[60:260, 160:480] = (0.22, 0.4, 0.15)          # a big crown over the facade
+    hidden = fs.score_images(ref, hidden_img)
+    assert hc.occlusion_flags({"01_street_x": clear}, {"01_street_x": hidden}, views) == ["tree_hides_building:01_street_x"]
+    assert hc.occlusion_flags({"01_street_x": clear}, {"01_street_x": clear}, views) == []
+
+
+def test_commons_get_backs_off_at_least_60s_on_429(monkeypatch):
+    import urllib.error
+    import urllib.request
+    calls, sleeps = [], []
+
+    class Resp(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    def fake(req, timeout=None):
+        calls.append(req.get_header("User-agent"))
+        if len(calls) == 1:
+            raise urllib.error.HTTPError(req.full_url, 429, "Too many requests", {}, None)
+        return Resp(b"ok")
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake)
+    monkeypatch.setattr(hc.time, "sleep", sleeps.append)
+    assert hc.commons_get("https://commons.wikimedia.org/w/api.php?x=1") == b"ok"
+    assert max(sleeps) >= 60 and "psp-nav" in calls[0]

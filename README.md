@@ -20,6 +20,8 @@ receiver. `docs/GPSEMU_TESTING.md` covers real-hardware setup.
 
 ## Build
 
+- **Install on a real PSP-3000:** [docs/INSTALL.md](docs/INSTALL.md) covers ARK-4, GPSemu with a phone hotspot,
+  packaging, the controls, troubleshooting and a hardware test checklist.
 - **PSP:** the [pspdev](https://github.com/pspdev/pspdev) toolchain, then `make`. This produces `EBOOT.PBP`;
   copy it with `data/` to `ms0:/PSP/GAME/PSPNAV/`.
 - **Desktop (macOS/Linux, SDL2 + OpenGL):** `make -f Makefile.desktop` and `make -f Makefile.desktop test`.
@@ -28,7 +30,7 @@ receiver. `docs/GPSEMU_TESTING.md` covers real-hardware setup.
   `docs/PIPELINE.md`, `docs/UNIVERSITIES.md` and `docs/NEIGHBORHOODS.md`.
 
 ## Docs
-`docs/PLAN.md` (design), `docs/APP.md` (controls and app), `docs/FORMATS.md` (binary formats), `docs/PIPELINE.md`,
+`docs/INSTALL.md` (install on a PSP-3000), `docs/PLAN.md` (design), `docs/APP.md` (controls and app), `docs/FORMATS.md` (binary formats), `docs/PIPELINE.md`,
 `docs/PERF.md`, `docs/CORRUPT_DATA.md`.
 
 ## Credits and notes

@@ -1,0 +1,14 @@
+Stanford Open Campus Map tiles (set stanford_ocm, material ids 46-58)
+
+Contains data from the Stanford Open Campus Map and (c) OpenStreetMap contributors, ODbL 1.0.
+https://huggingface.co/datasets/Alexanderyue/stanford-open-campus-map
+https://www.openstreetmap.org/copyright
+
+These PNG tiles were cut by tools/textures/make_ocm_tiles.py from textures in the Stanford Open Campus Map 1.0
+building files: resampled to 64x64 or 128x64, re-coloured to a palette (16 or 256 colours), and brightened.
+The textures are database contents under the Database Contents License 1.0 (DbCL,
+https://opendatacommons.org/licenses/dbcl/1-0/). The database is under the Open Database License 1.0
+(ODbL, https://opendatacommons.org/licenses/odbl/1-0/). Each tile's source file and material are recorded in
+materials.yaml (`source`).
+
+The Stanford Open Campus Map is unofficial. It is not affiliated with or endorsed by Stanford University.

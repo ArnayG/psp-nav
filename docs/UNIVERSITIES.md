@@ -168,6 +168,37 @@ lidar_roofs: true                         # default; false skips the 3DEP roof f
   turns it up the slope behind the stage), `hill_letter` (draped on the terrain), `fountain`, `memorial`.
 - Downloads are cached in `tools/cache/sims/<sim>/` and `tools/cache/lidar/` (gitignored).
 
+### Archetypes, NAIP roofs and Overture gap-fill (docs/research/WORLDCRAFT.md strategies 2-4)
+
+Three per-campus flags, all off by default. `tools/worldcraft.py` runs them at the end of `campus_sources.apply()`:
+
+```yaml
+overture_fill: true     # tools/overture.py: Overture Maps buildings (S3 GeoParquet via duckdb, cached in tools/cache/overture/)
+naip_roofs: true        # tools/naip.py: USGS NAIP 0.6 m imagery (public domain, cached in tools/cache/naip/), US only
+building_class: true    # tools/building_class.py: per-building archetype -> style knobs
+```
+
+- Overture: a footprint that OSM buildings cover by less than 30% becomes a `building=yes` feature (`_overture`).
+  Where LiDAR exists it still measures the footprint. An OSM building with no `height`/`building:levels` takes
+  a matching (IoU >= 0.5) Overture height. OSM-only rows, and anything sourced from Google Open Buildings, are
+  dropped.
+- NAIP: each footprint, eroded 1 m, slides within a height-bounded window to its most uniform offset (relief
+  displacement). Trees (NDVI > 0.2) and shadow pixels are rejected, the per-channel median is taken, then
+  per-campus white balance, then lightness and saturation are compressed into the style-profile roof range, then
+  a 20% pull towards the roof material's own colour. Tiles use square degree pixels, the same ArcGIS rule as
+  3DEP below. The flat-versus-pitched cue is recorded but not used: it showed no separation against LiDAR roof fits.
+- Archetypes:
+  - The rule scorer reads OSM tags, footprint shape, the LiDAR roof shape and the NAIP roof colour family, and
+    records its reasons in `_arch_why`.
+  - Each archetype picks a wall material from the campus's own `wall_mix`, plus the roof form and material, the
+    NAIP roof colour, a facade class (`_facade`) and trim.
+  - With no evidence, a building is a `campus_hall`, which keeps the campus mix.
+  - Houses wear house siding and brick.
+  - Pinned landmarks, `building_overrides` and OSM material, colour and roof tags always win.
+- Fetch the caches ahead of a build: `tools/.venv/bin/python tools/worldcraft.py fetch <id> ...`. Requests are
+  refused for any non-public zone, and for any fetch box within about 10 km of a private region.
+- Credits: Overture Maps Foundation and USGS NAIP are added to the zone credits automatically.
+
 ## Terrain and ground fit
 
 The 3DEP `exportImage` service serves pixels that are square in degrees and centres the requested box, so a

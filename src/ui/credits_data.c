@@ -39,6 +39,8 @@ int credits_load(const char *path) {
     return n;
 }
 
+void credits_clear(void) { C.n = 0; C.toast[0] = 0; }
+
 const char *credits_toast(void) { return C.toast; }
 int credits_count(void) { return C.n; }
 const char *credits_line(int i) { return i >= 0 && i < C.n ? C.lines[i] : ""; }

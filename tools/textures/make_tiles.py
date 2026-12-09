@@ -41,6 +41,11 @@ IDS.update({
 })
 # campus facade bay tiles (make_facade_tiles.py, set campus_facades: level-1 window bays)
 IDS.update({"bay_gothic": 41, "bay_georgian": 42, "bay_classical": 43, "bay_modern": 44, "bay_brutalist": 45})
+# Stanford Open Campus Map tiles (make_ocm_tiles.py, set stanford_ocm: cut from the dataset's own DbCL textures)
+IDS.update({"ocm_quad_sandstone": 46, "ocm_rockface": 47, "ocm_barrel_clay": 49,
+            "ocm_walk_tiles": 50, "ocm_church_stone": 51, "ocm_church_tile": 52, "ocm_memchu_gable": 53,
+            "ocm_memchu_loggia": 54, "ocm_buff_brick": 56, "ocm_rubble": 57,
+            "ocm_clay_field": 58})
 
 
 # ------------------------------------------------------------------ helpers

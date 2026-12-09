@@ -161,18 +161,18 @@
   "fog_start": 110,
   "fog_end": 220,
   "default_spawn": [
-    -46.145711710551,
-    12.946217228734945,
-    160.0
+    -11.288471388064046,
+    -37.95187648759906,
+    255.0
   ],
   "attribution": "© OpenStreetMap contributors (ODbL); elevation: USGS 3DEP (public domain); USGS 3DEP surface heights (public domain)",
   "style": "campus",
   "vehicles": [
     {
       "model": "mercedes_190d",
-      "x": -43.09,
-      "z": 22.48,
-      "yaw_deg": 344.3,
+      "x": -60.83,
+      "z": -38.87,
+      "yaw_deg": 181.1,
       "variant": "default"
     }
   ],
@@ -185,8 +185,8 @@
     -122.2197
   ],
   "home": [
-    37.872082918070895,
-    -122.2600251349308
+    37.87254322604308,
+    -122.25962846200484
   ],
   "credits": {
     "toast": "Data: OpenStreetMap, USGS 3DEP, Berkeley Simulator by rikh1l",

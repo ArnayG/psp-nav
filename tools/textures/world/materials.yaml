@@ -698,3 +698,182 @@ materials:
   - 0.84
   note: 'Deep-set window in board-marked concrete: dark reveal shadow on the head and one side. (uv: bays x storeys
     over the wall quad)'
+- id: 46
+  name: ocm_quad_sandstone
+  file: ocm_quad_sandstone.png
+  size:
+  - 64
+  - 64
+  palette: 16
+  tile_m: 4.0
+  per_quad: false
+  tint: true
+  mean_rgb:
+  - 0.8
+  - 0.8
+  - 0.8
+  note: Main Quad coursed rough-dressed sandstone (walls)
+  source: Stanford Open Campus Map 1.0, buildings/r35820-main-quad.glb material quad_rough_sandstone (DbCL 1.0)
+- id: 47
+  name: ocm_rockface
+  file: ocm_rockface.png
+  size:
+  - 64
+  - 64
+  palette: 16
+  tile_m: 3.4
+  per_quad: false
+  tint: true
+  mean_rgb:
+  - 0.8
+  - 0.8
+  - 0.8
+  note: rock-faced sandstone ashlar (Encina Hall; Main Quad outer walls and plinths)
+  source: Stanford Open Campus Map 1.0, buildings/w232841906-encina-hall-west.glb material encina_rock_face (DbCL
+    1.0)
+- id: 49
+  name: ocm_barrel_clay
+  file: ocm_barrel_clay.png
+  size:
+  - 64
+  - 64
+  palette: 16
+  tile_m: 2.84
+  per_quad: false
+  tint: true
+  mean_rgb:
+  - 0.8
+  - 0.8
+  - 0.8
+  note: Main Quad barrel (mission) clay tile roof; v down the slope
+  source: Stanford Open Campus Map 1.0, buildings/r35820-main-quad.glb material quad_barrel_clay (DbCL 1.0)
+- id: 50
+  name: ocm_walk_tiles
+  file: ocm_walk_tiles.png
+  size:
+  - 64
+  - 64
+  palette: 16
+  tile_m: 2.0
+  per_quad: false
+  tint: true
+  mean_rgb:
+  - 0.8
+  - 0.8
+  - 0.8
+  note: Main Quad arcade walk, red and buff diamond tiles
+  source: Stanford Open Campus Map 1.0, buildings/r35820-main-quad.glb material quad_walk_tiles (DbCL 1.0)
+- id: 51
+  name: ocm_church_stone
+  file: ocm_church_stone.png
+  size:
+  - 64
+  - 64
+  palette: 16
+  tile_m: 2.28
+  per_quad: false
+  tint: true
+  mean_rgb:
+  - 0.8
+  - 0.8
+  - 0.8
+  note: Memorial Church dressed sandstone
+  source: Stanford Open Campus Map 1.0, buildings/w836474103-memorial-church.glb material sol_church_stone (DbCL
+    1.0)
+- id: 52
+  name: ocm_church_tile
+  file: ocm_church_tile.png
+  size:
+  - 64
+  - 64
+  palette: 16
+  tile_m: 1.56
+  per_quad: false
+  tint: true
+  mean_rgb:
+  - 0.8
+  - 0.8
+  - 0.8
+  note: Memorial Church clay tile roof
+  source: Stanford Open Campus Map 1.0, buildings/w836474103-memorial-church.glb material sol_church_tile (DbCL
+    1.0)
+- id: 53
+  name: ocm_memchu_gable
+  file: ../stanford_ocm/ocm_memchu_gable.png
+  size:
+  - 128
+  - 64
+  palette: 256
+  tile_m: 1.0
+  per_quad: true
+  tint: false
+  mean_rgb:
+  - 0.675
+  - 0.602
+  - 0.473
+  note: Memorial Church facade mosaic, the gable (Sermon on the Mount) over the gable triangle
+  source: Stanford Open Campus Map 1.0, buildings/w836474103-memorial-church.glb material sol_church_art (DbCL 1.0)
+- id: 54
+  name: ocm_memchu_loggia
+  file: ../stanford_ocm/ocm_memchu_loggia.png
+  size:
+  - 128
+  - 64
+  palette: 256
+  tile_m: 1.0
+  per_quad: true
+  tint: false
+  mean_rgb:
+  - 0.649
+  - 0.601
+  - 0.523
+  note: Memorial Church facade mosaic, the window loggia band under the gable
+  source: Stanford Open Campus Map 1.0, buildings/w836474103-memorial-church.glb material sol_church_art (DbCL 1.0)
+- id: 56
+  name: ocm_buff_brick
+  file: ocm_buff_brick.png
+  size:
+  - 64
+  - 64
+  palette: 16
+  tile_m: 1.864
+  per_quad: false
+  tint: true
+  mean_rgb:
+  - 0.8
+  - 0.8
+  - 0.8
+  note: Green Library (Bing Wing) buff brick; also the Hoover Tower shaft
+  source: Stanford Open Campus Map 1.0, buildings/w232805680-bing-wing.glb material bing_sol_brick (DbCL 1.0)
+- id: 57
+  name: ocm_rubble
+  file: ocm_rubble.png
+  size:
+  - 64
+  - 64
+  palette: 16
+  tile_m: 1.79
+  per_quad: false
+  tint: true
+  mean_rgb:
+  - 0.8
+  - 0.8
+  - 0.8
+  note: Green Library (Bing Wing) coursed rubble sandstone
+  source: Stanford Open Campus Map 1.0, buildings/w232805680-bing-wing.glb material bing_sol_rubble (DbCL 1.0)
+- id: 58
+  name: ocm_clay_field
+  file: ocm_clay_field.png
+  size:
+  - 64
+  - 64
+  palette: 16
+  tile_m: 2.615
+  per_quad: false
+  tint: true
+  mean_rgb:
+  - 0.8
+  - 0.8
+  - 0.8
+  note: campus red clay tile field (the common Stanford red-tile roof)
+  source: Stanford Open Campus Map 1.0, buildings/s03320-raikes-building.glb material wp_red_clay_field (DbCL 1.0)

@@ -1,6 +1,8 @@
 # PSP build (EBOOT.PBP) via the pspsdk build.mak.
 #   make                                  -> EBOOT.PBP (title "PSP Nav")
-#   make install-psp PSP_ROOT=/Volumes/X  -> copies EBOOT + data/ to X/PSP/GAME/PSPNAV/
+#   make install-psp PSP_ROOT=/Volumes/X  -> copies EBOOT + data/ to X/PSP/GAME/PSPNAV/ (release: listed campuses
+#                                            + homes; PKG_FLAGS="--campuses all", "--public", "--prune")
+#   make package-size                     -> package size of every option (docs/INSTALL.md)
 # Toolchain: defaults to the repo-local toolchain/pspdev (override with PSPDEV=...).
 PSPDEV ?= $(CURDIR)/toolchain/pspdev
 export PSPDEV
@@ -69,6 +71,9 @@ check-psp: EBOOT.PBP
 # Validate the public manifest before copying, then verify each copied file.
 install-psp: check-psp
 	@if [ -z "$(PSP_ROOT)" ]; then echo "usage: make install-psp PSP_ROOT=/Volumes/<memstick>"; exit 1; fi
-	$(PYTHON) scripts/psp_package.py EBOOT.PBP --data "$(PSP_DATA)" --stick "$(PSP_ROOT)"
+	$(PYTHON) scripts/psp_package.py EBOOT.PBP --data "$(PSP_DATA)" --stick "$(PSP_ROOT)" $(PKG_FLAGS)
 
-.PHONY: check-psp install-psp
+package-size: EBOOT.PBP
+	$(PYTHON) scripts/psp_package.py EBOOT.PBP --data "$(PSP_DATA)" --size
+
+.PHONY: check-psp install-psp package-size

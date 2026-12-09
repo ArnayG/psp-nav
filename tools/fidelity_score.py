@@ -258,6 +258,14 @@ def ssim(gr, gq, sigma=1.5):
     return float(np.clip(s.mean(), 0, 1))
 
 
+def centre_shares(labels):
+    """Label shares in the middle half of the width and the upper 60 % of the height: where the photo's subject
+    building usually stands (used to flag a tree that newly hides it)."""
+    h, w = labels.shape
+    c = labels[:int(0.6 * h), w // 4: 3 * w // 4]
+    return {n: round(float((c == i).mean()), 3) for i, n in enumerate(REGIONS)}
+
+
 def score_images(ref, ours, kind="street"):
     """Score our render against the reference (both RGB arrays or paths; any size, centre-cropped to the panel)."""
     ref = ref if isinstance(ref, np.ndarray) else load_panel(ref)
@@ -275,6 +283,7 @@ def score_images(ref, ours, kind="street"):
                             for i, n in enumerate(REGIONS) if (lbl == i).sum() >= 20}
     return {"score": round(total, 4), **{k: round(v, 4) for k, v in sub.items()}, "regions": per,
             "lab_ref": med(lab_r, lr), "lab_ours": med(lab_q, lq),
+            "centre_ref": centre_shares(lr), "centre_ours": centre_shares(lq),
             "areas_ref": {n: round(float((lr == i).mean()), 3) for i, n in enumerate(REGIONS)},
             "areas_ours": {n: round(float((lq == i).mean()), 3) for i, n in enumerate(REGIONS)}}
 

@@ -47,7 +47,7 @@ ARCHETYPES = {
     "campus_hall": dict(walls=(), roof=None, shapes="campus", facade=None, trim=None),
     "midcentury_brick": dict(walls=("brick_buff", "brick_red", "brick_flemish"), roof="membrane_roof",
                              shapes=None, facade="modern", trim="#B9B4AA"),
-    "modern_lab": dict(walls=("precast_panel", "concrete", "brick_buff", "limestone_ashlar"), roof="membrane_roof",
+    "modern_lab": dict(walls=("precast_panel", "brick_buff", "concrete", "limestone_ashlar"), roof="membrane_roof",
                        shapes=None, facade="modern", trim="#C1BEB6"),
     "brutalist": dict(walls=("concrete_board", "concrete", "precast_panel"), roof="membrane_roof",
                       shapes=None, facade="brutalist", trim="#B3AFA6"),
@@ -256,7 +256,8 @@ def classify(tags, g, style, naip=None, height=None):
     cue = (naip or {}).get("cue") if USE_PITCH_CUE else None
     if pitched_known or (shape is None and cue == "pitched"):
         src = "roof:shape" if shape else "naip_pitch"
-        for arch in ("georgian_brick", "collegiate_gothic", "romanesque_brick", "house", "church", "spanish_mission"):
+        for arch in ("campus_hall", "georgian_brick", "collegiate_gothic", "romanesque_brick", "house", "church",
+                     "spanish_mission"):
             add(arch, 2 if shape else 1, f"{src} pitched")
     if flat_known or (shape is None and cue == "flat"):
         src = "roof:shape" if shape else "naip_flat"
@@ -296,28 +297,37 @@ def classify(tags, g, style, naip=None, height=None):
         if score[arch] and not campus_has(*ARCHETYPES[arch]["walls"]) and arch_tag not in ARCHITECTURE \
                 and not (arch == "spanish_mission" and material == "stucco"):
             add(arch, -3, "walls not in campus palette")
-    best = max(score.items(), key=lambda kv: (kv[1], kv[0] == default, kv[0]))
+    # ties: the campus's own hall, then the campus default (a specific archetype needs a strictly better score)
+    best = max(score.items(), key=lambda kv: (round(kv[1], 6), kv[0] == "campus_hall", kv[0] == default, kv[0]))
     return best[0], round(best[1], 2), why[best[0]]
 
 
 MODERN_WALLS = {"glass_curtain", "concrete", "concrete_board", "precast_panel", "metal_roof"}
 
 
+def arch_walls(arch, style):
+    """Wall materials an archetype may wear on this campus (campus_hall: the campus's traditional ones)."""
+    if arch != "campus_hall":
+        return ARCHETYPES[arch]["walls"]
+    mix = [m for m in (style.get("wall_mix") or []) if m.get("material") and float(m.get("weight", 0)) > 0]
+    return tuple(m["material"] for m in mix if m["material"] not in MODERN_WALLS
+                 or style.get("wall_material") in MODERN_WALLS) or (style.get("wall_material", "brick_red"),)
+
+
 def _wall_for(arch, style, key):
     """The archetype's wall material and the campus's colour for it."""
     mix = [m for m in (style.get("wall_mix") or []) if m.get("material")]
-    allowed = ARCHETYPES[arch]["walls"]
-    if arch == "campus_hall":                # the campus's traditional materials (modern ones need evidence)
-        allowed = tuple(m["material"] for m in mix if m["material"] not in MODERN_WALLS
-                        or style.get("wall_material") in MODERN_WALLS) or (style.get("wall_material", "brick_red"),)
+    allowed = arch_walls(arch, style)
     pool = [m for m in mix if m["material"] in allowed and float(m.get("weight", 0)) > 0]
     colours = style.get("material_colours") or {}
     if pool:
-        total = sum(float(m["weight"]) for m in pool)
-        u = ((int(key) * 2654435761 + 9 * 40503) % 1000003) / 1000003.0 * total
+        # the archetype's preference order weighs in (campus_hall: the plain campus mix)
+        rank = (lambda m: 1.0) if arch == "campus_hall" else (lambda m: (1.0, 0.6, 0.35, 0.2)[min(allowed.index(m["material"]), 3)])
+        weights = [float(m["weight"]) * rank(m) for m in pool]
+        u = ((int(key) * 2654435761 + 9 * 40503) % 1000003) / 1000003.0 * sum(weights)
         acc = 0.0
-        for m in pool:
-            acc += float(m["weight"])
+        for m, w in zip(pool, weights):
+            acc += w
             if u < acc:
                 break
         return m["material"], m.get("colour") or colours.get(m["material"])
@@ -362,13 +372,13 @@ def knobs(arch, tags, g, style, key, naip=None):
     if spec["shapes"] == "campus" and not (cue and not shape):
         # the campus's own roof mix decides pitched or flat (finish/historic_roof); NAIP sets material and colour
         del out["historic_share"]
-        by_family = {"red": "clay_tile_roof", "green": "copper_roof", "dark": "slate_roof", "brown": "shingle_arch"}
+        by_family = {"red": "clay_tile_roof", "green": "copper_roof", "dark": "slate_roof", "brown": "shingle_arch",
+                     "grey": "slate_roof", "white": "metal_roof"}
         if family in by_family:
             out["roof_material"] = by_family[family]
         if naip and naip.get("colour") is not None:
-            for key, base in (("roof_colour", style.get("roof_colour")), ("flat_roof_colour", style.get("flat_roof_colour"))):
-                target = campus_buildings.colour(base or "#777470", "#777470")
-                out[key] = naip_mod.hexcolour(naip_mod.blend(naip["colour"], target))
+            out["roof_colour"] = _naip_roof(naip, out.get("roof_material") or style.get("roof_material"))
+            out["flat_roof_colour"] = _naip_roof(naip, style.get("flat_roof_material") or "membrane_roof")
             out["roof_tone_var"] = 0.03
         return out
     if spec["shapes"] == "campus":
@@ -393,12 +403,8 @@ def knobs(arch, tags, g, style, key, naip=None):
     out["roof_material"] = roof
     base_roof = (style.get("roof_colour") if roof == style.get("roof_material") else None) \
         or campus_buildings.COLOURS.get(roof, "#777470")
-    base_flat = style.get("flat_roof_colour") or campus_buildings.COLOURS.get(out.get("flat_roof_material", "membrane_roof"))
     if naip and naip.get("colour") is not None:
-        target = campus_buildings.colour(base_roof if pitched else base_flat, "#777470")
-        c = naip_mod.hexcolour(naip_mod.blend(naip["colour"], target))
-        out["roof_colour"] = c
-        out["flat_roof_colour"] = c
+        out["roof_colour"] = out["flat_roof_colour"] = _naip_roof(naip, roof)
         out["roof_tone_var"] = 0.03
     else:
         out["roof_colour"] = base_roof
@@ -409,11 +415,17 @@ def naip_knobs(tags, style, naip):
     """NAIP roof colour only (naip_roofs without building_class): keep the campus's knobs, colour the roof."""
     import campus_buildings
     import naip as naip_mod
-    out = {"roof_tone_var": 0.03}
-    for key, base in (("roof_colour", style.get("roof_colour")), ("flat_roof_colour", style.get("flat_roof_colour"))):
-        target = campus_buildings.colour(base or "#777470", "#777470")
-        out[key] = naip_mod.hexcolour(naip_mod.blend(naip["colour"], target))
-    return out
+    return {"roof_tone_var": 0.03, "roof_colour": _naip_roof(naip, style.get("roof_material")),
+            "flat_roof_colour": _naip_roof(naip, style.get("flat_roof_material") or "membrane_roof")}
+
+
+def _naip_roof(naip, material):
+    """Calibrated NAIP colour pulled a little towards the roof *material's* own colour (slate grey, clay red,
+    membrane), not the campus's roof paint: blending a grey slate roof toward Michigan's red tile turned it pink."""
+    import campus_buildings
+    import naip as naip_mod
+    target = campus_buildings.colour(campus_buildings.COLOURS.get(material or "membrane_roof", "#9C9890"), "#9C9890")
+    return naip_mod.hexcolour(naip_mod.blend(naip["colour"], target))
 
 
 def style_for(tags, style):
@@ -477,13 +489,17 @@ def annotate(features, style, naip_samples=None, *, pinned=(), classify_building
                 stats["agreement"]["pitch_agree"] += (tg["roof:shape"] != "flat") == (sample["cue"] == "pitched")
         if classify_buildings:
             parent_arch = parents.get(tuple(f["parent"])) if "parent" in f else None
-            arch = parent_arch or classify(tg, g, style, sample, h)[0]
+            if parent_arch:
+                arch, why = parent_arch, ["parent"]
+            else:
+                arch, _, why = classify(tg, g, style, sample, h)
+            tags["_arch_why"] = " ".join(why)            # transparent: the rules that picked it
             if "parent" not in f:
                 parents[key] = arch
             if tg.get("building:material") in OSM_MATERIAL and not parent_arch:     # held-out check
                 hidden = {k: v for k, v in tg.items() if k != "building:material"}
                 guess = classify(hidden, g, style, sample, h)[0]
-                walls = set(ARCHETYPES[guess]["walls"][:2])
+                walls = set(arch_walls(guess, style)[:2] if guess != "campus_hall" else arch_walls(guess, style))
                 fam = OSM_MATERIAL[tg["building:material"]]
                 ok = (fam == "brick" and walls & BRICK) or (fam == "stone" and walls & STONE) \
                     or (fam == "concrete" and walls & {"concrete", "concrete_board", "precast_panel"}) \

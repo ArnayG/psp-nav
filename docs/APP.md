@@ -433,6 +433,7 @@ One panel in sections, the same in both modes. The map adds Resume and Travel...
 | GPS: Source | USB / Sim / Manual (restarts the GPS) | `[gps] backend` |
 | CONTROLS: Camera | Third person / First person (in campus it switches the live camera, like △) | `[game] camera` |
 | AUDIO: Volume | Off, 10 % ... 100 % in steps of 10 | `[audio] volume = 0..100` |
+| About / Credits... | action: the data sources. In a campus, its zone.json `credits` lines; on the map (or a zone without credits), OpenStreetMap (ODbL), USGS 3DEP and Natural Earth | |
 | Quit | action | |
 
 ↑/↓ moves (section titles are skipped), ←/→ changes a value (✕ steps it forward), ✕ runs an action, ○ or START closes. The menu is `OptMenu` in `src/ui/ui.c` (`opt_header` / `opt_action` / `opt_value`), The settings rows and what they change live in `src/ui/settings.c` (`settings_add` / `settings_apply`), shared by `src/map2d/map.c` and `src/world3d/world.c`, which add their own action rows. In campus, Auto time of day is evaluated at your position.

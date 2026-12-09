@@ -42,7 +42,8 @@ def test_materials(s):
         a = np.asarray(im.convert("RGB")).reshape(-1, 3)
         assert len(np.unique(a, axis=0)) <= m["palette"]
         assert int(np.asarray(im).max()) < m["palette"]       # indices fit the CLUT
-        assert 0.5 <= m["tile_m"] <= 3.0
+        # the dataset tiles (stanford_ocm) keep the source's own stone sizes: up to 4.5 m a repeat
+        assert 0.5 <= m["tile_m"] <= (4.5 if m["name"].startswith("ocm_") else 3.0)
         assert all(0 <= c <= 1 for c in m["mean_rgb"])
         if m["tint"]:
             # tinted tiles are bright, so light * colour / mean stays <= 1 for typical colours
@@ -65,7 +66,9 @@ def test_seamless(s):
 
 def test_generator_reproducible(tmp_path):
     make_tiles.build(str(tmp_path))
-    for s in (s for s in SETS if s != "world"):          # world is the generated union (make_world_set.py)
+    # world is the generated union (make_world_set.py); stanford_ocm is cut from the cached dataset GLBs
+    # (make_ocm_tiles.py, test_stanford_ocm_materials.py)
+    for s in (s for s in SETS if s not in ("world", "stanford_ocm")):
         for m in _load(s)["materials"]:
             a = np.asarray(Image.open(tmp_path / s / m["file"]).convert("RGB"))
             b = np.asarray(Image.open(TEX / s / m["file"]).convert("RGB"))
