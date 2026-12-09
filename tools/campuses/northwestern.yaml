@@ -25,3 +25,4 @@ landmarks:
     parameters: {height_m: 48, spire: true}
 extra_detail_areas:
   - {name: "Deering Meadow", centre: {lat: 42.0533, lon: -87.6743}, radius_m: 100}
+budgets: {near_triangles: 3250}   # GE headroom: densest chunk / street view <= 24 ms (bench_campus --fit, worst of 16 yaws)

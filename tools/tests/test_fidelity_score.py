@@ -234,3 +234,12 @@ def test_commons_get_backs_off_at_least_60s_on_429(monkeypatch):
     monkeypatch.setattr(hc.time, "sleep", sleeps.append)
     assert hc.commons_get("https://commons.wikimedia.org/w/api.php?x=1") == b"ok"
     assert max(sleeps) >= 60 and "psp-nav" in calls[0]
+
+
+def test_ge_limit_uses_the_worse_of_live_and_baseline():
+    import hillclimb as hc
+    base = [{"group": "baseline", "guards": {"ge_ms": 35.8}}]
+    assert hc.ge_limit_for(35.4, base) == 36.1           # builder drift: baseline rebuild is slower than live
+    assert hc.ge_limit_for(35.4, []) == 35.7
+    assert hc.ge_limit_for(22.0, [{"group": "baseline", "guards": {"ge_ms": 23.5}}]) == hc.GE_LIMIT
+    assert hc.ge_limit_for(22.0, [{"group": "baseline", "guards": {"ge_ms": 25.0}}]) == hc.GE_LIMIT  # live meets 24: hard

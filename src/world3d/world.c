@@ -37,6 +37,7 @@
 #include "nightlights.h"
 #include "water.h"
 #include "fclip.h"
+#include "beam.h"
 #include "../app.h"
 #include "../audio/audio_out.h"
 #include "../core/mat.h"
@@ -1280,25 +1281,47 @@ static void draw_hints(int gear) {
 /* Landmark beams (3D) - vertical crossed quads, transient vertices, clipped on the CPU (fclip.h): a beam
  * behind or beside the camera (70 m tall, so its top is far past the guard band from close by) came out of
  * the GE as a mirrored sliver across the view. The campus you stand in gets no beam (its pin is the campus
- * centroid, mid-scene; draw_labels skips it too). */
+ * centroid, mid-scene; draw_labels skips it too). A beam on a modelled landmark starts above the model's
+ * top (a tower's beam lined up with its shaft as a stripe down it), and it fades out as the camera comes
+ * within ~150 m (beam.h). The model top is remembered once a chunk with it has been loaded, so the beam
+ * doesn't drop onto the far stand-in. */
 #define BEAM_VERTS (12 * 7 * 3)   /* a clipped quad is at most a 9-gon: 7 triangles */
 static int own_campus_lm(void);
+static float g_beam_top[MAX_LANDMARKS];   /* highest landmark-model top found near each pin (-inf: none yet) */
+static int g_beam_zone = -1;
+
+static float beam_top(int i, float x, float z) {
+    int cs = W.zone ? W.zone->chunk_size : 128, cx, cz, k;
+    if (g_beam_zone != W.zi) {
+        for (k = 0; k < MAX_LANDMARKS; k++) g_beam_top[k] = -INFINITY;
+        g_beam_zone = W.zi;
+    }
+    if (W.have_chunks)
+        for (cz = (int)floorf((z - BEAM_MODEL_R) / cs); cz <= (int)floorf((z + BEAM_MODEL_R) / cs); cz++)
+            for (cx = (int)floorf((x - BEAM_MODEL_R) / cs); cx <= (int)floorf((x + BEAM_MODEL_R) / cs); cx++) {
+                const WChunk *w = cc_get(&W.cc, cx, cz);
+                float t = w ? beam_model_top(w->anchors, w->nanchors, x, z) : -INFINITY;
+                if (t > g_beam_top[i]) g_beam_top[i] = t;
+            }
+    return g_beam_top[i];
+}
+
 static void draw_beams(void) {
     static Vertex v[BEAM_VERTS];
     int i, nv = 0, own = own_campus_lm();
     for (i = 0; i < g_app.nlm && nv + 2 * 7 * 3 <= BEAM_VERTS; i++) {
         const Landmark *l = &g_app.lm[i];
-        float x, z, y0, y1 = 0, w = 0.8f, d2;
+        float x, z, y0, y1, al, w = 0.8f, d2;
         uint32_t c, ct;
         if (!l->show3d || l->icon == ICON_HOME || i == own) continue;   /* homes get draw_home_markers() */
         if (l->tier > 1) continue;                            /* beams only for major (tier 1) and your own pins */
         if (!landmark_zone_xz(i, &x, &z)) geo_zone_fwd(&W.zone->geo, l->lat, l->lon, &x, &z);
         d2 = (x - W.px) * (x - W.px) + (z - W.pz) * (z - W.pz);
         if (d2 > W.far_m * W.far_m * 4) continue;
-        y0 = ground(x, z);
-        y1 = y0 + 70.0f;
-        c = WITH_ALPHA(l->color, 170);
-        ct = WITH_ALPHA(l->color, 20);
+        if (!beam_span(ground(x, z), beam_top(i, x, z),
+                       sqrtf((x - W.eye[0]) * (x - W.eye[0]) + (z - W.eye[2]) * (z - W.eye[2])), &y0, &y1, &al)) continue;
+        c = WITH_ALPHA(l->color, (int)(170 * al + 0.5f));
+        ct = WITH_ALPHA(l->color, (int)(20 * al + 0.5f));
         {
 #define V(X, Y, Z, C) {(C), (X), (Y), (Z)}
             const Vertex q[2][4] = {

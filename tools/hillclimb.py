@@ -589,6 +589,19 @@ def current_best(trials):
     return max((t for t in trials if t.get("accepted") and not t.get("vetoed")), key=lambda t: t["trial"])
 
 
+def ge_limit_for(live_ge, trials):
+    """24 ms hard where the pack already meets it, else no worse than +0.3 ms. The reference is the worse of
+    the live pack and the baseline trial: the baseline is the same params rebuilt with the current builder,
+    and builder drift since the live pack was built is not the trial's doing (Vanderbilt: live 35.4 ms,
+    baseline 35.8 ms, so a live-only limit of 35.7 rejected every geometry-neutral trial)."""
+    if live_ge <= GE_LIMIT:
+        return GE_LIMIT
+    ref = live_ge
+    if trials and trials[0].get("group") == "baseline":
+        ref = max(ref, float(trials[0].get("guards", {}).get("ge_ms") or 0))
+    return GE_LIMIT if ref <= GE_LIMIT else round(ref + 0.3, 2)
+
+
 def run(campus, budget=30, passes=3, groups=None, resume=False, stop_on_accept=True):
     """Trials for `groups` (default all) over `passes`, until `budget` trials exist in the log. Each group's step
     halves with every earlier attempt of it, so repeated resumed runs go coarse to fine."""
@@ -605,9 +618,9 @@ def run(campus, budget=30, passes=3, groups=None, resume=False, stop_on_accept=T
     has_lidar = bool(report.get("building_height_sources", {}).get("lidar"))
     spots = bench_spots(campus, views, live)
     live_ge, _ = bench(live, spots)
-    ge_limit = GE_LIMIT if live_ge <= GE_LIMIT else live_ge + 0.3
-    print(f"{campus}: {len(views)} views, bench spots {len(spots)}, live worst GE {live_ge:.1f} ms -> limit {ge_limit:.1f}",
-          flush=True)
+
+    print(f"{campus}: {len(views)} views, bench spots {len(spots)}, live worst GE {live_ge:.1f} ms -> limit "
+          f"{ge_limit_for(live_ge, trials):.1f}", flush=True)
 
     def trial(label, group, p, c, prof, camp):
         n = len(trials)
@@ -631,6 +644,7 @@ def run(campus, budget=30, passes=3, groups=None, resume=False, stop_on_accept=T
                 zone_dir = data / "zones" / f"u_{campus}"
                 results, mean = render_and_score(campus, views, zone_dir, wd / "renders" / f"t{n:02d}")
                 ge, ge_spot = bench(zone_dir, spots)
+                ge_limit = ge_limit_for(live_ge, trials or [{"group": "baseline", "guards": {"ge_ms": ge}}])
                 pack = int(rep.get("combined_pak_bytes", 0))
                 trees = rep.get("trees")
                 guards = {"pack_bytes": pack, "pack_ok": pack <= PACK_LIMIT, "ge_ms": ge, "ge_spot": ge_spot,
