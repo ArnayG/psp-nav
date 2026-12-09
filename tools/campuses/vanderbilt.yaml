@@ -29,3 +29,4 @@ landmarks:
     parameters: {tiers: 3, capacity: 40000}
 extra_detail_areas:
   - {name: "Alumni Lawn", centre: {lat: 36.14754, lon: -86.80395}, radius_m: 100}
+budgets: {near_triangles: 3500}   # GE headroom: densest chunk / street view <= 24 ms (bench_campus --fit, worst of 16 yaws)

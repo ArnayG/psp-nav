@@ -8,6 +8,9 @@ grey-cream Indiana limestone; the quads have steep red-orange clay tile roofs, t
                 windows to the Midway, two square towers at its ends with octagonal corner turrets and pinnacles.
   mitchell      Mitchell Tower (1908, after Magdalen Tower): square limestone tower, belfry lancets, a
                 crenellated parapet with four octagonal corner turrets and pinnacles.
+Structures (`type: model` under `structures:`):
+  cobb_gate     Cobb Gate (1900) on 57th Street: a steep crocketed stone gable over a pointed-arched passage,
+                corner pinnacles, low arcaded wings under red tile hips either side.
 """
 from models import prims
 from models.campus_kit import GLASS, Frame, body_roof, box_windows, col, footprint_windows, wall_windows
@@ -174,4 +177,70 @@ def mitchell(poly, ground, body_top, params, stone, roof):
     return f.place(m, ground)
 
 
+def cobb_gate(p):
+    """Cobb Gate in local metres, ground y = 0, yaw 0: the street (north) front faces -z, the passage runs along z.
+    -> (Mesh, [(shapely polygon, top_m)]) with colliders on the piers and wings only (the passage stays open)."""
+    from shapely.geometry import box as sbox
+    m, cols = Mesh(), []
+    stone = col(p, "colour", "#A9A291")
+    slate = col(p, "roof_colour", "#5F6567")
+    tile = col(p, "wing_roof_colour", "#A8654F")
+    dark = col(p, "passage_colour", "#2E2B27")
+    hw = float(p.get("width_m", 10.3)) / 2          # the gatehouse
+    hd = float(p.get("depth_m", 10.2)) / 2
+    ph = float(p.get("passage_w_m", 4.6)) / 2
+    spring, apex = float(p.get("spring_m", 4.6)), float(p.get("arch_top_m", 7.2))
+    eave, ridge = float(p.get("eave_m", 10.5)), float(p.get("ridge_m", 18.0))
+    # piers either side of the passage, the mass over the arch, the dark vault
+    for sx in (-1, 1):
+        prims.box(m, sx * (hw + ph) / 2, 0, hw - ph, hd * 2, 0, eave, stone)
+        cols.append((sbox(min(sx * ph, sx * hw), -hd, max(sx * ph, sx * hw), hd), eave))
+        m.quad((sx * ph, 0, -hd), (sx * ph, 0, hd), (sx * ph, apex, hd), (sx * ph, apex, -hd), stone * 0.82,
+               out=(-sx, 0, 0))
+    prims.box(m, 0, 0, ph * 2, hd * 2, apex, eave, stone, top=False)
+    m.quad((-ph, apex - 0.01, hd), (ph, apex - 0.01, hd), (ph, apex - 0.01, -hd), (-ph, apex - 0.01, -hd), dark,
+           out=(0, -1, 0))
+    for zf, f in ((-hd - 0.02, -1), (hd + 0.02, 1)):
+        # pointed arch spandrels: stone between the arch curve and the mass above it, on both faces
+        n = 4
+        pts = [(ph * (1 - k / n) ** 0.7 * (1 if k < n else 0), spring + (apex - spring) * (k / n)) for k in range(n + 1)]
+        for sx in (-1, 1):
+            for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+                m.quad((sx * x0, y0, zf), (sx * ph, y0, zf), (sx * ph, y1, zf), (sx * x1, y1, zf), stone, out=(0, 0, f))
+        # hood moulding and a gable window over the arch
+        prims.box(m, 0, zf, ph * 2 + 1.2, 0.3, apex + 0.1, apex + 0.5, stone * 1.06)
+        prims.panel_z(m, -0.7, 0.7, eave + 1.6, eave + 3.6, zf - f * 0.02, dark, facing=f, arch=1.0)
+    # the steep gable: stone end walls proud of a slate roof, crockets along the rakes, a finial, corner pinnacles
+    prims.gable(m, -hw, hw, -hd + 0.4, hd - 0.4, eave, ridge, stone, slate, ridge_axis="z", gable_ends=False)
+    for zf, f in ((-hd, -1), (hd, 1)):
+        for zz in (zf, zf - f * 0.6):
+            m.tri((-hw - 0.2, eave, zz), (hw + 0.2, eave, zz), (0, ridge + 0.4, zz), stone, out=(0, 0, f))
+        for sx in (-1, 1):                                     # coping on the rakes
+            m.quad((sx * (hw + 0.2), eave, zf), (sx * (hw + 0.2), eave, zf - f * 0.6), (0, ridge + 0.4, zf - f * 0.6),
+                   (0, ridge + 0.4, zf), stone * 1.05, out=(sx, 1, 0))
+            for k in (1, 2, 3):                                # crockets
+                t = k / 4
+                prims.frustum(m, sx * (hw + 0.2) * (1 - t), zf - f * 0.3, 0.32, 0.0,
+                              eave + (ridge + 0.4 - eave) * t, eave + (ridge + 0.4 - eave) * t + 0.9, 4, stone)
+        prims.frustum(m, 0, zf - f * 0.3, 0.45, 0.25, ridge + 0.4, ridge + 1.6, 6, stone)   # finial figure
+        prims.frustum(m, 0, zf - f * 0.3, 0.3, 0.0, ridge + 1.6, ridge + 2.4, 6, stone)
+        for sx in (-1, 1):
+            prims.frustum(m, sx * hw, zf, 0.7, 0.7, 0, eave + 1.0, 8, stone * 0.95)
+            prims.frustum(m, sx * hw, zf, 0.7, 0.0, eave + 1.0, eave + 4.0, 8, stone)
+    # the low wings: arcaded stone walls under red tile hips
+    wl, wd = float(p.get("wing_l_m", 5.7)), float(p.get("wing_d_m", 5.4))
+    wh = float(p.get("wing_h_m", 3.4))
+    for sx in (-1, 1):
+        cx = sx * (hw + wl / 2)
+        prims.box(m, cx, 0, wl, wd, 0, wh, stone)
+        cols.append((sbox(cx - wl / 2, -wd / 2, cx + wl / 2, wd / 2), wh))
+        for zf, f in ((-wd / 2 - 0.03, -1), (wd / 2 + 0.03, 1)):
+            for k in (-1, 1):
+                x = cx + k * wl / 4
+                prims.panel_z(m, x - 0.7, x + 0.7, 0.0, wh - 1.4, zf, dark, facing=f, arch=0.8)
+        body_roof(m, sbox(cx - wl / 2 - 0.4, -wd / 2 - 0.4, cx + wl / 2 + 0.4, wd / 2 + 0.4), wh, 1.8, tile, stone)
+    return m, cols
+
+
 MODELS = {"rockefeller": rockefeller, "harper": harper, "mitchell": mitchell}
+STRUCTURES = {"cobb_gate": cobb_gate}

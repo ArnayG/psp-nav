@@ -68,7 +68,8 @@ trap 'rm -f "$G/autotest.txt"; [ -n "$PID" ] && kill "$PID" 2>/dev/null || true'
 
 PPSSPP_BIN="$(ls -d /Applications/PPSSPP*.app | head -1)/Contents/MacOS/PPSSPPSDL"
 : > "$G/log.txt"
-HOME="$EMU/home" "$PPSSPP_BIN" --appendconfig="$EMU/test-overrides.ini" \
+# SDL_MAC_BACKGROUND_APP: the emulator runs as a background app and never takes focus from the user.
+SDL_MAC_BACKGROUND_APP=1 HOME="$EMU/home" "$PPSSPP_BIN" --appendconfig="$EMU/test-overrides.ini" \
   --log="$EMU/ppsspp.log" "$G/EBOOT.PBP" >/dev/null 2>&1 &
 PID=$!
 # PPSSPP stays open after the game exits, so stop once the last requested shot is saved.

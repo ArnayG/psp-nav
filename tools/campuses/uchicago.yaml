@@ -35,8 +35,19 @@ lidar_canopy: {min_m: 4.0, spacing_m: 6.0}
 extra_detail_areas:
   - {name: "Main Quad", centre: {lat: 41.7896, lon: -87.6}, radius_m: 120}
 x-gothic-tags: &gothic {"roof:shape": gabled, "building:material": limestone}
+tree_free:
+  # the 57th Street approach to Cobb Gate and its passage (photo: the trees stand beside the walk, not on it)
+  - name: "Cobb Gate approach"
+    ring: [[41.791407, -87.599798], [41.791407, -87.599558], [41.791155, -87.599558], [41.791155, -87.599798]]
+structures:
+  # Cobb Gate (1900) on 57th Street: our own model (tools/models/campus_uchicago.py) replaces OSM's flat-roofed outline
+  - {name: "Cobb Gate", type: model, at: {lat: 41.791227, lon: -87.599678}, yaw_deg: 0,
+     parameters: {model: uchicago.cobb_gate, colour: "#A9A291", roof_colour: "#5F6567", wing_roof_colour: "#A8654F",
+                  width_m: 10.3, depth_m: 10.2, wing_l_m: 5.7, wing_d_m: 5.4}}
 osm_edits:
   - {remove: w/1449933351}     # Rockefeller tower building:part: the uchicago.rockefeller model builds the tower
+  - {remove: w/285311999}      # Cobb Gate: the structure above
+  - {remove_where: {match: {natural: tree}, in: [nodes], ring: [[41.791407, -87.599798], [41.791407, -87.599558], [41.791155, -87.599558], [41.791155, -87.599798]]}}   # mapped trees on the Cobb Gate walk
   # The Main Quad and Hutchinson Court ranges: limestone Collegiate Gothic under steep gables (Google 3D). OSM gives
   # most no roof shape, and the 6-level women's halls read as modern flat blocks without this.
   - {retag: w/156128083, tags: *gothic}

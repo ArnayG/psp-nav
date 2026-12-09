@@ -131,3 +131,4 @@ osm_edits:
   - {retag: w/4212296, tags: {surface: asphalt}}
   # downtown streets around the campus: sidewalks to the building line
   - {sidewalks: {width_m: 4.0, surface: concrete, within_m: 720, roads: [primary, secondary, tertiary]}}
+budgets: {near_triangles: 3250}   # GE headroom: densest chunk / street view <= 24 ms (tools/bench_campus.py, worst of 16 yaws)

@@ -28,3 +28,4 @@ landmarks:
     parameters: {height_m: 12, cladding: concrete}
 extra_detail_areas:
   - {name: "Library Walk", centre: {lat: 32.8798, lon: -117.2372}, radius_m: 90}
+budgets: {near_triangles: 3250}   # GE headroom: densest chunk / street view <= 24 ms (tools/bench_campus.py, worst of 16 yaws)

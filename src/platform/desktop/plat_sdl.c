@@ -47,6 +47,10 @@ int plat_init(const PlatOpts *o) {
     if (getenv("PN_PERF")) g_perf_every = atoi(getenv("PN_PERF"));
     g_shot = o ? o->screenshot : NULL;
     if (o && o->scale > 0) g_scale = o->scale;
+    /* Hidden, headless and agent runs must never take keyboard focus from the user's apps (macOS: no
+     * activation, no Dock icon). PN_BACKGROUND=1 asks for the same on a visible window. */
+    if ((o && (o->hidden || o->headless)) || (getenv("PN_BACKGROUND") && !strcmp(getenv("PN_BACKGROUND"), "1")))
+        SDL_SetHint(SDL_HINT_MAC_BACKGROUND_APP, "1");
     if (o && o->headless) {
         if (g_max_frames <= 0 || g_shot) {
             plat_log("--headless requires --frames and cannot capture a screenshot");

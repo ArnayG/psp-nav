@@ -39,8 +39,8 @@ SERVICE = "https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPImagery/
 UA = {"User-Agent": "psp-nav-pipeline/1.0 (campus data import)"}
 PIXEL_M = 0.6
 TILE_PX = 1500
-CREDIT = {"name": "USDA NAIP imagery via USGS The National Map", "toast": "USGS NAIP",
-          "url": "https://www.usgs.gov/centers/eros/science/usgs-eros-archive-aerial-photography-national-agriculture-imagery-program-naip",
+CREDIT = {"name": "USDA NAIP imagery via USGS The National Map", "short": False,     # About / Credits only: the toast is full
+          "url": "https://apps.nationalmap.gov",
           "data": "roof colours (public domain)"}
 
 ERODE_M = 1.0

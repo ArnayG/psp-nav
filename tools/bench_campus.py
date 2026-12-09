@@ -22,7 +22,6 @@ import copy
 import json
 import subprocess
 import sys
-import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -110,29 +109,49 @@ def measure(zone_dir):
 
 def fit_cap(trial, hi=DEFAULT_NEAR_TRIANGLES, lo=FIT_LO, step=FIT_STEP, limit=hc.GE_LIMIT, known=None):
     """Largest cap in lo, lo + step, ..., hi with trial(cap) <= limit, by bisection (GE falls with the cap, though
-    not strictly). -> (cap, or None when even lo fails; {cap: ms} of every trial). `known` seeds trial results."""
+    not strictly). trial(cap) is None when the cap is infeasible (the build refuses it: every lower cap is too).
+    -> (cap, or None when no cap passes; {cap: ms or None} of every trial). `known` seeds trial results."""
     seen = dict(known or {})
 
-    def ok(cap):
+    def ms(cap):
         if cap not in seen:
             seen[cap] = trial(cap)
-        return seen[cap] <= limit
+        return seen[cap]
 
     caps = list(range(lo, hi, step)) + [hi]
-    i, j = -1, len(caps)                # caps[i] passes (or i = -1), caps[j] fails (or j = len)
-    if ok(caps[-1]):
+    if ms(caps[-1]) is not None and ms(caps[-1]) <= limit:
         return caps[-1], seen
-    j = len(caps) - 1
+    i, j, best = -1, len(caps) - 1, None    # caps[..i] pass or are infeasible, caps[j] is over the limit
     while j - i > 1:
         m = (i + j) // 2
-        if ok(caps[m]):
+        v = ms(caps[m])
+        if v is None or v <= limit:
             i = m
+            best = caps[m] if v is not None else best
         else:
             j = m
-    return (caps[i] if i >= 0 else None), seen
+    return best, seen
 
 
-_cache_lock = threading.Lock()
+def private_cache(dest):
+    """dest/{overpass,dem}: links to the shared caches' extracts. The builder holds its cache dir's failures lock
+    for a whole build, so every trial gets its own (hillclimb's build/hillclimb/cache would serialize them)."""
+    for sub in ("overpass", "dem"):
+        (dest / sub).mkdir(parents=True, exist_ok=True)
+        for src in (ROOT / "build" / "university-cache" / sub, TOOLS / "cache" / sub):
+            for f in (src.iterdir() if src.is_dir() else ()):
+                link = dest / sub / f.name
+                if f.suffix != ".lock" and not (link.exists() or link.is_symlink()):
+                    link.symlink_to(f.resolve())
+    return dest
+
+
+def _build_entry(campus, camps, data_dir, cache_dir):
+    """Child process: the real campus builder with the trial campus yaml directory (style dir via env)."""
+    import build_universities_zones as bz
+    bz.CAMPUSES = Path(camps)
+    return bz.main(["--only", campus, "--force", "--offline", "--data-dir", str(data_dir),
+                    "--cache-dir", str(cache_dir), "--read-cache-dir", str(TOOLS / "cache")])
 
 
 def scratch_trial(campus, cap):
@@ -142,9 +161,16 @@ def scratch_trial(campus, cap):
     camp.setdefault("budgets", {})["near_triangles"] = int(cap)
     d = SWEEP / campus / f"c{cap}"
     d.mkdir(parents=True, exist_ok=True)
-    with _cache_lock:                   # setup_cache links files: one thread at a time
-        hc.setup_cache()
-    report = hc.build(campus, prof, camp, d / "data", d / "build.log")
+    styles, camps = hc.write_trial_inputs(campus, prof, camp, d / "inputs")
+    cmd = [sys.executable, str(Path(__file__).resolve()), "_build", campus, str(camps), str(d / "data"),
+           str(private_cache(d / "cache"))]
+    import os
+    with open(d / "build.log", "w") as log:
+        r = subprocess.run(cmd, cwd=ROOT, env={**os.environ, "PN_CAMPUS_STYLE_DIR": str(styles)}, stdout=log,
+                           stderr=subprocess.STDOUT, timeout=3600)
+    if r.returncode:
+        raise RuntimeError(f"{campus} c{cap}: build failed (see {d / 'build.log'})")
+    report = json.loads((d / "data" / "zones" / f"u_{campus}" / "report.json").read_text())
     r = measure(d / "data" / "zones" / f"u_{campus}")
     r["pack_bytes"] = report.get("combined_pak_bytes")
     return r
@@ -155,13 +181,22 @@ def fit(campus, live_ms=None):
     trials = {}
 
     def trial(cap):
-        trials[cap] = scratch_trial(campus, cap)
+        try:
+            trials[cap] = scratch_trial(campus, cap)
+        except RuntimeError as exc:     # e.g. terrain + pinned landmarks exceed the cap: every lower cap fails too
+            print(f"  {campus} near_triangles {cap}: {exc}", flush=True)
+            trials[cap] = {"ms": None, "error": str(exc)}
+            return None
         print(f"  {campus} near_triangles {cap}: {trials[cap]['ms']:.1f} ms at {trials[cap]['spot']} "
               f"({trials[cap]['tris']} tris, pack {trials[cap]['pack_bytes'] / 1e6:.2f} MB)", flush=True)
         return trials[cap]["ms"]
 
     hi = near_cap(campus)
-    cap, _ = fit_cap(trial, hi=hi, known={hi: live_ms} if live_ms is not None else None)
+    try:
+        cap, _ = fit_cap(trial, hi=hi, known={hi: live_ms} if live_ms is not None else None)
+    except Exception as exc:            # one campus's failed build never stops the others
+        print(f"  {campus}: {exc}", flush=True)
+        return {"campus": campus, "cap": None, "trials": trials, "error": str(exc)}
     return {"campus": campus, "cap": cap, "trials": trials}
 
 
@@ -175,6 +210,8 @@ def markdown(results, limit=hc.GE_LIMIT):
 
 
 def main(argv=None):
+    if argv is None and len(sys.argv) > 1 and sys.argv[1] == "_build":
+        return _build_entry(*sys.argv[2:6])
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("zones", nargs="*", help="campus ids (yale or u_yale)")
     ap.add_argument("--all", action="store_true", help="every u_* pack under --data")
@@ -198,7 +235,8 @@ def main(argv=None):
             fits = list(pool.map(lambda d: fit(campus_id(d.name), live[d.name]), dirs))
         for f in fits:
             print(f"{f['campus']}: near_triangles {f['cap'] if f['cap'] else 'none passes'} "
-                  "(" + ", ".join(f"{c}: {t['ms']:.1f}" for c, t in sorted(f["trials"].items())) + ")")
+                  "(" + ", ".join(f"{c}: " + (f"{t['ms']:.1f}" if t["ms"] is not None else "refused")
+                                 for c, t in sorted(f["trials"].items())) + ")")
         if a.json:
             Path(a.json).write_text(json.dumps(fits, indent=1))
         return 0 if all(f["cap"] for f in fits) else 1

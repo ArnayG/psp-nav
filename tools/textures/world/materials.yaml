@@ -705,7 +705,7 @@ materials:
   - 64
   - 64
   palette: 16
-  tile_m: 4.0
+  tile_m: 2.0
   per_quad: false
   tint: true
   mean_rgb:
@@ -721,32 +721,16 @@ materials:
   - 64
   - 64
   palette: 16
-  tile_m: 3.4
+  tile_m: 4.0
   per_quad: false
   tint: true
   mean_rgb:
   - 0.8
   - 0.8
   - 0.8
-  note: rock-faced sandstone ashlar (Encina Hall; Main Quad outer walls and plinths)
-  source: Stanford Open Campus Map 1.0, buildings/w232841906-encina-hall-west.glb material encina_rock_face (DbCL
+  note: Main Quad rock-faced sandstone ashlar (outer walls, gateways, plinths)
+  source: Stanford Open Campus Map 1.0, buildings/r35820-main-quad.glb material quad_north_gateway_rock_field (DbCL
     1.0)
-- id: 49
-  name: ocm_barrel_clay
-  file: ocm_barrel_clay.png
-  size:
-  - 64
-  - 64
-  palette: 16
-  tile_m: 2.84
-  per_quad: false
-  tint: true
-  mean_rgb:
-  - 0.8
-  - 0.8
-  - 0.8
-  note: Main Quad barrel (mission) clay tile roof; v down the slope
-  source: Stanford Open Campus Map 1.0, buildings/r35820-main-quad.glb material quad_barrel_clay (DbCL 1.0)
 - id: 50
   name: ocm_walk_tiles
   file: ocm_walk_tiles.png

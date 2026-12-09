@@ -23,10 +23,10 @@ materials:
   file: ocm_quad_sandstone.png
   size: [64, 64]
   palette: 16
-  tile_m: 4.0
+  tile_m: 2.0
   per_quad: false
   tint: true
-  mean_rgb: [0.914, 0.818, 0.668]
+  mean_rgb: [0.902, 0.818, 0.668]
   note: Main Quad coursed rough-dressed sandstone (walls)
   source: Stanford Open Campus Map 1.0, buildings/r35820-main-quad.glb material quad_rough_sandstone (DbCL 1.0)
 - id: 47
@@ -34,23 +34,12 @@ materials:
   file: ocm_rockface.png
   size: [64, 64]
   palette: 16
-  tile_m: 3.4
+  tile_m: 4.0
   per_quad: false
   tint: true
-  mean_rgb: [0.907, 0.822, 0.672]
-  note: rock-faced sandstone ashlar (Encina Hall; Main Quad outer walls and plinths)
-  source: Stanford Open Campus Map 1.0, buildings/w232841906-encina-hall-west.glb material encina_rock_face (DbCL 1.0)
-- id: 49
-  name: ocm_barrel_clay
-  file: ocm_barrel_clay.png
-  size: [64, 64]
-  palette: 16
-  tile_m: 2.84
-  per_quad: false
-  tint: true
-  mean_rgb: [1.0, 0.729, 0.629]
-  note: Main Quad barrel (mission) clay tile roof; v down the slope
-  source: Stanford Open Campus Map 1.0, buildings/r35820-main-quad.glb material quad_barrel_clay (DbCL 1.0)
+  mean_rgb: [0.869, 0.813, 0.698]
+  note: Main Quad rock-faced sandstone ashlar (outer walls, gateways, plinths)
+  source: Stanford Open Campus Map 1.0, buildings/r35820-main-quad.glb material quad_north_gateway_rock_field (DbCL 1.0)
 - id: 50
   name: ocm_walk_tiles
   file: ocm_walk_tiles.png
@@ -59,7 +48,7 @@ materials:
   tile_m: 2.0
   per_quad: false
   tint: true
-  mean_rgb: [0.886, 0.811, 0.704]
+  mean_rgb: [0.883, 0.811, 0.705]
   note: Main Quad arcade walk, red and buff diamond tiles
   source: Stanford Open Campus Map 1.0, buildings/r35820-main-quad.glb material quad_walk_tiles (DbCL 1.0)
 - id: 51
@@ -70,7 +59,7 @@ materials:
   tile_m: 2.28
   per_quad: false
   tint: true
-  mean_rgb: [0.927, 0.81, 0.663]
+  mean_rgb: [0.908, 0.81, 0.664]
   note: Memorial Church dressed sandstone
   source: Stanford Open Campus Map 1.0, buildings/w836474103-memorial-church.glb material sol_church_stone (DbCL 1.0)
 - id: 52
@@ -81,7 +70,7 @@ materials:
   tile_m: 1.56
   per_quad: false
   tint: true
-  mean_rgb: [1.0, 0.701, 0.606]
+  mean_rgb: [0.986, 0.701, 0.605]
   note: Memorial Church clay tile roof
   source: Stanford Open Campus Map 1.0, buildings/w836474103-memorial-church.glb material sol_church_tile (DbCL 1.0)
 - id: 53
@@ -114,7 +103,7 @@ materials:
   tile_m: 1.864
   per_quad: false
   tint: true
-  mean_rgb: [0.934, 0.825, 0.641]
+  mean_rgb: [0.932, 0.825, 0.641]
   note: Green Library (Bing Wing) buff brick; also the Hoover Tower shaft
   source: Stanford Open Campus Map 1.0, buildings/w232805680-bing-wing.glb material bing_sol_brick (DbCL 1.0)
 - id: 57
@@ -125,7 +114,7 @@ materials:
   tile_m: 1.79
   per_quad: false
   tint: true
-  mean_rgb: [0.948, 0.831, 0.619]
+  mean_rgb: [0.942, 0.831, 0.62]
   note: Green Library (Bing Wing) coursed rubble sandstone
   source: Stanford Open Campus Map 1.0, buildings/w232805680-bing-wing.glb material bing_sol_rubble (DbCL 1.0)
 - id: 58
@@ -136,6 +125,6 @@ materials:
   tile_m: 2.615
   per_quad: false
   tint: true
-  mean_rgb: [0.994, 0.726, 0.647]
+  mean_rgb: [0.985, 0.726, 0.646]
   note: campus red clay tile field (the common Stanford red-tile roof)
   source: Stanford Open Campus Map 1.0, buildings/s03320-raikes-building.glb material wp_red_clay_field (DbCL 1.0)

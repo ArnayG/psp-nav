@@ -23,3 +23,4 @@ landmarks:
     osm_id: 5372513
     type: collegiate_gothic_quad
     parameters: {height_m: 14, courtyard: true}
+budgets: {near_triangles: 3250}   # GE headroom: densest chunk / street view <= 24 ms (tools/bench_campus.py, worst of 16 yaws)

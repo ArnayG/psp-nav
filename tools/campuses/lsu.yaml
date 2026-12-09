@@ -28,3 +28,4 @@ landmarks:
     parameters: {columns: 6, height_m: 16}
 extra_detail_areas:
   - {name: "The Quad", centre: {lat: 30.414, lon: -91.18}, radius_m: 110}
+budgets: {near_triangles: 3500}   # GE headroom: densest chunk / street view <= 24 ms (tools/bench_campus.py, worst of 16 yaws)

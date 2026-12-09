@@ -2,43 +2,69 @@
 # style profiles in tools/style_profiles/ (docs/CAMPUS_STYLES.md). Facts only: OSM ids from the cached
 # Overpass extract, heights/columns from public descriptions. Building heights come from the Princeton
 # Simulator's published data (user decision 2026-12-07; credited below and on arrival), no sim code.
-# Nassau Hall and Cannon Green, Blair Arch, the Chapel, and Cleveland Tower at the Graduate College.
+# Nassau Hall and Cannon Green, Blair Arch, the Chapel, East Pyne, Holder Tower and the Gothic dorm ranges.
 style_profile: campus_u_princeton
 centre: {lat: 40.3478, lon: -74.659}
 radius_m: 1000
 landmarks:
+  # Campus-fidelity pass (2026-12-08): own low-poly models in tools/models/campus_princeton.py from Commons photos and
+  # Google 3D aerials (reference only). height_m is the flat-roofed body the builder extrudes; the model adds the rest.
   - name: "Nassau Hall"
     osm_type: way
     osm_id: 27341267
-    type: bell_tower
-    parameters: {height_m: 31, body_height_m: 14, cap: cupola}
-    note: "1756 stone Georgian with cupola"
+    type: model
+    parameters: {model: princeton.nassau_hall, height_m: 13, front_deg: 340, roof_rise_m: 6.5,
+                 cupola_top_m: 31, wall_material: gothic_rubble, wall_colour: "#A8936F", roof_colour: "#45494C",
+                 trim_colour: "#E8E4D8", body_windows: false, far_decoration_max: 220}
+    note: "1756 Georgian block of tan-brown sandstone (ivy on the Cannon Green side), slate hip, central pedimented
+      pavilion to the front lawn, the Faculty Room wing to Cannon Green, white-framed sash windows, white cupola"
   - name: "Blair Hall (Blair Arch)"
     osm_type: way
     osm_id: 40719672
-    type: gothic_tower
-    parameters: {height_m: 30, cap: pinnacles, gateway_arch: true}
+    type: model
+    parameters: {model: princeton.blair, height_m: 13, roof_rise_m: 7, window_base_m: 2.5, tower_ground_m: 3.0, tower_m: 30, tower_w_m: 12, tower_d_m: 13, tower_fwd_m: 1.5,
+                 tower_bearing_deg: 70, tower_reach_m: 12, tower_yaw_deg: 24, wall_material: gothic_rubble, wall_colour: "#9D978B",
+                 roof_colour: "#8A9196", trim_colour: "#CFC6B0", storeys: 3, body_windows: false, far_decoration_max: 260}
+    note: "grey-brown rubble collegiate Gothic range under steep slate with brick chimneys; Blair Arch gate tower at
+      its east end over the great pointed arch, battlemented with octagonal corner turrets (Google 3D, Commons)"
   - name: "Princeton University Chapel"
     osm_type: way
     osm_id: 27341319
-    type: chapel
-    parameters: {height_m: 37, spire: false, tower: gothic}
-  - name: "Cleveland Tower (Old Graduate College)"
-    osm_type: relation
-    osm_id: 34377
-    type: gothic_tower
-    parameters: {height_m: 53, cap: pinnacles}
+    type: model
+    parameters: {model: princeton.chapel, height_m: 11, clerestory_m: 25, ridge_m: 36, nave_w_m: 13, front_deg: 245,
+                 wall_material: limestone_ashlar, wall_colour: "#B5B0A4", trim_colour: "#C9C4B6", roof_colour: "#7E8186",
+                 body_windows: false, far_decoration_max: 260}
+    note: "pale grey-buff sandstone cross-plan Gothic (Commons photo from the south-west): great west window over a
+      deep portal between pinnacled turrets, tall clerestory, steep pale slate gables (Google 3D)"
+  - name: "Holder Hall (Holder Tower)"
+    osm_type: way
+    osm_id: 141297741
+    type: model
+    parameters: {model: princeton.holder, height_m: 11.5, roof_rise_m: 6.5, tower_m: 38, tower_w_m: 9.5,
+                 tower_bearing_deg: 30, tower_reach_m: 10, wall_material: gothic_rubble, wall_colour: "#7D7264",
+                 roof_colour: "#6F7275", trim_colour: "#CFC6B0", storeys: 3, body_windows: false, far_decoration_max: 240}
+    note: "courtyard ranges of dark grey-brown rubble with limestone mullions, gabled dormers in steep slate, brick
+      chimneys (Commons photo from Nassau St); Holder Tower at the north-east corner (Google 3D)"
   - name: "East Pyne Hall"
     osm_type: relation
     osm_id: 34660
-    type: collegiate_gothic_quad
-    parameters: {height_m: 18}
+    type: model
+    parameters: {model: princeton.east_pyne, height_m: 13, roof_rise_m: 6, tower_m: 22, tower_w_m: 9, tower_d_m: 12,
+                 tower_bearing_deg: 252, tower_reach_m: 9, tower_yaw_deg: 72, tower_fwd_m: 4.6, arch_w_m: 4, arch_h_m: 5,
+                 wall_material: gothic_rubble, wall_colour: "#6F5243",
+                 roof_colour: "#5E6266", trim_colour: "#9C7A66", storeys: 3, body_windows: false, far_decoration_max: 200}
+    note: "brownstone Gothic quad round a paved courtyard, slate roofs with steep dormers, battlemented tower over the
+      courtyard arch (Commons photo, Google 3D)"
+# Princeton is famously leafy, but at the default 5 m / 8 m LiDAR canopy (11.5k crowns) the chunk budget stripped
+# 160 chunks of their facades; bigger, sparser crowns (Harvard's 8 m / 13 m class) keep the canopy over the walks and
+# the windows on the halls
+lidar_canopy: {min_m: 8.0, spacing_m: 14.0}
 extra_detail_areas:
   - {name: "Cannon Green", centre: {lat: 40.3483, lon: -74.6592}, radius_m: 80}
   - {name: "Blair Arch", centre: {lat: 40.3475, lon: -74.6613}, radius_m: 60}
 sources:
   - {name: princeton_sim, colours: none}
-# 2015 NJ LiDAR heights (Princeton Simulator survey); the Chapel, Nassau and Cleveland Tower keep the pins above
+# 2015 NJ LiDAR heights (Princeton Simulator survey); the landmarks keep the pins above
 building_overrides:
   - {osm: w/140418364, height: 50.9, note: "Fine Hall"}
   - {osm: w/27341529, height: 30.3, note: "Jadwin Gym"}
@@ -48,9 +74,55 @@ building_overrides:
   - {osm: w/59268697, height: 26.3, note: "Frick Chemistry"}
   - {osm: r/1901893, height: 24.8, note: "Jadwin Hall"}
   - {osm: w/27341386, height: 24.0, note: "Frist Campus Center"}
-  - {osm: w/141297740, height: 23.3, roof_shape: gabled, roof_colour: "#5E6670", note: "Madison Hall: pitched slate wings"}
+  # Campus-fidelity pass: the historic core's finishes from the Commons photos and Google 3D (heights: the LiDAR fit
+  # of the last build). Collegiate Gothic ranges: dark grey-brown rubble with limestone trim under steep grey slate,
+  # one hip ridge per wing (roof_height ~ the range's half depth x tan 55); Victorian brownstone (Dod, Brown,
+  # Alexander, Murray); stuccoed Georgian (Stanhope, West College); Whig and Clio, the white marble temples.
+  - {osm: w/40719660, height: 18, roof_shape: hipped, roof_height: 5.5, wall_material: gothic_rubble, wall_colour: "#85796A", roof_colour: "#6E6F6E", note: "Buyers Hall"}
+  - {osm: w/40719650, height: 19.3, roof_shape: hipped, roof_height: 6.5, wall_material: gothic_rubble, wall_colour: "#85796A", roof_colour: "#6E6F6E", note: "Little Hall"}
+  - {osm: w/141297739, height: 13.0, roof_shape: hipped, roof_height: 5.9, wall_material: gothic_rubble, wall_colour: "#85796A", roof_colour: "#6E6F6E", note: "Hamilton Hall"}
+  - {osm: w/141297740, height: 23.3, roof_shape: hipped, roof_height: 8.2, wall_material: gothic_rubble, wall_colour: "#85796A", roof_colour: "#6E6F6E", note: "Madison Hall"}
+  - {osm: w/40719683, height: 12.7, roof_shape: hipped, roof_height: 5.7, wall_material: gothic_rubble, wall_colour: "#85796A", roof_colour: "#6E6F6E", note: "Campbell Hall"}
+  - {osm: w/40719679, height: 13.5, roof_shape: hipped, roof_height: 6.1, wall_material: gothic_rubble, wall_colour: "#85796A", roof_colour: "#6E6F6E", note: "Joline Hall"}
+  - {osm: w/40719733, height: 13.9, roof_shape: hipped, roof_height: 6.1, wall_material: gothic_rubble, wall_colour: "#85796A", roof_colour: "#6E6F6E", note: "Laughlin/1901 Hall"}
+  - {osm: w/40719708, height: 16.1, roof_shape: hipped, roof_height: 5.9, wall_material: gothic_rubble, wall_colour: "#85796A", roof_colour: "#6E6F6E", note: "Lockhart Hall"}
+  - {osm: w/40719729, height: 16.2, roof_shape: hipped, roof_height: 5.7, wall_material: gothic_rubble, wall_colour: "#85796A", roof_colour: "#6E6F6E", note: "Foulke Hall"}
+  - {osm: w/40719730, height: 17.0, roof_shape: hipped, roof_height: 5.6, wall_material: gothic_rubble, wall_colour: "#85796A", roof_colour: "#6E6F6E", note: "Henry Hall"}
+  - {osm: w/40719737, height: 15.0, roof_shape: hipped, roof_height: 6.4, wall_material: gothic_rubble, wall_colour: "#85796A", roof_colour: "#6E6F6E", note: "Pyne Hall"}
+  - {osm: w/141447893, height: 14.7, roof_shape: hipped, roof_height: 5.9, wall_material: gothic_rubble, wall_colour: "#85796A", roof_colour: "#6E6F6E", note: "1903 Hall"}
+  - {osm: w/40718042, height: 19.9, roof_shape: hipped, roof_height: 5.6, wall_material: gothic_rubble, wall_colour: "#85796A", roof_colour: "#6E6F6E", note: "McCosh Hall"}
+  - {osm: w/40718052, height: 15.3, roof_shape: hipped, roof_height: 5.3, wall_material: gothic_rubble, wall_colour: "#85796A", roof_colour: "#6E6F6E", note: "Dickinson Hall"}
+  - {osm: w/40719652, height: 21.6, roof_shape: hipped, roof_height: 6.5, wall_material: gothic_rubble, wall_colour: "#8E877A", roof_colour: "#62666A", note: "Witherspoon Hall"}
+  - {osm: w/40719644, height: 19.4, roof_shape: hipped, roof_height: 5.3, wall_material: gothic_rubble, wall_colour: "#8E877A", roof_colour: "#62666A", note: "Edwards Hall"}
+  - {osm: w/40719586, height: 8.1, roof_shape: gabled, roof_height: 3.6, wall_material: sandstone_ashlar, wall_colour: "#7A5646", roof_colour: "#5E6266", note: "Murray Theater"}
+  - {osm: w/40719576, height: 10.9, roof_shape: gabled, roof_height: 4.9, wall_material: gothic_rubble, wall_colour: "#85796A", roof_colour: "#6E6F6E", note: "Dodge Hall"}
+  - {osm: w/40719645, height: 19.9, roof_shape: hipped, roof_height: 4.6, wall_material: sandstone_ashlar, wall_colour: "#7A5646", roof_colour: "#5E6266", note: "Dod Hall"}
+  - {osm: r/1915740, height: 16.4, roof_shape: hipped, roof_height: 2.5, wall_material: sandstone_ashlar, wall_colour: "#7A5646", roof_colour: "#5E6266", note: "Brown Hall"}
+  - {osm: w/40719692, height: 21.62, roof_shape: hipped, roof_height: 5.8, wall_material: sandstone_ashlar, wall_colour: "#7A5646", roof_colour: "#5E6266", note: "Alexander Hall"}
+  - {osm: w/141233382, height: 13.9, roof_shape: hipped, roof_height: 2.0, wall_material: stucco, wall_colour: "#B59E80", roof_colour: "#5E6266", note: "Stanhope Hall"}
+  - {osm: w/141233534, height: 17.4, roof_shape: hipped, roof_height: 4.1, wall_material: stucco, wall_colour: "#B59E80", roof_colour: "#5E6266", note: "Morrison Hall (West College)"}
+  - {osm: w/27364736, height: 12.3, roof_shape: gabled, roof_height: 3.5, wall_material: limestone_ashlar, wall_colour: "#E2DDD2", roof_colour: "#8A8C8E", note: "Whig Hall"}
+  - {osm: w/27364709, height: 13.75, roof_shape: gabled, roof_height: 3.4, wall_material: limestone_ashlar, wall_colour: "#E2DDD2", roof_colour: "#8A8C8E", note: "Clio Hall"}
+  - {osm: w/27341305, height: 14.6, roof_shape: flat, wall_material: gothic_rubble, wall_colour: "#A39A88", roof_colour: "#8C8A85", note: "Firestone Library: pale stone, flat roofs behind parapets"}
+  - {osm: w/141230075, height: 14.0, roof_shape: pyramidal, roof_height: 5.0, wall_material: sandstone_ashlar, wall_colour: "#7A5646", roof_colour: "#5E6266", note: "Chancellor Green: brownstone octagon"}
+osm_edits:
+  # Cannon Green's gravel circle round the cannon (Commons photo from the green, Google 3D): ~28 m across
+  - {area: {"area:highway": pedestrian, surface: gravel}, note: "Cannon Green circle", ring: [[40.348346, -74.659090],
+      [40.348328, -74.658985], [40.348278, -74.658912], [40.348210, -74.658888], [40.348145, -74.658918],
+      [40.348101, -74.658995], [40.348094, -74.659090], [40.348112, -74.659195], [40.348162, -74.659268],
+      [40.348230, -74.659292], [40.348295, -74.659262], [40.348339, -74.659185], [40.348346, -74.659090]]}
 credits:
   - name: "Princeton Simulator"
     author: Lester Yu
     url: "https://princetonsimulator.com"
     data: "modelled building heights (2015 NJ LiDAR, photographs; OpenStreetMap ODbL)"
+structures:
+  # the Cannon Green cannon (a Revolutionary War gun buried muzzle-down at the centre of its gravel circle)
+  - {name: "Big Cannon", type: model, at: {lat: 40.34822, lon: -74.65909}, yaw_deg: 0,
+     parameters: {model: princeton.cannon, colour: "#2B2D2E"}}
+tree_free:
+  # Cannon Green behind Nassau Hall is an open lawn round the buried cannon's paved circle (Google 3D); its trees
+  # stand along the edges, outside the ring (OSM leisure=park outline pulled in ~6 m)
+  - name: "Cannon Green"
+    ring: [[40.348262, -74.659500], [40.347950, -74.659358], [40.348118, -74.658700], [40.348450, -74.658843],
+           [40.348262, -74.659500]]

@@ -144,6 +144,9 @@ ppsspp_launch() {
   [[ "$fullscreen" -eq 1 ]] && args+=(--fullscreen)
   args+=("$file")
   cd "$EMU"
+  # Timed runs (agents, tests) and PN_BACKGROUND=1 run as a background app: no focus steal, no Dock icon.
+  # The user's own interactive play (no timeout) stays a normal foreground app.
+  if [[ "$timeout" -gt 0 || "${PN_BACKGROUND:-0}" == 1 ]]; then export SDL_MAC_BACKGROUND_APP=1; fi
   if [[ "$timeout" -gt 0 ]]; then
     HOME="$FAKE_HOME" "$PPSSPP_BIN" "${args[@]}" &
     local pid=$!

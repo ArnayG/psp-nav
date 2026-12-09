@@ -81,3 +81,12 @@ def test_fit_cap_largest_passing():
     calls.clear()
     cap, _ = bc.fit_cap(trial, hi=4000, lo=2500, step=250, limit=24.0, known={4000: 31.0})
     assert cap == 2750 and 4000 not in calls
+
+
+def test_fit_cap_climbs_over_infeasible_caps():
+    # below 3600 the builder refuses the cap (terrain + pinned landmarks); GE passes up to 3800
+    def trial(cap):
+        return None if cap < 3600 else 10 + cap / 275
+    cap, seen = bc.fit_cap(trial, hi=5000, lo=2500, step=250, limit=24.0, known={5000: 29.4})
+    assert cap == 3750
+    assert bc.fit_cap(lambda c: None if c < 4000 else 30.0, hi=5000, known={5000: 30.0})[0] is None

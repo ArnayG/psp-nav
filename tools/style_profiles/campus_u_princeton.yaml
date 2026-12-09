@@ -11,21 +11,21 @@ kind: campus_site
 parent: campus_collegiate_gothic
 campus:
   wall_material: gothic_rubble
-  wall_colour: '#9E937F'
+  wall_colour: '#8F8475'
   wall_mix:
-  - {material: gothic_rubble, colour: '#9E937F', weight: 0.45}
+  - {material: gothic_rubble, colour: '#8F8475', weight: 0.5}
   - {material: sandstone_ashlar, colour: '#8A6F55', weight: 0.1}
   - {material: brick_red, colour: '#8E5040', weight: 0.15}
   - {material: limestone_ashlar, colour: '#D6CFBE', weight: 0.1}
-  - {material: glass_curtain, weight: 0.08}
+  - {material: glass_curtain, weight: 0.04}
   roof_shape: gabled
-  historic_roof_shapes: {hipped: 0.07, gabled: 0.77}
+  historic_roof_shapes: {hipped: 0.45, gabled: 0.39}
   flat_roof_material: membrane_roof
   flat_roof_colour: '#7F7D78'
   roof_material: slate_roof
-  roof_colour: '#717E76'
-  palette: {footway: '#7A7873', path: '#7A7873', flat_roof: '#DADBD8'}
+  roof_colour: '#6E6F6E'
+  palette: {footway: '#7A7873', path: '#7A7873', flat_roof: '#DADBD8', campus_gravel: '#A6A397'}
   ground_materials: {footway: bluestone_flags, path: bluestone_flags, plaza: bluestone_flags}
   trees: {shade_oak: 0.296, shade_maple: 0.211, tall_spruce: 0.0, arborvitae: 0.0, shade_lean: 0.493}
-  tree_density_per_ha: 45
+  tree_density_per_ha: 22
   pitched_max_area_m2: 12000

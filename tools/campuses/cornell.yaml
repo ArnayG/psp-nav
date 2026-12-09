@@ -47,8 +47,7 @@ extra_detail_areas:
   - {name: "Arts Quad", centre: {lat: 42.4486, lon: -76.4839}, radius_m: 120}
   - {name: "Libe Slope", centre: {lat: 42.4475, lon: -76.486}, radius_m: 80}
 building_overrides:
-  # Uris Library (attached to McGraw Tower): buff-grey stone under steep dark slate gables
-  - {osm: w/321746495, height: 20.5, roof_shape: gabled, roof_height: 8.5, wall_material: gothic_rubble, wall_colour: "#A99B86", roof_colour: "#5E646B", note: "Uris Library"}
+  # Uris Library (attached to McGraw Tower): its massing comes from the building:part areas under osm_edits
   # the Arts Quad stone row (Morrill, McGraw, White): rough grey-brown Cayuga stone, slate hip roofs (Google 3D)
   - {osm: w/117968308, height: 17, roof_shape: hipped, roof_height: 4.5, wall_material: gothic_rubble, wall_colour: "#8A8379", roof_colour: "#5E646B", note: "Morrill Hall"}
   - {osm: w/155290562, height: 20, roof_shape: hipped, roof_height: 4.5, wall_material: gothic_rubble, wall_colour: "#88817A", roof_colour: "#5E646B", note: "McGraw Hall"}
@@ -57,6 +56,20 @@ building_overrides:
   - {osm: w/200984984, height: 17, roof_shape: hipped, roof_height: 4.5, wall_material: sandstone_ashlar, wall_colour: "#B3A893", roof_colour: "#5E646B", note: "Stimson Hall: buff stone, slate hip"}
   - {osm: w/200984208, roof_shape: hipped, wall_material: brick_red, wall_colour: "#8A5E50", roof_colour: "#5E646B", note: "Lincoln Hall: red brick Victorian"}
 osm_edits:
+  # Uris Library (W. H. Miller, 1891): OSM's one 1,870 m2 outline made a single huge gable. Cut along the footprint
+  # (Google 3D, view 06): two parallel steep slate ranges on the west, a cross-gabled north wing, a lower hipped link
+  # to McGraw Tower. The rings tile the outline exactly, so the parent is replaced by its parts.
+  - {area: {"building:part": "yes", "roof:shape": gabled, height: 21, "roof:height": 8, "building:material": stone, "building:colour": "#A99B86", "roof:material": slate, "roof:colour": "#5E646B"}, note: "Uris south range",
+     ring: [[42.447535, -76.485610], [42.447660, -76.485614], [42.447660, -76.485216], [42.447541, -76.485216]]}
+  - {area: {"building:part": "yes", "roof:shape": gabled, height: 21, "roof:height": 8, "building:material": stone, "building:colour": "#A99B86", "roof:material": slate, "roof:colour": "#5E646B"}, note: "Uris middle range",
+     ring: [[42.447783, -76.485617], [42.447784, -76.485528], [42.447784, -76.485216], [42.447660, -76.485216], [42.447660, -76.485614]]}
+  - {area: {"building:part": "yes", "roof:shape": gabled, "roof:orientation": across, height: 19, "roof:height": 7.5, "building:material": stone, "building:colour": "#A99B86", "roof:material": slate, "roof:colour": "#5E646B"}, note: "Uris north wing",
+     ring: [[42.447786, -76.485456], [42.447840, -76.485457], [42.447862, -76.485489], [42.447891, -76.485489], [42.447915, -76.485459],
+            [42.447960, -76.485460], [42.447964, -76.485190], [42.447923, -76.485189], [42.447784, -76.485189], [42.447784, -76.485528]]}
+  - {area: {"building:part": "yes", "roof:shape": hipped, height: 15, "roof:height": 5, "building:material": stone, "building:colour": "#A99B86", "roof:material": slate, "roof:colour": "#5E646B"}, note: "Uris east link",
+     ring: [[42.447903, -76.485189], [42.447904, -76.485118], [42.447846, -76.485116], [42.447847, -76.485011], [42.447789, -76.485009],
+            [42.447753, -76.484957], [42.447705, -76.484956], [42.447662, -76.485006], [42.447602, -76.485004], [42.447599, -76.485216],
+            [42.447784, -76.485216], [42.447784, -76.485189], [42.447923, -76.485189]]}
   # Libe Slope (and its foot by Ho Plaza) is an open lawn under a web of diagonal paths with only a few trees near
   # the top (Google 3D, Street View). Ring traced from the OSM lawn w/468552432 plus ~10 m.
   - {remove_where: {match: {natural: tree}, in: [nodes],

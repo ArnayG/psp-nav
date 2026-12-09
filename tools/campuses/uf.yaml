@@ -29,3 +29,4 @@ landmarks:
     parameters: {height_m: 16}
 extra_detail_areas:
   - {name: "Plaza of the Americas", centre: {lat: 29.649, lon: -82.343}, radius_m: 110}
+budgets: {near_triangles: 3250}   # GE headroom: densest chunk / street view <= 24 ms (tools/bench_campus.py, worst of 16 yaws)

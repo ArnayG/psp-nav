@@ -32,6 +32,10 @@ zones:
     region: paloalto
     night_glow: {azimuth: 35, strength: 0.8}   # downtown Palo Alto / the Bay to the north-east (lights.bin)
     airport: SFO
+    # S4 textures (tools/stanford_ocm_materials.py): the hand-model landmarks get their Stanford Open Campus Map
+    # tiles, and every generic sandstone wall / clay roof in the zone takes the dataset's own (tools/textures/stanford_ocm)
+    hero_materials: [quad, memchu, hoover]
+    material_remap: {sandstone_ashlar: ocm_quad_sandstone, clay_tile_roof: ocm_clay_field}
     # drivable cars at cool spots (tools/zone_vehicles.py: nearest clear road / car-park spot, generic plates)
     vehicles:
       - {model: corvette_c6, near: [37.4306, -122.1705]}     # the Oval loop road

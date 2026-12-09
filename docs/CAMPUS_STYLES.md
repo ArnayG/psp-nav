@@ -250,6 +250,23 @@ uv repeats once per window bay (spacing) and once per storey, so a wall of many 
 are tinted greyscale with `mean_rgb` set to the masonry grey, so the masonry matches the plain wall tile. At night the
 lit panes sit where the tile draws its windows.
 
+Stanford tiles (`tools/textures/make_ocm_tiles.py`, set `stanford_ocm`, ids 46-58 with 48, 49 and 55 free). They're cut
+from the Stanford Open Campus Map's own building textures (DbCL 1.0, credit in `tools/textures/stanford_ocm/ATTRIBUTION.txt`):
+- Main Quad sandstone and rock-faced ashlar, the arcade walk tiles;
+- MemChu stone and roof tile, and the facade mosaic as two per-quad 128x64 8-bit tiles (gable, loggia);
+- Green Library buff brick and rubble;
+- the campus red clay field.
+
+Each repeat is sized from the GLB's own UV density. The dataset's normal map is baked into the albedo as low-left
+Lambert relief, because the PSP can't light it per texel. Three hooks use them:
+- `ocm_material(gltf name, srgb)` (`tools/stanford_ocm_materials.py`): the dataset importers;
+- `campus_tex(hero=...)` with the zone's `hero_materials`: the hand-model Quad, MemChu and Hoover;
+- the zone's `material_remap`: swaps tiles zone-wide in `split_tex` (Stanford: sandstone_ashlar and clay_tile_roof
+  become the dataset's).
+
+`split_tex` leaves a triangle plain when it spans more than 120 repeats, which is the PNCK int16 UV range; the build
+log counts these per material.
+
 Party walls (`build_zone.party_walls`, `zone_buildings.visible_pieces`): a wall stretch whose outside lies within a
 neighbouring building is dropped. The neighbour must be grounded (or start no higher) and reach the wall's eave
 (within 0.3 m). Probes at 0.06 and 0.25 m catch both slivers and slightly misaligned outlines. The far stand-ins drop

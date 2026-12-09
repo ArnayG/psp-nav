@@ -31,3 +31,4 @@ landmarks:
 extra_detail_areas:
   - {name: "Red Square", centre: {lat: 47.656, lon: -122.3099}, radius_m: 90}
   - {name: "The Quad", centre: {lat: 47.6577, lon: -122.3078}, radius_m: 90}
+budgets: {near_triangles: 3500}   # GE headroom: densest chunk / street view <= 24 ms (tools/bench_campus.py, worst of 16 yaws)

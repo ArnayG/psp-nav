@@ -78,3 +78,4 @@ tree_free:
   # Royce Quad: open lawns between Royce's loggia and Powell's north front, Janss Steps to Haines (Google 3D 07)
   - {name: "Royce Quad lawns", ring: [[34.07240, -118.44280], [34.07240, -118.44140], [34.07198, -118.44140],
                                       [34.07198, -118.44280]]}
+budgets: {near_triangles: 3500}   # GE headroom: densest chunk / street view <= 24 ms (tools/bench_campus.py, worst of 16 yaws)

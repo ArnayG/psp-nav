@@ -30,3 +30,4 @@ landmarks:
     parameters: {tiers: 3, roofed: true, capacity: 9493}
 extra_detail_areas:
   - {name: "Campus Pond", centre: {lat: 42.3885, lon: -72.5269}, radius_m: 100}
+budgets: {near_triangles: 3250}   # GE headroom: densest chunk / street view <= 24 ms (tools/bench_campus.py, worst of 16 yaws)

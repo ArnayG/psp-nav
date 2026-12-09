@@ -24,3 +24,4 @@ landmarks:
     note: "Romanesque, chimes"
 extra_detail_areas:
   - {name: "Main Quad", centre: {lat: 40.1075, lon: -88.2272}, radius_m: 140}
+budgets: {near_triangles: 3250}   # GE headroom: densest chunk / street view <= 24 ms (tools/bench_campus.py, worst of 16 yaws)

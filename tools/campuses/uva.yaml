@@ -32,3 +32,4 @@ landmarks:
     note: "Gothic Revival stone"
 extra_detail_areas:
   - {name: "The Lawn", centre: {lat: 38.03335, lon: -78.50462}, radius_m: 140}
+budgets: {near_triangles: 3250}   # GE headroom: densest chunk / street view <= 24 ms (tools/bench_campus.py, worst of 16 yaws)

@@ -30,3 +30,4 @@ landmarks:
     parameters: {height_m: 14, tiers: 1, hall: true}
 extra_detail_areas:
   - {name: "Weiming Lake", centre: {lat: 39.9935, lon: 116.307}, radius_m: 120}
+budgets: {near_triangles: 3750}   # GE headroom: densest chunk / street view <= 24 ms (tools/bench_campus.py, worst of 16 yaws)

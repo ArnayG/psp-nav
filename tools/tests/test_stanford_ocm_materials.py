@@ -48,7 +48,7 @@ def test_world_set_carries_the_tiles():
 @pytest.mark.parametrize("name,want", [
     ("quad_rough_sandstone", "ocm_quad_sandstone"), ("quad_oval_coursed_sandstone", "ocm_quad_sandstone"),
     ("quad_oval_rockfaced_sandstone", "ocm_rockface"), ("encina_rock_face", "ocm_rockface"),
-    ("quad_barrel_clay", "ocm_barrel_clay"), ("red_clay_tile", "ocm_clay_field"), ("wp_red_clay_field", "ocm_clay_field"),
+    ("quad_barrel_clay", "ocm_clay_field"), ("red_clay_tile", "ocm_clay_field"), ("wp_red_clay_field", "ocm_clay_field"),
     ("hoover_clay_hip", "ocm_clay_field"), ("sol_church_tile", "ocm_church_tile"), ("sol_church_clay_edge", "ocm_church_tile"),
     ("sol_church_dressed", "ocm_church_stone"), ("hoover_wall", "ocm_buff_brick"), ("hoover_trim", "limestone_ashlar"),
     ("bing_sol_brick", "ocm_buff_brick"), ("bing_sol_rubble", "ocm_rubble"), ("quad_walk_tiles", "ocm_walk_tiles"),
@@ -106,3 +106,42 @@ def test_generator_reproducible(tmp_path):
         a = np.asarray(Image.open(tmp_path / "stanford_ocm" / f"{name}.png").convert("RGB"))
         b = np.asarray(Image.open(SET / f"{name}.png").convert("RGB"))
         assert (a == b).all(), name
+
+
+def _bz():
+    import build_zone
+    return build_zone
+
+
+def test_campus_tex_hero_tiles(monkeypatch):
+    """campus_tex(hero=...) swaps in the hero's OCM tiles only when the zone opts in (`hero_materials`)."""
+    bz = _bz()
+    from models import quad
+    wall, roof = quad.STONE, quad.ROOF
+    for enabled, want_wall, want_roof in (((), "sandstone_ashlar", "clay_tile_roof"),
+                                          (("quad",), "ocm_quad_sandstone", "ocm_clay_field")):
+        monkeypatch.setattr(bz, "TEXTURED", True)
+        monkeypatch.setattr(bz, "HERO_TEX", enabled)
+        m = Mesh()
+        m.quad((0, 0, 0), (4, 0, 0), (4, 4, 0), (0, 4, 0), wall, out=(0, 0, -1))
+        m.quad((0, 4, 0), (4, 4, 0), (4, 5, 2), (0, 5, 2), roof, out=(0, 1, -1))
+        bz.campus_tex(m, wall, roof, hero="quad")
+        M, _ = m.mats()
+        ids = materials()
+        assert M[:2].tolist() == [ids[want_wall]["id"]] * 2 and M[2:].tolist() == [ids[want_roof]["id"]] * 2
+
+
+def test_split_tex_remap_and_wide_fallback(monkeypatch):
+    """`material_remap` swaps tiles zone-wide; a triangle wider than the int16 UV range stays plain."""
+    bz = _bz()
+    ids = materials()
+    monkeypatch.setattr(bz, "MAT_REMAP", {ids["sandstone_ashlar"]["id"]: ids["ocm_quad_sandstone"]["id"]})
+    monkeypatch.setattr(bz, "UV_WIDE", {})
+    m = Mesh()
+    with m.material("sandstone_ashlar"):
+        m.tri((0, 0, 0), (3, 0, 0), (0, 3, 0), np.array([0.8, 0.7, 0.5]), out=(0, 0, -1))
+        m.tri((0, 0, 5), (900, 0, 5), (0, 3, 5), np.array([0.8, 0.7, 0.5]), out=(0, 0, -1))   # 900 m: > 120 repeats
+    P, C, tex = bz.split_tex(m)
+    assert len(P) == 1 and tex is not None and len(tex[0]) == 1
+    assert tex[3].tolist() == [ids["ocm_quad_sandstone"]["id"]]
+    assert bz.UV_WIDE == {ids["ocm_quad_sandstone"]["id"]: 1}

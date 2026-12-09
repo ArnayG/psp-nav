@@ -7,6 +7,9 @@ Google 3D aerials viewed as reference only:
                  a cornice balcony, a tall three-bay belfry of piers, an entablature, an upper stage and a small
                  lantern. The tower stands where OSM maps it (parameter tower_offset_m, east/south of the
                  footprint centroid, from the OSM "UT Tower" building:part).
+  sutton_hall    Sutton Hall (Cass Gilbert, 1918): Mediterranean Renaissance, a cream limestone ground storey of
+                 round-arched windows under three storeys of buff brick with tall sashes, a polychrome terra cotta
+                 frieze under very deep bracketed eaves, a low red tile hip.
   littlefield    Littlefield Fountain (1933): a keyhole basin (round lower pool, narrower upper pool) with the
                  bronze group at its north end against a low limestone wall with side steps.
 """
@@ -154,6 +157,32 @@ def battle_hall(poly, ground, body_top, params, stone, roof):
     return m
 
 
+def sutton_hall(poly, ground, body_top, params, stone, roof):
+    """Sutton Hall: the builder extrudes the buff brick body; the model adds the limestone ground storey band with its
+    round-arched windows, the sash grid above, the frieze, the deep eave soffit and the tile hip."""
+    lime = col(params, "stone_colour", "#DCCFB4")
+    frieze = col(params, "frieze_colour", "#B98E5A")
+    tile = col(params, "roof_colour", "#A55A43")
+    h = body_top - ground
+    base = float(params.get("base_m", 5.2))
+    m = Mesh()
+    prims_band(m, poly, ground - 0.4, ground + base, lime)                         # limestone ground storey
+    prims_band(m, poly, ground + base, ground + base + 0.5, lime * 1.04)          # string course
+    prims_band(m, poly, body_top - 1.8, body_top - 0.2, frieze)                   # terra cotta frieze
+    eave_poly = poly.buffer(float(params.get("eave_m", 2.0)), join_style=2)
+    body_roof(m, eave_poly, body_top, float(params.get("roof_rise_m", 3.2)), tile, lime * 0.8)
+    soffit = frieze * 0.7
+    for p in getattr(eave_poly.difference(poly), "geoms", [eave_poly.difference(poly)]):
+        for a, b, c in earcut_polygon(p):
+            m.tri((a[0], body_top - 0.02, a[1]), (b[0], body_top - 0.02, b[1]), (c[0], body_top - 0.02, c[1]),
+                  soffit, out=(0, -1, 0))
+    footprint_windows(m, poly.buffer(0.06, join_style=2), ground + 0.6, ground + base - 1.4, rows=1, bay=4.2, w=2.0,
+                      h=2.6, arch=1.0, round_arch=True)                       # outside the limestone band
+    footprint_windows(m, poly, ground + base + 1.0, body_top - 2.2, rows=int(params.get("upper_rows", 3)), bay=4.2,
+                      storey=3.8, w=1.5, h=2.4)
+    return m
+
+
 def prims_band(m, poly, y0, y1, colour):
     """A frieze band 8 cm proud of every exterior wall between y0 and y1 (zone coords)."""
     from shapely.geometry.polygon import orient
@@ -221,5 +250,5 @@ def littlefield(p):
     return m, cols
 
 
-MODELS = {"main_building": main_building, "battle_hall": battle_hall}
+MODELS = {"main_building": main_building, "battle_hall": battle_hall, "sutton_hall": sutton_hall}
 STRUCTURES = {"littlefield": littlefield, "mall_hedges": mall_hedges}

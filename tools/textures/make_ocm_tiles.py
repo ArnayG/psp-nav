@@ -1,4 +1,4 @@
-"""Stanford hero facade tiles from the Stanford Open Campus Map's own textures (set stanford_ocm, ids 46-58; 48 and 55 unused).
+"""Stanford hero facade tiles from the Stanford Open Campus Map's own textures (set stanford_ocm, ids 46-58; 48, 49 and 55 unused).
 
 The dataset (HF Alexanderyue/stanford-open-campus-map, ODbL 1.0 database / DbCL 1.0 contents) ships its
 building textures inside the building GLBs. This script cuts our PSP tiles from them:
@@ -41,16 +41,16 @@ CREDIT = "Contains data from the Stanford Open Campus Map and (c) OpenStreetMap 
 #   turn the image for a slope), tile_m (override)
 SPECS = {
     "ocm_quad_sandstone": (46, "r35820-main-quad", "quad_rough_sandstone", 64, 16, False,
-                           "Main Quad coursed rough-dressed sandstone (walls)", None),
-    "ocm_rockface": (47, "w232841906-encina-hall-west", "encina_rock_face", 64, 16, False,
-                     "rock-faced sandstone ashlar (Encina Hall; Main Quad outer walls and plinths)",
+                           "Main Quad coursed rough-dressed sandstone (walls)",
+                           {"crop": (0.0, 0.0, 0.5, 0.5)}),
+    "ocm_rockface": (47, "r35820-main-quad", "quad_north_gateway_rock_field", 64, 16, False,
+                     "Main Quad rock-faced sandstone ashlar (outer walls, gateways, plinths)",
                      {"crop": (0.0, 0.0, 0.5, 1.0)}),
-    "ocm_barrel_clay": (49, "r35820-main-quad", "quad_barrel_clay", 64, 16, False,
-                        "Main Quad barrel (mission) clay tile roof; v down the slope", None),
     "ocm_walk_tiles": (50, "r35820-main-quad", "quad_walk_tiles", 64, 16, False,
                        "Main Quad arcade walk, red and buff diamond tiles", {"flat": True}),
     "ocm_church_stone": (51, "w836474103-memorial-church", "sol_church_stone", 64, 16, False,
-                         "Memorial Church dressed sandstone", None),
+                         "Memorial Church dressed sandstone",
+                         {"crop": (0.0, 0.0, 0.5, 1.0)}),
     "ocm_church_tile": (52, "w836474103-memorial-church", "sol_church_tile", 64, 16, False,
                         "Memorial Church clay tile roof", None),
     "ocm_memchu_gable": (53, "w836474103-memorial-church", "sol_church_art", (128, 64), 256, True,
@@ -68,6 +68,11 @@ SPECS = {
 }
 IDS = {k: v[0] for k, v in SPECS.items()}
 MEAN = 0.8
+RELIEF = 1.0                                   # strength of the normal-map shading baked into the albedo
+RELIEF_LIGHT = np.array([-0.35, 0.55, 0.76])   # tangent space (x right, y up the image, z out): high, from the left
+RELIEF_LIGHT = RELIEF_LIGHT / np.linalg.norm(RELIEF_LIGHT)
+CONTRAST = 1.5                                 # per-tile luminance spread about the mean (the PSP's 64 texels and
+                                               # fog flatten the dataset's soft albedo)
 MAX_TILE_M = 4.5      # one 64-texel tile over at most 4.5 m (7 cm texels)
 
 
@@ -89,12 +94,26 @@ def material_texture(glb, material):
     mi = next(i for i, m in enumerate(js["materials"]) if m.get("name") == material)
     pbr = js["materials"][mi]["pbrMetallicRoughness"]
     tex = pbr["baseColorTexture"]
-    im = js["images"][js["textures"][tex["index"]]["source"]]
-    bv = js["bufferViews"][im["bufferView"]]
-    raw = binary[bv.get("byteOffset", 0):bv.get("byteOffset", 0) + bv["byteLength"]]
-    img = np.asarray(Image.open(io.BytesIO(raw)).convert("RGB"), np.float64) / 255.0
+
+    def image(tex_index):
+        im = js["images"][js["textures"][tex_index]["source"]]
+        bv = js["bufferViews"][im["bufferView"]]
+        raw = binary[bv.get("byteOffset", 0):bv.get("byteOffset", 0) + bv["byteLength"]]
+        return np.asarray(Image.open(io.BytesIO(raw)).convert("RGB"), np.float64) / 255.0
+    img = image(tex["index"])
     factor = np.asarray(pbr.get("baseColorFactor", [1, 1, 1, 1])[:3], np.float64)
     img = _linear_to_srgb(_srgb_to_linear(img) * factor)
+    nt = js["materials"][mi].get("normalTexture")
+    if nt is not None:                     # bake the relief the PSP can't light: Lambert from the normal map
+        nrm = image(nt["index"])
+        if nrm.shape[:2] != img.shape[:2]:
+            nrm = np.asarray(Image.fromarray(np.uint8(nrm * 255)).resize(img.shape[1::-1], Image.Resampling.BILINEAR),
+                             np.float64) / 255.0
+        n = nrm * 2.0 - 1.0
+        n[..., :2] *= float(nt.get("scale", 1.0))
+        n /= np.maximum(np.linalg.norm(n, axis=-1, keepdims=True), 1e-6)
+        shade = np.clip((n @ RELIEF_LIGHT) / RELIEF_LIGHT[2], 0.45, 1.35)
+        img = np.clip(img * shade[..., None] ** RELIEF, 0, 1)
     T, B, W = [], [], []
     for mesh in js["meshes"]:
         for prim in mesh["primitives"]:
@@ -221,8 +240,12 @@ def quantise(img, colours):
     return pil.quantize(colors=colours, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
 
 
-def brighten(img, mean=MEAN):
-    """Scale so the mean channel value is `mean`, keeping the hue (tinted tiles must be bright)."""
+def brighten(img, mean=MEAN, contrast=CONTRAST):
+    """Spread the luminance about its mean by `contrast`, then scale so the mean channel value is `mean`, keeping
+    the hue (tinted tiles must be bright)."""
+    lum = img.mean(axis=2, keepdims=True)
+    m = lum.mean()
+    img = img * np.clip((m + (lum - m) * contrast) / np.maximum(lum, 1e-3), 0, 4)
     return np.clip(img * (mean / max(img.mean(), 0.02)), 0, 1)
 
 

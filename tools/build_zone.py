@@ -802,14 +802,32 @@ SUBURB_KIND = {("midwest", "broadleaf"): "midwest_oak", ("midwest", "oak"): "mid
                ("florida", "broadleaf"): "live_oak", ("florida", "oak"): "live_oak", ("florida", "conifer"): "slash_pine"}
 
 
+MAT_REMAP = {}               # zone `material_remap` {from id: to id}: swap tiles zone-wide (Stanford: the OCM tiles)
+HERO_TEX = ()                # zone `hero_materials`: hand-model landmarks that get their own tiles (stanford_ocm_materials.HERO)
+UV_MAX_REPEATS = 120         # below pnfmt's 127-repeat int16 UV range, with margin for the per-triangle shift
+UV_WIDE = {}                 # material id -> triangles left plain because they span more than UV_MAX_REPEATS
+
+
 def split_tex(mesh):
     """Bake a mesh with texture materials -> (P, C) of its plain triangles and (P, C, UV, M) of its
     textured ones (None when it has none). Textured triangles become PNCK v2 near submeshes."""
+    if MAT_REMAP:
+        M0, _ = mesh.mats()
+        if len(M0):
+            M0[:] = np.vectorize(lambda v: MAT_REMAP.get(int(v), int(v)), otypes=[M0.dtype])(M0)
     P, C, UV, M = mesh.bake_tex()
     t = M > 0
     if not t.any():
         return P, C, None
-    return P[~t], C[~t], (P[t], C[t], UV[t], M[t])
+    span = UV.max(axis=1) - UV.min(axis=1)                 # PNCK v2 int16 UVs: at most 127 repeats per triangle
+    wide = t & (span.max(axis=-1) > UV_MAX_REPEATS)
+    if wide.any():                                         # a huge triangle (e.g. a decimated dataset roof) stays plain
+        C = C.copy()
+        C[wide] = mesh.bake()[1][wide]
+        t &= ~wide
+        for mid, n in zip(*np.unique(M[wide], return_counts=True)):
+            UV_WIDE[int(mid)] = UV_WIDE.get(int(mid), 0) + int(n)
+    return P[~t], C[~t], (P[t], C[t], UV[t], M[t]) if t.any() else None
 
 
 # ground paint classes drawn with a texture material when near (PNCK v2); the paint colour still
@@ -829,18 +847,27 @@ def tex_here(x, z):
     return TEX_AREA is None or math.hypot(x - TEX_AREA[0], z - TEX_AREA[1]) <= TEX_AREA[2]
 
 
-def campus_tex(mesh, wall, roof, window=None, walls=()):
+def campus_tex(mesh, wall, roof, window=None, walls=(), hero=None):
     """Campus materials by colour (Stanford Quad style): sandstone ashlar walls (and their shade /
-    plinth variants), red clay tile roofs, casement windows. wall may be a FacadeStyle."""
+    plinth variants), red clay tile roofs, casement windows. wall may be a FacadeStyle.
+    hero ("quad" | "memchu" | "hoover"): when the zone lists it in `hero_materials`, the landmark's own
+    wall / roof / plinth tiles (stanford_ocm_materials.HERO, cut from the Stanford Open Campus Map)."""
     if not TEXTURED:
         return mesh
     from models import texmap
+    from stanford_ocm_materials import hero_tiles
+    wall_m, roof_m, plinth_m = hero_tiles(hero, HERO_TEX)
+    plinth = None
     if hasattr(wall, "wall"):
         window = wall.window if window is None else window
-        walls = tuple(walls) + (wall.plinth,)
+        plinth = wall.plinth
+        walls = tuple(walls) + (() if plinth_m else (plinth,))
         wall = wall.wall
     sh = tuple(np.round(np.arange(0.70, 1.13, 0.01), 2))
-    texmap.assign(mesh, [(window, "window_casement"), ([wall, *walls], "sandstone_ashlar", sh), (roof, "clay_tile_roof", sh)])
+    table = [(window, "window_casement")]
+    if plinth_m and plinth is not None:
+        table.append((plinth, plinth_m, (1.0,)))          # exact: plinth = wall * 0.74 sits inside the wall shades
+    texmap.assign(mesh, table + [([wall, *walls], wall_m, sh), (roof, roof_m, sh)])
     return mesh
 
 
@@ -1343,7 +1370,10 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
     TEXTURED = bool(Z.cfg.get("textures", not university))
     from models import house as _H, hero_house as _HH
     _H.TEXTURES = _HH.TEXTURES = TEXTURED
-    global TEX_AREA
+    global TEX_AREA, MAT_REMAP, HERO_TEX
+    MAT_REMAP = {zone_common.material_id(a): zone_common.material_id(b) for a, b in (Z.cfg.get("material_remap") or {}).items()}
+    HERO_TEX = tuple(Z.cfg.get("hero_materials") or ())
+    UV_WIDE.clear()
     tr = float(Z.cfg.get("texture_radius_m") or 0.0)
     TEX_AREA = None
     if tr and Z.cfg.get("home"):
@@ -1450,7 +1480,7 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
         yaw = math.degrees(math.atan2(e[0], -e[1])) % 90.0
         gy = T.min_under(fp)
         tower = hoover.build().transformed(yaw_deg=yaw, tx=c.x, ty=gy - 0.3, tz=c.y)
-        campus_tex(tower, hoover.STONE, hoover.DOME, walls=(hoover.STONE_LIGHT,))
+        campus_tex(tower, hoover.STONE, hoover.DOME, walls=(hoover.STONE_LIGHT,), hero="hoover")
         landmark_mesh.extend(tower)
         landmark_lights.extend(hoover.floodlights().transformed(yaw_deg=yaw, tx=c.x, ty=gy - 0.3, tz=c.y))
         removed_ids.add(hv["id"])
@@ -1466,7 +1496,7 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
         roof_meshes = []
         base, base_walk, _ = detailed_building(fp.simplify(0.5), gy - 0.4, gy + 12.0, st, PAL["tile_roof"], roof="hip",
                                                level=2, night=landmark_windows, roof_triangles=roof_meshes)
-        campus_tex(base, st, PAL["tile_roof"])
+        campus_tex(base, st, PAL["tile_roof"], hero="hoover")
         landmark_mesh.extend(base)
         wings = fp.difference(shaft)
         if not wings.is_empty:
@@ -1494,7 +1524,7 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
         cx_, cz_, yaw, L, W = memchu.fit_from_footprint(memchu_fp, quad_center)
         gy = T.min_under(memchu_fp)
         church = memchu.build(L, W).transformed(yaw_deg=yaw, tx=cx_, ty=gy - 0.3, tz=cz_)
-        campus_tex(church, memchu.STONE, memchu.ROOF, walls=(memchu.STONE_LIGHT,))
+        campus_tex(church, memchu.STONE, memchu.ROOF, walls=(memchu.STONE_LIGHT,), hero="memchu")
         landmark_mesh.extend(church)
         landmark_lights.extend(memchu.floodlights(L, W).transformed(yaw_deg=yaw, tx=cx_, ty=gy - 0.3, tz=cz_))
         footprint_cut.append(memchu_fp.buffer(0.5))
@@ -1566,7 +1596,7 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
                 qm, walk, _ = detailed_building(sp, base_y, quad_ground + MAIN_QUAD_EAVE_M + 3.0, st, PAL["tile_roof"], roof="hip",
                                                 level=2, edge_level=quad_edge_level, passages=plan["passages"], night=landmark_windows,
                                                 roof_triangles=roof_meshes, ground_y=quad_ground)
-                campus_tex(qm, st, PAL["tile_roof"])
+                campus_tex(qm, st, PAL["tile_roof"], hero="quad")
                 landmark_mesh.extend(qm)
                 n_q += len(qm)
                 for cp in solid_minus_passages(sp, plan["passages"]):
@@ -1586,7 +1616,7 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
                 z_ = az + (bz - az) / L * sm - nz * float(depth) * 0.45
                 gy_ = float(T.y_at(x_, z_))
                 NIGHT_POINTS.append(zone_lights.light_point("lantern", x_, gy_ + quad.SPRING + 0.3, z_, gy_ + PAINT_LIFT))
-        campus_tex(arc, quad.STONE, quad.ROOF, walls=(quad.STONE_SHADE,))
+        campus_tex(arc, quad.STONE, quad.ROOF, walls=(quad.STONE_SHADE,), hero="quad")
         landmark_mesh.extend(arc)
         solid_u = unary_union([pc for pc, _ in landmark_cols])
         for ring in posts:
@@ -2631,6 +2661,9 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
             blobs[(*key[:2], F.ROOF_KEY)] = roof_colliders.encode(roof_records, roof_rings)
         blobs[key] = F.encode_chunk_np(cx, cz, subs, cd.colliders + [(r, t) for r, t, *_ in cd.prop_cols],
                                       textured=tex, collider_minor=F.ROOF_MINOR if has_roof else 0)
+    if UV_WIDE:
+        log(f"textures: triangles too wide for int16 UVs drawn plain, by material: {dict(sorted(UV_WIDE.items()))}")
+        report["uv_wide_plain"] = {str(k): v for k, v in sorted(UV_WIDE.items())}
     pak = os.path.join(Z.out_dir, "chunks.pak")
     F.write_pak(pak, F.PAK_KIND_CHUNKS, blobs)
     if pak_limit is not None and os.path.getsize(pak) > pak_limit:

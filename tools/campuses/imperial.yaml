@@ -45,3 +45,4 @@ credits:
   - name: "Environment Agency"
     toast: "Environment Agency"
     data: "LiDAR DSM heights, (c) Environment Agency copyright and/or database right (Open Government Licence)"
+budgets: {near_triangles: 3000}   # GE headroom: densest chunk / street view <= 24 ms (tools/bench_campus.py, worst of 16 yaws)

@@ -24,6 +24,14 @@ landmarks:
     parameters: {model: ut-austin.battle_hall, height_m: 15, body_windows: false, wall_material: limestone_ashlar, wall_colour: "#D2C6B0",
                  roof_colour: "#AD5E48", roof_rise_m: 3.6, eave_m: 1.4}
     note: "Cass Gilbert 1911: no portico; arched piano nobile under a deep-eaved red-tile hip (Commons photo, view 06)"
+  - name: "Sutton Hall"
+    osm_type: way
+    osm_id: 656119772
+    type: model
+    parameters: {model: ut-austin.sutton_hall, height_m: 18.5, body_windows: false, wall_material: brick_buff, wall_colour: "#C7A26C",
+                 stone_colour: "#E0D6BE", frieze_colour: "#B98E5A", roof_colour: "#AD5E48", roof_rise_m: 3.0, eave_m: 2.2,
+                 base_m: 5.2, upper_rows: 3, far_decoration_max: 200}
+    note: "Cass Gilbert 1918: limestone arcaded ground storey, three buff brick storeys, polychrome frieze, deep eaves (view 08)"
   - name: "Darrell K Royal-Texas Memorial Stadium"
     osm_type: relation
     osm_id: 1639372
@@ -67,6 +75,17 @@ osm_edits:
   - {remove: w/1547914110}
   - {remove: w/1547914111}
   - {remove: w/1547914112}
+  # Sutton Hall: OSM maps only its 10-15 m roof storey as the building (min_height 10) over a 10 m base part, plus
+  # roof-band parts; the model (landmark above) stands on the whole footprint from the ground
+  - {retag: w/656119772, tags: {min_height: null, height: "18.5"}}
+  - {remove: w/656119771}
+  - {remove: w/656391314}
+  - {remove: w/660001715}
+  - {remove: w/660001716}
+  - {remove: w/660001717}
+  - {remove: w/660344202}
+  - {remove: w/660344205}
+  - {remove: w/660344207}
 # The Texas Capitol (30.2747, -97.7404) is 1.27 km south of the centre: outside the 900 m zone and its chunk grid
 # (z <= 1024 m), and past the 220 m fog, so it can't be on this zone's skyline; no stand-in is placed.
 # campus-fidelity: a little near-triangle headroom so the pack stays under its byte allowance with the Tower model

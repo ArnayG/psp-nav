@@ -29,3 +29,4 @@ landmarks:
     parameters: {height_m: 24}
 extra_detail_areas:
   - {name: "Main Mall", centre: {lat: 49.267, lon: -123.2525}, radius_m: 120}
+budgets: {near_triangles: 3500}   # GE headroom: densest chunk / street view <= 24 ms (tools/bench_campus.py, worst of 16 yaws)

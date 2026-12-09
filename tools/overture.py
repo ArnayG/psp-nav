@@ -39,7 +39,7 @@ OVERLAP_MAX = 0.30          # an Overture footprint covered more than this by OS
 MIN_AREA_M2 = 20.0          # sheds and slivers: not worth PSP triangles
 MAX_AREA_M2 = 20000.0
 FLOOR_M = 3.2               # campus_buildings.height's storey height
-CREDIT = {"name": "Overture Maps Foundation", "toast": "Overture Maps",
+CREDIT = {"name": "Overture Maps Foundation", "toast": "Overture",
           "url": "https://overturemaps.org", "data": "buildings (ODbL / CDLA-Permissive-2.0)"}
 
 

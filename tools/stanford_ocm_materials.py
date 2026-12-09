@@ -24,8 +24,6 @@ _NO_TEX = r"glass|glazing|glaz|window|sash|transom|mullion|frame|door|metal|bron
 
 
 def _clay(name, srgb):
-    if "quad" in name:
-        return "ocm_barrel_clay"
     if "church" in name:
         return "ocm_church_tile"
     return "ocm_clay_field"
@@ -80,7 +78,7 @@ def ocm_material(name, srgb=None):
 # Hand-model landmarks: (wall, roof, plinth) tiles; build_zone.campus_tex(hero=...) uses them when the zone config
 # lists the hero in `hero_materials` (tools/regions.yaml, Stanford). Plinth None = same as the wall.
 HERO = {
-    "quad": ("ocm_quad_sandstone", "ocm_barrel_clay", "ocm_rockface"),        # Main Quad ranges and arcades
+    "quad": ("ocm_quad_sandstone", "ocm_clay_field", "ocm_rockface"),        # Main Quad ranges and arcades
     "memchu": ("ocm_church_stone", "ocm_church_tile", None),                  # Memorial Church
     "hoover": ("ocm_buff_brick", "ocm_clay_field", "limestone_ashlar"),       # Hoover Tower and its base wings
 }

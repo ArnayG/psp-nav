@@ -25,3 +25,4 @@ landmarks:
 extra_detail_areas:
   - {name: "Memorial Mall", centre: {lat: 40.42551, lon: -86.91434}, radius_m: 100}
   - {name: "Purdue Mall", centre: {lat: 40.42847, lon: -86.91405}, radius_m: 100}
+budgets: {near_triangles: 3500}   # GE headroom: densest chunk / street view <= 24 ms (tools/bench_campus.py, worst of 16 yaws)
