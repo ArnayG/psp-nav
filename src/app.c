@@ -527,8 +527,11 @@ static void load_manifest(const char *rel, int priv) {
     plat_free_aligned(text);
 }
 
+static int no_route = -1;   /* the map asks every frame: probe a zone without a route only once */
+
 int app_load_data(void) {
     g_app.nregions = g_app.nzones = 0;
+    no_route = -1;
     load_manifest("manifest.json", 0);
     if (file_exists(app_path("private/manifest.json"))) load_manifest("private/manifest.json", 1);
     {   /* link zones to regions: the "region" key, else the region whose bbox holds the zone origin */
@@ -619,10 +622,11 @@ int app_zone_arrival(int zi, float spawn[3], double *lat, double *lon) {
 int app_sim_select_zone(int zi, int restart) {
     char rel[80];
     const char *p;
-    if (!g_app.sim_auto || zi < 0 || zi >= g_app.nzones || zi == g_app.sim_zone) return 0;
+    if (!g_app.sim_auto || zi < 0 || zi >= g_app.nzones || zi == g_app.sim_zone || zi == no_route) return 0;
     snprintf(rel, sizeof(rel), "%ssim/%s.gpx", g_app.zones[zi].priv ? "private/" : "", g_app.zones[zi].id);
     p = app_path(rel);
-    if (!file_exists(p)) return 0;   /* no route for this zone (yet): keep the current one */
+    if (!file_exists(p)) { no_route = zi; return 0; }   /* no route for this zone (yet): keep the current one */
+    no_route = -1;
     snprintf(g_app.sim_path, sizeof(g_app.sim_path), "%s", p);
     g_app.gps_opts.sim_gpx = g_app.sim_path;
     g_app.sim_zone = zi;

@@ -38,3 +38,4 @@ landmarks:
 extra_detail_areas:
   - {name: "Old Campus", centre: {lat: 41.30875, lon: -72.92867}, radius_m: 130}
   - {name: "Cross Campus", centre: {lat: 41.3105, lon: -72.9282}, radius_m: 100}
+budgets: {near_triangles: 4300}   # GE headroom: densest street view <= 24 ms (bench_render, worst of 16 yaws)

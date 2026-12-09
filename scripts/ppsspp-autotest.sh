@@ -35,7 +35,7 @@ if [ -n "${PN_LATLON:-}" ]; then
   sed -i '' -e "s/^fixed_lat *=.*/fixed_lat = ${PN_LATLON%,*}/" -e "s/^fixed_lon *=.*/fixed_lon = ${PN_LATLON#*,}/" "$G/data/config.ini"
 fi
 [ -n "${PN_CONFIG_EXTRA:-}" ] && printf '\n%s\n' "$PN_CONFIG_EXTRA" >> "$G/data/config.ini"
-{ cat "$EMU/ppsspp-overrides.ini"; printf '[Graphics]\nSoftwareRenderer = True\n'; } > "$EMU/test-overrides.ini"
+{ cat "$EMU/ppsspp-overrides.ini"; printf 'SoftwareRenderer = True\n'; } > "$EMU/test-overrides.ini"   # overrides end in [Graphics]
 
 mask() {
   local m=0 b

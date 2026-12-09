@@ -64,6 +64,57 @@ static void ll_screen(double lat, double lon, float *sx, float *sy) {
     to_screen(wx, wy, sx, sy);
 }
 
+/* World positions of the landmarks and zone outlines, kept between frames. geo_to_tile is pow, tan and
+ * asinh in double, which the PSP's single-precision FPU runs in software: projecting every landmark (pins
+ * and labels) and every zone polygon point each frame cost ~400 ms per map frame there. A cached point is
+ * reprojected only when its lat/lon changes (dropped pins, a moved landmark). */
+typedef struct { double lat, lon, wx, wy; int ok; } WorldPt;
+static WorldPt g_lm_world[MAX_LANDMARKS];
+static struct { WorldPt *pt; int n; double bmin[2], bmax[2]; } g_zone_world[MAX_ZONES];
+
+static void world_cached(WorldPt *c, double lat, double lon) {
+    if (c->ok && c->lat == lat && c->lon == lon) return;
+    c->lat = lat; c->lon = lon; c->ok = 1;
+    world_of(lat, lon, &c->wx, &c->wy);
+}
+static void lm_screen(int li, float *sx, float *sy) {
+    WorldPt *c = &g_lm_world[li];
+    world_cached(c, g_app.lm[li].lat, g_app.lm[li].lon);
+    to_screen(c->wx, c->wy, sx, sy);
+}
+/* The zone's outline in world units with its bounding box; NULL without a polygon. */
+static const WorldPt *zone_world(int zi, double bmin[2], double bmax[2]) {
+    const ZoneInfo *z = &g_app.zones[zi];
+    int k, dirty = 0;
+    if (g_zone_world[zi].n != z->npoly) {
+        free(g_zone_world[zi].pt);
+        g_zone_world[zi].pt = z->npoly > 0 ? calloc((size_t)z->npoly, sizeof(WorldPt)) : NULL;
+        g_zone_world[zi].n = g_zone_world[zi].pt ? z->npoly : 0;
+        if (!g_zone_world[zi].pt) return NULL;
+    }
+    for (k = 0; k < g_zone_world[zi].n; k++) {
+        WorldPt *c = &g_zone_world[zi].pt[k];
+        if (!c->ok || c->lat != z->poly[2 * k] || c->lon != z->poly[2 * k + 1]) {
+            world_cached(c, z->poly[2 * k], z->poly[2 * k + 1]);
+            dirty = 1;
+        }
+    }
+    if (dirty) {
+        g_zone_world[zi].bmin[0] = g_zone_world[zi].bmin[1] = 1e9;
+        g_zone_world[zi].bmax[0] = g_zone_world[zi].bmax[1] = -1e9;
+        for (k = 0; k < g_zone_world[zi].n; k++) {
+            const WorldPt *c = &g_zone_world[zi].pt[k];
+            if (c->wx < g_zone_world[zi].bmin[0]) g_zone_world[zi].bmin[0] = c->wx;
+            if (c->wy < g_zone_world[zi].bmin[1]) g_zone_world[zi].bmin[1] = c->wy;
+            if (c->wx > g_zone_world[zi].bmax[0]) g_zone_world[zi].bmax[0] = c->wx;
+            if (c->wy > g_zone_world[zi].bmax[1]) g_zone_world[zi].bmax[1] = c->wy;
+        }
+    }
+    memcpy(bmin, g_zone_world[zi].bmin, sizeof(g_zone_world[zi].bmin));
+    memcpy(bmax, g_zone_world[zi].bmax, sizeof(g_zone_world[zi].bmax));
+    return g_zone_world[zi].pt;
+}
+
 static float zmin(void) {
     float z = 30;
     int i;
@@ -97,8 +148,10 @@ int map_init(void) {
 }
 
 void map_shutdown(void) {
+    int i;
     tc_clear(&M.cache);
     tc_close_paks(&M.paks);
+    for (i = 0; i < MAX_ZONES; i++) { free(g_zone_world[i].pt); g_zone_world[i].pt = NULL; g_zone_world[i].n = 0; }
 }
 
 TileMesh *map_get_tile(TileCache *cache, int ri, int z, int x, int y, int *absent) {
@@ -555,13 +608,18 @@ static void draw_labels(void) {
 static void draw_zone_outlines(void) {
     int i, k;
     if (M.zoom < 12.5f) return;
+    double vx0 = M.cx - (SCR_W / 2) / M.scale, vx1 = M.cx + (SCR_W / 2) / M.scale;
+    double vy0 = M.cy - MAP_CY / M.scale, vy1 = M.cy + (SCR_H - MAP_CY) / M.scale;
     for (i = 0; i < g_app.nzones; i++) {
-        const ZoneInfo *z = &g_app.zones[i];
-        for (k = 0; k < z->npoly; k++) {
-            int k2 = (k + 1) % z->npoly;
+        double bmin[2], bmax[2];
+        const WorldPt *p = zone_world(i, bmin, bmax);
+        int n = g_app.zones[i].npoly;
+        if (!p || bmin[0] > vx1 || bmax[0] < vx0 || bmin[1] > vy1 || bmax[1] < vy0) continue;   /* off screen */
+        for (k = 0; k < n; k++) {
+            int k2 = (k + 1) % n;
             float x0, y0, x1, y1;
-            ll_screen(z->poly[2 * k], z->poly[2 * k + 1], &x0, &y0);
-            ll_screen(z->poly[2 * k2], z->poly[2 * k2 + 1], &x1, &y1);
+            to_screen(p[k].wx, p[k].wy, &x0, &y0);
+            to_screen(p[k2].wx, p[k2].wy, &x1, &y1);
             d2_line(x0, y0, x1, y1, 2, RGBA(140, 21, 21, 110));
         }
     }
@@ -625,7 +683,7 @@ static void draw_landmarks(void) {
         float sx, sy, s = M.zoom >= 15 ? 7 : 5;
         if ((l->tier < 0 ? 0 : l->tier > 3 ? 3 : l->tier) != pass || (!lm_pin_shown(l) && i != g_app.target)) continue;
         if (l->tier >= 2) s = l->tier == 2 ? (M.zoom >= 17 ? 6 : 5) : 4.5f;
-        ll_screen(l->lat, l->lon, &sx, &sy);
+        lm_screen(i, &sx, &sy);
         if (sx < -20 || sy < -20 || sx > SCR_W + 20 || sy > SCR_H + 20) continue;
         if (i == g_app.target) d2_ring(sx, sy, s + 3, s + 5, 1, COL_CARDINAL);
         ui_icon(sx, sy, l->icon, l->color, l->color2, s);
@@ -637,7 +695,7 @@ static void draw_landmarks(void) {
             char buf[28];
             float sx, sy, w;
             if ((l->tier < 0 ? 0 : l->tier > 3 ? 3 : l->tier) != pass || !lm_label_shown(l)) continue;
-            ll_screen(l->lat, l->lon, &sx, &sy);
+            lm_screen(i, &sx, &sy);
             if (sx < -60 || sy < -20 || sx > SCR_W + 60 || sy > SCR_H + 20) continue;
             ascii_name(buf, sizeof(buf), l->shortname[0] ? l->shortname : l->name, 24);
             w = (float)d2_text_width(buf, 1);

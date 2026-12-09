@@ -54,7 +54,8 @@ ppsspp_sandbox() {
   # PPSSPP writes the backend it is starting into FailedGraphicsBackends.txt and clears it once the game
   # runs. A PPSSPP killed during startup (a timeout, a hung run) leaves it behind, and every later launch
   # skips that backend: Vulkan -> OpenGL, whose software-renderer path never returns from the first GE list
-  # enqueue (sceGuStart in plat_init), so the app hangs after "clocks:". Each launch starts on Vulkan again.
+  # enqueue (sceGuStart in plat_init), so the app hangs after "clocks:". Each launch starts on Vulkan again,
+  # and the overrides pin Vulkan because PPSSPP saves an OpenGL choice into ppsspp.ini (docs/EMULATOR.md).
   rm -f "$MS/PSP/SYSTEM/FailedGraphicsBackends.txt"
 
   local vol=0 en=False
@@ -74,6 +75,8 @@ GamePreviewVolume = $vol
 AchievementVolume = $vol
 [Network]
 EnableWlan = False
+[Graphics]
+GraphicsBackend = 3 (VULKAN)
 EOF
 }
 
