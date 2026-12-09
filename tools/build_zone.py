@@ -2454,7 +2454,11 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
             cols_ = [lm_polys[int(i)] for i in lm_tree.query(cb, predicate="intersects")]
             lt_ = [t for t in cd.tex if t[0] == F.SUB_LANDMARK]
             sP = np.concatenate([lmP] + [t[1] for t in lt_]) if lt_ else lmP
-            sC = np.concatenate([lmC] + [t[2] for t in lt_]) if lt_ else lmC
+            # textured vertex colours are lit / tile mean (zone_common.Mesh.bake): multiply the mean back in, or the
+            # stand-in comes out ~25% brighter and more saturated than the near model (Stanford's orange far roofs)
+            sC = np.concatenate([lmC] + [pack_abgr(np.clip(zone_far._abgr_to_rgb(t[2])
+                                                           * materials()[int(t[4])]["mean_rgb"], 0, 1))
+                                         for t in lt_]) if lt_ else lmC
             fixed.append(zone_far.landmark_standin(cb, cols_, sP, sC))
         gfar = far_ground[ck]
         ground_count = sum(len(P_) for _, P_, _ in gfar)

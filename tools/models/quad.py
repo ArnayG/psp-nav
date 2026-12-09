@@ -12,7 +12,7 @@ from zone_common import Mesh, hexrgb
 
 STONE = hexrgb("#D9C3A0")
 STONE_SHADE = hexrgb("#C9B18C")
-ROOF = hexrgb("#B5523B")
+ROOF = hexrgb("#B4684F")    # weathered terracotta, as zone_style stanford tile_roof
 
 DEPTH = 4.2       # arcade depth (wall to pier line)
 BAY = 5.0         # target bay width

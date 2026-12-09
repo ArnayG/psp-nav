@@ -342,19 +342,57 @@ def _ortho(results, views):
     return [results[view_name(v)] for v in views if v.get("type") == "ortho" and view_name(v) in results]
 
 
+def _lab(h):
+    return fs.rgb_to_lab(hex_rgb(h)[None, None])[0, 0]
+
+
+WALL_MAX_STEP = 8.0      # delta E per trial
+WALL_MIN_VIEWS = 2       # an entry moves only when this many street views agree
+
+
 def g_walls(prof, camp, ctx):
-    d = _guided_delta(ctx["results"], ctx["views"], "built")
-    if d is None or np.linalg.norm(d) < 2:
-        return []
-    step = d * ctx["step"]
-    p = copy.deepcopy(prof)
-    b = _block(p)
+    """Per material: each street view's built-region delta (ref - ours) goes to the wall-mix entry whose colour is
+    nearest (in a*, b*) to what that view rendered; an entry moves only when WALL_MIN_VIEWS views agree, by at most
+    WALL_MAX_STEP. A single shift for every wall drags the brick toward whatever the photos happen to show."""
     style = effective_style(prof)
-    b["wall_colour"] = shift_hex(style["wall_colour"], step) if style.get("wall_colour") else shift_hex("#BAB5AB", step)
+    mix = [dict(m) for m in (style.get("wall_mix") or [])]
+    if not mix:
+        mix = [{"material": style.get("wall_material"), "colour": style.get("wall_colour") or "#BAB5AB", "weight": 1}]
+    cols = [np.array(_lab(m["colour"])) if m.get("colour") else None for m in mix]
+    votes = {i: [] for i in range(len(mix))}
+    for v in ctx["views"]:
+        if v.get("type", "street") != "street":
+            continue
+        r = ctx["results"].get(view_name(v)) or {}
+        a, b = (r.get("lab_ref") or {}).get("built"), (r.get("lab_ours") or {}).get("built")
+        if a is None or b is None or (r.get("areas_ref") or {}).get("built", 0) < 0.1:
+            continue
+        b = np.array(b)
+        near = min((i for i, c in enumerate(cols) if c is not None), key=lambda i: np.linalg.norm(cols[i][1:] - b[1:]),
+                   default=None)
+        if near is not None:
+            votes[near].append(np.array(a) - b)
+    p = copy.deepcopy(prof)
+    blk, moved = _block(p), []
+    for i, ds in votes.items():
+        if len(ds) < WALL_MIN_VIEWS:
+            continue
+        d = np.mean(ds, axis=0)
+        d[0] *= 0.5
+        step = d * ctx["step"]
+        n = np.linalg.norm(step)
+        if n < 2:
+            continue
+        step *= min(1.0, WALL_MAX_STEP / n)
+        mix[i]["colour"] = shift_hex(mix[i]["colour"], step)
+        moved.append(f"{mix[i]['material']} {np.round(step, 1).tolist()}")
+        if style.get("wall_mix") is None or mix[i]["material"] == style.get("wall_material"):
+            blk["wall_colour"] = mix[i]["colour"] if style.get("wall_mix") is None or i == 0 else blk.get("wall_colour", style.get("wall_colour"))
+    if not moved:
+        return []
     if style.get("wall_mix"):
-        b["wall_mix"] = [dict(m, colour=shift_hex(m["colour"], step)) if m.get("colour") else dict(m)
-                         for m in style["wall_mix"]]
-    return [(f"walls dLab {np.round(step, 1).tolist()}", p, camp)]
+        blk["wall_mix"] = mix
+    return [("walls " + "; ".join(moved), p, camp)]
 
 
 def _palette_group(prof, camp, ctx, keys, region, label):
@@ -551,7 +589,7 @@ def current_best(trials):
     return max((t for t in trials if t.get("accepted") and not t.get("vetoed")), key=lambda t: t["trial"])
 
 
-def run(campus, budget=30, passes=1, groups=None, resume=False):
+def run(campus, budget=30, passes=3, groups=None, resume=False, stop_on_accept=True):
     """Trials for `groups` (default all) over `passes`, until `budget` trials exist in the log. Each group's step
     halves with every earlier attempt of it, so repeated resumed runs go coarse to fine."""
     rd, wd = ref_dir(campus), work_dir(campus)
@@ -622,8 +660,14 @@ def run(campus, budget=30, passes=1, groups=None, resume=False):
         rec["accepted"] = True
         log(rec)
     order = groups or list(KNOB_GROUPS)
+    stop = False
     for _ in range(passes):
-        for g in order:
+        if stop:
+            break
+        tried = lambda g: sum(1 for t in trials if t["group"] == g)
+        for g in sorted(order, key=tried):       # least-tried groups first: coarse coverage before refinement
+            if stop:
+                break
             if len(trials) >= budget:
                 break
             best = current_best(trials)
@@ -648,6 +692,7 @@ def run(campus, budget=30, passes=1, groups=None, resume=False):
                                                      rec["views"], rd / "review" / f"t{rec['trial']:02d}.png"))
                 log(rec)
                 if rec["accepted"]:
+                    stop = stop_on_accept        # eye check the review sheet before going on (--resume)
                     break                        # the next proposal of this group derives from the new best
     best = current_best(trials)
     rd.joinpath("best.yaml").write_text(yaml.safe_dump({**best["params"], "trial": best["trial"], "mean": best["mean"]},
@@ -957,7 +1002,8 @@ def main(argv=None):
     r = sub.add_parser("run")
     r.add_argument("campus")
     r.add_argument("--budget", type=int, default=30, help="maximum trials (builds) including the baseline")
-    r.add_argument("--passes", type=int, default=1)
+    r.add_argument("--passes", type=int, default=3)
+    r.add_argument("--no-stop", action="store_true", help="keep going after an accept (no eye check in between)")
     r.add_argument("--groups", default=None, help=f"comma-separated subset of {','.join(KNOB_GROUPS)}")
     r.add_argument("--resume", action="store_true")
     f = sub.add_parser("refs")
@@ -983,7 +1029,7 @@ def main(argv=None):
     v_.add_argument("--reason", required=True)
     a = ap.parse_args(argv)
     if a.cmd == "run":
-        run(a.campus, a.budget, a.passes, a.groups.split(",") if a.groups else None, a.resume)
+        run(a.campus, a.budget, a.passes, a.groups.split(",") if a.groups else None, a.resume, not a.no_stop)
     elif a.cmd == "refs":
         refs(a.campus, a.max_views)
     elif a.cmd == "ortho":

@@ -10,7 +10,7 @@ CONCRETE = hexrgb("#D8CDB8")
 DARK = hexrgb("#3A3632")
 FACE = hexrgb("#F2EEE4")
 HAND = hexrgb("#2A2A2A")
-ROOF = hexrgb("#B5523B")
+ROOF = hexrgb("#B4684F")    # weathered terracotta, as zone_style stanford tile_roof
 BRONZE = hexrgb("#7A5A34")
 
 HEIGHT = 19.0

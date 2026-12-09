@@ -13,7 +13,7 @@ PORCH = 5.0           # depth of the arched entrance porch (OSM's outline includ
                       # arcade walk runs through it, ~4 m behind the front)
 PIER_D = 1.2        # collider top: midway between the nave eave (14) and ridge (21)
 STONE_LIGHT = hexrgb("#E6D5B6")
-ROOF = hexrgb("#B5523B")
+ROOF = hexrgb("#B4684F")    # weathered terracotta, as zone_style stanford tile_roof
 DARK = hexrgb("#3A322C")
 GOLD = hexrgb("#D6A93A")
 MOSAIC = [hexrgb(h) for h in ("#2F5DA8", "#B83A2E", "#3E8A4E", "#E3C25A", "#7A4A9A", "#F2E6C8")]

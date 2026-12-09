@@ -19,7 +19,7 @@ from zone_common import Mesh, earcut_polygon, hexrgb
 SANDSTONE = hexrgb("#D9C3A0")
 SANDSTONE_LIGHT = hexrgb("#E8D9BC")
 SANDSTONE_DARK = hexrgb("#B89D76")
-TILE = hexrgb("#B5523B")
+TILE = hexrgb("#B4684F")    # weathered terracotta, as zone_style stanford tile_roof
 TILE_DARK = hexrgb("#9A4331")
 GLASS = hexrgb("#3E4A56")
 GLASS_LIGHT = hexrgb("#5C6E80")

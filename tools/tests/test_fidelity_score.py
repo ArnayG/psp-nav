@@ -171,16 +171,20 @@ def test_content_check_on_tracked_and_broken_profiles():
 
 def test_guided_groups_move_toward_the_reference():
     prof, camp = hc.load_base("northwestern")
-    views = [{"file": "01_street_x.jpg", "type": "street"}, {"file": "90_ortho_core.png", "type": "ortho"}]
-    results = {"01_street_x": {"lab_ref": {"built": [60, 20, 20]}, "lab_ours": {"built": [60, 2, 12]},
-                               "areas_ref": {"built": 0.4}},
+    views = [{"file": "01_street_x.jpg", "type": "street"}, {"file": "02_street_y.jpg", "type": "street"},
+             {"file": "90_ortho_core.png", "type": "ortho"}]
+    street = {"lab_ref": {"built": [60, 20, 20]}, "lab_ours": {"built": [60, 2, 12]}, "areas_ref": {"built": 0.4}}
+    results = {"01_street_x": street, "02_street_y": street,
                "90_ortho_core": {"canopy_share_naip": 0.30, "canopy_share_ours": 0.08,
                                  "roof_lab_naip": [70, 0, 4], "roof_lab_ours": [70, 0, 4]}}
     ctx = {"results": results, "views": views, "step": 0.7, "has_lidar": False}
     (label, p, _), = hc.g_walls(prof, camp, ctx)
     old = fs.rgb_to_lab(hc.hex_rgb(hc.effective_style(prof)["wall_colour"])[None, None])[0, 0]
     new = fs.rgb_to_lab(hc.hex_rgb(p["campus"]["wall_colour"])[None, None])[0, 0]
-    assert new[1] > old[1] + 5                               # redder, toward the reference brick
+    assert new[1] > old[1] + 4                               # redder, toward the reference brick
+    assert np.linalg.norm(new - old) <= hc.WALL_MAX_STEP + 1    # bounded step
+    one = dict(ctx, views=views[:1] + views[2:])
+    assert hc.g_walls(prof, camp, one) == []                 # a single photo never moves a material
     (label, p, _), = hc.g_trees(prof, camp, ctx)
     assert p["campus"]["tree_density_per_ha"] > hc.effective_style(prof)["tree_density_per_ha"]
     assert hc.g_roofs(prof, camp, ctx) == []                 # roofs already match NAIP

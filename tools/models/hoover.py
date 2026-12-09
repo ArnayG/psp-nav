@@ -8,7 +8,7 @@ STONE = hexrgb("#DCC7A4")
 STONE_LIGHT = hexrgb("#E8D8BA")
 INSET = hexrgb("#6E604E")
 OPENING = hexrgb("#2E2A26")
-DOME = hexrgb("#C8643C")
+DOME = hexrgb("#C06848")
 
 HEIGHT = 87.0
 SHAFT = 17.0

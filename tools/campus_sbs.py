@@ -155,7 +155,7 @@ def game_data():
     return GAME_DATA
 
 
-def game_capture(campus, v, out):
+def game_capture(campus, v, out, zone_id=None):
     """The real desktop build (build/pspnav-desktop) at the view's lat/lon facing its heading, daytime, muted:
     the chase camera stands a few metres behind the player; `game_first: true` captures in first person at `pitch`."""
     import os
@@ -163,11 +163,12 @@ def game_capture(campus, v, out):
     from zone_common import Proj
     import json as _json
 
-    zone = _json.loads((ROOT / "data" / "zones" / f"u_{campus}" / "zone.json").read_text())
+    zone_id = zone_id or f"u_{campus}"
+    zone = _json.loads((ROOT / "data" / "zones" / zone_id / "zone.json").read_text())
     x, z = Proj(*zone["origin"]).fwd(v["lat"], v["lon"])
     fwd = float(v.get("game_forward_m", 0))           # a telephoto photo: step the player toward the subject
     x, z = x + fwd * math.sin(math.radians(v["heading"])), z - fwd * math.cos(math.radians(v["heading"]))
-    cmd = [str(ROOT / "build" / "pspnav-desktop"), "--data", str(game_data()), "--gps", "fixed", "--zone", f"u_{campus}",
+    cmd = [str(ROOT / "build" / "pspnav-desktop"), "--data", str(game_data()), "--gps", "fixed", "--zone", zone_id,
            "--mode", "campus", "--spawn", f"{float(x):.2f},{float(z):.2f},{float(v['heading']):.1f}", "--frames", "90",
            "--screenshot", str(out), "--hidden"]
     if v.get("game_first"):   # stand where the photographer stood: first person (triangle), tilted up to `pitch`
@@ -191,12 +192,15 @@ def main(argv=None):
                     help="street views only: capture the published pack with the real desktop build (sbs_game_NN.png)")
     ap.add_argument("--ref-root", default=str(REF),
                     help="reference sets root (default .orchestrator/ref/campus-fidelity; e.g. .orchestrator/ref/worldcraft)")
+    ap.add_argument("--zone", default=None,
+                    help="zone id when it is not u_<campus> (e.g. --zone stanford with --ref-root .orchestrator/ref/stanford "
+                         "and campus S1: the reference set is <ref-root>/<campus>, the pack data/zones/<zone>)")
     a = ap.parse_args(argv)
     if a.publish:
         return publish(a.campus)
     ref = Path(a.ref_root) / a.campus
     views = yaml.safe_load((ref / "views.yaml").read_text())["views"]
-    zone_dir = Path(a.data) / f"u_{a.campus}"
+    zone_dir = Path(a.data) / (a.zone or f"u_{a.campus}")
     (ref / "renders").mkdir(parents=True, exist_ok=True)
     only = a.only.split(",") if a.only else None
     for v in views:
@@ -208,7 +212,7 @@ def main(argv=None):
             if v.get("type") == "aerial":
                 continue
             out = ref / "renders" / f"game_{a.tag}_{nn}.png"
-            game_capture(a.campus, v, out)
+            game_capture(a.campus, v, out, a.zone)
             combine([panel(ref / v["file"], f"reference: {stem[:70]}"), panel(out, f"game ({a.tag}): h{v['heading']}")],
                     ref / f"sbs_game_{a.tag}_{nn}.png")
             print(f"{a.campus} {nn}: {out}", flush=True)
