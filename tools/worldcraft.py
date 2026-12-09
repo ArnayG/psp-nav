@@ -19,6 +19,7 @@ CLI (fetch caches ahead of a build; builds read only the caches):
     tools/.venv/bin/python tools/worldcraft.py fetch michigan uw-madison gatech
 """
 import math
+import os
 import sys
 from pathlib import Path
 
@@ -151,6 +152,18 @@ def apply(cfg, features, proj, *, zone_id=None, pinned=(), lidar=None, log=print
                                      classify_buildings=enabled(cfg, "building_class"))
         stats["building_class"] = st
         log(f"worldcraft: building_class: {st}")
+    dump = os.environ.get("PN_WORLDCRAFT_DUMP")          # debug: per-building inputs / outputs for tuning
+    if dump:
+        import json
+        rows = []
+        for f in features:
+            tg = f["tags"]
+            if "building" in tg or "building:part" in tg:
+                rows.append({"id": f["id"], "xz": [list(map(float, p)) for p in f["xz"].exterior.coords]
+                             if f["xz"].geom_type == "Polygon" else None,
+                             "tags": {k: v for k, v in tg.items() if isinstance(v, str)},
+                             "naip": naip_samples.get(id(f)), "style": tg.get("_arch_style")})
+        Path(dump).write_text(json.dumps(rows))
     return features, stats
 
 

@@ -28,5 +28,5 @@ campus:
   palette: {footway: '#8F5848', path: '#8F5848', flat_roof: '#C0CED1'}
   ground_materials: {footway: brick_paving, path: asphalt}
   trees: {shade_maple: 0.211, shade_oak: 0.296, tall_spruce: 0.0, arborvitae: 0.0, shade_lean: 0.493}
-  tree_density_per_ha: 42
+  tree_density_per_ha: 32
   pitched_max_area_m2: 12000

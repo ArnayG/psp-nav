@@ -43,5 +43,8 @@ receiver. `docs/GPSEMU_TESTING.md` covers real-hardware setup.
   [Imperial Simulator](https://imperial-simulator.pages.dev) by Kailun Li. Surveyed Cambridge building heights:
   [City of Cambridge GIS](https://github.com/cambridgegis/cambridgegis_data) (PDDL). Building and roof heights
   from USGS 3DEP LiDAR point clouds (public domain); London LiDAR © Environment Agency copyright and/or database
-  right (Open Government Licence). Each campus shows its sources on arrival and under START > About / Credits.
+  right (Open Government Licence). Some campuses fill buildings missing from OpenStreetMap, and heights it lacks,
+  from [Overture Maps Foundation](https://overturemaps.org) buildings (ODbL / CDLA-Permissive-2.0), and take roof
+  colours from USDA NAIP aerial imagery via USGS The National Map (public domain). Each campus shows its sources on
+  arrival and under START > About / Credits.
 - PSP Nav isn't affiliated with Stanford, any university, or Sony.

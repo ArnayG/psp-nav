@@ -1,6 +1,7 @@
 """Public campus overrides and campus-specific style defaults."""
 from functools import lru_cache
 from numbers import Real
+import os
 from pathlib import Path
 import re
 
@@ -8,7 +9,8 @@ import yaml
 from colours import parse_rgb
 
 TOOLS = Path(__file__).resolve().parent
-STYLE_PROFILES = TOOLS / "style_profiles"
+# PN_CAMPUS_STYLE_DIR: a scratch copy of the profiles for tools/hillclimb.py trials (spawned build workers inherit it)
+STYLE_PROFILES = Path(os.environ["PN_CAMPUS_STYLE_DIR"]) if os.environ.get("PN_CAMPUS_STYLE_DIR") else TOOLS / "style_profiles"
 ROOF_SHAPES = {"flat", "gabled", "hipped", "dome", "pyramidal", "skillion"}
 LANDMARK_TYPES = {
     "clock_tower", "bell_tower", "gothic_tower", "dome", "classical_portico",

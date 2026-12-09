@@ -160,10 +160,16 @@ def test_classify_rules():
     red = {"rgb": [170, 80, 60], "cue": "pitched"}
     assert BC.classify({"building": "university"}, big, STYLE, red, 14)[0] == "romanesque_brick"
     slate = {"rgb": [60, 62, 68], "cue": "pitched"}
-    assert BC.classify({"building": "university", "start_date": "1902"}, big, STYLE, slate, 14)[0] in (
-        "georgian_brick", "collegiate_gothic")
+    assert BC.classify({"building": "university", "start_date": "1902", "roof:shape": "gabled"}, big, STYLE, slate,
+                       14)[0] in ("georgian_brick", "collegiate_gothic")
+    # a flat-roofed hall with no other evidence: the campus's own brick block (its facade class kept)
     assert BC.classify({"building": "university"}, box(0, 0, 80, 70), STYLE, {"rgb": [235, 235, 232], "cue": "flat"},
-                       18)[0] in ("modern_lab", "midcentury_brick")
+                       18)[0] in ("campus_hall", "modern_lab")
+    assert BC.classify({"building": "university", "start_date": "1966"}, big, STYLE, None, 18)[0] in (
+        "midcentury_brick", "brutalist")
+    # the NAIP pitch cue alone does not decide the roof (USE_PITCH_CUE: no measurable signal)
+    assert BC.classify({"building": "university"}, big, STYLE, {"rgb": [120, 120, 120], "cue": "pitched"}, 14)[0] == \
+        BC.classify({"building": "university"}, big, STYLE, {"rgb": [120, 120, 120], "cue": "flat"}, 14)[0]
     # gothic needs stone on the campus: a brick-only campus does not get a gothic hall from a name alone
     brick_only = {**STYLE, "wall_mix": [{"material": "brick_red", "colour": "#A05040", "weight": 1}]}
     assert BC.classify({"building": "yes", "name": "North Quad"}, big, brick_only)[0] != "collegiate_gothic"
@@ -179,7 +185,7 @@ def test_archetype_knobs_drive_finish():
     assert t["_arch"] == "romanesque_brick" and st["classified"] == 1 and st["naip_coloured"] == 1
     fin = campus_buildings.finish(t, STYLE, key=7, height=14, area=g.area)
     assert fin["wall"]["name"] == "brick_red"                  # the campus's own brick ...
-    assert fin["shape"] in ("gabled", "hipped")                 # ... NAIP saw a pitch
+    assert fin["shape"] in ("gabled", "hipped")                 # ... the archetype's pitched roof
     assert fin["roof"]["name"] == "clay_tile_roof"
     assert fin["trim_colour"] == BC.ARCHETYPES["romanesque_brick"]["trim"]
     r, gch, b = fin["roof_col"]
@@ -203,6 +209,21 @@ def test_explicit_tags_and_pins_win():
     assert fin["shape"] == "flat"
     assert np.allclose(fin["roof_col"], np.array([0x33, 0x66, 0x99]) / 255)
     assert fin["wall"]["name"] == "sandstone_ashlar"            # OSM's stone, not the archetype's pick
+
+
+def test_houses_wear_house_walls():
+    feats = [feature(i, box(0, 0, 12, 10), {"building": "house"}) for i in range(1, 40)]
+    BC.annotate(feats, STYLE, {})
+    walls = {f["tags"]["_arch_style"]["wall_material"] for f in feats}
+    assert "siding_lap" in walls and walls <= {"siding_lap", "brick_red", "brick_buff"}
+    assert all("_facade" in f["tags"] for f in feats)
+    block = feature(99, box(0, 0, 80, 70), {"building": "university", "roof:shape": "flat"})
+    BC.annotate([block], STYLE, {})
+    assert block["tags"]["_arch"] == "campus_hall" and "_facade" not in block["tags"]      # campus facade class
+    halls = [feature(i, box(0, 0, 50, 30), {"building": "university"}) for i in range(100, 160)]
+    BC.annotate(halls, STYLE, {})
+    walls = {f["tags"]["_arch_style"]["wall_material"] for f in halls if f["tags"]["_arch"] == "campus_hall"}
+    assert walls == {"brick_red", "limestone_ashlar"}         # the campus mix, minus modern panels (need evidence)
 
 
 def test_parts_follow_parent_archetype():
@@ -260,3 +281,33 @@ def test_private_bbox_is_refused(monkeypatch):
     with pytest.raises(worldcraft.PrivateZoneError):
         worldcraft.check_public("u_x", {}, [-83.1, 41.9, -83.0, 42.0])
     worldcraft.check_public("u_x", {}, [-70.1, 41.9, -70.0, 42.0])      # far away: fine
+
+
+def test_naip_fetch_registers_tiles(monkeypatch, tmp_path):
+    """ArcGIS exportImage (EPSG:4326) serves square degree pixels and widens anything else: fetch must ask for
+    square-degree tiles that tile the bbox exactly, so a known footprint lands where it is (no shift)."""
+    monkeypatch.setattr(naip, "CACHE", tmp_path)
+    roof = (-10.0, -6.0, 14.0, 8.0)                     # a known footprint, zone metres
+    lat_a, lon_a = PROJ.inv(np.array([roof[0], roof[2]]), np.array([roof[1], roof[3]]))
+    calls = []
+
+    def server(bbox, size):
+        dx, dy = (bbox[2] - bbox[0]) / size[0], (bbox[3] - bbox[1]) / size[1]
+        assert dx == pytest.approx(dy, rel=1e-9), "non-square degree pixels: ArcGIS would widen the extent"
+        calls.append((bbox, size))
+        lon = bbox[0] + (np.arange(size[0]) + 0.5) * dx
+        lat = bbox[3] - (np.arange(size[1]) + 0.5) * dy
+        inside = ((lat[:, None] >= lat_a.min()) & (lat[:, None] <= lat_a.max())
+                  & (lon[None, :] >= lon_a.min()) & (lon[None, :] <= lon_a.max()))
+        img = np.zeros((size[1], size[0], 4), np.uint8)
+        img[...] = (95, 130, 70, 200)
+        img[inside] = (180, 90, 70, 90)
+        return img
+    monkeypatch.setattr(naip, "TILE_PX", 60)            # several tiles and seams over a small box
+    bbox = worldcraft.fetch_bbox((PROJ.lat0, PROJ.lon0), 40, margin_m=-80)
+    m = naip.fetch("t", bbox, export=server)
+    assert len(calls) > 4
+    assert m.bbox[0] == pytest.approx(bbox[0]) and m.bbox[3] == pytest.approx(bbox[3])
+    s = naip.sample(m, box(*roof), PROJ, height_m=20)
+    assert s["shift_m"] <= 0.7 and s["rgb"] == pytest.approx([180, 90, 70], abs=1)
+    assert naip.fetch("t", bbox, offline=True).image.shape == m.image.shape     # cached with its grid

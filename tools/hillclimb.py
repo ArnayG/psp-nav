@@ -1,0 +1,871 @@
+#!/usr/bin/env python3
+"""Grade-and-hillclimb a campus's style knobs against public references (WORLDCRAFT.md strategy 1; dev tool).
+
+    tools/.venv/bin/python tools/hillclimb.py refs rice              # Commons photos (EXIF, geotag) -> views.yaml
+    tools/.venv/bin/python tools/hillclimb.py calibrate rice         # register each photo's camera on the live pack
+    tools/.venv/bin/python tools/hillclimb.py run rice --budget 30   # search, logging every trial
+    tools/.venv/bin/python tools/hillclimb.py apply rice             # winning params -> tools/campuses, style_profiles
+    tools/.venv/bin/python tools/hillclimb.py sbs rice --tag before --data data/zones   # reference | ours sheets
+
+Everything lives in .orchestrator/ref/hillclimb/<id>/ (local): views.yaml, the photos, NAIP crops, log.jsonl
+(one JSON line per trial: the knob changes, every view's sub-scores, the guards, accepted or not), best.yaml
+(the accepted profile + campus config) and the sheets. Builds go to build/hillclimb/<id>/ (never data/) with a
+private cache dir of links to the shared caches, so they never wait on another agent's build lock.
+
+Views: `street` photos from Wikimedia Commons (camera geotag + EXIF focal length; heading = camera -> the
+OSM building named in the title, then refined once by `calibrate`), and `ortho` views scored against USGS
+NAIP (public domain). Google imagery is never a scoring input.
+
+A trial = one scratch build (tools/build_universities_zones.py --only <id> --force --offline, ~15 s) with
+trial copies of the campus yaml and style profile (PN_CAMPUS_STYLE_DIR), renders of every view (campus_sbs
+cameras, ~1 s each) and tools/fidelity_score.py. It is accepted when the mean view score rises by more than
+MIN_GAIN and every guard passes:
+- pack: tiles.pak + chunks.pak <= 30 MB (the builder's report);
+- GE: build/bench_render's worst yaw over the campus's densest chunks and street views <= 24 ms (or, when the
+  live pack already exceeds that, no worse than it);
+- content: the checks of tools/tests/test_campus_content.py plus campus_config validation on the trial files.
+
+Search (bounded, coarse to fine): knob groups in priority order, each proposing one or two candidates. Colour
+groups are *guided*: they move the knob's colours toward the reference region's median (street photos for walls,
+paths and lawns, NAIP for roofs) by a step that halves on every later pass; tree density follows the NAIP
+canopy deficit; categorical and numeric knobs try both directions. The whitelist is KNOB_GROUPS.
+"""
+import argparse
+import copy
+import json
+import math
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import numpy as np
+import yaml
+
+TOOLS = Path(__file__).resolve().parent
+ROOT = TOOLS.parent
+sys.path.insert(0, str(TOOLS))
+import fidelity_score as fs  # noqa: E402
+
+REF_ROOT = ROOT / ".orchestrator" / "ref" / "hillclimb"
+WORK_ROOT = ROOT / "build" / "hillclimb"
+CACHE = WORK_ROOT / "cache"
+PY = sys.executable
+PACK_LIMIT = 30_000_000
+GE_LIMIT = 24.0
+MIN_GAIN = 0.001
+HEX = re.compile(r"^#[0-9A-Fa-f]{6}$")
+WALL_PALETTE = ("footway", "path", "plaza", "campus_concrete")
+LAWN_PALETTE = ("lawn", "park", "oval_lawn", "lawn_paint", "ground", "pitch")
+HEIGHT_KINDS = ("university", "college", "school", "dormitory", "residential", "library")
+
+
+# ------------------------------------------------------------------ colour helpers
+def hex_rgb(h):
+    h = h.lstrip("#")
+    return np.array([int(h[i:i + 2], 16) for i in (0, 2, 4)], float) / 255
+
+
+def rgb_hex(rgb):
+    r, g, b = (int(round(float(np.clip(v, 0, 1)) * 255)) for v in rgb)
+    return f"#{r:02X}{g:02X}{b:02X}"
+
+
+def lab_to_rgb(lab):
+    L, a, b = (float(v) for v in lab)
+    fy = (L + 16) / 116
+    fx, fz = fy + a / 500, fy - b / 200
+    finv = lambda t: t ** 3 if t ** 3 > 216 / 24389 else (116 * t - 16) / (24389 / 27)
+    xyz = np.array([0.95047 * finv(fx), finv(fy), 1.08883 * finv(fz)])
+    m = np.array([[3.2404542, -1.5371385, -0.4985314],
+                  [-0.9692660, 1.8760108, 0.0415560],
+                  [0.0556434, -0.2040259, 1.0572252]])
+    c = np.clip(m @ xyz, 0, 1)
+    return np.where(c <= 0.0031308, 12.92 * c, 1.055 * c ** (1 / 2.4) - 0.055)
+
+
+def shift_hex(h, dlab):
+    """Move a hex colour by dlab (L, a, b) in CIE Lab, clamped to sRGB."""
+    lab = fs.rgb_to_lab(hex_rgb(h)[None, None])[0, 0] + np.asarray(dlab, float)
+    return rgb_hex(lab_to_rgb(lab))
+
+
+# ------------------------------------------------------------------ files
+def ref_dir(campus):
+    return REF_ROOT / campus
+
+
+def work_dir(campus):
+    return WORK_ROOT / campus
+
+
+def load_views(campus):
+    return yaml.safe_load((ref_dir(campus) / "views.yaml").read_text())["views"]
+
+
+def save_views(campus, views):
+    ref_dir(campus).mkdir(parents=True, exist_ok=True)
+    (ref_dir(campus) / "views.yaml").write_text(yaml.safe_dump({"views": views}, sort_keys=False, width=120))
+
+
+def view_name(v):
+    return Path(v["file"]).stem
+
+
+def load_base(campus):
+    """(style profile, campus config) as tracked in tools/."""
+    prof = yaml.safe_load((TOOLS / "style_profiles" / f"campus_u_{campus}.yaml").read_text())
+    camp = yaml.safe_load((TOOLS / "campuses" / f"{campus}.yaml").read_text())
+    return prof, camp
+
+
+def effective_style(prof):
+    import campus_config
+    parent = campus_config.load_style(prof["parent"]) if prof.get("parent") else campus_config.STYLE
+    return campus_config.merge(parent, prof.get("campus") or {})
+
+
+def dump_yaml_keep_header(path, data):
+    """Rewrite a yaml file from `data`, keeping its leading comment block."""
+    head = []
+    for line in Path(path).read_text().splitlines():
+        if line.startswith("#") or not line.strip():
+            head.append(line)
+        else:
+            break
+    body = yaml.safe_dump(data, sort_keys=False, width=120, default_flow_style=None, allow_unicode=True)
+    Path(path).write_text("\n".join(head + [body.rstrip()]) + "\n")
+
+
+def diff_params(a, b, prefix=""):
+    """Flat {path: [old, new]} of the leaves that differ between two nested dicts/lists."""
+    out = {}
+    if isinstance(a, dict) and isinstance(b, dict):
+        for k in sorted(set(a) | set(b), key=str):
+            out.update(diff_params(a.get(k), b.get(k), f"{prefix}{k}."))
+    elif isinstance(a, list) and isinstance(b, list) and len(a) == len(b):
+        for i, (x, y) in enumerate(zip(a, b)):
+            out.update(diff_params(x, y, f"{prefix}{i}."))
+    elif a != b:
+        out[prefix.rstrip(".")] = [a, b]
+    return out
+
+
+# ------------------------------------------------------------------ content guard (test_campus_content rules)
+def content_check(campus, prof, camp):
+    """Errors (list of str) the trial files would raise in tools/tests/test_campus_content.py or campus_config."""
+    import campus_config
+    errs = []
+    if prof.get("id") != f"campus_u_{campus}":
+        errs.append("profile id")
+    if prof.get("kind") != "campus_site" or not (TOOLS / "style_profiles" / f"{prof.get('parent')}.yaml").exists():
+        errs.append("profile kind/parent")
+    block = prof.get("campus") or {}
+    for k, v in block.items():
+        if k.endswith("_colour") and not HEX.match(str(v)):
+            errs.append(f"campus.{k} not #RRGGBB")
+    for k, v in (block.get("palette") or {}).items():
+        if not HEX.match(str(v)):
+            errs.append(f"palette.{k} not #RRGGBB")
+    for i, m in enumerate(block.get("wall_mix") or []):
+        if m.get("colour") is not None and not HEX.match(str(m["colour"])):
+            errs.append(f"wall_mix[{i}].colour")
+        if float(m.get("weight", 0)) < 0:
+            errs.append(f"wall_mix[{i}].weight < 0")
+    try:
+        campus_config.validate_style(effective_style(prof), f"trial campus_u_{campus}")
+    except ValueError as exc:
+        errs.append(str(exc))
+    if camp.get("style_profile") != f"campus_u_{campus}":
+        errs.append("campus style_profile")
+    if not 500 <= camp.get("radius_m", 0) <= 1500:
+        errs.append("radius_m")
+    n = len(camp.get("landmarks") or []) + len(camp.get("landmarks_pending") or [])
+    if not 2 <= n <= 5:
+        errs.append("landmark count")
+    lc = camp.get("lidar_canopy")
+    if lc and not (2 <= float(lc.get("min_m", 4)) <= 15 and 3 <= float(lc.get("spacing_m", 8)) <= 20):
+        errs.append("lidar_canopy range")
+    return errs
+
+
+# ------------------------------------------------------------------ build
+def setup_cache():
+    """build/hillclimb/cache: links to every Overpass extract and DEM in the shared caches (read only)."""
+    for sub in ("overpass", "dem"):
+        (CACHE / sub).mkdir(parents=True, exist_ok=True)
+        for src in (ROOT / "build" / "university-cache" / sub, TOOLS / "cache" / sub):
+            if not src.is_dir():
+                continue
+            for f in src.iterdir():
+                link = CACHE / sub / f.name
+                if f.suffix == ".lock" or link.exists() or link.is_symlink():
+                    continue
+                link.symlink_to(f.resolve())
+
+
+def write_trial_inputs(campus, prof, camp, d):
+    """A full copy of tools/style_profiles with the trial profile, and the trial campus yaml."""
+    styles, camps = d / "styles", d / "campuses"
+    shutil.rmtree(styles, ignore_errors=True)
+    shutil.copytree(TOOLS / "style_profiles", styles)
+    (styles / f"campus_u_{campus}.yaml").write_text(yaml.safe_dump(prof, sort_keys=False, width=120))
+    shutil.rmtree(camps, ignore_errors=True)
+    shutil.copytree(TOOLS / "campuses", camps)
+    (camps / f"{campus}.yaml").write_text(yaml.safe_dump(camp, sort_keys=False, width=120))
+    return styles, camps
+
+
+def build(campus, prof, camp, data_dir, log_path):
+    """Scratch build into data_dir; returns the zone report (dict)."""
+    setup_cache()
+    styles, camps = write_trial_inputs(campus, prof, camp, data_dir.parent / (data_dir.name + "-inputs"))
+    env = {**os.environ, "PN_CAMPUS_STYLE_DIR": str(styles)}
+    cmd = [PY, str(TOOLS / "hillclimb.py"), "_build", campus, str(camps), str(data_dir)]
+    with open(log_path, "w") as log:
+        r = subprocess.run(cmd, cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT, timeout=1800)
+    if r.returncode:
+        raise RuntimeError(f"build failed (see {log_path})")
+    return json.loads((data_dir / "zones" / f"u_{campus}" / "report.json").read_text())
+
+
+def _build_entry(campus, camps, data_dir):
+    """Child process: the real campus builder with the trial campus yaml directory (style dir via env)."""
+    import build_universities_zones as bz
+    import campus_config
+    assert os.environ.get("PN_CAMPUS_STYLE_DIR") and campus_config.STYLE_PROFILES == Path(os.environ["PN_CAMPUS_STYLE_DIR"])
+    bz.CAMPUSES = Path(camps)
+    return bz.main(["--only", campus, "--force", "--offline", "--data-dir", str(data_dir),
+                    "--cache-dir", str(CACHE), "--read-cache-dir", str(TOOLS / "cache")])
+
+
+# ------------------------------------------------------------------ guards
+def densest_spots(zone_dir, n=6):
+    """Zone-local (x, z) centres of the chunks with the most near-detail (lod 0 + 1) triangles."""
+    import preview_zone as pz
+    _, zone, blobs = pz.load_zone(None, str(zone_dir))
+    cs = zone["chunk_size"]
+    counts = []
+    for blob in blobs.values():
+        cx, cz, subs, _ = pz.decode_np(blob, with_lod=True)
+        counts.append((sum(len(P) for _, P, _, lod in subs if lod != 2), cx, cz))
+    counts.sort(reverse=True)
+    return [((cx + 0.5) * cs, (cz + 0.5) * cs) for _, cx, cz in counts[:n]]
+
+
+def bench_spots(campus, views, zone_dir):
+    from zone_common import Proj
+    zone = json.loads((Path(zone_dir) / "zone.json").read_text())
+    proj = Proj(*zone["origin"])
+    spots = densest_spots(zone_dir)
+    for v in views:
+        if v.get("type") == "street":
+            x, z = proj.fwd(v["lat"], v["lon"])
+            spots.append((float(x), float(z)))
+    return spots[:16]
+
+
+def bench(zone_dir, spots):
+    """Worst estimated GE ms over the spots (16-yaw sweep each) from build/bench_render."""
+    exe = ROOT / "build" / "bench_render"
+    env = {**os.environ, "PN_BENCH_SPOTS": ";".join(f"{x:.1f},{z:.1f}" for x, z in spots)}
+    out = subprocess.run([str(exe), str(zone_dir)], cwd=ROOT, env=env, capture_output=True, text=True,
+                         timeout=600).stdout
+    return parse_bench(out)
+
+
+def parse_bench(out):
+    """(worst new-path GE ms, spot name) from bench_render's table rows."""
+    ge = {}
+    for line in out.splitlines():
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if len(cells) >= 6 and cells[0].startswith("spot "):
+            ge[cells[0]] = float(cells[5])
+    if not ge:
+        raise RuntimeError("bench_render printed no spot rows")
+    worst = max(ge, key=ge.get)
+    return ge[worst], worst
+
+
+# ------------------------------------------------------------------ render + score
+def render_and_score(campus, views, zone_dir, out_dir):
+    """Render every view of a build, score it; -> {view name: result}, mean."""
+    import campus_sbs
+    from PIL import Image
+    out_dir.mkdir(parents=True, exist_ok=True)
+    results = {}
+    for v in views:
+        name = view_name(v)
+        if v.get("type") == "ortho":
+            rgb, kind = fs.render_ortho(zone_dir, v["rect"], v.get("res", 1.0))
+            naip = fs.naip_grid(campus, v["rect"], v.get("res", 1.0))
+            Image.fromarray((rgb * 255 + 0.5).astype(np.uint8)).save(out_dir / f"{name}.png")
+            results[name] = fs.score_ortho(naip, rgb, kind)
+        else:
+            path = out_dir / f"{name}.png"
+            campus_sbs.render_view(v, zone_dir, path)
+            results[name] = fs.score_images(ref_dir(campus) / v["file"], path, v.get("type", "street"))
+    mean = float(np.mean([r["score"] for r in results.values()]))
+    return results, mean
+
+
+# ------------------------------------------------------------------ knob groups (the whitelist)
+def _block(prof):
+    prof.setdefault("campus", {})
+    return prof["campus"]
+
+
+def _guided_delta(results, views, region, kinds=("street",)):
+    """Weighted mean (ref - ours) Lab median of a region over the views of the given kinds (L at half weight)."""
+    acc, wsum = np.zeros(3), 0.0
+    for v in views:
+        if v.get("type", "street") not in kinds:
+            continue
+        r = results.get(view_name(v)) or {}
+        a, b = (r.get("lab_ref") or {}).get(region), (r.get("lab_ours") or {}).get(region)
+        share = (r.get("areas_ref") or {}).get(region, 0)
+        if a is None or b is None or share < 0.03:
+            continue
+        acc += share * (np.array(a) - np.array(b))
+        wsum += share
+    if wsum == 0:
+        return None
+    d = acc / wsum
+    d[0] *= 0.5
+    return d
+
+
+def _ortho(results, views):
+    return [results[view_name(v)] for v in views if v.get("type") == "ortho" and view_name(v) in results]
+
+
+def g_walls(prof, camp, ctx):
+    d = _guided_delta(ctx["results"], ctx["views"], "built")
+    if d is None or np.linalg.norm(d) < 2:
+        return []
+    step = d * ctx["step"]
+    p = copy.deepcopy(prof)
+    b = _block(p)
+    style = effective_style(prof)
+    b["wall_colour"] = shift_hex(style["wall_colour"], step) if style.get("wall_colour") else shift_hex("#BAB5AB", step)
+    if style.get("wall_mix"):
+        b["wall_mix"] = [dict(m, colour=shift_hex(m["colour"], step)) if m.get("colour") else dict(m)
+                         for m in style["wall_mix"]]
+    return [(f"walls dLab {np.round(step, 1).tolist()}", p, camp)]
+
+
+def _palette_group(prof, camp, ctx, keys, region, label):
+    d = _guided_delta(ctx["results"], ctx["views"], region)
+    if d is None or np.linalg.norm(d) < 2:
+        return []
+    step = d * ctx["step"]
+    p = copy.deepcopy(prof)
+    pal = dict(effective_style(prof).get("palette") or {})
+    b = _block(p)
+    b["palette"] = dict(b.get("palette") or {})
+    changed = False
+    for k in keys:
+        if k in pal:
+            b["palette"][k] = shift_hex(pal[k], step)
+            changed = True
+    return [(f"{label} dLab {np.round(step, 1).tolist()}", p, camp)] if changed else []
+
+
+def g_paths(prof, camp, ctx):
+    return _palette_group(prof, camp, ctx, WALL_PALETTE, "ground", "paths")
+
+
+def g_lawn(prof, camp, ctx):
+    return _palette_group(prof, camp, ctx, LAWN_PALETTE, "veg", "lawn")
+
+
+def g_roofs(prof, camp, ctx):
+    orth = [o for o in _ortho(ctx["results"], ctx["views"]) if o.get("roof_lab_naip")]
+    if not orth:
+        return []
+    d = np.mean([np.array(o["roof_lab_naip"]) - np.array(o["roof_lab_ours"]) for o in orth], axis=0)
+    d[0] *= 0.5
+    if np.linalg.norm(d) < 2:
+        return []
+    step = d * ctx["step"]
+    p = copy.deepcopy(prof)
+    style, b = effective_style(prof), _block(p)
+    for k in ("roof_colour", "flat_roof_colour"):
+        if style.get(k):
+            b[k] = shift_hex(style[k], step)
+    b["palette"] = dict(b.get("palette") or {})
+    if "flat_roof" in (style.get("palette") or {}) and b.get("flat_roof_colour"):
+        b["palette"]["flat_roof"] = b["flat_roof_colour"]
+    return [(f"roofs dLab {np.round(step, 1).tolist()}", p, camp)]
+
+
+def g_trees(prof, camp, ctx):
+    orth = _ortho(ctx["results"], ctx["views"])
+    style = effective_style(prof)
+    dens = float(style.get("tree_density_per_ha") or 0)
+    if not orth or dens <= 0:
+        return []
+    ratio = np.mean([o["canopy_share_naip"] / max(o["canopy_share_ours"], 1e-3) for o in orth])
+    factor = float(np.clip(ratio ** 0.5, 0.6, 1.8))
+    factor = 1 + (factor - 1) * min(1.0, ctx["step"] * 1.4)
+    if abs(factor - 1) < 0.08:
+        return []
+    p = copy.deepcopy(prof)
+    _block(p)["tree_density_per_ha"] = round(min(2000, dens * factor), 1)
+    out = [(f"trees density x{factor:.2f}", p, camp)]
+    if ctx.get("has_lidar"):
+        lc = dict(camp.get("lidar_canopy") or {"min_m": 4, "spacing_m": 8})
+        c = copy.deepcopy(camp)
+        sp = float(lc.get("spacing_m", 8)) / factor
+        c["lidar_canopy"] = {"min_m": lc.get("min_m", 4), "spacing_m": round(float(np.clip(sp, 3, 20)), 1)}
+        out.append((f"lidar_canopy spacing {c['lidar_canopy']['spacing_m']}", prof, c))
+    return out
+
+
+def g_heights(prof, camp, ctx):
+    style = effective_style(prof)
+    out = []
+    for f in (1 + 0.15 * ctx["step"] / 0.7, 1 - 0.15 * ctx["step"] / 0.7):
+        p = copy.deepcopy(prof)
+        b = _block(p)
+        b["default_height_m"] = round(float(style["default_height_m"]) * f, 1)
+        hm = dict(style.get("building_heights_m") or {})
+        b["building_heights_m"] = {**hm, **{k: round(float(hm[k]) * f, 1) for k in HEIGHT_KINDS if k in hm}}
+        out.append((f"heights x{f:.2f}", p, camp))
+    return out
+
+
+def g_roof_shapes(prof, camp, ctx):
+    style = effective_style(prof)
+    mix = dict(style.get("historic_roof_shapes") or {})
+    if not mix or float(mix.get("flat", 0)) >= 1:
+        return []
+    out = []
+    pitched = [k for k in mix if k != "flat"]
+    for delta in (0.2 * ctx["step"] / 0.7, -0.2 * ctx["step"] / 0.7):
+        p = copy.deepcopy(prof)
+        new = {k: round(float(np.clip(float(mix[k]) + delta * (1 if k == "gabled" else 0.5), 0, 1)), 3) for k in pitched}
+        if new == {k: mix[k] for k in pitched}:
+            continue
+        _block(p)["historic_roof_shapes"] = {**mix, **new}
+        out.append((f"roof shapes pitched {delta:+.2f}", p, camp))
+    return out
+
+
+def window_materials():
+    mats = yaml.safe_load((TOOLS / "textures" / "world" / "materials.yaml").read_text())["materials"]
+    return sorted(m["name"] for m in mats if m["name"].startswith("window_"))
+
+
+def g_windows(prof, camp, ctx):
+    cur = effective_style(prof).get("window_material")
+    alts = [m for m in window_materials() if m != cur and m not in ctx.get("tried_windows", set())]
+    out = []
+    for m in alts[:2]:
+        ctx.setdefault("tried_windows", set()).add(m)
+        p = copy.deepcopy(prof)
+        _block(p)["window_material"] = m
+        out.append((f"window_material {m}", p, camp))
+    return out
+
+
+def g_wall_mix(prof, camp, ctx):
+    mix = effective_style(prof).get("wall_mix") or []
+    if len(mix) < 2:
+        return []
+    i = int(np.argmax([float(m.get("weight", 0)) for m in mix]))
+    out = []
+    for delta in (0.15 * ctx["step"] / 0.7, -0.15 * ctx["step"] / 0.7):
+        p = copy.deepcopy(prof)
+        new = [dict(m) for m in mix]
+        new[i]["weight"] = round(float(np.clip(float(new[i]["weight"]) + delta, 0.05, 0.95)), 3)
+        _block(p)["wall_mix"] = new
+        out.append((f"wall_mix[{i}] {mix[i]['material']} weight {delta:+.2f}", p, camp))
+    return out
+
+
+KNOB_GROUPS = {          # the whitelist, in search order
+    "trees": g_trees, "walls": g_walls, "roofs": g_roofs, "paths": g_paths, "lawn": g_lawn,
+    "heights": g_heights, "roof_shapes": g_roof_shapes, "windows": g_windows, "wall_mix": g_wall_mix,
+}
+GUIDED = ("trees", "walls", "roofs", "paths", "lawn")
+
+
+# ------------------------------------------------------------------ the search
+def run(campus, budget=30, passes=3, groups=None, resume=False):
+    rd, wd = ref_dir(campus), work_dir(campus)
+    wd.mkdir(parents=True, exist_ok=True)
+    views = load_views(campus)
+    log_path = rd / "log.jsonl"
+    best_path = rd / "best.yaml"
+    if resume and best_path.is_file() and log_path.is_file():
+        st = yaml.safe_load(best_path.read_text())
+        prof, camp = st["profile"], st["campus"]
+        trials = [json.loads(l) for l in log_path.read_text().splitlines() if l.strip()]
+        base_trial = next(t for t in trials if t["trial"] == 0)
+    else:
+        prof, camp = load_base(campus)
+        log_path.write_text("")
+        trials = []
+    base_prof, base_camp = load_base(campus)
+    live = ROOT / "data" / "zones" / f"u_{campus}"
+    report = json.loads((live / "report.json").read_text())
+    has_lidar = bool(report.get("building_height_sources", {}).get("lidar"))
+    spots = bench_spots(campus, views, live)
+    live_ge, _ = bench(live, spots)
+    ge_limit = GE_LIMIT if live_ge <= GE_LIMIT else live_ge + 0.3
+    print(f"{campus}: {len(views)} views, bench spots {len(spots)}, live worst GE {live_ge:.1f} ms -> limit {ge_limit:.1f}",
+          flush=True)
+
+    def trial(label, group, p, c):
+        n = len(trials)
+        t0 = time.time()
+        rec = {"trial": n, "group": group, "label": label, "changes": diff_params(
+            {"profile": base_prof, "campus": base_camp}, {"profile": p, "campus": c}),
+            "step_changes": diff_params({"profile": prof, "campus": camp}, {"profile": p, "campus": c})}
+        errs = content_check(campus, p, c)
+        data = wd / "trial"
+        if errs:
+            rec.update(guards={"content": errs}, accepted=False, mean=None)
+        else:
+            shutil.rmtree(data, ignore_errors=True)
+            try:
+                rep = build(campus, p, c, data, wd / f"build_{n:02d}.log")
+            except Exception as exc:          # a failing build is a rejected trial, logged
+                rec.update(guards={"build": str(exc)}, accepted=False, mean=None)
+                rep = None
+            if rep is not None:
+                zone_dir = data / "zones" / f"u_{campus}"
+                results, mean = render_and_score(campus, views, zone_dir, wd / "renders" / f"t{n:02d}")
+                ge, ge_spot = bench(zone_dir, spots)
+                pack = int(rep.get("combined_pak_bytes", 0))
+                guards = {"pack_bytes": pack, "pack_ok": pack <= PACK_LIMIT, "ge_ms": ge, "ge_spot": ge_spot,
+                          "ge_ok": ge <= ge_limit, "content": [], "budget_steps": rep.get("budget_steps"),
+                          "trees": sum((rep.get("trees") or {}).values()) if isinstance(rep.get("trees"), dict) else rep.get("trees")}
+                rec.update(views=results, mean=round(mean, 4), guards=guards)
+        rec["seconds"] = round(time.time() - t0, 1)
+        trials.append(rec)
+        return rec
+
+    def log(rec):
+        with open(log_path, "a") as f:
+            f.write(json.dumps(rec, default=str) + "\n")
+        g = rec.get("guards", {})
+        print(f"  t{rec['trial']:02d} {rec['group']:<11} {rec['label'][:60]:<60} "
+              f"mean {rec.get('mean')} {'ACCEPT' if rec['accepted'] else 'reject'} "
+              f"(pack {g.get('pack_bytes', 0) / 1e6:.1f} MB, GE {g.get('ge_ms', '-')}, {rec['seconds']} s)", flush=True)
+
+    if not trials:
+        rec = trial("baseline (tracked params)", "baseline", prof, camp)
+        if rec.get("mean") is None:
+            raise SystemExit(f"baseline trial failed: {rec.get('guards')}")
+        rec["accepted"] = True
+        log(rec)
+        base_trial = rec
+        shutil.rmtree(wd / "best", ignore_errors=True)
+        (wd / "trial").rename(wd / "best")
+        best_path.write_text(yaml.safe_dump({"profile": prof, "campus": camp, "trial": 0, "mean": rec["mean"]},
+                                            sort_keys=False, width=120))
+    best = max((t for t in trials if t.get("accepted")), key=lambda t: t["trial"])
+    best_mean, best_results = best["mean"], best["views"]
+    order = groups or list(KNOB_GROUPS)
+    step = 0.7
+    for p_i in range(passes):
+        for g in order:
+            if len(trials) >= budget:
+                break
+            if p_i > 0 and g not in GUIDED and g not in ("heights", "roof_shapes", "wall_mix"):
+                continue
+            ctx = {"results": best_results, "views": views, "step": step, "has_lidar": has_lidar}
+            for label, p, c in KNOB_GROUPS[g](prof, camp, ctx):
+                if len(trials) >= budget:
+                    break
+                rec = trial(label, g, p, c)
+                gd = rec.get("guards", {})
+                ok = rec.get("mean") is not None and gd.get("pack_ok") and gd.get("ge_ok") and not gd.get("content")
+                rec["accepted"] = bool(ok and rec["mean"] > best_mean + MIN_GAIN)
+                rec["best_before"] = best_mean
+                log(rec)
+                if rec["accepted"]:
+                    prof, camp, best_mean, best_results = p, c, rec["mean"], rec["views"]
+                    shutil.rmtree(wd / "best", ignore_errors=True)
+                    (wd / "trial").rename(wd / "best")
+                    best_path.write_text(yaml.safe_dump({"profile": prof, "campus": camp, "trial": rec["trial"],
+                                                         "mean": best_mean}, sort_keys=False, width=120))
+                    break               # re-derive this group's next proposal from the new best next pass
+        step *= 0.5
+    print(f"{campus}: {len(trials)} trials, mean {base_trial['mean']} -> {best_mean}", flush=True)
+    return trials
+
+
+# ------------------------------------------------------------------ references (Wikimedia Commons)
+WINTER = re.compile(r"snow|winter|frozen|freez|ice\b|icy|night|interior|inside|lobby|plaque|sign\b|statue|"
+                    r"concert|game\b|match|camp\b|fans|portrait|bird|duck|geese|zoo|car\b|bus\b|police", re.I)
+STOP = {"the", "of", "and", "university", "hall", "building", "campus", "college", "center", "centre", "rice",
+        "vanderbilt", "northwestern", "houston", "texas", "nashville", "tennessee", "evanston", "illinois", "jpg",
+        "png", "jpeg", "for", "at", "in", "a", "on", "from", "view", "with", "usa", "tn", "il", "tx", "s"}
+
+
+def tokens(text):
+    return {t for t in re.findall(r"[a-z]+", text.lower()) if len(t) > 2 and t not in STOP}
+
+
+def osm_buildings(campus):
+    """[(name tokens, name, lat, lon)] of the named buildings in the campus's cached Overpass extract."""
+    import osm_common as oc
+    paths = sorted((CACHE / "overpass").glob(f"u_{campus}_*.osm"), key=lambda p: p.stat().st_size, reverse=True)
+    out = []
+    for f in paths[:1]:
+        osm = oc.load_osm(f)
+        for a in osm.areas:
+            name = a.tags.get("name")
+            if name and ("building" in a.tags or a.tags.get("amenity") in ("place_of_worship", "library")):
+                c = a.geom.representative_point()
+                out.append((tokens(name), name, c.y, c.x))
+    return out
+
+
+def commons_exif(titles):
+    import urllib.parse
+    import campus_refs
+    meta = {}
+    for i in range(0, len(titles), 20):
+        q = dict(action="query", format="json", titles="|".join(titles[i:i + 20]), prop="imageinfo",
+                 iiprop="commonmetadata|url|size", iiurlwidth=1280)
+        data = json.loads(campus_refs.get(campus_refs.API + "?" + urllib.parse.urlencode(q)))
+        for p in data.get("query", {}).get("pages", {}).values():
+            ii = (p.get("imageinfo") or [{}])[0]
+            md = {m["name"]: m["value"] for m in ii.get("commonmetadata", []) if isinstance(m, dict) and "name" in m}
+            meta[p["title"]] = {"md": md, "url": ii.get("thumburl"), "w": ii.get("width"), "h": ii.get("height")}
+    return meta
+
+
+def hfov_from_exif(md, w, h):
+    f35 = md.get("FocalLengthIn35mmFilm")
+    try:
+        f35 = float(f35)
+    except (TypeError, ValueError):
+        return None
+    if f35 <= 0:
+        return None
+    aspect = w / h
+    half = 18.0 if abs(aspect - 1.5) < 0.08 else 17.3      # 3:2 frames: 36 mm wide; 4:3: diagonal-equivalent
+    hfov = 2 * math.atan(half / f35)
+    if aspect > 1.6:                                        # wider than the panel: the sides are cropped
+        hfov = 2 * math.atan(math.tan(hfov / 2) * 1.6 / aspect)
+    return round(math.degrees(hfov), 1)
+
+
+def refs(campus, max_views=8, radius=700):
+    """Commons photos with a camera geotag, landscape, matched by title to a named OSM building -> views.yaml."""
+    import campus_refs
+    import urllib.request
+    rd = ref_dir(campus)
+    rd.mkdir(parents=True, exist_ok=True)
+    setup_cache()
+    camp = yaml.safe_load((TOOLS / "campuses" / f"{campus}.yaml").read_text())
+    lat0, lon0 = camp["centre"]["lat"], camp["centre"]["lon"]
+    blds = osm_buildings(campus)
+    seen, cands = set(), []
+    zone = json.loads((ROOT / "data" / "zones" / f"u_{campus}" / "report.json").read_text())
+    from zone_common import Proj
+    zj = json.loads((ROOT / "data" / "zones" / f"u_{campus}" / "zone.json").read_text())
+    proj = Proj(*zj["origin"])
+    spots = [(lat0, lon0)] + [proj.inv(lm["x"], lm["z"]) for lm in zone.get("landmarks", {}).values()
+                              if isinstance(lm, dict) and lm.get("pinned")]
+    for la, lo in spots:
+        for c in campus_refs.candidates(float(la), float(lo), radius if (la, lo) == (lat0, lon0) else 300):
+            if c["title"] in seen:
+                continue
+            seen.add(c["title"])
+            if not c["camera"] or c["w"] <= c["h"] or c["w"] < 900 or WINTER.search(c["title"]):
+                continue
+            tt = tokens(c["title"])
+            best = None
+            for bt, name, bla, blo in blds:
+                common = len(tt & bt)
+                if common == 0:
+                    continue
+                d = math.hypot((bla - c["lat"]) * 110540, (blo - c["lon"]) * 111320 * math.cos(math.radians(bla)))
+                if 12 <= d <= 320 and (best is None or (common, -d) > (best[0], -best[1])):
+                    best = (common, d, name, bla, blo)
+            if best:
+                cands.append((c, best))
+    print(f"{campus}: {len(cands)} geotagged landscape photos matched to a named building")
+    meta = commons_exif([c["title"] for c, _ in cands])
+    views = []
+    for c, (_, d, name, bla, blo) in cands:
+        m = meta.get(c["title"], {})
+        if not m.get("url"):
+            continue
+        fov = hfov_from_exif(m["md"], m["w"], m["h"])
+        date = str(m["md"].get("DateTimeOriginal", c["date"]))[:10]
+        month = re.search(r"\d{4}[-:](\d{2})", date)
+        if month and int(month.group(1)) in (12, 1, 2):     # leaf-off / snow
+            continue
+        views.append(dict(c=c, name=name, d=d, fov=fov, url=m["url"], blat=bla, blon=blo, date=date))
+    views.sort(key=lambda v: (v["fov"] is None, v["d"]))
+    out, used = [], set()
+    for v in views:
+        if len(out) >= max_views:
+            break
+        if sum(1 for o in out if o["target"] == v["name"]) >= 2:
+            continue
+        c = v["c"]
+        slug = re.sub(r"[^a-z0-9]+", "_", v["name"].lower()).strip("_")[:28]
+        fn = f"{len(out) + 1:02d}_street_{slug}_{c['lat']:.5f}_{c['lon']:.5f}.jpg"
+        with urllib.request.urlopen(urllib.request.Request(v["url"], headers=campus_refs.UA), timeout=60) as r:
+            (rd / fn).write_bytes(r.read())
+        hd = round(campus_refs.bearing(c["lat"], c["lon"], v["blat"], v["blon"]), 1)
+        out.append({"file": fn, "lat": round(c["lat"], 6), "lon": round(c["lon"], 6), "heading": hd, "heading_geo": hd,
+                    "type": "street", **({"fov": v["fov"]} if v["fov"] else {}), "target": v["name"],
+                    "source": "Wikimedia Commons", "page": c["page"], "author": c["author"], "licence": c["licence"],
+                    "date": v["date"]})
+        time.sleep(1.0)
+    existing = [x for x in (load_views(campus) if (rd / "views.yaml").is_file() else []) if x.get("type") == "ortho"]
+    save_views(campus, out + existing)
+    print(f"{campus}: wrote {len(out)} street views (+{len(existing)} ortho) to {rd / 'views.yaml'}")
+
+
+def add_ortho(campus, size_m=600, cx=0.0, cz=0.0, name="90_ortho_core"):
+    views = load_views(campus) if (ref_dir(campus) / "views.yaml").is_file() else []
+    views = [v for v in views if view_name(v) != name]
+    h = size_m / 2
+    views.append({"file": f"{name}.png", "type": "ortho", "rect": [cx - h, cz - h, cx + h, cz + h], "res": 1.0,
+                  "source": "USGS NAIP (public domain)"})
+    save_views(campus, views)
+    rect = views[-1]["rect"]
+    naip = fs.naip_grid(campus, rect, 1.0)
+    from PIL import Image
+    Image.fromarray(naip[..., :3]).save(ref_dir(campus) / f"{name}.png")
+
+
+def calibrate(campus, zone_dir=None):
+    """Register each street photo's camera once against the live pack: heading +-15 deg, pitch, and fov when EXIF
+    has none, maximising the structure terms (edges + layout). Frozen for every trial afterwards."""
+    import campus_sbs
+    zone_dir = Path(zone_dir or ROOT / "data" / "zones" / f"u_{campus}")
+    views = load_views(campus)
+    tmp = work_dir(campus) / "calib"
+    tmp.mkdir(parents=True, exist_ok=True)
+    for v in views:
+        if v.get("type") != "street":
+            continue
+        ref = fs.load_panel(ref_dir(campus) / v["file"])
+        h0 = float(v.get("heading_geo", v["heading"]))
+        fovs = [v["fov"]] if v.get("fov") and v.get("fov_exif", True) else [50.0, 62.0, 75.0]
+        best = None
+        for fov in fovs:
+            for pitch in (2.0, 7.0, 12.0):
+                for dh in range(-15, 16, 3):
+                    w = dict(v, heading=(h0 + dh) % 360, pitch=pitch, fov=fov)
+                    p = tmp / "c.png"
+                    campus_sbs.render_view(w, zone_dir, p)
+                    r = fs.score_images(ref, fs.load_panel(p), "street")
+                    s = 0.5 * r["edges"] + 0.5 * r["layout"]
+                    if best is None or s > best[0]:
+                        best = (s, (h0 + dh) % 360, pitch, fov)
+        if not v.get("fov"):
+            v["fov_exif"] = False
+        v["heading"], v["pitch"], v["fov"] = round(best[1], 1), best[2], best[3]
+        print(f"  {view_name(v)}: heading {h0:.0f} -> {best[1]:.0f}, pitch {best[2]:.0f}, fov {best[3]:.0f} ({best[0]:.3f})")
+    save_views(campus, views)
+
+
+# ------------------------------------------------------------------ outputs
+def sbs(campus, tag, data_root=None, zone_dir=None):
+    """Reference | ours sheets for every view of a pack: sbs_<tag>_NN.png (and before | after when both exist)."""
+    import campus_sbs
+    from PIL import Image
+    rd = ref_dir(campus)
+    zone_dir = Path(zone_dir) if zone_dir else Path(data_root or ROOT / "data" / "zones") / f"u_{campus}"
+    (rd / "renders").mkdir(exist_ok=True)
+    scores = {}
+    for v in load_views(campus):
+        name = view_name(v)
+        nn = name.split("_")[0]
+        out = rd / "renders" / f"{tag}_{nn}.png"
+        if v.get("type") == "ortho":
+            rgb, kind = fs.render_ortho(zone_dir, v["rect"], v.get("res", 1.0))
+            Image.fromarray((rgb * 255 + 0.5).astype(np.uint8)).save(out)
+            scores[name] = fs.score_ortho(fs.naip_grid(campus, v["rect"], v.get("res", 1.0)), rgb, kind)["score"]
+        else:
+            campus_sbs.render_view(v, zone_dir, out)
+            scores[name] = fs.score_images(rd / v["file"], out, v.get("type", "street"))["score"]
+        label = f"{v.get('type')} {name[:40]}"
+        campus_sbs.combine([campus_sbs.panel(rd / v["file"], f"reference: {name[:60]}"),
+                            campus_sbs.panel(out, f"ours ({tag}) score {scores[name]:.3f}")], rd / f"sbs_{tag}_{nn}.png")
+        b, a = rd / "renders" / f"before_{nn}.png", rd / "renders" / f"after_{nn}.png"
+        if b.is_file() and a.is_file():
+            campus_sbs.combine([campus_sbs.panel(rd / v["file"], f"reference: {name[:60]}"),
+                                campus_sbs.panel(b, f"before: {label}"), campus_sbs.panel(a, f"after: {label}")],
+                               rd / f"sbs_{nn}.png")
+    (rd / f"scores_{tag}.json").write_text(json.dumps(scores, indent=1))
+    print(json.dumps(scores, indent=1))
+    return scores
+
+
+def apply(campus):
+    """Write the accepted params (best.yaml) into tools/style_profiles/campus_u_<id>.yaml and tools/campuses/<id>.yaml."""
+    st = yaml.safe_load((ref_dir(campus) / "best.yaml").read_text())
+    prof, camp = load_base(campus)
+    errs = content_check(campus, st["profile"], st["campus"])
+    if errs:
+        raise SystemExit(f"best params fail the content checks: {errs}")
+    changes = diff_params({"profile": prof, "campus": camp}, {"profile": st["profile"], "campus": st["campus"]})
+    if diff_params(prof, st["profile"]):
+        dump_yaml_keep_header(TOOLS / "style_profiles" / f"campus_u_{campus}.yaml", st["profile"])
+    if diff_params(camp, st["campus"]):
+        dump_yaml_keep_header(TOOLS / "campuses" / f"{campus}.yaml", st["campus"])
+    print(json.dumps(changes, indent=1, default=str))
+
+
+def main(argv=None):
+    if argv is None and len(sys.argv) > 1 and sys.argv[1] == "_build":
+        return _build_entry(*sys.argv[2:5])
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    r = sub.add_parser("run")
+    r.add_argument("campus")
+    r.add_argument("--budget", type=int, default=30, help="maximum trials (builds) including the baseline")
+    r.add_argument("--passes", type=int, default=3)
+    r.add_argument("--groups", default=None, help=f"comma-separated subset of {','.join(KNOB_GROUPS)}")
+    r.add_argument("--resume", action="store_true")
+    f = sub.add_parser("refs")
+    f.add_argument("campus")
+    f.add_argument("--max-views", type=int, default=8)
+    o = sub.add_parser("ortho")
+    o.add_argument("campus")
+    o.add_argument("--size", type=float, default=600)
+    o.add_argument("--at", default="0,0", help="zone-local centre x,z")
+    o.add_argument("--name", default="90_ortho_core")
+    c = sub.add_parser("calibrate")
+    c.add_argument("campus")
+    s = sub.add_parser("sbs")
+    s.add_argument("campus")
+    s.add_argument("--tag", default="after")
+    s.add_argument("--data", default=None, help="zones root (default data/zones)")
+    s.add_argument("--zone-dir", default=None)
+    a_ = sub.add_parser("apply")
+    a_.add_argument("campus")
+    a = ap.parse_args(argv)
+    if a.cmd == "run":
+        run(a.campus, a.budget, a.passes, a.groups.split(",") if a.groups else None, a.resume)
+    elif a.cmd == "refs":
+        refs(a.campus, a.max_views)
+    elif a.cmd == "ortho":
+        x, z = (float(v) for v in a.at.split(","))
+        add_ortho(a.campus, a.size, x, z, a.name)
+    elif a.cmd == "calibrate":
+        calibrate(a.campus)
+    elif a.cmd == "sbs":
+        sbs(a.campus, a.tag, a.data, a.zone_dir)
+    elif a.cmd == "apply":
+        apply(a.campus)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

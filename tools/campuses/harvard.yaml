@@ -6,30 +6,44 @@ style_profile: campus_u_harvard
 centre: {lat: 42.3744, lon: -71.1167}
 radius_m: 800
 landmarks:
+  # Campus-fidelity pass (2026-12-08): own low-poly models in tools/models/campus_harvard.py from Commons photos and
+  # Google 3D aerials (reference only). height_m is the flat-roofed body the builder extrudes; the model adds the rest.
   - name: "Memorial Church"
     osm_type: way
     osm_id: 29789985
-    type: chapel
-    parameters: {height_m: 60, spire: true, portico_columns: 6, colour: white_steeple}
-    note: "white steeple, Doric portico"
+    type: model
+    parameters: {model: harvard.memorial_church, body_windows: false, height_m: 12, front_deg: 180, wall_material: brick_red,
+                 wall_colour: "#8C4F40", roof_colour: "#80858C", steeple_colour: "#F0EEE8", portico_colour: "#B4B1A7",
+                 spire_top_m: 52.4}
+    note: "red brick under a grey slate hip; grey four-column Doric portico on the south flank, brick tower behind it with the white steeple (172 ft)"
   - name: "Widener Library"
     osm_type: way
     osm_id: 29725638
-    type: classical_portico
-    parameters: {columns: 12, height_m: 24, order: corinthian}
-    note: "steps + 12 columns facing Tercentenary Theatre"
-  - name: "Memorial Hall tower"
+    type: model
+    parameters: {model: harvard.widener, body_windows: false, height_m: 22, front_deg: 0, wall_material: brick_red,
+                 wall_colour: "#8E5342", stone_colour: "#D8D0BF", roof_colour: "#8DA197", columns: 12}
+    note: "red brick and limestone; 12 Corinthian columns on a broad flight of steps facing Tercentenary Theatre, brick attic, copper hip ring"
+  - name: "Memorial Hall"
     osm_type: way
-    osm_id: 1334154153
-    type: clock_tower
-    parameters: {height_m: 59.4, cap: pyramid, polychrome_slate: true}
-    note: "High Victorian Gothic"
-  - name: "Massachusetts Hall"
+    osm_id: 29530473
+    type: model
+    parameters: {model: harvard.memorial_hall, body_windows: false, far_decoration_max: 520, height_m: 14, front_deg: 90,
+                 wall_material: brick_red, wall_colour: "#8A4E3E", roof_colour: "#5F646C", tower_top_m: 59.4}
+    note: "High Victorian Gothic polychrome brick: Annenberg nave and transept under banded slate, Sanders Theatre apse, 59.4 m crossing tower"
+  - name: "University Hall"
     osm_type: way
-    osm_id: 29938509
-    type: chapel
-    parameters: {height_m: 14, spire: false}
-    note: "1720 brick, cupola"
+    osm_id: 29530618
+    type: model
+    parameters: {model: harvard.university_hall, body_windows: false, height_m: 14, front_deg: 270, wall_material: limestone_ashlar,
+                 wall_colour: "#CFCCC3", stone_colour: "#CFCCC3", roof_colour: "#6A6F77"}
+    note: "Bulfinch 1815: pale grey granite, slate hip with a white balustraded deck and chimneys; John Harvard statue at its west front"
+  - name: "Harvard Hall"
+    osm_type: way
+    osm_id: 29934296
+    type: model
+    parameters: {model: harvard.harvard_hall, body_windows: false, height_m: 9.5, front_deg: 270, wall_material: brick_red,
+                 wall_colour: "#93503F", roof_colour: "#5E6572", roof_rise_m: 5.5}
+    note: "1766 red brick, slate gable end to Johnston Gate, white cupola on the ridge"
 extra_detail_areas:
   - {name: "Tercentenary Theatre", centre: {lat: 42.37425, lon: -71.1166}, radius_m: 90}
   - {name: "Old Yard", centre: {lat: 42.3744, lon: -71.1177}, radius_m: 70}
@@ -39,3 +53,42 @@ credits:
   - name: "City of Cambridge GIS"
     url: "https://github.com/cambridgegis/cambridgegis_data"
     data: "surveyed building heights and eaves, 2018 flyover (PDDL)"
+building_overrides:
+  - {osm: w/29791196, wall_material: brick_red, wall_colour: "#8E5242", note: "Holworthy Hall: red brick (Google 3D), not rubble"}
+  - {osm: w/29938509, wall_material: brick_red, wall_colour: "#93503F", roof_colour: "#5E6572", note: "Massachusetts Hall: 1720 red brick, slate"}
+  - {osm: w/29684576, wall_material: brick_red, wall_colour: "#934F3F", roof_shape: gabled, roof_colour: "#5E6572",
+     note: "Lionel Hall: small brick dorm by Johnston Gate, slate roof (Street View 05); OSM quadruple_saltbox drew a flat plain box"}
+  - {osm: w/29940870, wall_material: brick_red, wall_colour: "#934F3F", roof_shape: gabled, roof_colour: "#5E6572",
+     note: "Mower Hall: Lionel's twin north of Holden Chapel"}
+  - {osm: w/29530699, wall_material: limestone_ashlar, wall_colour: "#B9B3A6", note: "Boylston Hall: grey granite"}
+# Widener's limestone front faces north onto Tercentenary Theatre; the baked 0.60 ambient turns it grey
+ambient_floor: 0.72
+structures:
+  # Johnston Gate (1889): OSM gate node n/8699773897; the gate line runs ~14 deg (pedestrian gates n/8699773911, n/8699773898)
+  - {name: "Johnston Gate", type: model, at: {lat: 42.374679, lon: -71.1184904}, yaw_deg: 284,
+     parameters: {model: harvard.johnston_gate, gate_width_m: 4.6, pier_m: 5.4, wall_m: 6.0}}
+  - {name: "John Harvard Statue", type: statue, at: {lat: 42.37446, lon: -71.11733}, yaw_deg: 270,
+     parameters: {plinth_m: 2.0, plinth_w_m: 2.2, figure_m: 2.4, seated: true, plinth_colour: "#9C9890", colour: "#4E4A3A"}}
+osm_edits:
+  # Memorial Hall's building:parts (Annenberg as a flat 23 m box, the tower as a 59 m box) would poke through the model
+  - {remove: w/842255489}
+  - {remove: w/1334154153}
+  # the John Harvard statue is a structure (seated bronze on its granite plinth, west of University Hall)
+  - {remove_where: {match: {name: "John Harvard Statue"}, in: [nodes]}}
+  # Tercentenary Theatre's axis (Widener steps to the Memorial Church portico) and University Hall's west lawn
+  # (John Harvard statue): open grass between the elms, no mapped trees on the sightline (Google 3D 20, 22)
+  - {remove_where: {match: {natural: tree}, in: [nodes], ring: [[42.373898, -71.116215], [42.374729, -71.115952],
+                                                                [42.374775, -71.116212], [42.373944, -71.116476]]}}
+  - {remove_where: {match: {natural: tree}, in: [nodes], ring: [[42.374554, -71.117255], [42.374554, -71.117753],
+                                                                [42.374355, -71.117753], [42.374355, -71.117255]]}}
+  - {remove_where: {match: {natural: tree}, in: [nodes], ring: [[42.37635, -71.114143], [42.376036, -71.114658],
+                                                                [42.376204, -71.114842], [42.376518, -71.114328]]}}
+# the Yard's canopy is tall American elms and oaks with high crowns: fewer, bigger LiDAR trees so facades read
+# between the trunks (default 5 m / 8 m made a low continuous canopy over every Yard view)
+lidar_canopy: {min_m: 8.0, spacing_m: 13.0}
+tree_free:
+  - {name: "Tercentenary Theatre axis", ring: [[42.373898, -71.116215], [42.374729, -71.115952], [42.374775, -71.116212],
+                                               [42.373944, -71.116476]]}
+  - {name: "Memorial Hall north lawn sightline", ring: [[42.37635, -71.114143], [42.376036, -71.114658], [42.376204, -71.114842], [42.376518, -71.114328]]}
+  - {name: "University Hall west lawn", ring: [[42.374554, -71.117255], [42.374554, -71.117753], [42.374355, -71.117753],
+                                               [42.374355, -71.117255]]}

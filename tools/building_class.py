@@ -5,7 +5,11 @@ Before this, each campus building drew its wall material and roof form at random
 building into one archetype, and the archetype sets the style knobs finish() already understands. The scorer
 reads OSM tags (building, amenity, religion, building:architecture, building:material, roof:shape / roof:colour,
 height / levels, start_date, name keywords), the footprint (area, aspect, rectangularity), the 3DEP LiDAR roof
-fit (roof:shape from campus_sources) and the NAIP roof sample (colour family, pitch cue, tools/naip.py).
+fit (roof:shape from campus_sources) and the NAIP roof sample (colour family, tools/naip.py).
+
+The NAIP flat-versus-pitched cue is measured but not used (USE_PITCH_CUE): on Michigan's 2,180 LiDAR-fitted
+roofs its distribution is the same for flat and pitched roofs (best threshold no better than always guessing
+"flat"; summer-noon NAIP lights both faces of a gable alike, and flat roofs' HVAC clutter splits as much).
 
 Each rule adds points to one or more archetypes and records why; the highest score wins (ties go to the campus's
 own default archetype). There is no learned piece: no ground-truth labels exist beyond OSM's sparse
@@ -39,6 +43,8 @@ ARCHETYPES = {
                              shapes={"hipped": 0.7, "gabled": 0.3}, facade="beaux_arts", trim="#C9B99A"),
     "classical_stone": dict(walls=("limestone_ashlar", "sandstone_ashlar", "rusticated_stone"), roof="copper_roof",
                             shapes=None, facade="beaux_arts", trim="#DAD3C3"),
+    # no specific evidence: the campus's own hall -- its traditional wall mix, its roof mix, facade class and trim
+    "campus_hall": dict(walls=(), roof=None, shapes="campus", facade=None, trim=None),
     "midcentury_brick": dict(walls=("brick_buff", "brick_red", "brick_flemish"), roof="membrane_roof",
                              shapes=None, facade="modern", trim="#B9B4AA"),
     "modern_lab": dict(walls=("precast_panel", "concrete", "brick_buff", "limestone_ashlar"), roof="membrane_roof",
@@ -57,6 +63,11 @@ ARCHETYPES = {
     "industrial": dict(walls=("precast_panel", "metal_roof", "concrete", "brick_red"), roof="metal_roof",
                        shapes=None, facade="plain", trim="#9E9C96"),
 }
+USE_PITCH_CUE = False
+# houses wear the neighbourhood's siding and brick, not the campus palette (WALL, weight)
+HOUSE_WALLS = (("siding_lap", "#E4E1D8", 0.24), ("siding_lap", "#C9BFA8", 0.16), ("siding_lap", "#A9AEB0", 0.14),
+               ("siding_lap", "#D9CFA2", 0.07), ("siding_lap", "#8E9AA0", 0.07), ("brick_red", "#9A5444", 0.22),
+               ("brick_buff", "#B9A27F", 0.10))
 STONE = {"gothic_rubble", "limestone_ashlar", "sandstone_ashlar", "rusticated_stone", "ledgestone"}
 BRICK = {"brick_red", "brick_buff", "brick_flemish"}
 OSM_MATERIAL = {"brick": "brick", "stone": "stone", "sandstone": "stone", "limestone": "stone", "granite": "stone",
@@ -133,7 +144,7 @@ def campus_default(style):
         return "modern_lab"
     if wall == "glass_curtain":
         return "glass_tower"
-    return "georgian_brick" if pitched else "midcentury_brick"
+    return "georgian_brick" if pitched else "campus_hall"
 
 
 def _mix_materials(style):
@@ -160,7 +171,7 @@ def classify(tags, g, style, naip=None, height=None):
     # campus palette priors: the campus's own mix shares (0..1.5 points)
     for arch, spec in ARCHETYPES.items():
         share = sum(mix.get(m, 0) for m in spec["walls"][:2]) / max(sum(mix.values()), 1e-6)
-        if share > 0 and arch not in ("house", "church", "parking", "industrial"):
+        if share > 0 and arch not in ("house", "church", "parking", "industrial", "midcentury_brick"):
             add(arch, round(1.5 * share, 2), "campus_mix")
     # --- OSM tags
     if kind in ("church", "chapel", "cathedral", "temple", "synagogue", "mosque") \
@@ -178,13 +189,13 @@ def classify(tags, g, style, naip=None, height=None):
     if kind in ("hospital", "office", "commercial", "retail", "government"):
         add("modern_lab", 2, f"building={kind}")
     if kind in ("dormitory", "residential", "apartments") and fp["area"] >= 220:
-        add("midcentury_brick", 1.5, f"building={kind}")
+        add("campus_hall", 1.0, f"building={kind}")
     arch_tag = str(tags.get("building:architecture", "")).lower().replace(" ", "_")
     if arch_tag in ARCHITECTURE:
         add(ARCHITECTURE[arch_tag], 6, f"architecture={arch_tag}")
     material = OSM_MATERIAL.get(str(tags.get("building:material", "")).lower())
     if material == "brick":
-        for arch in ("georgian_brick", "romanesque_brick", "midcentury_brick"):
+        for arch in ("georgian_brick", "romanesque_brick", "campus_hall", "midcentury_brick"):
             add(arch, 2, "material=brick")
     elif material == "stone":
         for arch in ("collegiate_gothic", "classical_stone", "church"):
@@ -235,21 +246,22 @@ def classify(tags, g, style, naip=None, height=None):
         add("modern_lab", 1.5, "large irregular")
     if fp["rect"] > 0.92 and fp["area"] > 1500 and fp["aspect"] > 1.6:
         add("parking", 1, "big plain rectangle")
-        add("midcentury_brick", 1, "big plain rectangle")
+        add("midcentury_brick", 0.75, "big plain rectangle")
     if fp["aspect"] > 3.5 and fp["short"] < 22 and 8 < h < 40:
         add("midcentury_brick", 1.5, "slab")
     # --- roof evidence: OSM/LiDAR roof shape, NAIP colour family and pitch cue
     shape = tags.get("roof:shape")
     pitched_known = shape is not None and shape not in FLAT_SHAPES
     flat_known = shape in FLAT_SHAPES
-    cue = (naip or {}).get("cue")
+    cue = (naip or {}).get("cue") if USE_PITCH_CUE else None
     if pitched_known or (shape is None and cue == "pitched"):
         src = "roof:shape" if shape else "naip_pitch"
         for arch in ("georgian_brick", "collegiate_gothic", "romanesque_brick", "house", "church", "spanish_mission"):
             add(arch, 2 if shape else 1, f"{src} pitched")
     if flat_known or (shape is None and cue == "flat"):
         src = "roof:shape" if shape else "naip_flat"
-        for arch in ("midcentury_brick", "modern_lab", "brutalist", "glass_tower", "parking", "industrial", "classical_stone"):
+        for arch in ("campus_hall", "midcentury_brick", "modern_lab", "brutalist", "glass_tower", "parking", "industrial",
+                     "classical_stone"):
             add(arch, 1.5 if shape else 0.75, f"{src} flat")
     roof_rgb = None
     if tags.get("roof:colour"):
@@ -268,14 +280,14 @@ def classify(tags, g, style, naip=None, height=None):
             add("classical_stone", 2, "roof copper green")
             add("collegiate_gothic", 1, "roof copper green")
         elif fam == "white":
-            for arch in ("modern_lab", "midcentury_brick", "industrial"):
-                add(arch, 1.5, "roof white membrane")
+            for arch in ("modern_lab", "campus_hall", "industrial"):
+                add(arch, 1.0, "roof white membrane")
         elif fam == "dark" and (pitched_known or cue == "pitched"):
             add("georgian_brick", 1.5, "roof dark slate")
             add("collegiate_gothic", 1.5, "roof dark slate")
             add("church", 1, "roof dark slate")
         elif fam == "dark":
-            add("midcentury_brick", 1, "roof dark flat")
+            add("campus_hall", 1, "roof dark flat")
             add("modern_lab", 1, "roof dark flat")
         elif fam == "brown":
             add("house", 1, "roof brown shingle")
@@ -288,10 +300,16 @@ def classify(tags, g, style, naip=None, height=None):
     return best[0], round(best[1], 2), why[best[0]]
 
 
+MODERN_WALLS = {"glass_curtain", "concrete", "concrete_board", "precast_panel", "metal_roof"}
+
+
 def _wall_for(arch, style, key):
     """The archetype's wall material and the campus's colour for it."""
     mix = [m for m in (style.get("wall_mix") or []) if m.get("material")]
     allowed = ARCHETYPES[arch]["walls"]
+    if arch == "campus_hall":                # the campus's traditional materials (modern ones need evidence)
+        allowed = tuple(m["material"] for m in mix if m["material"] not in MODERN_WALLS
+                        or style.get("wall_material") in MODERN_WALLS) or (style.get("wall_material", "brick_red"),)
     pool = [m for m in mix if m["material"] in allowed and float(m.get("weight", 0)) > 0]
     colours = style.get("material_colours") or {}
     if pool:
@@ -324,12 +342,37 @@ def knobs(arch, tags, g, style, key, naip=None):
     import campus_buildings
     import naip as naip_mod
     spec = ARCHETYPES[arch]
-    wall, wall_colour = _wall_for(arch, style, key)
+    if arch == "house":
+        u = ((int(key) * 2654435761 + 11 * 40503) % 1000003) / 1000003.0 * sum(w for *_, w in HOUSE_WALLS)
+        acc = 0.0
+        for wall, wall_colour, w in HOUSE_WALLS:
+            acc += w
+            if u < acc:
+                break
+    else:
+        wall, wall_colour = _wall_for(arch, style, key)
     out = {"wall_material": wall, "wall_colour": wall_colour or campus_buildings.COLOURS.get(wall), "wall_mix": [],
-           "historic_share": 1.0, "_arch_trim": spec["trim"]}
+           "historic_share": 1.0}
+    if spec["trim"]:
+        out["_arch_trim"] = spec["trim"]
     shape = tags.get("roof:shape")
-    cue = (naip or {}).get("cue")
+    cue = (naip or {}).get("cue") if USE_PITCH_CUE else None
     fp = _footprint(g)
+    family = roof_family(np.asarray(naip["rgb"]) / 255.0) if naip and naip.get("rgb") is not None else None
+    if spec["shapes"] == "campus" and not (cue and not shape):
+        # the campus's own roof mix decides pitched or flat (finish/historic_roof); NAIP sets material and colour
+        del out["historic_share"]
+        by_family = {"red": "clay_tile_roof", "green": "copper_roof", "dark": "slate_roof", "brown": "shingle_arch"}
+        if family in by_family:
+            out["roof_material"] = by_family[family]
+        if naip and naip.get("colour") is not None:
+            for key, base in (("roof_colour", style.get("roof_colour")), ("flat_roof_colour", style.get("flat_roof_colour"))):
+                target = campus_buildings.colour(base or "#777470", "#777470")
+                out[key] = naip_mod.hexcolour(naip_mod.blend(naip["colour"], target))
+            out["roof_tone_var"] = 0.03
+        return out
+    if spec["shapes"] == "campus":
+        spec = dict(spec, shapes={"hipped": 0.5, "gabled": 0.5}, roof="slate_roof")
     if shape:
         pitched = shape not in FLAT_SHAPES
     elif cue in ("pitched", "flat"):
@@ -346,7 +389,6 @@ def knobs(arch, tags, g, style, key, naip=None):
         out["historic_roof_shapes"] = {"flat": 1.0}
     if spec.get("roof_angle"):
         out["roof_angle"] = spec["roof_angle"]
-    family = roof_family(np.asarray(naip["rgb"]) / 255.0) if naip and naip.get("rgb") is not None else None
     roof = _roof_material_for(arch, family, pitched, style)
     out["roof_material"] = roof
     base_roof = (style.get("roof_colour") if roof == style.get("roof_material") else None) \
@@ -451,7 +493,8 @@ def annotate(features, style, naip_samples=None, *, pinned=(), classify_building
                 stats["agreement"]["material_agree"] += bool(ok)
             tags["_arch"] = arch
             tags["_arch_style"] = knobs(arch, tg, g, style, f["id"], sample)
-            tags["_facade"] = ARCHETYPES[arch]["facade"]
+            if ARCHETYPES[arch]["facade"]:
+                tags["_facade"] = ARCHETYPES[arch]["facade"]
             stats["classified"] += 1
             stats["archetypes"][arch] += 1
         elif sample is not None and sample.get("colour") is not None:

@@ -75,59 +75,88 @@ class Mosaic:
         return (e - w) * proj.kx / self.w, (n - s) * proj.kz / self.h
 
 
-def _export(bbox, size, attempts=4):
+def _get(params, attempts=4):
     import requests
-    import tifffile
-    params = {"bbox": ",".join(f"{v:.7f}" for v in bbox), "bboxSR": 4326, "imageSR": 4326,
-              "size": f"{size[0]},{size[1]}", "format": "tiff", "pixelType": "U8",
-              "renderingRule": json.dumps({"rasterFunction": "None"}), "f": "image"}
     last = None
     for attempt in range(attempts):
         try:
             r = requests.get(SERVICE, params=params, headers=UA, timeout=120)
-            if r.status_code == 200 and r.content[:2] in (b"II", b"MM"):
-                import io
-                a = tifffile.imread(io.BytesIO(r.content))
-                if a.ndim == 3 and a.shape[2] >= 4 and a.shape[:2] == (size[1], size[0]):
-                    return a[..., :4]
-                last = f"unexpected image shape {a.shape}"
-            else:
-                last = f"HTTP {r.status_code}: {r.content[:120]!r}"
+            if r.status_code == 200:
+                return r
+            last = f"HTTP {r.status_code}: {r.content[:120]!r}"
         except requests.RequestException as e:
             last = str(e)
         time.sleep(3 * (attempt + 1))
     raise RuntimeError(f"NAIP export failed: {last}")
 
 
-def fetch(campus_id, bbox, *, offline=False, log=print):
+def _params(bbox, size, f):
+    return {"bbox": ",".join(f"{v:.9f}" for v in bbox), "bboxSR": 4326, "imageSR": 4326,
+            "size": f"{size[0]},{size[1]}", "format": "tiff", "pixelType": "U8",
+            "renderingRule": json.dumps({"rasterFunction": "None"}), "f": f}
+
+
+def _export(bbox, size):
+    """One tile. ArcGIS exportImage in EPSG:4326 forces square *degree* pixels and silently widens the extent to
+    fit `size` otherwise (a metre-square request at 42 N came back stretched 1/cos(lat) in latitude), so the
+    caller must ask for square degree pixels; f=json confirms the extent it will serve before the download."""
+    import io
+    import tifffile
+    meta = _get(_params(bbox, size, "json")).json()
+    ext = meta.get("extent") or {}
+    got = [ext.get("xmin"), ext.get("ymin"), ext.get("xmax"), ext.get("ymax")]
+    px = (bbox[2] - bbox[0]) / size[0]
+    if None in got or max(abs(a - b) for a, b in zip(got, bbox)) > 0.25 * px \
+            or (meta.get("width"), meta.get("height")) != tuple(size):
+        raise RuntimeError(f"NAIP export would serve extent {got} {meta.get('width')}x{meta.get('height')} "
+                           f"for {bbox} {size}: not registered")
+    r = _get(_params(bbox, size, "image"))
+    if r.content[:2] not in (b"II", b"MM"):
+        raise RuntimeError(f"NAIP export returned {r.content[:120]!r}")
+    a = tifffile.imread(io.BytesIO(r.content))
+    if a.ndim != 3 or a.shape[2] < 4 or a.shape[:2] != (size[1], size[0]):
+        raise RuntimeError(f"unexpected NAIP tile shape {a.shape}")
+    return a[..., :4]
+
+
+def grid(bbox, pixel_m=PIXEL_M):
+    """Square-degree pixel grid over bbox: (bbox snapped to whole pixels, width, height, degrees per pixel).
+    The pixel is PIXEL_M tall (latitude); in longitude it is the same number of degrees, i.e. finer."""
+    from zone_common import KZ
+    w, s, e, n = (float(v) for v in bbox)
+    deg = pixel_m / KZ
+    width, height = int(math.ceil((e - w) / deg)), int(math.ceil((n - s) / deg))
+    return [w, n - height * deg, w + width * deg, n], width, height, deg
+
+
+def fetch(campus_id, bbox, *, offline=False, log=print, export=None):
     """bbox [west, south, east, north] -> Mosaic, from the cache or fetched tile by tile and cached."""
     tif, meta = cache_paths(campus_id)
     if tif.is_file() and meta.is_file():
         import tifffile
         m = json.loads(meta.read_text())
-        return Mosaic(tifffile.imread(tif), m["bbox"])
+        if m.get("grid") == "square_degree":          # caches from before the registration fix are refetched
+            return Mosaic(tifffile.imread(tif), m["bbox"])
+        if offline:
+            raise FileNotFoundError(f"{tif} predates the square-degree grid; refetch it")
     if offline:
         raise FileNotFoundError(f"{tif} is not cached")
     import tifffile
     from downloads import atomic_path
-    from zone_common import Proj
-    w, s, e, n = (float(v) for v in bbox)
-    proj = Proj((s + n) / 2, (w + e) / 2)
-    width = int(math.ceil((e - w) * proj.kx / PIXEL_M))
-    height = int(math.ceil((n - s) * proj.kz / PIXEL_M))
+    export = export or _export
+    (w, s, e, n), width, height, deg = grid(bbox)
     image = np.zeros((height, width, 4), np.uint8)
     for y0 in range(0, height, TILE_PX):
         for x0 in range(0, width, TILE_PX):
             tw, th = min(TILE_PX, width - x0), min(TILE_PX, height - y0)
-            tb = [w + (e - w) * x0 / width, n - (n - s) * (y0 + th) / height,
-                  w + (e - w) * (x0 + tw) / width, n - (n - s) * y0 / height]
-            image[y0:y0 + th, x0:x0 + tw] = _export(tb, (tw, th))
+            tb = [w + x0 * deg, n - (y0 + th) * deg, w + (x0 + tw) * deg, n - y0 * deg]
+            image[y0:y0 + th, x0:x0 + tw] = export(tb, (tw, th))
     CACHE.mkdir(parents=True, exist_ok=True)
     with atomic_path(tif) as tmp:
         tifffile.imwrite(tmp, image, compression="zlib")
     with atomic_path(meta) as tmp:
-        tmp.write_text(json.dumps({"bbox": [w, s, e, n], "size": [width, height], "pixel_m": PIXEL_M,
-                                   "source": SERVICE, "licence": "public domain (USDA FSA NAIP)",
+        tmp.write_text(json.dumps({"bbox": [w, s, e, n], "size": [width, height], "grid": "square_degree",
+                                   "deg_per_px": deg, "source": SERVICE, "licence": "public domain (USDA FSA NAIP)",
                                    "fetched": time.strftime("%Y-%m-%d")}, indent=1))
     log(f"naip: {campus_id}: {width}x{height} px cached")
     return Mosaic(image, [w, s, e, n])
@@ -185,7 +214,7 @@ def _pitch(px_xy, keep, y, axis, centre):
     return best
 
 
-def sample(mosaic, poly_xz, proj, height_m=10.0):
+def sample(mosaic, poly_xz, proj, height_m=10.0, debug=False):
     """One footprint (zone metres) -> {rgb (raw 0..255), pitch, cue, pixels, valid, shift_m} or None."""
     from shapely.geometry import Polygon
     g = poly_xz if poly_xz.is_valid else poly_xz.buffer(0)
@@ -243,6 +272,21 @@ def sample(mosaic, poly_xz, proj, height_m=10.0):
     axis = axis / max(np.linalg.norm(axis), 1e-9)
     pitch = _pitch(pts, keep, _luma(px[:, :3].astype(float)), axis, pts[keep].mean(axis=0))
     cue = "pitched" if pitch >= PITCH_HI else "flat" if pitch <= PITCH_LO else None
+    if debug:
+        y = _luma(px[:, :3].astype(float))
+        fish = []
+        for a in (axis, np.array([-axis[1], axis[0]])):
+            side = ((pts - pts[keep].mean(axis=0)) @ np.array([-a[1], a[0]])) > 0
+            sa, sb = keep & side, keep & ~side
+            if sa.sum() > 5 and sb.sum() > 5:
+                within = (y[sa].var() * sa.sum() + y[sb].var() * sb.sum()) / (sa.sum() + sb.sum())
+                fish.append((y[sa].mean() - y[sb].mean()) ** 2 / max(within, 1.0))
+        h_, l_, s_ = colorsys.rgb_to_hls(*(rgb / 255))
+        cv = float(y[keep].std() / max(y[keep].mean(), 1))
+        p90 = float(np.percentile(np.abs(y[keep] - np.median(y[keep])), 90) / max(np.median(y[keep]), 1))
+        names = ("half", "fisher", "cv", "p90dev", "light", "sat", "hue", "area_px", "valid")
+        vals = (pitch, max(fish) if fish else 0, cv, p90, l_, s_, h_, float(mask.sum()), float(keep.mean()))
+        return {"features": vals, "features_names": names}
     return {"rgb": [round(float(v), 1) for v in rgb], "pitch": round(float(pitch), 3), "cue": cue,
             "pixels": int(len(px)), "valid": round(float(keep.mean()), 3),
             "shift_m": round(math.hypot(dx * pmx, dy * pmz), 1)}
