@@ -251,3 +251,36 @@ def test_landmark_model_keeps_footprint_courts_open():
     assert build_zone.landmark_courts({"landmark": {"type": "stadium_bowl"}, "parts": [court]}) is None
     assert build_zone.landmark_courts({"landmark": {"type": "collegiate_gothic_quad"}, "parts": [court]}) is None
     assert build_zone.landmark_courts({"landmark": None, "parts": [court]}) is None
+
+
+def _gabled_rec(tags, hidden=None):
+    import campus_config
+    style = {**campus_config.STYLE, "wall_material": "brick_red", "roof_material": "slate_roof", "roof_shape": "gabled"}
+    fp = box(0, 0, 30, 10)
+    finish = campus_buildings.finish({"building": "university", "roof:shape": "gabled", "roof:angle": "45", **tags},
+                                     style, key=3, height=16, area=fp.area)
+    st = _style("gothic", "#845046")
+    return {"parts": [fp], "base_y": -0.4, "top_y": 16.0, "st": st, "roof_col": finish["roof_col"], "roof": "gabled",
+            "boxes": False, "level": 2, "id": 3, "passages": [], "canopy": False, "night_profile": "academic",
+            "min_h": 0, "floor_y": None, "finish": finish, "landmark": None, "facade": None,
+            "hidden": {0: hidden} if hidden is not None else {}}
+
+
+def test_stepped_gables_only_on_tagged_ranges_and_free_ends():
+    plain, _, _ = build_zone.make_building(_gabled_rec({}))
+    again, _, _ = build_zone.make_building(_gabled_rec({"roof:gable_end": "no"}))
+    assert np.array_equal(np.asarray(plain), np.asarray(again))                  # no tag: the mesh is unchanged
+    stepped, _, _ = build_zone.make_building(_gabled_rec({"roof:gable_end": "stepped"}))
+    P0, P1 = np.asarray(plain).reshape(-1, 3, 3), np.asarray(stepped).reshape(-1, 3, 3)
+    assert len(P1) > len(P0)
+    new = P1[len(P0):] if np.allclose(P1[:len(P0)], P0) else P1
+    # the new triangles stand on the two short ends (x = 0 and x = 30), at most `thick` (0.5 m) inside
+    gable = [t for t in new if t[:, 1].max() > 8 and (t[:, 0].max() <= 0.55 or t[:, 0].min() >= 29.45)]
+    assert gable and {0 if t[:, 0].max() <= 0.55 else 1 for t in gable} == {0, 1}
+    assert all(t[:, 1].max() <= 16.0 + 0.8 + 0.4 + 1e-6 for t in gable)          # 0.8 m over the slope, capped ridge
+    # a party wall over the east end: only the west end gets a parapet
+    shared, _, _ = build_zone.make_building(_gabled_rec({"roof:gable_end": "stepped"}, hidden=box(30, 0, 50, 10)))   # the next range
+    P2 = np.asarray(shared).reshape(-1, 3, 3)
+    tall = lambda P, x0, x1: [t for t in P if t[:, 1].max() > 16.05 and x0 <= t[:, 0].min() and t[:, 0].max() <= x1]
+    assert tall(P2, -0.1, 0.6) and not tall(P2, 29.4, 30.1)
+    assert tall(P1, -0.1, 0.6) and tall(P1, 29.4, 30.1)

@@ -29,3 +29,4 @@ landmarks:
     note: "conical roof"
 extra_detail_areas:
   - {name: "Storke Plaza", centre: {lat: 34.4125, lon: -119.8479}, radius_m: 80}
+budgets: {near_triangles: 3250}   # GE headroom: densest chunk / street view <= 24 ms (tools/bench_campus.py, worst of 16 yaws)

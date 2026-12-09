@@ -268,6 +268,12 @@ def make_building(rec, roof_parts=None):
                                            ground_y=rec.get("floor_y"))
         rec["st"].hidden = rec["st"].hidden_y = None
         eaves.append(eave)
+        if finish is not None and finish.get("gable_end") == "stepped" and finish.get("shape") == "gabled" \
+                and rec["level"] >= 1 and eave is not None and rec["top_y"] - eave > 0.5:
+            # Jacobean / Flemish ranges (the Penn Quad): crow-stepped parapets on the free gable ends only
+            from models.campus_kit import stepped_gables
+            bm.extend(stepped_gables(p, eave, rec["top_y"], rec["st"].wall, across=finish.get("across", False),
+                                     steps=4 if rec["level"] >= 2 else 2, skip=blocked))
         if fac is not None:
             campus_facade.emit_flat_sink(bm, rec["st"])
         if near:

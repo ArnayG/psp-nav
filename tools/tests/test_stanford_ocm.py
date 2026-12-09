@@ -1,0 +1,187 @@
+"""Stanford Open Campus Map building importer (tools/stanford_ocm.py): GLB reading, the frame, decimation, the
+hybrid eave split, colour grading, credits, and the build lock / atomic publish (tools/zone_publish.py). Tests
+that need the downloaded dataset skip without it."""
+import json
+import struct
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+import shapely
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import stanford_ocm as O  # noqa: E402
+from zone_common import Proj  # noqa: E402
+
+STANFORD = Proj(37.4274, -122.1702)
+
+
+def _glb(path, tris, base_colour=(0.5, 0.25, 0.125, 1.0), name="test_wall", translation=(0.0, 0.0, 0.0)):
+    """Write a minimal glTF binary: one indexed primitive, one material, one translated node."""
+    pos = np.asarray(tris, np.float32).reshape(-1, 3)
+    idx = np.arange(len(pos), dtype=np.uint32)
+    binary = pos.tobytes() + idx.tobytes()
+    js = {"asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": [0]}],
+          "nodes": [{"mesh": 0, "translation": list(translation)}],
+          "meshes": [{"primitives": [{"attributes": {"POSITION": 0}, "indices": 1, "material": 0}]}],
+          "materials": [{"name": name, "pbrMetallicRoughness": {"baseColorFactor": list(base_colour)}}],
+          "buffers": [{"byteLength": len(binary)}],
+          "bufferViews": [{"buffer": 0, "byteOffset": 0, "byteLength": pos.nbytes},
+                          {"buffer": 0, "byteOffset": pos.nbytes, "byteLength": idx.nbytes}],
+          "accessors": [{"bufferView": 0, "componentType": 5126, "count": len(pos), "type": "VEC3",
+                         "min": pos.min(0).tolist(), "max": pos.max(0).tolist()},
+                        {"bufferView": 1, "componentType": 5125, "count": len(idx), "type": "SCALAR"}]}
+    j = json.dumps(js).encode()
+    j += b" " * (-len(j) % 4)
+    binary += b"\0" * (-len(binary) % 4)
+    body = struct.pack("<II", len(j), 0x4E4F534A) + j + struct.pack("<II", len(binary), 0x004E4942) + binary
+    Path(path).write_bytes(struct.pack("<4sII", b"glTF", 2, 12 + len(body)) + body)
+
+
+def _grid_box(w=20.0, d=12.0, h=9.0, step=1.0):
+    """A closed box (walls + flat roof + floor) finely triangulated: a decimation test subject."""
+    tris = []
+
+    def quad_grid(o, u, v, nu, nv):
+        for i in range(nu):
+            for j in range(nv):
+                a = o + u * i / nu + v * j / nv
+                b, c, e = a + u / nu, a + u / nu + v / nv, a + v / nv
+                tris.extend([(a, b, c), (a, c, e)])
+    O_ = np.zeros(3)
+    X, Y, Z = np.array([w, 0, 0.0]), np.array([0, h, 0.0]), np.array([0, 0, d])
+    n = lambda L: max(1, int(L / step))
+    quad_grid(O_, X, Y, n(w), n(h))
+    quad_grid(O_ + Z, Y, X, n(h), n(w))
+    quad_grid(O_, Y, Z, n(h), n(d))
+    quad_grid(O_ + X, Z, Y, n(d), n(h))
+    quad_grid(O_ + Y, Z, X, n(d), n(w))
+    quad_grid(O_, X, Z, n(w), n(d))
+    return np.asarray(tris, np.float64)
+
+
+def test_read_glb_positions_colour_and_node_transform(tmp_path):
+    tri = [[0, 0, 0], [1, 0, 0], [0, 1, 0]]
+    _glb(tmp_path / "t.glb", tri, base_colour=(0.214, 0.214, 0.214, 1), translation=(10, 2, -3))
+    g = O.GlbMesh.load(tmp_path / "t.glb")
+    assert len(g) == 1
+    assert np.allclose(g.tris[0], np.asarray(tri) + [10, 2, -3])
+    assert g.materials[0] == "test_wall"
+    assert np.allclose(g.colour[0], 0.5, atol=0.01)        # linear 0.214 -> sRGB 0.5
+
+
+def test_frame_matches_the_exact_projection_and_origin():
+    f = O.Frame(STANFORD)
+    assert f.residual < 0.01
+    x, z = f.xz(0.0, 0.0)
+    ex, ez = STANFORD.fwd(O.ORIGIN_LAT, O.ORIGIN_LON)
+    assert abs(float(x) - float(ex)) < 0.05 and abs(float(z) - float(ez)) < 0.05
+    lon, lat = O.ocm_to_lonlat(1500.0, -1200.0)
+    gx, gz = STANFORD.fwd(lat, lon)
+    x, z = f.xz(1500.0, -1200.0)
+    assert abs(float(x) - float(gx)) < 0.01 and abs(float(z) - float(gz)) < 0.01
+
+
+def test_decimate_hits_the_target_and_keeps_the_shape_and_colour():
+    tris = _grid_box()
+    col = np.tile([0.7, 0.6, 0.5], (len(tris), 1)).astype(np.float32)
+    g = O.GlbMesh(tris.astype(np.float32), col, np.zeros(len(tris), np.int32), ["wall"])
+    out, c, m, _ = O.decimate(g, 60)
+    assert 12 <= len(out) <= 63
+    lo, hi = out.reshape(-1, 3).min(0), out.reshape(-1, 3).max(0)
+    assert np.allclose(lo, [0, 0, 0], atol=0.3) and np.allclose(hi, [20, 9, 12], atol=0.3)
+    assert np.allclose(c, [0.7, 0.6, 0.5], atol=0.02)
+    assert O.decimate(g, 10 ** 6)[0].shape == tris.shape       # under the target: untouched
+
+
+def test_drop_hidden_removes_the_floor_only():
+    tris = _grid_box(step=4.0)
+    n, _ = O.tri_normals(tris)
+    out, _, _ = O.drop_hidden(tris, np.zeros((len(tris), 3)), np.zeros(len(tris), np.int32), 0.0)
+    m, _ = O.tri_normals(out)
+    assert (n[:, 1] < -0.7).any() and not (m[:, 1] < -0.7).any()
+    assert len(out) == len(tris) - int((n[:, 1] < -0.7).sum())
+
+
+def test_eave_split_finds_the_roof_and_walls_on_the_outline():
+    tris = _grid_box(w=20, d=12, h=9, step=1.0)
+    col = np.tile([0.8, 0.7, 0.6], (len(tris), 1)).astype(np.float32)
+    fp = shapely.box(0, 0, 20, 12)
+    eave, share, wall = O._eave_and_walls(tris, col, np.zeros(len(tris), np.int32), fp, 0.0)
+    assert abs(eave - 9.0) < 0.01
+    assert share > 0.95
+    assert np.allclose(wall, [0.8, 0.7, 0.6], atol=0.01)
+    # walls set back 4 m from the outline (a colonnade): not a hybrid candidate
+    _, share2, _ = O._eave_and_walls(tris, col, np.zeros(len(tris), np.int32), shapely.box(-4, -4, 24, 16), 0.0)
+    assert share2 < O.HYBRID_WALL_SHARE
+
+
+def test_rescale_moves_the_selected_mean_to_the_target():
+    C = np.array([[0.5, 0.5, 0.5], [0.6, 0.4, 0.3], [0.1, 0.9, 0.1]])
+    sel = np.array([True, True, False])
+    out = O._rescale(C, np.ones(3), sel, "#B4684F")
+    mean = O.linear_to_srgb(O.srgb_to_linear(out[sel]).mean(0))
+    assert np.allclose(mean, np.array([0xB4, 0x68, 0x4F]) / 255.0, atol=0.02)
+    assert np.allclose(out[2], C[2])
+
+
+def test_credits_carry_the_required_odbl_line(tmp_path):
+    cr = O.credits()
+    assert cr["lines"][0] == ("Contains data from the Stanford Open Campus Map and © OpenStreetMap "
+                              "contributors, ODbL 1.0.")
+    assert all(len(line.encode()) < 256 for line in cr["lines"]) and len(cr["lines"]) <= 10   # src/ui/credits.h
+    O.write_notice(tmp_path)
+    text = (tmp_path / "NOTICE-ODbL.txt").read_text()
+    assert O.CREDIT in text and O.ODBL_URL in text
+
+
+def test_regions_yaml_gates_the_importer_to_stanford():
+    import yaml
+    zones = yaml.safe_load((Path(O.TOOLS) / "regions.yaml").read_text())["zones"]
+    with_ocm = [k for k, z in zones.items() if z.get("ocm_buildings")]
+    assert with_ocm == ["stanford"]
+    cfg = zones["stanford"]["ocm_buildings"]
+    assert set(cfg.get("keep_ours", [])) >= {"w232805688", "w836474103"}     # S1's Hoover and MemChu heroes
+
+
+def test_zone_publish_swaps_the_stage_in_whole(tmp_path):
+    import zone_publish
+    dest = tmp_path / "zones" / "z"
+    dest.mkdir(parents=True)
+    (dest / "chunks.pak").write_bytes(b"old")
+    (dest / "ambient.json").write_text("{}")          # written by its own tool: carried over
+    stage = tmp_path / "zones" / ".z.stage"
+    stage.mkdir()
+    for name in zone_publish.REQUIRED:
+        (stage / name).write_text("{}" if name.endswith(".json") else "new")
+    zone_publish.validate(stage)
+    zone_publish.publish(stage, dest)
+    assert (dest / "chunks.pak").read_text() == "new" and (dest / "ambient.json").is_file()
+    assert not (tmp_path / "zones" / ".z.old").exists()
+    (stage / "height.bin").write_text("")
+    with pytest.raises(ValueError):
+        zone_publish.validate(stage)
+
+
+def test_zone_publish_lock_is_exclusive(tmp_path, monkeypatch):
+    import zone_publish
+    monkeypatch.setattr(zone_publish, "LOCKS", tmp_path)
+    held = zone_publish.acquire("z", timeout=1)
+    with pytest.raises(TimeoutError):
+        import subprocess
+        code = ("import sys; sys.path.insert(0, %r); import zone_publish as zp; from pathlib import Path; "
+                "zp.LOCKS = Path(%r); zp.acquire('z', timeout=0.5)") % (str(O.TOOLS), str(tmp_path))
+        r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+        if "TimeoutError" in r.stderr:
+            raise TimeoutError
+    held.close()
+
+
+@pytest.mark.skipif(not (O.CACHE / "metadata" / "buildings.json").is_file(), reason="dataset not downloaded")
+def test_dataset_matches_stanford_osm_ids():
+    meta = O.buildings_meta()
+    keys = [O._row_key(r) for r in meta]
+    assert len(meta) == 1484 and sum(k is not None for k in keys) == 1482     # 2 Stanford-map-only s-ids
+    assert ("way", 232805688) in keys and ("rel", 35820) in keys

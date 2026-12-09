@@ -21,3 +21,4 @@ landmarks:
     osm_id: 190537864
     type: stadium_bowl
     parameters: {tiers: 3, capacity: 10000}
+budgets: {near_triangles: 3250}   # GE headroom: densest chunk / street view <= 24 ms (tools/bench_campus.py, worst of 16 yaws)

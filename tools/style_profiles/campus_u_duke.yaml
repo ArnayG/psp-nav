@@ -1,0 +1,30 @@
+# Duke University (Durham, NC): campus-specific look. Facts only; colours sampled from public street photos.
+# Inherits campus_collegiate_gothic; the `campus` block overrides the builder defaults.
+# Distinctive: Hillsborough bluestone - a warm patchwork of tan, rust-orange, grey and buff stones (not grey
+#   limestone), limestone trim, grey slate gables; the Chapel's tower over Abele Quad; loblolly pines and willow
+#   oaks; red-brick Georgian East Campus is outside this zone.
+id: campus_u_duke
+kind: campus_site
+parent: campus_collegiate_gothic
+campus:
+  wall_material: gothic_rubble
+  wall_colour: '#9C8A72'
+  wall_mix:
+  - {material: gothic_rubble, colour: '#9C8A72', weight: 0.55}
+  - {material: gothic_rubble, colour: '#A89478', weight: 0.15}
+  - {material: brick_red, colour: '#8A5A46', weight: 0.08}
+  - {material: concrete, weight: 0.1}
+  - {material: glass_curtain, colour: '#8FA2AA', weight: 0.12}
+  wall_aliases: {stone: gothic_rubble, limestone: limestone_ashlar}
+  roof_shape: gabled
+  roof_angle: 45
+  historic_roof_shapes: {hipped: 0.05, gabled: 0.85}
+  flat_roof_material: membrane_roof
+  flat_roof_colour: '#8C8A85'
+  roof_material: slate_roof
+  roof_colour: '#585E66'
+  palette: {lawn: '#6F8C48', park: '#6F8C48', footway: '#B8B0A2', path: '#B8B0A2', flat_roof: '#9E9C97'}
+  ground_materials: {footway: concrete_slab, path: concrete_slab}
+  trees: {shade_oak: 0.45, shade_maple: 0.15, slash_pine: 0.2, shade_lean: 0.2, tall_spruce: 0.0}
+  tree_density_per_ha: 30
+  pitched_max_area_m2: 5000

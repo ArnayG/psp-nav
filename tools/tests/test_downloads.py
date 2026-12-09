@@ -2,6 +2,7 @@
 
 import io
 import json
+import os
 import re
 import sys
 import xml.etree.ElementTree as ET
@@ -90,6 +91,7 @@ def test_backoff_jitter_and_retry_after(tmp_path, monkeypatch, clock):
 
 def test_mirror_rotation_and_cooldown(tmp_path, monkeypatch, clock):
     now, _ = clock
+    monkeypatch.setattr(overpass, "CLIENT", overpass.Overpass(MIRRORS[:3]))     # the rotation is for three mirrors
     calls = []
     replies = iter([Reply(429, headers={"Retry-After": "90"}), Reply(504, headers={"Retry-After": "60"}),
                     Reply(body=EMPTY_XML), Reply(body=EMPTY_XML), Reply(503), Reply(body=EMPTY_XML)])
@@ -102,7 +104,7 @@ def test_mirror_rotation_and_cooldown(tmp_path, monkeypatch, clock):
     out = tmp_path / "osm"
     for _ in range(3):
         osm_common._download_overpass("query", out)
-    assert [url for url, _ in calls] == [*MIRRORS, MIRRORS[2], MIRRORS[2], MIRRORS[1]]
+    assert [url for url, _ in calls] == [*MIRRORS[:3], MIRRORS[2], MIRRORS[2], MIRRORS[1]]
     assert calls[-1][1] >= 60
     assert all(url != MIRRORS[0] or at == 0 for url, at in calls)
     assert overpass.CLIENT.health[MIRRORS[2]].score > overpass.CLIENT.health[MIRRORS[0]].score
@@ -534,3 +536,11 @@ def test_retry_failed_only_and_keeps_failures_outside_partial_run(tmp_path, monk
     calls.clear()
     assert universities.main(["--retry-failed", *args]) == 0
     assert not calls
+
+
+def test_default_mirrors_never_include_campus_only_mirror():
+    # Private home builds use the default client: their bboxes must not reach the opt-in campus mirror.
+    assert overpass.CAMPUS_MIRROR not in overpass.ENDPOINTS
+    assert overpass.CAMPUS_MIRROR not in overpass.default_endpoints({})
+    assert overpass.CAMPUS_MIRROR not in overpass.Overpass(None).health or os.environ.get("PN_OVERPASS_CAMPUS_MIRROR") == "1"
+    assert overpass.default_endpoints({"PN_OVERPASS_CAMPUS_MIRROR": "1"})[0] == overpass.CAMPUS_MIRROR

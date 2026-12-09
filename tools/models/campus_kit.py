@@ -241,3 +241,68 @@ def footprint_windows(m, poly, y0, y1, min_edge=5.0, skip=None, **kw):
                 continue
             total += wall_windows(m, (ax, az), (bx, bz), y0, y1, out, **kw)
     return total
+
+
+def stepped_gables(poly, eave, ridge, colour, steps=4, above=0.8, thick=0.5, across=False, cap_colour=None,
+                   skip=()):
+    """Crow-stepped gable parapets (Jacobean / Flemish ranges: the Penn Quad) on the two ends of a gabled roof
+    over `poly` (zone coords, ridge along the footprint's long axis as campus_buildings.Roof lays it, or across
+    it with across=True). Each end gets a wall slab `thick` m deep whose top climbs in `steps` steps a side
+    `above` m over the roof slope to a capped block over the ridge. An end whose mid-point lies in one of the
+    `skip` geometries (the hidden party-wall spans the builder computed for this part) gets none: it abuts the
+    next range. Returns a Mesh (~74 triangles a gable at 4 steps)."""
+    import shapely
+    from zone_common import Mesh as _Mesh
+    axis, cross = axes(poly)
+    if across:
+        axis, cross = cross, -axis
+    pts = np.asarray(poly.exterior.coords)
+    along, acr = pts @ axis, pts @ cross
+    low, high = float(acr.min()), float(acr.max())
+    mid, half = (low + high) / 2, (high - low) / 2
+    rise = ridge - eave
+    m = _Mesh()
+    if half < 1.0 or rise < 0.5:
+        return m
+    cap = cap_colour if cap_colour is not None else colour * 1.06
+    sw = half / (steps + 0.5)
+    # the stepped profile as (c0, c1, y) segments across the gable, outer steps first, the ridge block between
+    segs = []
+    for k in range(steps):
+        y = eave + rise * (k + 1) / (steps + 1) + above
+        segs.append((low + k * sw, low + (k + 1) * sw, y))
+    top = ridge + above + 0.4
+    segs.append((low + steps * sw, high - steps * sw, top))
+    for k in reversed(range(steps)):
+        y = eave + rise * (k + 1) / (steps + 1) + above
+        segs.append((high - (k + 1) * sw, high - k * sw, y))
+
+    def roof_y(c):
+        return eave + rise * max(0.0, 1 - abs(c - mid) / half)
+
+    for end, sgn in ((float(along.min()), -1.0), (float(along.max()), 1.0)):
+        ex, ez = axis * end + cross * mid
+        if any(g is not None and shapely.intersects_xy(g.buffer(0.3), float(ex), float(ez)) for g in skip):
+            continue                                   # a party wall: the neighbouring range carries on
+        a_out, a_in = end + sgn * 0.03, end - sgn * thick
+
+        def P(a, c, y):
+            x, z = axis * a + cross * c
+            return (float(x), float(y), float(z))
+
+        n_out = (float(axis[0] * sgn), 0.0, float(axis[1] * sgn))
+        n_in = (-n_out[0], 0.0, -n_out[2])
+        for i, (c0, c1, y) in enumerate(segs):
+            m.quad(P(a_out, c0, eave), P(a_out, c1, eave), P(a_out, c1, y), P(a_out, c0, y), colour, out=n_out)
+            yb = min(roof_y(c0), roof_y(c1)) - 0.2
+            if y > yb:
+                m.quad(P(a_in, c0, yb), P(a_in, c1, yb), P(a_in, c1, y), P(a_in, c0, y), colour, out=n_in)
+            m.quad(P(a_out, c0, y), P(a_out, c1, y), P(a_in, c1, y), P(a_in, c0, y), cap, out=(0, 1, 0))
+            if i + 1 < len(segs):                      # the riser between this step and the next
+                y2 = segs[i + 1][2]
+                ylo, yhi = min(y, y2), max(y, y2)
+                face = (-float(cross[0]), 0.0, -float(cross[1])) if y2 < y else (float(cross[0]), 0.0, float(cross[1]))
+                m.quad(P(a_out, c1, ylo), P(a_in, c1, ylo), P(a_in, c1, yhi), P(a_out, c1, yhi), colour, out=face)
+        for c, face in ((low, (-float(cross[0]), 0.0, -float(cross[1]))), (high, (float(cross[0]), 0.0, float(cross[1])))):
+            m.quad(P(a_out, c, eave), P(a_in, c, eave), P(a_in, c, segs[0][2]), P(a_out, c, segs[0][2]), colour, out=face)
+    return m

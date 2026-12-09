@@ -21,3 +21,4 @@ landmarks:
     osm_id: 211821265
     type: modern_glass_box
     parameters: {height_m: 12}
+budgets: {near_triangles: 3250}   # GE headroom: densest chunk / street view <= 24 ms (tools/bench_campus.py, worst of 16 yaws)

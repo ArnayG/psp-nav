@@ -1,5 +1,6 @@
 # Universities shown on stanfordsimulator.com/world (51 unique, fetched 2026-12-06).
 # Facts only (name, place, coordinates, school colours); no code or assets from that site.
+# Rows after pku are top-ranked US schools added from public data (OSM, USGS), in US News national order.
 # Each becomes a public map marker (category: university) and a flight destination; see docs/UNIVERSITIES.md.
 # `listed: false` keeps a campus off the map, the travel picker and GPS zone detection until it is perfected.
 # To list one: scripts/list-campus.sh <id> on (sets `listed: true` and regenerates data/universities.json);
@@ -432,3 +433,11 @@ universities:
     lat: 39.9928
     lon: 116.3055
     colors: ["#8C0000", "#FFFFFF"]
+  - id: duke
+    listed: false
+    name: "Duke University"
+    where: "North Carolina"
+    abbr: "DUKE"
+    lat: 36.0014
+    lon: -78.9396
+    colors: ["#012169", "#FFFFFF"]

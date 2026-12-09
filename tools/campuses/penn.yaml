@@ -67,38 +67,39 @@ osm_edits:
   # NYC-style city campus: parks and gardens are lawn and trees on paved ground
   - {retag_where: {match: {leisure: [park, garden]}, unless: [highway], tags: {landuse: grass}}}
   - {retag_where: {match: {landuse: recreation_ground}, tags: {landuse: grass}}}
-  # The Quadrangle (1895-1912): Jacobean ranges of purple-red brick with limestone trim under steep grey slate gables
-  - {retag: w/320602393, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate}}
-  - {retag: w/320602394, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate}}
-  - {retag: w/320602395, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate}}
-  - {retag: w/320602396, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate}}
-  - {retag: w/320602397, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate}}
-  - {retag: w/320602398, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate}}
-  - {retag: w/320602401, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate}}
-  - {retag: w/320602402, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate}}
-  - {retag: w/320602403, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate}}
-  - {retag: w/320602404, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate}}
-  - {retag: w/320602405, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate}}
-  - {retag: w/320602406, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate}}
-  - {retag: w/320602407, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate}}
-  - {retag: w/320602408, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate}}
-  - {retag: w/320602409, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate}}
-  - {retag: w/320602410, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate, "building:levels": 4}}
-  - {retag: w/320602411, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate, "building:levels": 4}}
-  - {retag: w/320602412, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate, "building:levels": 4}}
-  - {retag: w/320602413, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate, "building:levels": 4}}
-  - {retag: w/320602414, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate, "building:levels": 4}}
-  - {retag: w/320602415, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate, "building:levels": 4}}
-  - {retag: w/320602416, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate, "building:levels": 4}}
-  - {retag: w/320602417, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate, "building:levels": 4}}
-  - {retag: w/320602418, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate}}
-  - {retag: w/320602419, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate}}
-  - {retag: w/320602420, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate}}
-  - {retag: w/320602423, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate, "building:levels": 4}}
-  - {retag: w/320602424, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate, "building:levels": 4}}
-  - {retag: w/320602425, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate, "building:levels": 4}}
-  - {retag: w/320602426, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate, "building:levels": 4}}
-  - {retag: w/320602427, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate, "building:levels": 4}}
+  # The Quadrangle (1895-1912): Jacobean ranges of purple-red brick with limestone trim under steep grey slate gables;
+  # roof:gable_end stepped puts crow-stepped parapets on the free gable ends (campus_kit.stepped_gables)
+  - {retag: w/320602393, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate, "roof:gable_end": stepped}}
+  - {retag: w/320602394, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate, "roof:gable_end": stepped}}
+  - {retag: w/320602395, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate, "roof:gable_end": stepped}}
+  - {retag: w/320602396, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate, "roof:gable_end": stepped}}
+  - {retag: w/320602397, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate, "roof:gable_end": stepped}}
+  - {retag: w/320602398, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate, "roof:gable_end": stepped}}
+  - {retag: w/320602401, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate, "roof:gable_end": stepped}}
+  - {retag: w/320602402, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate, "roof:gable_end": stepped}}
+  - {retag: w/320602403, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate, "roof:gable_end": stepped}}
+  - {retag: w/320602404, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate, "roof:gable_end": stepped}}
+  - {retag: w/320602405, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate, "roof:gable_end": stepped}}
+  - {retag: w/320602406, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate, "roof:gable_end": stepped}}
+  - {retag: w/320602407, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate, "roof:gable_end": stepped}}
+  - {retag: w/320602408, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate, "roof:gable_end": stepped}}
+  - {retag: w/320602409, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate, "roof:gable_end": stepped}}
+  - {retag: w/320602410, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate, "roof:gable_end": stepped, "building:levels": 4}}
+  - {retag: w/320602411, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate, "roof:gable_end": stepped, "building:levels": 4}}
+  - {retag: w/320602412, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate, "roof:gable_end": stepped, "building:levels": 4}}
+  - {retag: w/320602413, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate, "roof:gable_end": stepped, "building:levels": 4}}
+  - {retag: w/320602414, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate, "roof:gable_end": stepped, "building:levels": 4}}
+  - {retag: w/320602415, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate, "roof:gable_end": stepped, "building:levels": 4}}
+  - {retag: w/320602416, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate, "roof:gable_end": stepped, "building:levels": 4}}
+  - {retag: w/320602417, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate, "roof:gable_end": stepped, "building:levels": 4}}
+  - {retag: w/320602418, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate, "roof:gable_end": stepped}}
+  - {retag: w/320602419, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate, "roof:gable_end": stepped}}
+  - {retag: w/320602420, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate, "roof:gable_end": stepped}}
+  - {retag: w/320602423, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate, "roof:gable_end": stepped, "building:levels": 4}}
+  - {retag: w/320602424, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate, "roof:gable_end": stepped, "building:levels": 4}}
+  - {retag: w/320602425, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate, "roof:gable_end": stepped, "building:levels": 4}}
+  - {retag: w/320602426, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate, "roof:gable_end": stepped, "building:levels": 4}}
+  - {retag: w/320602427, tags: {"building:material": brick, "building:colour": "#845046", "roof:shape": gabled, "roof:angle": 45, "roof:colour": "#6E777B", "roof:material": slate, "roof:gable_end": stepped, "building:levels": 4}}
   # Houston Hall: 3 storeys of schist under a 5 m slate gable (the finish-only override can't set the roof height,
   # and the style's roof angle over its 25 m depth brought the eaves down to the ground)
   - {retag: w/51469194, tags: {height: "14", "roof:height": "5", "building:levels": "3"}}

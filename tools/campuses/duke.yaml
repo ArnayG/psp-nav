@@ -1,0 +1,20 @@
+# Duke University (North Carolina): West Campus. Public; schema in docs/UNIVERSITIES.md, style profiles in
+# tools/style_profiles/ (docs/CAMPUS_STYLES.md). Facts only: OSM ids from Overpass, heights from public
+# descriptions. Collegiate Gothic in Hillsborough bluestone (Trumbauer/Abele, 1930-35) round Abele Quad,
+# with Duke Chapel's 64 m tower closing the quad's west end.
+style_profile: campus_u_duke
+centre: {lat: 36.0010, lon: -78.9400}
+radius_m: 900
+landmarks:
+  - name: "Duke Chapel"
+    osm_type: way
+    osm_id: 626679838
+    type: chapel
+    parameters: {height_m: 22}
+  - name: "Allen Building"
+    osm_type: way
+    osm_id: 44108884
+    type: collegiate_gothic_quad
+    parameters: {height_m: 16}
+extra_detail_areas:
+  - {name: "Abele Quad", centre: {lat: 36.0010, lon: -78.9390}, radius_m: 120}

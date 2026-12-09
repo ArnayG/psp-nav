@@ -10,3 +10,4 @@ pillow
 matplotlib
 pyproj
 imagecodecs
+pymeshlab  # build-time only (GPL-3): tools/stanford_ocm.py decimation; never shipped or linked into the EBOOT

@@ -90,8 +90,8 @@ NAME_RULES = [   # (regex on the name, archetype, points)
     (r"\b(parking|garage|ramp|carport|deck|structure)\b", "parking", 3),
     (r"\b(power ?plant|heating|chiller|utilit|boiler|steam|maintenance|facilities|warehouse|substation|service building|plant)\b",
      "industrial", 3),
-    (r"\b(laborator|research|engineering|science|biomedical|nanotech|institute|technology|computing|genomic|chemistry|physics)\b",
-     "modern_lab", 2),
+    # not "engineering|science|technology": at Georgia Tech nearly every red-brick hall is named that way
+    (r"\b(laborator|research cent|biomedical|nanotech|genomic|bioengineering|biotech|innovation)", "modern_lab", 2),
     (r"\b(stadium|arena|field ?house|natatorium|coliseum|recreation|athletic|aquatic|ice rink|pavilion)\b", "industrial", 2),
     (r"\b(quad|quadrangle|cloister|tower)\b", "collegiate_gothic", 1),
     (r"\b(house|cottage|lodge|residence of)\b", "house", 1),
@@ -129,22 +129,14 @@ def roof_family(rgb):
 
 
 def campus_default(style):
-    """The archetype a building with no evidence gets on this campus (its main wall material's archetype)."""
+    """The archetype a building with no evidence gets on this campus: its own hall (the campus's wall and roof
+    mixes), except where the campus's main wall makes a specific archetype the norm (gothic stone, stucco)."""
     wall = style.get("wall_material", "brick_red")
-    pitched = style.get("roof_shape", "flat") != "flat"
-    if wall in ("gothic_rubble",):
+    if wall == "gothic_rubble":
         return "collegiate_gothic"
-    if wall in STONE:
-        return "classical_stone"
     if wall == "stucco":
         return "spanish_mission"
-    if wall in ("concrete_board",):
-        return "brutalist"
-    if wall in ("concrete", "precast_panel"):
-        return "modern_lab"
-    if wall == "glass_curtain":
-        return "glass_tower"
-    return "georgian_brick" if pitched else "campus_hall"
+    return "campus_hall"
 
 
 def _mix_materials(style):

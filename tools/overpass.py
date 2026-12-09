@@ -2,6 +2,7 @@
 
 import json
 import math
+import os
 import re
 import time
 import xml.etree.ElementTree as ET
@@ -19,6 +20,19 @@ ENDPOINTS = (
     "https://overpass.kumi.systems/api/interpreter",
     "https://overpass.private.coffee/api/interpreter",
 )
+# Opt-in extra mirror for PUBLIC campus builds only (PN_OVERPASS_CAMPUS_MIRROR=1). On 2026-12-08 VK's public
+# instance was the only one answering full campus queries while the others returned 502/504. It is never in
+# the default list: private home zones are built through this module too, and their bounding boxes must not go
+# to a mirror the user has not approved.
+CAMPUS_MIRROR = "https://maps.mail.ru/osm/tools/overpass/api/interpreter"
+
+
+def default_endpoints(environ=os.environ):
+    if environ.get("PN_OVERPASS_CAMPUS_MIRROR") == "1":
+        return (CAMPUS_MIRROR,) + ENDPOINTS
+    return ENDPOINTS
+
+
 OSM_TYPES = ("node", "way", "relation")
 MIN_TILE_EDGE_M = 250
 
@@ -142,7 +156,8 @@ def _bisect(bbox):
 
 
 class Overpass:
-    def __init__(self, endpoints=ENDPOINTS):
+    def __init__(self, endpoints=None):
+        endpoints = default_endpoints() if endpoints is None else endpoints
         self.health = {url: MirrorHealth() for url in endpoints}
 
     def _request(self, url, query, out, headers, json_output):

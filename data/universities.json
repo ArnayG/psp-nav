@@ -1018,6 +1018,24 @@
       ],
       "region": "u_pku",
       "zone": "u_pku"
+    },
+    {
+      "id": "duke",
+      "name": "Duke University",
+      "where": "North Carolina",
+      "abbr": "DUKE",
+      "lat": 36.0014,
+      "lon": -78.9396,
+      "colors": [
+        "#012169",
+        "#FFFFFF"
+      ],
+      "listed": false,
+      "airport": "RDU",
+      "airport_ll": [
+        35.8776,
+        -78.7875
+      ]
     }
   ]
 }
