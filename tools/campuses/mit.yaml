@@ -6,35 +6,44 @@ style_profile: campus_u_mit
 centre: {lat: 42.3594, lon: -71.0925}
 radius_m: 900
 landmarks:
-  - name: "Great Dome"
-    osm_type: way
-    osm_id: 479313188
-    type: dome
-    parameters: {height_m: 46, width_m: 34, colonnade: false, drum_height_m: 6, roof_colour: "#8F9091"}
-    note: "limestone-grey dome on Building 10"
-  - name: "Building 10 (Maclaurin)"
+  # Campus-fidelity pass (2026-12-09): own low-poly models in tools/models/campus_mit.py from Commons photos and
+  # Google 3D aerials (reference only). height_m is the flat-roofed body the builder extrudes; the model adds the rest.
+  - name: "Great Dome (Building 10)"
     osm_type: way
     osm_id: 32517642
-    type: classical_portico
-    parameters: {columns: 10, height_m: 30, order: ionic, faces: "Killian Court"}
-    note: "Killian Court portico"
-  - name: "Building 7 (Rogers)"
+    type: model
+    parameters: {model: mit.great_dome, height_m: 30.6, front_deg: 159, offset_m: [0.3, 9.1], drum_r_m: 19.3,
+                 drum_m: 12.5, dome_rise_m: 4.4, columns: 10, portico_width_m: 36, column_m: 15.5,
+                 wall_material: limestone_ashlar, wall_colour: "#C8C1B9", dome_colour: "#9A9A96",
+                 body_windows: false, far_decoration_max: 380}
+    note: "Maclaurin limestone block: ten giant Ionic columns in a dark recess over steps to Killian Court, plain
+      attic, drum with cornice and plaque, five stepped rings and the shallow lead-grey saucer dome (Commons,
+      Google 3D); OSM's dome rings are building:parts, removed below"
+  - name: "Building 7 (77 Massachusetts Ave)"
     osm_type: way
     osm_id: 32517230
-    type: classical_portico
-    parameters: {columns: 6, height_m: 35, order: ionic, faces: "Massachusetts Avenue"}
-    note: "Mass Ave entrance + small dome (Lobby 7)"
+    type: model
+    parameters: {model: mit.rogers, height_m: 22.7, front_deg: 246, offset_m: [-10.4, -3.2], drum_r_m: 13.3,
+                 columns: 4, portico_width_m: 24, column_m: 13, wall_material: limestone_ashlar,
+                 wall_colour: "#BDB8AF", dome_colour: "#9A9A96", body_windows: false, far_decoration_max: 260}
+    note: "the Mass Ave frontispiece: four Ionic columns between antae before the glazed lobby, inscribed attic,
+      wide steps; the Little Dome behind it (Commons photo from Mass Ave, Google 3D)"
   - name: "Stata Center (32)"
     osm_type: way
     osm_id: 27078002
-    type: modern_glass_box
-    parameters: {height_m: 43, cladding: metal_brick_mix, deconstructivist: true}
+    type: model
+    parameters: {model: mit.stata, height_m: 9, wall_material: brick_buff, wall_colour: "#B48572",
+                 body_windows: false, far_decoration_max: 260}
+    note: "Gehry cluster: brick-orange and brushed-metal towers leaning off plumb, the yellow drum, curved metal
+      pavilions over a low podium (Commons photos, Google 3D)"
   - name: "Green Building (54)"
     osm_type: way
     osm_id: 24493983
-    type: modern_glass_box
-    parameters: {height_m: 90, cladding: concrete, storeys: 21}
-    note: "tallest building in Cambridge"
+    type: model
+    parameters: {model: mit.green, height_m: 84, front_deg: 158, storeys: 21, wall_material: concrete,
+                 wall_colour: "#E3D9C8", body_windows: false, far_decoration_max: 320}
+    note: "Pei's 21-storey precast slab: a recessed window grid, the open two-storey base, the white radome on the
+      roof; tallest building in Cambridge (Google 3D)"
 extra_detail_areas:
   - {name: "Killian Court", centre: {lat: 42.3592, lon: -71.0917}, radius_m: 90}
   - {name: "Kresge Oval", centre: {lat: 42.3582, lon: -71.0944}, radius_m: 90}
@@ -50,4 +59,44 @@ building_overrides:
   - {osm: w/29585286, wall_colour: "#B7BBBE", wall_material: metal, note: "W79 Simmons Hall: aluminium grid facade"}
   - {osm: w/24562763, wall_colour: "#8E5A44", wall_material: brick, note: "W15 MIT Chapel: brick cylinder"}
   - {osm: w/24494029, roof_colour: "#8E9396", note: "W16 Kresge Auditorium: lead-clad shell (OSM dome)"}
-budgets: {near_triangles: 4000}   # GE headroom: densest street view <= 24 ms (bench_render, worst of 16 yaws)
+  # Mass Ave bus shelters: the LiDAR fit read the street-tree canopy over them as a 20 m brick tower (view 02)
+  - {osm: w/1299334772, height: 3, roof_shape: flat, wall_material: metal, wall_colour: "#7E8488", note: "bus shelter, 77 Mass Ave"}
+  - {osm: w/1246464522, height: 3, roof_shape: flat, wall_material: metal, wall_colour: "#7E8488", note: "bus shelter, Mass Ave"}
+osm_edits:
+  # the Great Dome's and the Little Dome's OSM building:parts (drum, stepped rings, saucer, oculus; the bodies' own
+  # parts and Building 10's portico strip) would poke through the models
+  - {remove: w/479313188}
+  - {remove: w/1246917360}
+  - {remove: w/1246917361}
+  - {remove: w/1264282655}
+  - {remove: w/1264282656}
+  - {remove: w/1264282657}
+  - {remove: w/1264282658}
+  - {remove: w/1264282659}
+  - {remove: w/1242048060}
+  - {remove: w/1264589540}
+  - {remove: w/1242239782}
+  - {remove: w/1245296066}
+  - {remove: w/1245296067}
+  - {remove: w/1264812211}
+  - {remove: w/1264812212}
+  - {remove: w/1264812213}
+  - {remove: w/1264812214}
+  - {remove: w/1264821790}
+  # Stata's building:parts (the Dertouzos Amphitheater and four lab blocks) stood as 45 m LiDAR boxes, one blue
+  # glass slab over the model (views 06, 10)
+  - {remove: w/349283256}
+  - {remove: w/1374405984}
+  - {remove: w/1374405985}
+  - {remove: w/1374405986}
+  - {remove: w/1374405987}
+  # Killian Court is one mown lawn from the colonnade to Memorial Drive (Commons view 01); OSM's place=square
+  # outline over it painted the whole court as plaza paving on top of the landuse=grass lawn
+  - {retag: w/24493932, tags: {place: null}}
+tree_free:
+  # Killian Court: one open lawn on the axis from the colonnade to Memorial Drive, its trees in rows along the
+  # wings (Commons view 01, Google 3D 03); the lawn pulled in 14 m keeps the rows
+  - name: "Killian Court"
+    ring: [[42.359198, -71.092150], [42.358710, -71.091855], [42.358937, -71.091168], [42.359433, -71.091435],
+           [42.359198, -71.092150]]
+budgets: {near_triangles: 3250}   # GE: bench_campus --fit (2026-12-09) 3250 -> 23.9 ms worst spot, 3500 -> 25.5 (<= 24 ms)
