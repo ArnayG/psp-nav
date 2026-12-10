@@ -77,7 +77,11 @@ osm_edits:
   # Low Plaza and College Walk are red brick herringbone with grey granite bands (Google 3D), not a park lawn;
   # no surface tag, so they paint as `plaza` (brick in the profile) while the paving_stones walks stay grey bluestone
   - {retag: r/10170445, tags: {leisure: null, surface: null}}
-  - {retag: w/49688928, tags: {surface: null}}
+  # College Walk itself (Google 3D ref 20): a grey granite-paver centre ~8 m wide (the line keeps OSM's paving_stones)
+  # between red brick borders out to the building lines (a 16 m brick strip under it, Broadway to Amsterdam)
+  - {retag: w/49688928, tags: {width: "8"}}
+  - {area: {"area:highway": pedestrian}, note: "College Walk brick borders (no surface: paints as plaza brick)",
+     ring: [[40.807984, -73.963597], [40.807857, -73.963689], [40.806836, -73.961263], [40.806963, -73.961172]]}
   # South Lawn: two open grass panels with hedges and grey paths; no mapped trees inside them (aerial 08)
   - {remove_where: {match: {natural: tree}, in: [nodes], ring: [[40.806779, -73.963438], [40.807302, -73.963058],
                                                                 [40.806881, -73.962062], [40.806358, -73.962442]]}}

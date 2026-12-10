@@ -1,12 +1,27 @@
-# University of Southern California: campus-specific look (starter profile; refined in the campus's fidelity pass). Facts only.
-# Inherits campus_southern_red_brick; the `campus` block overrides the builder defaults.
+# University of Southern California (University Park, Los Angeles): campus-specific look from Google 3D aerials
+# (reference only; facts only). Inherits campus_southern_red_brick; the `campus` block overrides the builder defaults.
+# Distinctive: Italian Romanesque red-orange brick with cast-stone trim under red clay tile, Bovard's tower on
+#   Trousdale Parkway, red brick paving of Hahn Plaza and Trousdale, sycamores, jacarandas and palms.
 id: campus_u_usc
 kind: campus_site
 parent: campus_southern_red_brick
 campus:
   wall_material: brick_red
   wall_colour: '#9A4E3A'
+  wall_mix:
+  - {material: brick_red, colour: '#9A4E3A', weight: 0.55}
+  - {material: brick_red, colour: '#A85E45', weight: 0.15}
+  - {material: limestone_ashlar, colour: '#D9CBB0', weight: 0.1}
+  - {material: concrete, colour: '#D8D5CC', weight: 0.08}
+  - {material: glass_curtain, colour: '#8FA2AA', weight: 0.12}
   roof_material: clay_tile_roof
   roof_colour: '#A85A44'
   roof_shape: hipped
+  historic_roof_shapes: {hipped: 0.7, gabled: 0.15}
   flat_roof_material: membrane_roof
+  flat_roof_colour: '#C3C0B8'
+  palette: {lawn: '#7A9150', park: '#7A9150', footway: '#A8644E', path: '#A8644E', plaza: '#A8644E', flat_roof: '#C3C0B8'}
+  ground_materials: {footway: brick_paving, path: brick_paving}
+  trees: {broadleaf: 0.4, sabal: 0.25, live_oak: 0.2, shade_oak: 0.15, tall_spruce: 0.0}
+  tree_density_per_ha: 26
+  pitched_max_area_m2: 5000

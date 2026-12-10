@@ -41,11 +41,11 @@ DBCL_URL = "https://opendatacommons.org/licenses/dbcl/1-0/"
 
 
 def credits():
-    """zone.json `credits` (arrival toast + START > About/Credits) for a zone drawing dataset buildings."""
+    """zone.json `credits` (arrival toast + START > About/Credits) for a zone drawing any Open Campus Map layer."""
     return {"toast": "Data: Stanford Open Campus Map, OpenStreetMap, USGS 3DEP",
             "lines": [CREDIT,
                       "Stanford Open Campus Map 1.0 (huggingface.co/datasets/Alexanderyue/stanford-open-campus-map): "
-                      "building models, ODbL 1.0 / DbCL 1.0; unofficial, not affiliated with Stanford University",
+                      "building models, trees, ground and textures, ODbL 1.0 / DbCL 1.0; unofficial, not affiliated with Stanford University",
                       "Map data: \u00a9 OpenStreetMap contributors, ODbL 1.0 (openstreetmap.org/copyright)",
                       "Elevation: U.S. Geological Survey, 3D Elevation Program (public domain)"]}
 
@@ -54,8 +54,8 @@ NOTICE = f"""PSP Nav - data/zones/<zone>: Stanford Open Campus Map notice
 
 {CREDIT}
 
-The building geometry in this zone pack is derived from the Stanford Open Campus Map 1.0
-({DATASET_URL}), decimated and baked for the PSP by tools/stanford_ocm.py. The database is licensed
+The building models, trees, ground and textures in this zone pack are derived from the Stanford Open
+Campus Map 1.0 ({DATASET_URL}), decimated and baked for the PSP by tools/stanford_ocm*.py. The database is licensed
 under the Open Database License 1.0 ({ODBL_URL}); its contents under the Database Contents License 1.0
 ({DBCL_URL}). This derived database is shared under ODbL 1.0. Map data (c) OpenStreetMap contributors,
 ODbL 1.0 (https://www.openstreetmap.org/copyright). Elevation and building heights: U.S. Geological Survey,

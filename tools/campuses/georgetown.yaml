@@ -1,25 +1,66 @@
 # Georgetown University (Washington, D.C.): campus look + landmark picks. Public; schema in docs/UNIVERSITIES.md,
 # style profiles in tools/style_profiles/ (docs/CAMPUS_STYLES.md). Facts only: OSM ids from the cached
 # Overpass extract, heights/columns from public descriptions. No simulator code or assets.
-# Healy Hall's Flemish Romanesque bluestone spire over Healy Lawn.
+# Healy Hall's Flemish Romanesque bluestone spire over Healy Lawn; Dahlgren Chapel behind it.
 style_profile: campus_u_georgetown
-centre: {lat: 38.9076, lon: -77.0727}
+centre: {lat: 38.90735, lon: -77.07215}   # Healy Lawn (the arrival path lands on the lawn, not under Healy's eaves)
 radius_m: 700
-landmarks: []
-# not yet matched to an OSM id (extract still downloading); the builder ignores this list
-landmarks_pending:
+landmarks:
   - name: "Healy Hall"
-    type: gothic_tower
-    parameters: {height_m: 61, cap: spire, clock: true}
+    osm_type: way
+    osm_id: 444583709
+    type: model
+    parameters: {model: georgetown.healy, height_m: 18, front_deg: 90, roof_rise_m: 8.5, pavilion_rise_m: 12,
+                 pavilion_n_m: 21.5, pavilion_s_m: 25, tower_w_m: 10, tower_m: 40, spire_m: 61, riggs_m: 30,
+                 riggs_spire_m: 47, wall_material: gothic_rubble, wall_colour: "#74756C", trim_colour: "#A0927A",
+                 roof_colour: "#585C63", spire_colour: "#4E525A", body_windows: false, far_decoration_max: 200}
+    note: "Flemish Romanesque range of dark blue-grey Potomac gneiss with buff sandstone trim, steep dormered
+      slate roofs, end pavilions with cross gables and pointed turrets, the SW stair spire and the central clock
+      tower with its slate spire to ~61 m (OSM height; Commons photos, Google 3D)"
   - name: "Dahlgren Chapel of the Sacred Heart"
-    type: chapel
-    parameters: {height_m: 22, spire: false}
-  - name: "Copley Hall"
-    type: collegiate_gothic_quad
-    parameters: {height_m: 18}
-  - name: "Lauinger Library"
-    type: modern_glass_box
-    parameters: {height_m: 20, cladding: concrete, brutalist: true}
+    osm_type: way
+    osm_id: 67521404
+    type: model
+    parameters: {model: georgetown.dahlgren, height_m: 7, front_deg: 270, nave_eave_m: 10, ridge_m: 20,
+                 wall_material: brick_red, wall_colour: "#9C4A35", trim_colour: "#D2C8B4", roof_colour: "#55585E",
+                 body_windows: false, far_decoration_max: 60}
+    note: "1893 red brick chapel: steep slate nave gable, the west front's great traceried window, aisles under
+      lean-to roofs with side gables, limestone dressings, the east bellcote (Commons photo, Google 3D)"
 extra_detail_areas:
   - {name: "Healy Lawn", centre: {lat: 38.9077, lon: -77.0722}, radius_m: 80}
 budgets: {near_triangles: 3000}   # GE headroom: densest chunk / street view <= 24 ms (bench_campus --fit, worst of 16 yaws)
+naip_roofs: true      # WorldCraft: USGS NAIP roof colours on buildings without an override (worldcraft.py)
+overture_fill: true   # WorldCraft: Overture heights / footprints where OSM lacks them
+# Campus-fidelity pass: the historic core's finishes and heights from the Commons photos and Google 3D aerials
+# (OSM has no heights here, so every hall stood at the 14 m default). Georgian / Victorian brick halls under
+# dormered slate; Copley and White-Gravenor in grey stone collegiate Gothic; the 1970s-80s dorms and Lauinger
+# under flat roofs (the aerials show membrane roofs and Village A's stepped terraces), Village C's blue roofs.
+building_overrides:
+  - {osm: w/444583712, height: 13, roof_shape: gabled, roof_height: 5, wall_material: brick_red, wall_colour: "#8A4C3C", roof_colour: "#5E6168", note: "Old North"}
+  - {osm: w/444583710, height: 16, roof_shape: hipped, roof_height: 4, wall_material: brick_red, wall_colour: "#9A5440", roof_colour: "#5E6168", note: "Maguire Hall"}
+  - {osm: w/444583713, height: 16, roof_shape: hipped, roof_height: 4, wall_material: brick_red, wall_colour: "#8E5040", roof_colour: "#5E6168", note: "Ryan Hall"}
+  - {osm: w/444583708, height: 16, roof_shape: hipped, roof_height: 4, wall_material: brick_red, wall_colour: "#8E5040", roof_colour: "#5E6168", note: "Isaac Hawkins Hall"}
+  - {osm: w/444583711, height: 17, roof_shape: hipped, roof_height: 5, wall_material: brick_red, wall_colour: "#8E5040", roof_colour: "#5E6168", note: "New North"}
+  - {osm: w/67521464, height: 17, roof_shape: gabled, roof_height: 7, wall_material: gothic_rubble, wall_colour: "#8F8B84", roof_colour: "#5E6168", note: "Copley Hall"}
+  - {osm: w/67521509, height: 18, roof_shape: gabled, roof_height: 6, wall_material: gothic_rubble, wall_colour: "#8F8B84", roof_colour: "#5E6168", note: "White-Gravenor Hall"}
+  - {osm: w/67521482, height: 20, roof_shape: flat, wall_material: concrete, wall_colour: "#A19D95", note: "Lauinger Library (brutalist, flat)"}
+  - {osm: w/67521514, height: 12, roof_shape: flat, wall_material: brick_buff, wall_colour: "#A8917C", note: "Village A (stepped flat terraces)"}
+  - {osm: r/4095985, height: 12, roof_shape: flat, wall_material: brick_buff, wall_colour: "#A8917C", note: "Village A"}
+  - {osm: r/1067783, height: 22, roof_shape: flat, wall_material: brick_red, wall_colour: "#8E5040", note: "New South Hall"}
+  - {osm: r/13470011, height: 22, roof_shape: flat, wall_material: brick_red, wall_colour: "#8E5040", note: "New South Hall"}
+  - {osm: r/13470010, height: 10, roof_shape: flat, wall_material: brick_red, wall_colour: "#8E5040", note: "Healey Family Student Center"}
+  - {osm: w/67521502, height: 28, roof_shape: flat, wall_material: brick_red, wall_colour: "#8E5040", note: "Harbin Hall (9-storey tower)"}
+  - {osm: r/1067786, height: 20, roof_shape: gabled, roof_height: 5, wall_material: brick_red, wall_colour: "#8E5040", roof_colour: "#5A78B2", note: "Village C (blue roofs)"}
+  - {osm: r/4095984, height: 20, roof_shape: gabled, roof_height: 5, wall_material: brick_red, wall_colour: "#8E5040", roof_colour: "#5A78B2", note: "Village C West"}
+  - {osm: r/4095983, height: 20, roof_shape: gabled, roof_height: 5, wall_material: brick_red, wall_colour: "#8E5040", roof_colour: "#5A78B2", note: "Village C East"}
+  - {osm: w/67521420, height: 20, roof_shape: gabled, roof_height: 5, wall_material: brick_red, wall_colour: "#8E5040", roof_colour: "#5A78B2", note: "Village C East"}
+  - {osm: w/67521495, height: 20, roof_shape: gabled, roof_height: 6, wall_material: brick_red, wall_colour: "#8E5040", roof_colour: "#4F6694", note: "Bunn Intercultural Center (solar roof)"}
+tree_free:
+  # Healy Lawn: open grass between Healy's front and the 37th St gates (Google 3D, Commons view 01)
+  - name: "Healy Lawn"
+    ring: [[38.907555, -77.072469], [38.907555, -77.071719], [38.907060, -77.071719], [38.907060, -77.072469]]
+  # the lawn below Dahlgren Chapel's west front and steps (Commons view 04 stands here)
+  - name: "Dahlgren west lawn"
+    ring: [[38.907200, -77.073955], [38.907200, -77.073725], [38.907020, -77.073725], [38.907020, -77.073955]]
+# the near budget strips these facades last (Commons views 06, 07: the brick halls round Healy)
+keep_facade: [w/444583712, w/444583710, w/444583713]

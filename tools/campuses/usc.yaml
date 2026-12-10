@@ -4,19 +4,32 @@
 style_profile: campus_u_usc
 centre: {lat: 34.021, lon: -118.2855}
 radius_m: 800
+# near tri cap from tools/bench_campus.py --fit usc: 3000 -> 20.6 ms worst GE (3250: 24.6 ms)
+budgets: {near_triangles: 3000}
+naip_roofs: true
+overture_fill: true
 landmarks:
   - name: "Bovard Administration Building"
     osm_type: way
     osm_id: 406923885
-    type: clock_tower
-    parameters: {height_m: 24}
+    type: model
+    parameters: {model: usc.bovard, height_m: 18, front_deg: 270, roof_rise_m: 4, tower_w_m: 10, tower_m: 49,
+                 wall_material: brick_red, wall_colour: "#9A4E3A", trim_colour: "#D9CBB0", roof_colour: "#A85A44",
+                 body_windows: false, far_decoration_max: 200}
+    note: "Romanesque brick hall, red tile hip, square tower on Trousdale with arched belfry and tile pyramid (ref 01)"
   - name: "Doheny Memorial Library"
     osm_type: relation
     osm_id: 6095470
-    type: classical_portico
-    parameters: {height_m: 22, columns: 4}
+    type: model
+    parameters: {model: usc.tile_hall, height_m: 20, front_deg: 0, storeys: 4, arches: 3, roof_rise_m: 5,
+                 wall_material: brick_red, wall_colour: "#A2553E", roof_colour: "#A85A44", body_windows: false,
+                 far_decoration_max: 140}
   - name: "Mudd Hall of Philosophy"
     osm_type: relation
     osm_id: 6095464
-    type: clock_tower
-    parameters: {height_m: 10}
+    type: model
+    parameters: {model: usc.bovard, height_m: 11, front_deg: 0, roof_rise_m: 3.5, tower_w_m: 7, tower_m: 33,
+                 wall_material: brick_red, wall_colour: "#A2553E", trim_colour: "#D9CBB0", roof_colour: "#A85A44",
+                 body_windows: false, far_decoration_max: 140}
+extra_detail_areas:
+  - {name: "Trousdale Parkway", centre: {lat: 34.0205, lon: -118.2850}, radius_m: 110}

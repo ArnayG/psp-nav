@@ -1,7 +1,7 @@
 # Northwestern University (Illinois): campus look + landmark picks. Public; schema in docs/UNIVERSITIES.md,
 # style profiles in tools/style_profiles/ (docs/CAMPUS_STYLES.md). Facts only: OSM ids from the cached
 # Overpass extract, heights/columns from public descriptions. No simulator code or assets.
-# Lakeside campus: limestone Collegiate Gothic (Deering, Alice Millar) with Victorian University Hall.
+# Lakeside campus: limestone Collegiate Gothic (Deering, Alice Millar) with Victorian University Hall and The Rock.
 style_profile: campus_u_northwestern
 centre: {lat: 42.053, lon: -87.6755}
 radius_m: 800
@@ -9,20 +9,53 @@ landmarks:
   - name: "University Hall"
     osm_type: way
     osm_id: 33908928
-    type: gothic_tower
-    parameters: {height_m: 34, cap: pinnacles}
-    note: "1869 Joliet limestone, oldest building"
+    type: model
+    parameters: {model: northwestern.uhall, height_m: 16, roof_rise_m: 8, tower_bearing_deg: 235, tower_reach_m: 7,
+                 tower_w_m: 7, tower_m: 28, spire_m: 42, tower_yaw_deg: 13, wall_material: gothic_rubble,
+                 wall_colour: "#CFC6B2", trim_colour: "#E0D9C8", roof_colour: "#5C6B70", body_windows: false,
+                 far_decoration_max: 180}
+    note: "1869 Victorian Gothic in pale Joliet limestone, steep slate roof, the SW clock tower with its slate
+      spire (Google 3D)"
   - name: "Deering Library"
     osm_type: way
     osm_id: 214618504
-    type: chapel
-    parameters: {height_m: 30, spire: false}
-    note: "Gothic library modelled on King's College Chapel"
+    type: model
+    parameters: {model: northwestern.deering, height_m: 15, front_deg: 270, hall_depth_m: 16, hall_eave_m: 19,
+                 ridge_m: 28, bays: 11, wall_material: gothic_rubble, wall_colour: "#C9C1B0", trim_colour: "#D8D1C2",
+                 roof_colour: "#5F6E70", body_windows: false, far_decoration_max: 220}
+    note: "1933 Collegiate Gothic: the limestone hall facing Deering Meadow under a steep slate gable, eleven tall
+      traceried bays over pointed arches, corner turrets; the flat-roofed stack block behind (Commons, Google 3D)"
   - name: "Alice Millar Chapel"
     osm_type: way
     osm_id: 42703716
-    type: chapel
-    parameters: {height_m: 48, spire: true}
+    type: model
+    parameters: {model: northwestern.millar, height_m: 15, front_deg: 0, ridge_m: 27, fleche_m: 48, fleche_at: 0.7,
+                 wall_material: gothic_rubble, wall_colour: "#CFC4AA", trim_colour: "#DDD4BE", roof_colour: "#5E6366",
+                 body_windows: false, far_decoration_max: 160}
+    note: "1962 Gothic Revival chapel: buff limestone nave under a steep slate gable, the great north window over the
+      portal, clerestory lancets between buttresses, the slender fleche (Commons photo, Google 3D)"
 extra_detail_areas:
   - {name: "Deering Meadow", centre: {lat: 42.0533, lon: -87.6743}, radius_m: 100}
 budgets: {near_triangles: 3250}   # GE headroom: densest chunk / street view <= 24 ms (bench_campus --fit, worst of 16 yaws)
+
+naip_roofs: true      # WorldCraft: USGS NAIP roof colours on buildings without an override (worldcraft.py)
+overture_fill: true   # WorldCraft: Overture heights / footprints where OSM lacks them
+# Campus-fidelity pass: the big halls round Deering Meadow from the Commons photos and Google 3D aerials: the
+# brutalist library and Jacobs Center in pale concrete under flat roofs, Kresge and Harris in limestone under flat
+# roofs, Annie May Swift's red tile hip.
+building_overrides:
+  - {osm: w/175187764, height: 22, roof_shape: flat, wall_material: concrete, wall_colour: "#C7C2B6", note: "University Library (brutalist, three round towers)"}
+  - {osm: r/2199802, height: 26, roof_shape: flat, wall_material: concrete, wall_colour: "#D8D4CA", note: "Donald P. Jacobs Center"}
+  - {osm: w/165094354, height: 26, roof_shape: flat, wall_material: concrete, wall_colour: "#D8D4CA", note: "Jacobs Center"}
+  - {osm: w/151311271, height: 18, roof_shape: flat, wall_material: gothic_rubble, wall_colour: "#B9B09E", note: "Kresge Centennial Hall (Commons view 06)"}
+  - {osm: w/33908926, height: 16, roof_shape: flat, wall_material: gothic_rubble, wall_colour: "#D2CAB8", note: "Harris Hall"}
+  - {osm: w/33908908, height: 14, roof_shape: hipped, roof_height: 4, wall_material: brick_buff, wall_colour: "#C2AE8A", roof_colour: "#B0533A", note: "Annie May Swift Hall (red tile hip)"}
+  - {osm: r/16505176, height: 15, roof_shape: flat, wall_material: concrete, wall_colour: "#E0DDD6", note: "Norris University Center"}
+structures:
+  # The Rock: the painted quartzite boulder between University Hall and Harris Hall (Google 3D label)
+  - {name: "The Rock", type: model, at: {lat: 42.051578, lon: -87.676008}, yaw_deg: 20,
+     parameters: {model: northwestern.rock, colour: "#55307F", band_colour: "#ECE8F0"}}
+tree_free:
+  # Deering Meadow: the open lawn west of Deering Library (Commons view 03, Google 3D); its trees stand round the edge
+  - name: "Deering Meadow"
+    ring: [[42.053630, -87.676951], [42.053630, -87.675839], [42.052820, -87.675839], [42.052820, -87.676951]]

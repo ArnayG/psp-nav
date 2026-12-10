@@ -141,7 +141,7 @@ def test_naip_calibration_tames_saturation():
     out = naip.calibrate(raw)
     s_in = colorsys.rgb_to_hls(*(np.array(raw) / 255))[2]
     h, l, s = colorsys.rgb_to_hls(*out)
-    assert s < s_in and s <= smax + 1e-6 and lo <= l <= hi
+    assert s < s_in and s <= smax + 1e-3 and lo <= l <= hi           # (4-decimal rounding)
     white = naip.calibrate([250, 250, 250])
     assert max(white) <= hi + 0.01                     # no blown-out membrane roofs
     gains = naip.white_balance([[200, 205, 230]] * 10 + [[90, 60, 50]] * 20)
@@ -262,6 +262,31 @@ def test_naip_only_sets_roof_material_and_colour():
     assert a["tags"]["_arch_style"]["roof_material"] == "clay_tile_roof"
     assert b["tags"]["_arch_style"]["roof_material"] == "slate_roof"
     assert set(a["tags"]["_arch_style"]) <= {"roof_material", "roof_colour", "flat_roof_colour", "roof_tone_var"}
+
+
+def test_naip_chroma_gain_restores_washed_out_years():
+    def paint(img, to_px):
+        img[..., :3] = (140, 132, 128)                                  # paving, faintly warm
+        img[..., 3] = 60
+        fill(img, to_px, -30, -20, 30, 20, (176, 154, 146, 70))          # terracotta, as a hazy NAIP year shows it
+    m = mosaic(paint)
+    g = naip.chroma_gain(m)
+    assert 1.5 <= g <= 2.0
+    assert BC.roof_family([176, 154, 146]) != "red" and BC.roof_family(naip.stretch([176, 154, 146], g)) == "red"
+    assert naip.stretch([150, 150, 150], g) == pytest.approx([150, 150, 150], abs=0.5)     # neutrals stay neutral
+    assert BC.roof_family([50, 65, 65]) != "green"                       # shadowed dark roofing is not copper
+
+
+def test_tile_campus_keeps_tile_under_hazy_naip():
+    tile = {**STYLE, "roof_material": "clay_tile_roof", "roof_colour": "#A0523C"}
+    hazy = {"rgb": [176, 154, 146], "colour": naip.calibrate([176, 154, 146])}       # Purdue terracotta, washed out
+    k = BC.naip_roof_knobs(hazy, tile)
+    assert k["roof_material"] == "clay_tile_roof"
+    r, g, b = (int(k["roof_colour"][i:i + 2], 16) for i in (1, 3, 5))
+    assert r > g + 30                                                 # the campus's tile red, not mauve
+    slate = {"rgb": [96, 104, 116], "colour": naip.calibrate([96, 104, 116])}         # cool grey: real slate
+    assert BC.naip_roof_knobs(slate, tile)["roof_material"] == "slate_roof"
+    assert BC.naip_roof_knobs(hazy, STYLE)["roof_material"] != "clay_tile_roof"       # a slate campus: no tile bias
 
 
 def test_naip_eave_band_colours_pitched_roofs():

@@ -276,6 +276,26 @@ def sundial(p):
     return m, [(Point(0, 0).buffer(r, quad_segs=4), h)]
 
 
+def _seated(m, x, y, s, bz, attribute):
+    """A seated robed bronze figure facing -z on a low block, scale s (1 = about 2.4 m seated): plinth block,
+    seat, the robe falling over the shins, lap, torso, head, one forearm on the lap holding the attribute
+    (an open book or a globe) and the other on the knee."""
+    prims.box(m, x, 0.15 * s, 1.5 * s, 1.5 * s, y, y + 0.25 * s, bz * 0.85)
+    y += 0.25 * s
+    prims.box(m, x, 0.35 * s, 1.2 * s, 0.9 * s, y, y + 0.75 * s, bz * 0.92)                   # seat
+    prims.box(m, x, -0.35 * s, 0.95 * s, 0.45 * s, y, y + 0.8 * s, bz)                       # robe over the shins
+    prims.box(m, x, -0.05 * s, 0.95 * s, 0.85 * s, y + 0.75 * s, y + 1.05 * s, bz)           # lap
+    prims.frustum(m, x, 0.3 * s, 0.4 * s, 0.26 * s, y + 1.05 * s, y + 1.95 * s, 6, bz)        # torso
+    prims.frustum(m, x, 0.25 * s, 0.15 * s, 0.12 * s, y + 2.0 * s, y + 2.35 * s, 6, bz)       # head
+    prims.box(m, x - 0.42 * s, -0.1 * s, 0.18 * s, 0.7 * s, y + 1.05 * s, y + 1.25 * s, bz * 1.05)   # forearms
+    prims.box(m, x + 0.42 * s, -0.1 * s, 0.18 * s, 0.7 * s, y + 1.05 * s, y + 1.25 * s, bz * 1.05)
+    if attribute == "globe":
+        prims.frustum(m, x + 0.2 * s, -0.45 * s, 0.22 * s, 0.22 * s, y + 1.05 * s, y + 1.4 * s, 6, bz * 1.15)
+        prims.frustum(m, x + 0.2 * s, -0.45 * s, 0.22 * s, 0.0, y + 1.4 * s, y + 1.55 * s, 6, bz * 1.15)
+    else:
+        prims.box(m, x, -0.45 * s, 0.6 * s, 0.35 * s, y + 1.05 * s, y + 1.15 * s, bz * 1.2)
+
+
 def college_walk_gate(p):
     """A College Walk entrance (Broadway, Amsterdam): two tall granite pylons with a moulded cap and a crowning
     piece (bronze seated figures at Broadway, lanterns at Amsterdam) flank the open wrought-iron gates, and
@@ -298,10 +318,8 @@ def college_walk_gate(p):
         prims.box(m, x, 0, pw, pw, 0.7, ph - 0.9, stone)
         prims.box(m, x, 0, pw + 0.5, pw + 0.5, ph - 0.9, ph - 0.5, stone * 1.07)
         prims.box(m, x, 0, pw + 0.2, pw + 0.2, ph - 0.5, ph, stone * 1.02)
-        if p.get("figures"):
-            prims.box(m, x, 0.1, pw * 0.55, pw * 0.6, ph, ph + 0.9, bronze)                    # seat + lap
-            prims.frustum(m, x, 0.2, pw * 0.2, pw * 0.14, ph + 0.9, ph + 1.9, 6, bronze)       # torso
-            prims.frustum(m, x, 0.2, pw * 0.09, pw * 0.07, ph + 1.9, ph + 2.3, 6, bronze)      # head
+        if p.get("figures"):                   # Keck's seated Letters (book) and Science (globe), facing the street
+            _seated(m, x, ph, 0.72, bronze, "book" if sgn < 0 else "globe")
         else:
             prims.frustum(m, x, 0, 0.45, 0.3, ph, ph + 0.5, 8, bronze)
             prims.box(m, x, 0, 0.8, 0.8, ph + 0.5, ph + 1.6, lamp)

@@ -45,6 +45,8 @@ CREDIT = {"name": "USDA NAIP imagery via USGS The National Map", "short": False,
           "data": "roof colours (public domain)"}
 
 ERODE_M = 1.0
+CHROMA_REF = 0.32        # p97 saturation of non-vegetation pixels in a well-balanced NAIP year (Alabama 0.44)
+SAT_KEEP = 0.9
 EDGE_M = 5.0             # the roof's outer band: tile / copper eaves around a flat membrane centre (Purdue)
 NDVI_VEG = 0.20
 MIN_PIXELS = 20
@@ -325,6 +327,27 @@ def _height(tags):
     return levels * 3.2 if levels and 0 < levels < 120 else 10.0
 
 
+def chroma_gain(mosaic):
+    """NAIP years differ a lot in saturation (Indiana's Purdue mosaic: p97 0.19, its terracotta reads beige-grey;
+    Alabama 0.44): the gain that brings the mosaic's non-vegetation p97 saturation to CHROMA_REF, clamped 1..2."""
+    a = mosaic.image[::4, ::4].reshape(-1, mosaic.image.shape[2]).astype(float) / 255.0
+    rgb, nir = a[:, :3], a[:, 3]
+    ndvi = (nir - rgb[:, 0]) / np.maximum(nir + rgb[:, 0], 1e-6)
+    mx, mn = rgb.max(1), rgb.min(1)
+    light = (mx + mn) / 2
+    sat = np.where(light < 0.5, (mx - mn) / np.maximum(mx + mn, 1e-6), (mx - mn) / np.maximum(2 - mx - mn, 1e-6))
+    keep = (ndvi < 0.1) & (light > 0.2) & (light < 0.85)
+    if keep.sum() < 1000:
+        return 1.0
+    return float(np.clip(CHROMA_REF / max(float(np.percentile(sat[keep], 97)), 1e-3), 1.0, 2.0))
+
+
+def stretch(rgb, gain):
+    """Raw 0..255 colour with its HLS saturation scaled by `gain` (hue and lightness kept)."""
+    h, l, s = colorsys.rgb_to_hls(*np.clip(np.asarray(rgb, float) / 255.0, 0, 1))
+    return [round(v * 255, 1) for v in colorsys.hls_to_rgb(h, l, min(1.0, s * gain))]
+
+
 def sample_features(features, mosaic, proj):
     """Sample every building / part footprint -> ({id(feature): calibrated sample}, stats)."""
     raw = {}
@@ -337,6 +360,12 @@ def sample_features(features, mosaic, proj):
         s = sample(mosaic, f["xz"], proj, _height(tg))
         if s is not None:
             raw[id(f)] = s
+    cg = chroma_gain(mosaic)
+    for s in raw.values():
+        s["rgb_raw"] = s["rgb"]
+        s["rgb"] = stretch(s["rgb"], cg)
+        if s.get("edge_rgb") is not None:
+            s["edge_rgb"] = stretch(s["edge_rgb"], cg)
     gains = white_balance([s["rgb"] for s in raw.values()])
     for s in raw.values():
         s["colour"] = calibrate(s["rgb"], gains)
@@ -344,7 +373,7 @@ def sample_features(features, mosaic, proj):
             s["edge_colour"] = calibrate(s["edge_rgb"], gains)
     cues = [s["cue"] for s in raw.values()]
     stats = {"buildings": total, "sampled": len(raw), "pitched_cue": cues.count("pitched"),
-             "flat_cue": cues.count("flat"), "gains": [round(g, 3) for g in gains],
+             "flat_cue": cues.count("flat"), "gains": [round(g, 3) for g in gains], "chroma_gain": round(cg, 2),
              "median_shift_m": round(float(np.median([s["shift_m"] for s in raw.values()])), 1) if raw else None}
     return raw, stats
 
@@ -391,7 +420,7 @@ def calibrate(rgb, gains=(1.0, 1.0, 1.0)):
     h, l, s = colorsys.rgb_to_hls(*c)
     lo, hi, smax = palette_range()
     l = lo + (hi - lo) * l                       # compress, keeping order: white membrane stays the lightest
-    s = min(s * 0.75, smax)
+    s = min(s * SAT_KEEP, smax)
     return [round(v, 4) for v in colorsys.hls_to_rgb(h, l, s)]
 
 

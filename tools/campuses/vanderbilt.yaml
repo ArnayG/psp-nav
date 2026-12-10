@@ -1,7 +1,8 @@
 # Vanderbilt University (Tennessee): campus look + landmark picks. Public; schema in docs/UNIVERSITIES.md,
 # style profiles in tools/style_profiles/ (docs/CAMPUS_STYLES.md). Facts only: OSM ids from the cached
 # Overpass extract, heights/columns from public descriptions. No simulator code or assets.
-# Arboretum campus; Collegiate Gothic and Romanesque stone mixed with red brick.
+# Arboretum campus; Collegiate Gothic and Romanesque stone mixed with red brick; Kirkland Hall's tower and
+# Peabody's Georgian esplanade.
 style_profile: campus_u_vanderbilt
 centre: {lat: 36.147, lon: -86.803}
 radius_m: 800
@@ -9,24 +10,58 @@ landmarks:
   - name: "Kirkland Hall"
     osm_type: way
     osm_id: 544397715
-    type: clock_tower
-    parameters: {height_m: 45, cap: pyramid}
-    note: "Victorian Gothic tower"
+    type: model
+    parameters: {model: vanderbilt.kirkland, height_m: 17, roof_rise_m: 7, tower_bearing_deg: 59, tower_reach_m: 7,
+                 tower_w_m: 7, tower_m: 36, cap_m: 4, tower_yaw_deg: 59, wall_material: brick_red, wall_colour: "#9A4E3C",
+                 trim_colour: "#E2DCCD", roof_colour: "#6E6878", body_windows: false, far_decoration_max: 200}
+    note: "1906 red brick and limestone hall under a steep hipped slate roof, round-arched windows, the slender clock
+      tower at the east end with stone quoins, belfry and low cap (Commons photo, Google 3D)"
   - name: "Furman Hall"
     osm_type: way
     osm_id: 261715434
     type: collegiate_gothic_quad
     parameters: {height_m: 18}
-  - name: "Benson Science Hall"
-    osm_type: way
-    osm_id: 544413708
-    type: classical_portico
-    parameters: {columns: 4, height_m: 16}
   - name: "FirstBank Stadium"
     osm_type: way
     osm_id: 187083446
     type: stadium_bowl
     parameters: {tiers: 3, capacity: 40000}
+  - name: "Cohen Memorial Hall"
+    osm_type: way
+    osm_id: 486160405
+    type: model
+    parameters: {model: vanderbilt.peabody, height_m: 13, front_deg: 90, columns: 6, portico_w_m: 18, storeys: 3,
+                 wall_material: brick_red, wall_colour: "#9A5544", trim_colour: "#DCD5C5", body_windows: false,
+                 far_decoration_max: 140}
+    note: "1928 Georgian Revival on the Peabody esplanade: red brick, a giant limestone colonnade in antis to the lawn,
+      arched niches, limestone entablature and attic round a flat roof (Commons photos)"
+  - name: "Wyatt Center (Social-Religious Building)"
+    osm_type: way
+    osm_id: 234871501
+    type: model
+    parameters: {model: vanderbilt.peabody, height_m: 15, front_deg: 0, columns: 8, portico_w_m: 30, dome_r_m: 7,
+                 dome_back_m: 6, storeys: 3, wall_material: brick_red, wall_colour: "#9A5544", trim_colour: "#DCD5C5",
+                 dome_colour: "#D9DEDC", body_windows: false, far_decoration_max: 200}
+    note: "1915 Peabody Social-Religious Building closing the south end of the esplanade: brick under a limestone
+      entablature, the giant colonnade to the lawn and the shallow dome on its drum (Google 3D)"
 extra_detail_areas:
   - {name: "Alumni Lawn", centre: {lat: 36.14754, lon: -86.80395}, radius_m: 100}
-budgets: {near_triangles: 3500}   # GE headroom: densest chunk / street view <= 24 ms (bench_campus --fit, worst of 16 yaws)
+budgets: {near_triangles: 4000}   # GE headroom: densest chunk / street view <= 24 ms (bench_campus --fit, worst of 16 yaws)
+naip_roofs: true      # WorldCraft: USGS NAIP roof colours on buildings without an override (worldcraft.py)
+overture_fill: true   # WorldCraft: Overture heights / footprints where OSM lacks them
+# Campus-fidelity pass: Peabody's Georgian Revival halls round the esplanade are red brick boxes under flat roofs
+# behind limestone cornices (Commons photos, Google 3D); the brick halls round Alumni Lawn under slate.
+building_overrides:
+  - {osm: w/544413708, height: 16, roof_shape: gabled, roof_height: 5, wall_material: brick_red, wall_colour: "#94564A", note: "Benson Science Hall"}
+  - {osm: w/544397714, height: 16, roof_shape: gabled, roof_height: 6, wall_material: brick_red, wall_colour: "#94564A", roof_colour: "#6E6878", note: "Alumni Hall (Commons view 04)"}
+  - {osm: w/544597264, height: 13, roof_shape: hipped, roof_height: 5, wall_material: brick_red, wall_colour: "#94564A", roof_colour: "#6E6878", note: "Historic Old Gym"}
+  - {osm: w/544597178, height: 14, roof_shape: flat, wall_material: brick_red, wall_colour: "#9A5544", note: "Peabody Library"}
+  - {osm: w/544597177, height: 13, roof_shape: flat, wall_material: brick_red, wall_colour: "#9A5544", note: "Peabody Administration Building"}
+  - {osm: w/544597181, height: 13, roof_shape: flat, wall_material: brick_red, wall_colour: "#9A5544", note: "Jesup Psychology Building"}
+  - {osm: w/544597166, height: 13, roof_shape: flat, wall_material: brick_red, wall_colour: "#9A5544", note: "Home Economics Building"}
+  - {osm: w/370608831, height: 11, roof_shape: flat, wall_material: brick_red, wall_colour: "#9A5544", note: "Payne Building"}
+  - {osm: w/370608830, height: 9, roof_shape: flat, wall_material: brick_red, wall_colour: "#9A5544", note: "Mayborn Building"}
+tree_free:
+  # the Peabody esplanade: the long open lawn from the library to the Wyatt Center (Google 3D); trees line its sides
+  - name: "Peabody esplanade"
+    ring: [[36.142771, -86.798973], [36.142771, -86.798506], [36.140341, -86.798506], [36.140341, -86.798973]]

@@ -1,0 +1,20 @@
+{
+  "id": "u_usc",
+  "name": "University of Southern California",
+  "format": 1,
+  "bbox": [
+    -118.30717654158893,
+    34.00291256534086,
+    -118.26382345841107,
+    34.039087434659145
+  ],
+  "data_zooms": [
+    12,
+    14,
+    16
+  ],
+  "min_view_zoom": 11,
+  "max_view_zoom": 19,
+  "pak": "tiles.pak",
+  "attribution": "© OpenStreetMap contributors"
+}

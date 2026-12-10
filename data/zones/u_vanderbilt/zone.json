@@ -189,10 +189,12 @@
     -86.80302042173267
   ],
   "credits": {
-    "toast": "Data: OpenStreetMap, USGS 3DEP",
+    "toast": "Data: OpenStreetMap, USGS 3DEP, Overture",
     "lines": [
       "Map data: OpenStreetMap contributors (ODbL)",
-      "Elevation: USGS 3DEP (public domain)"
+      "Elevation: USGS 3DEP (public domain)",
+      "Overture Maps Foundation (https://overturemaps.org): buildings (ODbL / CDLA-Permissive-2.0)",
+      "USDA NAIP imagery via USGS The National Map (https://apps.nationalmap.gov): roof colours (public domain)"
     ]
   }
 }

@@ -12,13 +12,14 @@ from zone_style import parse_len
 PATHS = {"footway", "pedestrian", "path", "cycleway", "track", "bridleway", "steps"}
 SURFACES = {
     "asphalt": "campus_asphalt", "concrete": "campus_concrete", "paving_stones": "pavers",
-    "sett": "pavers", "cobblestone": "pavers", "brick": "pavers",
+    "sett": "pavers", "cobblestone": "pavers", "brick": "campus_brick", "bricks": "campus_brick",
     "gravel": "campus_gravel", "fine_gravel": "campus_gravel", "compacted": "campus_gravel",
     "grass": "lawn_paint", "ground": "path", "dirt": "path",
 }
 SURFACE_PALETTE = {
     "campus_asphalt": "#62666A", "campus_concrete": "#C4C0B6",
     "campus_gravel": "#B3A690", "pitch_line": "#F1F0E6", "lawn_paint": "#659748",
+    "campus_brick": "#A2664F",        # OSM surface=brick: red brick paving whatever the profile's plaza colour
 }
 
 

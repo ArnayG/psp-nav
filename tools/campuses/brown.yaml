@@ -51,3 +51,7 @@ osm_edits:
                              {weight: 1, tags: {"building:material": wood, "building:colour": "#D9CDA4"}},
                              {weight: 1, tags: {"building:material": wood, "building:colour": "#8C9A9A"}},
                              {weight: 1, tags: {"building:material": brick, "building:colour": "#8A4B3B"}}]}}
+# WorldCraft (tools/worldcraft.py): NAIP roof colour + material (USGS, public domain); Overture Maps heights
+# and footprints OSM lacks. Archetype walls (building_class) stay off unless the sbs shows them improve.
+naip_roofs: true
+overture_fill: true

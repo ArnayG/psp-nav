@@ -1538,7 +1538,8 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
         # paving by paint kind; names are world-set materials (tools/textures/make_campus_tiles.py)
         gm = dict(campus_style.get("ground_materials") or {})
         CAMPUS_PAINT_MAT = {**PAINT_MAT, "campus_asphalt": "asphalt", "campus_concrete": "concrete",
-                            "campus_gravel": gm.get("gravel", "decomposed_granite")}
+                            "campus_gravel": gm.get("gravel", "decomposed_granite"),
+                            "campus_brick": gm.get("brick", "brick_paving")}
         for key in ("footway", "path", "plaza", "pavers", "sidewalk", "campus_concrete"):
             if gm.get(key):
                 CAMPUS_PAINT_MAT[key] = gm[key]
@@ -2072,7 +2073,8 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
 
     priority = list(PAINT_PRIORITY)
     if university:
-        priority[priority.index("footway"):priority.index("footway")] = ("campus_gravel", "campus_concrete", "campus_asphalt")
+        priority[priority.index("footway"):priority.index("footway")] = ("campus_gravel", "campus_brick", "campus_concrete",
+                                                                          "campus_asphalt")
     order_all = [k for k in reversed(priority + ["pool", "water", "water_edge"]) if k in paint_trees]
     order_all = sorted(order_all, key=lambda k: 0 if k in WATER_KINDS else 1)        # water on top of all
 
@@ -2118,7 +2120,7 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
     # surfaces where nothing may stand (props, procedural trees, bushes)
     hard_keys = [k for k in ("road", "road_minor", "parking", "track", "pitch", "oval_lawn", "water", "pool",
                              "footway", "cycleway", "path", "plaza", "flowers", "driveway", "pavers", "sidewalk", "pool_deck", "apron",
-                             "golf_green", "bunker", "golf_tee", "campus_gravel", "campus_concrete", "campus_asphalt", "pavers") if k in paint_trees]
+                             "golf_green", "bunker", "golf_tee", "campus_gravel", "campus_brick", "campus_concrete", "campus_asphalt", "pavers") if k in paint_trees]
     hard_u = unary_union([unary_union(paint_trees[k][0]) for k in hard_keys])
     shapely.prepare(hard_u)
     road_free = unary_union([unary_union(paint_trees[k][0]) for k in ("road", "road_minor", "parking", "water", "pool", "track")

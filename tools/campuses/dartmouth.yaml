@@ -37,3 +37,7 @@ tree_free:
   # (refs 01, 03). LiDAR canopy and procedural trees both stay out.
   - {name: "The Green", ring: [[43.704030, -72.289250], [43.704055, -72.288030], [43.702730, -72.287940],
                                [43.702600, -72.289180]]}
+# WorldCraft (tools/worldcraft.py): NAIP roof colour + material (USGS, public domain); Overture Maps heights
+# and footprints OSM lacks. Archetype walls (building_class) stay off unless the sbs shows them improve.
+naip_roofs: true
+overture_fill: true

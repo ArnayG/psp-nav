@@ -93,7 +93,7 @@ NUMBER_FIELDS = {                   # field: (minimum, maximum)
 }
 MAPPING_FIELDS = ("building_heights_m", "palette", "ground_materials", "trees", "wall_aliases", "roof_aliases",
                   "material_colours", "historic_roof_shapes")
-GROUND_KEYS = {"terrain", "lawn", "gravel", "footway", "path", "plaza", "pavers", "sidewalk", "campus_concrete"}
+GROUND_KEYS = {"terrain", "lawn", "gravel", "brick", "footway", "path", "plaza", "pavers", "sidewalk", "campus_concrete"}
 STYLE_FIELDS = {*STYLE, *MATERIAL_FIELDS, *COLOUR_FIELDS, *NUMBER_FIELDS, *MAPPING_FIELDS, "roof_shape", "wall_mix"}
 
 

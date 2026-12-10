@@ -57,7 +57,8 @@
     "u_caltech",
     "u_notre-dame",
     "u_washu",
-    "u_emory"
+    "u_emory",
+    "u_usc"
   ],
   "zones": [
     "stanford",
@@ -117,6 +118,7 @@
     "u_caltech",
     "u_notre-dame",
     "u_washu",
-    "u_emory"
+    "u_emory",
+    "u_usc"
   ]
 }
