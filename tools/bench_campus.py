@@ -176,8 +176,10 @@ def scratch_trial(campus, cap):
     return r
 
 
-def fit(campus, live_ms=None):
-    """{campus, cap, trials: {cap: measure()}}; the live pack's ms stands in for the current cap when given."""
+def fit(campus, live_ms=None, window=None):
+    """{campus, cap, trials: {cap: measure()}}; the live pack's ms stands in for the current cap when given.
+    window: search current cap +- window instead (no live seed: after a builder change the live pack is stale);
+    a result at the top of the window may go higher."""
     trials = {}
 
     def trial(cap):
@@ -191,13 +193,16 @@ def fit(campus, live_ms=None):
               f"({trials[cap]['tris']} tris, pack {trials[cap]['pack_bytes'] / 1e6:.2f} MB)", flush=True)
         return trials[cap]["ms"]
 
-    hi = near_cap(campus)
+    hi, lo = near_cap(campus), FIT_LO
+    if window:
+        hi, lo = min(6000, hi + window), max(FIT_STEP, hi - window)
+        live_ms = None
     try:
-        cap, _ = fit_cap(trial, hi=hi, known={hi: live_ms} if live_ms is not None else None)
+        cap, _ = fit_cap(trial, hi=hi, lo=lo, known={hi: live_ms} if live_ms is not None else None)
     except Exception as exc:            # one campus's failed build never stops the others
         print(f"  {campus}: {exc}", flush=True)
         return {"campus": campus, "cap": None, "trials": trials, "error": str(exc)}
-    return {"campus": campus, "cap": cap, "trials": trials}
+    return {"campus": campus, "cap": cap, "trials": trials, "top": cap == hi}
 
 
 def markdown(results, limit=hc.GE_LIMIT):
@@ -219,6 +224,8 @@ def main(argv=None):
     ap.add_argument("--jobs", type=int, default=4)
     ap.add_argument("--md", default=None, help="also write the markdown table here")
     ap.add_argument("--json", default=None, help="also write every spot's numbers here")
+    ap.add_argument("--fit-window", type=int, default=None, help="with --fit: search the current cap +- this "
+                    "(multiples of 250), rebuilding the current cap too (use after a builder change)")
     ap.add_argument("--fit", action="store_true", help="search each named campus's largest passing near_triangles "
                     "on scratch builds (build/perf-sweep/; the live pack's number stands in for its current cap)")
     a = ap.parse_args(argv)
@@ -232,9 +239,10 @@ def main(argv=None):
     if a.fit:
         live = {r["zone"]: r["ms"] for r in ThreadPoolExecutor(max(1, a.jobs)).map(measure, dirs)}
         with ThreadPoolExecutor(max(1, a.jobs)) as pool:
-            fits = list(pool.map(lambda d: fit(campus_id(d.name), live[d.name]), dirs))
+            fits = list(pool.map(lambda d: fit(campus_id(d.name), live[d.name], a.fit_window), dirs))
         for f in fits:
-            print(f"{f['campus']}: near_triangles {f['cap'] if f['cap'] else 'none passes'} "
+            print(f"{f['campus']}: near_triangles {f['cap'] if f['cap'] else 'none passes'}"
+                  f"{' (top of the window)' if f.get('top') else ''} "
                   "(" + ", ".join(f"{c}: " + (f"{t['ms']:.1f}" if t["ms"] is not None else "refused")
                                  for c, t in sorted(f["trials"].items())) + ")")
         if a.json:

@@ -144,21 +144,70 @@ def _budget_chunk(n_bld=4, n_trees=40):
     return cd
 
 
-def test_campus_budget_strips_facade_extras_before_trees(monkeypatch):
+def test_campus_budget_cuts_facades_last(monkeypatch):
     tri = np.zeros((1, 3, 3))
     monkeypatch.setattr(build_zone, "make_building", lambda rec: (np.repeat(tri, 100 * (rec["level"] + 1), 0), None, None))
-    # 4 x 400 + 400 tree tris = 2000; level 3 -> 2 on every building frees 400: trees untouched
+    # 4 x 400 building + 400 tree tris = 2000: the smallest trees go first, every facade stays at level 3
     cd = _budget_chunk()
-    steps = build_zone.enforce_budget(cd, 1600, None, simplify_fixed=True, campus=True)
-    assert len(cd.trees_proc) == 40 and steps == ["facade_2"]
-    # deeper cut: trees keep 3/4 density until every facade level is spent
+    for i, (P, C) in enumerate(cd.trees_proc):
+        P = P.copy()
+        P[0, 1, 1] = 1 + i                     # tree i is i + 1 m tall
+        cd.trees_proc[i] = (P, C)
+    steps = build_zone.enforce_budget(cd, 1800, None, simplify_fixed=True, campus=True)
+    assert steps == ["trees_proc_small"] and all(r["level"] == 3 for r in cd.bld)
+    assert len(cd.trees_proc) == 20 and min(np.ptp(P[..., 1]) for P, _ in cd.trees_proc) == 21   # the tallest stay
+    # deeper cut: trees stop at TREE_KEEP, then the facades go (entrances kept on 3 -> 2)
     cd = _budget_chunk()
-    steps = build_zone.enforce_budget(cd, 700, None, simplify_fixed=True, campus=True)
-    assert len(cd.trees_proc) == 30 and "trees_proc" not in steps and cd.tri_count() <= 700
+    steps = build_zone.enforce_budget(cd, 1500, None, simplify_fixed=True, campus=True)
+    assert steps[:2] == ["trees_proc_small", "facade_2"] and len(cd.trees_proc) == 20 and cd.tri_count() <= 1500
     # non-campus zones keep the old order (procedural trees first)
     cd = _budget_chunk()
     steps = build_zone.enforce_budget(cd, 1600, None)
     assert steps[0] == "trees_proc" and all(r["level"] == 3 for r in cd.bld)
+
+
+def test_campus_budget_drops_ground_detail_before_facades(monkeypatch):
+    tri = np.zeros((1, 3, 3))
+    monkeypatch.setattr(build_zone, "make_building", lambda rec: (np.repeat(tri, 100 * (rec["level"] + 1), 0), None, None))
+    big = np.array([[[0, 0, 0], [20, 0, 0], [0, 0, 20]]], float)          # 200 m2 per triangle
+    small = np.array([[[0, 0, 0], [2, 0, 0], [0, 0, 2]]], float)          # 2 m2
+    cd = _budget_chunk(n_trees=0)
+    cd.paint = [(3, np.repeat(big, 100, 0), None, 0), (3, np.repeat(small, 50, 0), None, 1)]   # path, a decal
+    calls = []
+
+    def repaint():                              # the chunk's paint without decals
+        calls.append(1)
+        return [cd.paint[0]]
+    steps = build_zone.enforce_budget(cd, 1700, repaint, simplify_fixed=True, campus=True)
+    assert steps == ["decals"] and calls and all(r["level"] == 3 for r in cd.bld) and len(cd.paint) == 1
+    cd = _budget_chunk(n_trees=0)
+    cd.paint = [(3, np.repeat(big, 100, 0), None, 0)] + [(3, small.copy(), None, 0) for _ in range(30)]
+    steps = build_zone.enforce_budget(cd, 1710, None, simplify_fixed=True, campus=True)
+    assert steps == ["paint_small"] and len(cd.paint) == 11 and all(r["level"] == 3 for r in cd.bld)
+
+
+def test_keep_facade_buildings_are_cut_after_the_rest(monkeypatch):
+    tri = np.zeros((1, 3, 3))
+    monkeypatch.setattr(build_zone, "make_building", lambda rec: (np.repeat(tri, 100 * (rec["level"] + 1), 0), None, None))
+    cd = _budget_chunk(n_bld=2, n_trees=0)
+    cd.bld[0]["keep_facade"] = True             # the hero-adjacent range (campus yaml keep_facade)
+    steps = build_zone.enforce_budget(cd, 500, None, simplify_fixed=True, campus=True)
+    assert cd.bld[0]["level"] == 3 and cd.bld[1]["level"] == 0 and "facade_2_kept" not in steps
+    cd = _budget_chunk(n_bld=2, n_trees=0)
+    cd.bld[0]["keep_facade"] = True
+    steps = build_zone.enforce_budget(cd, 300, None, simplify_fixed=True, campus=True)   # nothing else left
+    assert cd.bld[1]["level"] == 0 and cd.bld[0]["level"] < 3 and "facade_2_kept" in steps
+
+
+def test_keep_facade_references():
+    import campus_config
+    import pytest
+    assert campus_config.keep_facade_keys({"keep_facade": ["w/12", "r/34", 56, "way/7"]}) == {
+        ("way", 12), ("relation", 34), ("way", 56), ("way", 7)}
+    assert campus_config.keep_facade_keys({}) == set()
+    for bad in ("x/1", "w/abc", 0):
+        with pytest.raises(ValueError):
+            campus_config.keep_facade_keys({"keep_facade": [bad]})
 
 
 def test_campus_budget_reraises_overshoot(monkeypatch):
@@ -191,8 +240,8 @@ def test_entrances_survive_the_level_3_strip():
 def test_campus_budget_marks_stripped_buildings_to_keep_entrances(monkeypatch):
     tri = np.zeros((1, 3, 3))
     monkeypatch.setattr(build_zone, "make_building", lambda rec: (np.repeat(tri, 100 * (rec["level"] + 1), 0), None, None))
-    cd = _budget_chunk()
-    build_zone.enforce_budget(cd, 1600, None, simplify_fixed=True, campus=True)
+    cd = _budget_chunk(n_trees=0)
+    build_zone.enforce_budget(cd, 1200, None, simplify_fixed=True, campus=True)
     assert all(r["level"] == 2 and r.get("keep_entrances") for r in cd.bld)
 
 

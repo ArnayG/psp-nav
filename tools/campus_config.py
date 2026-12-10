@@ -56,6 +56,20 @@ def campus_row(row, directory):
     return result
 
 
+def keep_facade_keys(row):
+    """tools/campuses/<id>.yaml `keep_facade: [w/123, r/456, 789]` (a bare number is a way): buildings whose facades
+    the near budget cuts only after every other building's (build_zone.campus_budget). -> {(osm_type, id)}."""
+    keys = set()
+    for ref in row.get("keep_facade") or []:
+        text = str(ref)
+        kind, _, num = text.rpartition("/")
+        kind = {"": "way", "w": "way", "way": "way", "r": "relation", "relation": "relation"}.get(kind)
+        if kind is None or not num.isdigit() or int(num) <= 0:
+            raise ValueError(f"keep_facade: bad OSM reference {ref!r}")
+        keys.add((kind, int(num)))
+    return keys
+
+
 def budgets(row, pack_bytes):
     caps = merge({"pack_bytes": pack_bytes, "near_triangles": 5000, "far_triangles": 700}, row.get("budgets", {}))
     limits = {"pack_bytes": (1, None), "near_triangles": (1, 6000), "far_triangles": (64, 700)}

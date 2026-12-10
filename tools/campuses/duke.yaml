@@ -1,20 +1,47 @@
 # Duke University (North Carolina): West Campus. Public; schema in docs/UNIVERSITIES.md, style profiles in
 # tools/style_profiles/ (docs/CAMPUS_STYLES.md). Facts only: OSM ids from Overpass, heights from public
 # descriptions. Collegiate Gothic in Hillsborough bluestone (Trumbauer/Abele, 1930-35) round Abele Quad,
-# with Duke Chapel's 64 m tower closing the quad's west end.
+# with Duke Chapel's 64 m tower on its NW end. NC has no 3DEP point cloud in the public EPT index, so
+# there are no LiDAR heights here: the landmarks and the big halls get hand-set heights below.
 style_profile: campus_u_duke
 centre: {lat: 36.0010, lon: -78.9400}
 radius_m: 900
+# near tri cap from tools/bench_campus.py --fit duke: 3250 -> 23.5 ms worst GE (3500: 24.8 ms)
+budgets: {near_triangles: 3250}
 landmarks:
+  # Own low-poly models in tools/models/campus_duke.py from Commons photos and Google 3D aerials (reference only).
+  # height_m is the flat-roofed body the builder extrudes; the model adds roofs, towers, windows.
   - name: "Duke Chapel"
     osm_type: way
     osm_id: 626679838
-    type: chapel
-    parameters: {height_m: 22}
+    type: model
+    parameters: {model: duke.chapel, height_m: 20, front_deg: 120, tower_m: 64, tower_w_m: 15, nave_half_m: 8.5,
+                 transept_m: [5, 36], transept_half_m: 18, roof_rise_m: 9, wall_material: gothic_rubble,
+                 wall_colour: "#7A7165", roof_colour: "#566069", trim_colour: "#B9AF9C", body_windows: false,
+                 far_decoration_max: 260}
+    note: "64 m (210 ft) entrance tower on the SE front over the portal, octagonal corner turrets and pinnacles,
+      long steep slate nave running NW to the transepts and choir (Google 3D refs 01-03, Commons ref 06)"
   - name: "Allen Building"
     osm_type: way
     osm_id: 44108884
-    type: collegiate_gothic_quad
-    parameters: {height_m: 16}
+    type: model
+    parameters: {model: duke.hall, height_m: 15, front_deg: 210, storeys: 4, roof_rise_m: 10, tower_at_m: [0, -9],
+                 tower_w_m: 9, tower_m: 24, wall_material: gothic_rubble, wall_colour: "#70685E",
+                 roof_colour: "#50565E", body_windows: false, far_decoration_max: 160}
+    note: "four-storey bluestone range under steep slate with a squat crenellated tower on its quad front (ref 12)"
+  - name: "Rubenstein Library"
+    osm_type: way
+    osm_id: 44055991
+    type: model
+    parameters: {model: duke.hall, height_m: 15, front_deg: 210, storeys: 3, roof_rise_m: 10, wall_material: gothic_rubble,
+                 wall_colour: "#736A60", roof_colour: "#50565E", body_windows: false, far_decoration_max: 140}
+    note: "the 1930 library range on Abele Quad: bluestone, tall mullioned windows, steep slate (ref 11)"
 extra_detail_areas:
   - {name: "Abele Quad", centre: {lat: 36.0010, lon: -78.9390}, radius_m: 120}
+building_overrides:
+  - {osm: w/625303119, height: 21, roof_shape: flat, wall_material: gothic_rubble, wall_colour: "#746B61",
+     note: "Cameron Indoor Stadium: a flat-roofed bluestone block with arched entrances (ref 05)"}
+tree_free:
+  # the paved and lawn forecourt in front of the Chapel's tower (refs 02, 04, 06): open, no procedural trees
+  - {name: "Chapel forecourt", ring: [[36.001734, -78.939646], [36.001515, -78.939802], [36.001289, -78.939321],
+                                     [36.001508, -78.939165]]}

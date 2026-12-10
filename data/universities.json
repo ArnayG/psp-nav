@@ -1035,6 +1035,170 @@
       "airport_ll": [
         35.8776,
         -78.7875
+      ],
+      "region": "u_duke",
+      "zone": "u_duke"
+    },
+    {
+      "id": "brown",
+      "name": "Brown University",
+      "where": "Rhode Island",
+      "abbr": "",
+      "lat": 41.8262,
+      "lon": -71.4025,
+      "colors": [
+        "#4E3629",
+        "#C00404"
+      ],
+      "listed": false,
+      "airport": "PVD",
+      "airport_ll": [
+        41.724,
+        -71.4282
+      ]
+    },
+    {
+      "id": "dartmouth",
+      "name": "Dartmouth College",
+      "where": "New Hampshire",
+      "abbr": "",
+      "lat": 43.7044,
+      "lon": -72.2887,
+      "colors": [
+        "#00693E",
+        "#FFFFFF"
+      ],
+      "listed": false,
+      "airport": "MHT",
+      "airport_ll": [
+        42.9326,
+        -71.4357
+      ]
+    },
+    {
+      "id": "caltech",
+      "name": "Caltech",
+      "where": "California",
+      "abbr": "",
+      "lat": 34.1377,
+      "lon": -118.1253,
+      "colors": [
+        "#FF6C0C",
+        "#FFFFFF"
+      ],
+      "listed": false,
+      "airport": "LAX",
+      "airport_ll": [
+        33.9416,
+        -118.4085
+      ]
+    },
+    {
+      "id": "jhu",
+      "name": "Johns Hopkins University",
+      "where": "Maryland",
+      "abbr": "JHU",
+      "lat": 39.3299,
+      "lon": -76.6205,
+      "colors": [
+        "#002D72",
+        "#68ACE5"
+      ],
+      "listed": false,
+      "airport": "DCA",
+      "airport_ll": [
+        38.8521,
+        -77.0377
+      ]
+    },
+    {
+      "id": "notre-dame",
+      "name": "University of Notre Dame",
+      "where": "Indiana",
+      "abbr": "ND",
+      "lat": 41.703,
+      "lon": -86.2389,
+      "colors": [
+        "#0C2340",
+        "#C99700"
+      ],
+      "listed": false,
+      "airport": "MDW",
+      "airport_ll": [
+        41.7868,
+        -87.7522
+      ]
+    },
+    {
+      "id": "washu",
+      "name": "Washington University in St. Louis",
+      "where": "Missouri",
+      "abbr": "WashU",
+      "lat": 38.648,
+      "lon": -90.305,
+      "colors": [
+        "#A51417",
+        "#007360"
+      ],
+      "listed": false,
+      "airport": "STL",
+      "airport_ll": [
+        38.7487,
+        -90.37
+      ]
+    },
+    {
+      "id": "emory",
+      "name": "Emory University",
+      "where": "Georgia",
+      "abbr": "",
+      "lat": 33.7906,
+      "lon": -84.324,
+      "colors": [
+        "#012169",
+        "#F2A900"
+      ],
+      "listed": false,
+      "airport": "ATL",
+      "airport_ll": [
+        33.6407,
+        -84.4277
+      ]
+    },
+    {
+      "id": "unc",
+      "name": "UNC Chapel Hill",
+      "where": "North Carolina",
+      "abbr": "UNC",
+      "lat": 35.9105,
+      "lon": -79.0503,
+      "colors": [
+        "#7BAFD4",
+        "#13294B"
+      ],
+      "listed": false,
+      "airport": "RDU",
+      "airport_ll": [
+        35.8776,
+        -78.7875
+      ]
+    },
+    {
+      "id": "usc",
+      "name": "University of Southern California",
+      "where": "California",
+      "abbr": "USC",
+      "lat": 34.0224,
+      "lon": -118.2851,
+      "colors": [
+        "#990000",
+        "#FFC72C"
+      ],
+      "listed": false,
+      "airport": "LAX",
+      "airport_ll": [
+        33.9416,
+        -118.4085
       ]
     }
   ]

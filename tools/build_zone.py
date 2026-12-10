@@ -490,8 +490,9 @@ def enforce_budget(cd, cap, repaint, *, simplify_fixed=False, campus=False):
     """Thin a chunk until it fits the hard triangle cap. Order: half the procedural props,
     procedural trees, ground decals, facade windows -> ribbons, remaining procedural props,
     facade ribbons -> plain, mapped trees, OSM furniture. Returns the steps taken.
-    campus: the street-level facade extras (level 3) go before any tree, and the procedural trees keep
-    3/4 of their density until every facade level is spent (a dense gothic quad stays detailed)."""
+    campus: near building facades are the last thing cut (campus_budget)."""
+    if campus:
+        return campus_budget(cd, cap, repaint, simplify_fixed=simplify_fixed)
     steps = []
     over = lambda: cd.tri_count() > cap
 
@@ -506,8 +507,6 @@ def enforce_budget(cd, cap, repaint, *, simplify_fixed=False, campus=False):
             if rec["level"] > target and (simplify_fixed or not rec.get("fixed")):
                 changed = True
                 orig.setdefault(id(rec), rec["level"])
-                if campus and target == 2:
-                    rec["keep_entrances"] = True      # 3 -> 2 drops reveals and trim, not doors and porticos
                 rec["level"] = target
                 rec["P"], rec["C"], _ = make_building(rec)
                 if not over():
@@ -518,13 +517,7 @@ def enforce_budget(cd, cap, repaint, *, simplify_fixed=False, campus=False):
         proc = [p for p in cd.props if p[2] > 0]
         cd.props = [p for p in cd.props if p[2] == 0] + proc[::2]
         steps.append("props_half")
-    if campus:
-        if over():
-            facades(2)                    # 3 -> 2 drops campus street-level extras (tools/campus_facade.py)
-        if over() and len(cd.trees_proc) > 1:
-            cd.trees_proc = [t for i, t in enumerate(cd.trees_proc) if i % 4 != 3]
-            steps.append("trees_proc_3_4")
-    while over() and cd.trees_proc and not campus:
+    while over() and cd.trees_proc:
         cd.trees_proc = halve(cd.trees_proc)
         steps.append("trees_proc")
     if over() and repaint is not None:
@@ -539,8 +532,6 @@ def enforce_budget(cd, cap, repaint, *, simplify_fixed=False, campus=False):
                 steps.append("props_proc_all")
             continue
         facades(target)
-    if campus and orig and not over():
-        reraise(cd, cap, orig, steps)
     while over() and cd.trees_proc:
         cd.trees_proc = halve(cd.trees_proc)
         steps.append("trees_proc")
@@ -549,6 +540,100 @@ def enforce_budget(cd, cap, repaint, *, simplify_fixed=False, campus=False):
         steps.append("trees")
     while over() and cd.props:
         cd.props = halve(cd.props)
+        steps.append("props")
+    return steps
+
+
+SMALL_PAINT_M2 = 30.0     # campus_budget: ground-paint pieces smaller than this go before any facade detail
+TREE_KEEP = 0.5           # campus_budget: near trees keep this share (the tallest) until the facades are spent
+
+
+def _paint_area(entry):
+    P = entry[1]
+    a = P[:, 1, [0, 2]] - P[:, 0, [0, 2]]
+    b = P[:, 2, [0, 2]] - P[:, 0, [0, 2]]
+    return 0.5 * float(np.abs(a[:, 0] * b[:, 1] - a[:, 1] * b[:, 0]).sum())
+
+
+def _thin_smallest(items, size, excess, keep_share):
+    """[(P, C)] meshes: drop the smallest until `excess` triangles are freed or only keep_share of them is left.
+    -> (kept items in their original order, triangles freed)."""
+    floor = int(np.ceil(len(items) * keep_share))
+    gone, freed = set(), 0
+    for i in sorted(range(len(items)), key=lambda i: size(items[i])):
+        if freed >= excess or len(items) - len(gone) <= floor:
+            break
+        gone.add(i)
+        freed += len(items[i][0])
+    return [it for i, it in enumerate(items) if i not in gone], freed
+
+
+def campus_budget(cd, cap, repaint=None, *, simplify_fixed=True):
+    """Campus chunks (fit_campus_near): near building facades are the LAST thing cut. Order:
+    procedural props, ground decals (repaint without them), the smallest near trees down to TREE_KEEP of
+    each kind (procedural first), half the OSM props, ground-paint pieces under SMALL_PAINT_M2 (smallest
+    first); only then facades 3 -> 2 (entrances kept, 862283f) -> 1 -> 0, with the greedy overshoot
+    re-raised (b098233); then whatever trees and props are left. Returns the steps taken."""
+    steps, orig = [], {}
+    over = lambda: cd.tri_count() > cap
+    excess = lambda: cd.tri_count() - cap
+    height = lambda t: float(np.ptp(t[0][..., 1])) if len(t[0]) else 0.0
+
+    if over() and any(p[2] > 0 for p in cd.props):
+        cd.props = [p for p in cd.props if p[2] == 0]
+        steps.append("props_proc_all")
+    if over() and repaint is not None:
+        cd.paint = repaint()
+        steps.append("decals")
+    for attr in ("trees_proc", "trees"):
+        if over() and len(getattr(cd, attr)) > 1:
+            kept, freed = _thin_smallest(getattr(cd, attr), height, excess(), TREE_KEEP)
+            if freed:
+                setattr(cd, attr, kept)
+                steps.append(f"{attr}_small")
+    if over() and len(cd.props) > 1:
+        cd.props = cd.props[::2]
+        steps.append("props_half")
+    if over():
+        small = [i for i, e in enumerate(cd.paint) if _paint_area(e) < SMALL_PAINT_M2]
+        small.sort(key=lambda i: _paint_area(cd.paint[i]))
+        gone, freed, need = set(), 0, excess()
+        for i in small:
+            if freed >= need:
+                break
+            gone.add(i)
+            freed += len(cd.paint[i][1])
+        if gone:
+            cd.paint = [e for i, e in enumerate(cd.paint) if i not in gone]
+            steps.append("paint_small")
+    for kept, target in [(False, t) for t in (2, 1, 0)] + [(True, t) for t in (2, 1, 0)]:
+        if not over():
+            break
+        changed = False
+        for rec in sorted(cd.bld, key=lambda r: (r.get("detail_priority", 0), -len(r["P"]))):
+            if bool(rec.get("keep_facade")) != kept:     # keep_facade buildings only once the rest are spent
+                continue
+            if rec["level"] > target and (simplify_fixed or not rec.get("fixed")):
+                changed = True
+                orig.setdefault(id(rec), rec["level"])
+                if target == 2:
+                    rec["keep_entrances"] = True      # 3 -> 2 drops reveals and trim, not doors and porticos
+                rec["level"] = target
+                rec["P"], rec["C"], _ = make_building(rec)
+                if not over():
+                    break
+        if changed:
+            steps.append(f"facade_{target}" + ("_kept" if kept else ""))
+    if orig and not over():
+        reraise(cd, cap, orig, steps)
+    while over() and cd.trees_proc:
+        cd.trees_proc = cd.trees_proc[::2] if len(cd.trees_proc) > 1 else []
+        steps.append("trees_proc")
+    while over() and cd.trees:
+        cd.trees = cd.trees[::2] if len(cd.trees) > 1 else []
+        steps.append("trees")
+    while over() and cd.props:
+        cd.props = cd.props[::2] if len(cd.props) > 1 else []
         steps.append("props")
     return steps
 
@@ -562,7 +647,7 @@ def reraise(cd, cap, orig, steps, max_misses=4):
     the smallest) while the chunk still fits; stop after max_misses buildings in a row that do not."""
     raised, misses = False, 0
     for rec in sorted((r for r in cd.bld if id(r) in orig and r["level"] < orig[id(r)]),
-                      key=lambda r: (-r.get("detail_priority", 0), len(r["P"]))):
+                      key=lambda r: (not r.get("keep_facade"), -r.get("detail_priority", 0), len(r["P"]))):
         fitted = False
         while rec["level"] < orig[id(rec)]:
             keep = {k: rec[k] for k in _RERAISE_KEYS if k in rec}
@@ -579,10 +664,10 @@ def reraise(cd, cap, orig, steps, max_misses=4):
         steps.append("facade_reraise")
 
 
-def fit_campus_near(cd, cap):
+def fit_campus_near(cd, cap, repaint=None):
     # Rebuild only the detail layers. Opening plans and collision rings stay with each record.
-    steps = enforce_budget(cd, cap, None, simplify_fixed=True, campus=True)
-    for rec in sorted(cd.bld, key=lambda r: (bool(r.get("landmark")), -len(r["P"]))):
+    steps = enforce_budget(cd, cap, repaint, simplify_fixed=True, campus=True)
+    for rec in sorted(cd.bld, key=lambda r: (bool(r.get("keep_facade")), bool(r.get("landmark")), -len(r["P"]))):
         if cd.tri_count() <= cap:
             return steps, []
         if rec["level"] == -2:
@@ -638,15 +723,28 @@ def night_bytes(ck, cd, cap, extra_windows=None, extra_lights=None):
     return 48 * (always + min(optional, max(0, cap - cd.tri_count())))
 
 
-def fit_campus_chunks(chunks, hot_chunks, cap, pak_limit, far_sizes, extra_windows=None, extra_lights=None):
+def fit_campus_chunks(chunks, hot_chunks, cap, pak_limit, far_sizes, extra_windows=None, extra_lights=None,
+                      repaint=None):
     """Fit every campus chunk to its share of the pack allowance. The first pass allocates at a conservative 60
     bytes per near triangle and trims by rebuilding whole buildings, so it lands well under the allowance; a second
     pass hands the measured slack to the chunks that were trimmed and refits them from their untrimmed state.
+    repaint: chunk -> its near paint without decals (campus_budget drops decals before any facade detail).
     -> ({chunk: (actions, dropped)}, {chunk: near cap})"""
+    memo = {}
+
+    def plain(ck):
+        if repaint is None:
+            return None
+        def again():
+            if ck not in memo:
+                memo[ck] = repaint(ck)
+            return list(memo[ck])
+        return again
+
     caps = campus_near_caps(chunks, hot_chunks, cap, pak_limit, far_sizes)
     snaps = {ck: _fit_snapshot(cd) for ck, cd in chunks.items()} if pak_limit is not None else {}
     demand = {ck: cd.tri_count() for ck, cd in chunks.items()}
-    result = {ck: fit_campus_near(cd, caps[ck]) for ck, cd in chunks.items()}
+    result = {ck: fit_campus_near(cd, caps[ck], plain(ck)) for ck, cd in chunks.items()}
     if pak_limit is None:
         return result, caps
     budget = campus_near_caps.available_bytes
@@ -666,7 +764,7 @@ def fit_campus_chunks(chunks, hot_chunks, cap, pak_limit, far_sizes, extra_windo
             cd = chunks[ck]
             _fit_restore(cd, snaps[ck])
             caps[ck] = min(cap, caps[ck] + max(1, int(short * k)))
-            result[ck] = fit_campus_near(cd, caps[ck])
+            result[ck] = fit_campus_near(cd, caps[ck], plain(ck))
     return result, caps
 
 
@@ -1968,6 +2066,7 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
     churches = []
     building_features = list(campus_buildings.collect_buildings(polys, getattr(osm, "building_relations", ()))) if university else polys
     pins = {(p["osm_type"], int(p["osm_id"])): p for p in Z.cfg.get("landmarks", [])}
+    keep_facade = campus_config.keep_facade_keys(Z.cfg) if university else set()
     if university:      # surveyed / sim heights, roofs, colours; LiDAR roof fits (tools/campus_sources.py)
         import campus_sources
         building_features, report["building_sources"] = campus_sources.apply(Z.cfg, building_features, Z.proj, log,
@@ -2160,6 +2259,9 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
             pinned = spec is not None and "osm_id" in spec
             rec.update(finish=finish, landmark=spec, fixed=pinned, collider_refs=[], crown_top=crown_top, facade=facade,
                        detail_priority=3 if pinned else 2 if spec else 1 if (cxk, czk) in hot_chunks else 0)
+            if keep_facade and {key, *map(tuple, f.get("aliases", [])),
+                                *([tuple(f["parent"])] if "parent" in f else [])} & keep_facade:
+                rec["keep_facade"] = True        # campus yaml keep_facade: its facade is cut last
             if spec is not None:
                 if f.get("base_outline") is not None:
                     rec["base_outline"] = f["base_outline"]     # a pinned building:part: its building's courts
@@ -2645,8 +2747,10 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
     campus_fits, near_caps = {}, {}
     if university:
         far_sizes = {ck: geom[-1] for ck, geom in campus_far.items()}
-        campus_fits, near_caps = fit_campus_chunks(chunks, hot_chunks, cap, pak_limit, far_sizes,
-                                                   extra_windows=campus_windows, extra_lights=floodlights)
+        campus_fits, near_caps = fit_campus_chunks(
+            chunks, hot_chunks, cap, pak_limit, far_sizes, extra_windows=campus_windows, extra_lights=floodlights,
+            repaint=lambda ck: painter.near(ck[0], ck[1], tex_here((ck[0] + 0.5) * Z.cs, (ck[1] + 0.5) * Z.cs), {},
+                                            with_decals=False)[0])
     for (cx, cz), cd in chunks.items():
         if university:
             actions, dropped = campus_fits[(cx, cz)]

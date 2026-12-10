@@ -1,0 +1,20 @@
+{
+  "id": "u_duke",
+  "name": "Duke University",
+  "format": 1,
+  "bbox": [
+    -78.96220775515486,
+    35.982912565340854,
+    -78.91779224484513,
+    36.01908743465914
+  ],
+  "data_zooms": [
+    12,
+    14,
+    16
+  ],
+  "min_view_zoom": 11,
+  "max_view_zoom": 19,
+  "pak": "tiles.pak",
+  "attribution": "© OpenStreetMap contributors"
+}
