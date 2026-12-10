@@ -173,6 +173,11 @@ def test_classify_rules():
     # gothic needs stone on the campus: a brick-only campus does not get a gothic hall from a name alone
     brick_only = {**STYLE, "wall_mix": [{"material": "brick_red", "colour": "#A05040", "weight": 1}]}
     assert BC.classify({"building": "yes", "name": "North Quad"}, big, brick_only)[0] != "collegiate_gothic"
+    # a large irregular flat-roofed museum is still a stone museum, not a lab; a house museum stays a house
+    wing = box(0, 0, 70, 50).union(box(60, 30, 100, 90))
+    assert BC.classify({"building": "university", "name": "University of Michigan Museum of Art", "roof:shape": "flat"},
+                       wing, STYLE, None, 18)[0] == "classical_stone"
+    assert BC.classify({"building": "detached", "name": "Museum On Main"}, box(0, 0, 12, 10), STYLE, None, 7)[0] == "house"
 
 
 def test_archetype_knobs_drive_finish():

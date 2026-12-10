@@ -95,6 +95,8 @@ NAME_RULES = [   # (regex on the name, archetype, points)
     # not "engineering|science|technology": at Georgia Tech nearly every red-brick hall is named that way
     (r"\b(laborator|research cent|biomedical|nanotech|genomic|bioengineering|biotech|innovation)", "modern_lab", 2),
     (r"\b(stadium|arena|field ?house|natatorium|coliseum|recreation|athletic|aquatic|ice rink|pavilion)\b", "industrial", 2),
+    # campus art / natural history museums are overwhelmingly dressed stone (UMMA, Chazen's old wing, Peabody)
+    (r"\bmuseum\b", "classical_stone", 3.5),
     (r"\b(quad|quadrangle|cloister|tower)\b", "collegiate_gothic", 1),
     (r"\b(house|cottage|lodge|residence of)\b", "house", 1),
 ]

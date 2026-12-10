@@ -29,3 +29,9 @@ landmarks:
     parameters: {tiers: 3, capacity: 76057}
 extra_detail_areas:
   - {name: "Bascom Hill", centre: {lat: 43.0753, lon: -89.4022}, radius_m: 120}
+# WorldCraft building pass (tools/worldcraft.py, docs/research/WORLDCRAFT.md 2-4): per-building archetypes,
+# NAIP roof colour (USGS, public domain) and Overture Maps gap-fill footprints / heights.
+building_class: true
+naip_roofs: true
+overture_fill: true
+budgets: {near_triangles: 3250}     # tools/bench_campus.py: 23.4 ms GE worst yaw (3500: 25.0)

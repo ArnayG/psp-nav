@@ -28,3 +28,9 @@ landmarks:
     parameters: {columns: 4, height_m: 22}
 extra_detail_areas:
   - {name: "The Diag", centre: {lat: 42.27726, lon: -83.73816}, radius_m: 110}
+# WorldCraft building pass (tools/worldcraft.py, docs/research/WORLDCRAFT.md 2-4): per-building archetypes,
+# NAIP roof colour (USGS, public domain) and Overture Maps gap-fill footprints / heights.
+building_class: true
+naip_roofs: true
+overture_fill: true
+budgets: {near_triangles: 3750}     # tools/bench_campus.py: 23.6 ms GE worst yaw (4000: 27.1)

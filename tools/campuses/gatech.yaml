@@ -21,3 +21,9 @@ landmarks:
     osm_id: 3178622
     type: modern_glass_box
     parameters: {height_m: 22}
+# WorldCraft building pass (tools/worldcraft.py, docs/research/WORLDCRAFT.md 2-4): per-building archetypes,
+# NAIP roof colour (USGS, public domain) and Overture Maps gap-fill footprints / heights.
+building_class: true
+naip_roofs: true
+overture_fill: true
+budgets: {near_triangles: 3300}     # tools/bench_campus.py: 23.0 ms GE worst yaw (3500: 24.8)
