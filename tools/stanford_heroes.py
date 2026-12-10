@@ -41,7 +41,7 @@ def _decimated(name, target):
     path = so.CACHE / "buildings" / f"{STEMS[name]}.glb"
     h = hashlib.sha1(path.read_bytes()).hexdigest()[:12]
     CACHE.mkdir(parents=True, exist_ok=True)
-    cf = CACHE / f"{name}_{h}_{int(target)}.npz"
+    cf = CACHE / f"{name}_{h}_{int(target)}_v{getattr(so, 'VERSION', 0)}.npz"     # so.VERSION: decimation fixes
     if cf.is_file():
         d = np.load(cf, allow_pickle=False)
         names = json.loads(str(d["names"]))
@@ -102,3 +102,36 @@ def memchu_body_keep(cx, cz, yaw_deg, L):
         _, lz = to_local(Q, cx, cz, yaw_deg)
         return lz.min(axis=1) > -L / 2 + FACADE_DEPTH - 0.5
     return keep
+
+
+QUAD_STEM = "r35820-main-quad"
+
+
+def _quad_points():
+    """Vertices of the dataset Main Quad (dataset frame), cached by GLB hash."""
+    path = so.CACHE / "buildings" / f"{QUAD_STEM}.glb"
+    h = hashlib.sha1(path.read_bytes()).hexdigest()[:12]
+    CACHE.mkdir(parents=True, exist_ok=True)
+    cf = CACHE / f"quad_pts_{h}.npy"
+    if cf.is_file():
+        return np.load(cf)
+    pts = np.unique(np.asarray(so.GlbMesh.load(path).tris, np.float32).reshape(-1, 3), axis=0)
+    np.save(cf, pts)
+    return pts
+
+
+def quad_ridges(pieces, proj, y_ref, q=99.5, min_pts=40):
+    """Ridge height (zone y) of each Main Quad building piece (shapely polygons in zone xz) from the dataset mesh: the
+    q-th percentile of the dataset's vertex heights inside the piece (its detail crowds the low arcades and walls, so a
+    high one: 99.5 reads the ridge, not a finial); None where it has fewer than min_pts vertices. The real Quad's
+    ranges differ (the Memorial Court front 17-20 m with its pavilions, the outer ranges 14-17 m, the one-storey Inner
+    Quad ranges 12 m); one height for all of it was 13.5 m."""
+    import shapely
+    if not (so.CACHE / "buildings" / f"{QUAD_STEM}.glb").is_file():
+        return [None] * len(pieces)
+    Q = so.Frame(proj, y_ref=y_ref).points(_quad_points().astype(np.float64))
+    out = []
+    for pc in pieces:
+        inside = shapely.contains_xy(pc, Q[:, 0], Q[:, 2])
+        out.append(float(np.percentile(Q[inside, 1], q)) if inside.sum() >= min_pts else None)
+    return out

@@ -22,11 +22,13 @@ campus:
   roof_shape: gabled
   historic_roof_shapes: {hipped: 0.14, gabled: 0.63}
   flat_roof_material: membrane_roof
-  flat_roof_colour: '#848789'
+  flat_roof_colour: '#858378'
   roof_material: slate_roof
-  roof_colour: '#5E6878'
-  palette: {lawn: '#6E8A44', park: '#6E8A44', oval_lawn: '#6E8A44', footway: '#8F5A47', path: '#8F5A47', flat_roof: '#848789'}
+  roof_colour: '#616467'
+  palette: {lawn: '#798A4E', park: '#798A4E', oval_lawn: '#798A4E', footway: '#8F5A47', path: '#8F5A47', flat_roof: '#858378',
+    lawn_paint: '#69804A', ground: '#768053', pitch: '#648A48'}
   ground_materials: {footway: brick_paving, path: brick_paving}
   trees: {shade_oak: 0.493, shade_maple: 0.0, tall_spruce: 0.0, arborvitae: 0.0, shade_lean: 0.296, broadleaf: 0.211}
   tree_density_per_ha: 32
   pitched_max_area_m2: 12000
+  window_material: window_casement

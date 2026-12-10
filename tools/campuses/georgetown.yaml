@@ -22,3 +22,4 @@ landmarks_pending:
     parameters: {height_m: 20, cladding: concrete, brutalist: true}
 extra_detail_areas:
   - {name: "Healy Lawn", centre: {lat: 38.9077, lon: -77.0722}, radius_m: 80}
+budgets: {near_triangles: 3000}   # GE headroom: densest chunk / street view <= 24 ms (bench_campus --fit, worst of 16 yaws)

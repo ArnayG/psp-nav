@@ -1629,6 +1629,7 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
                 return 2
             return 0 if ri > 0 else 1
         n_q, n_arc, n_pass, n_posts = 0, 0, 0, 0
+        quad_tops = []
         arc_segs = []
         # the Inner Quad is arcaded all the way round, but OSM maps the arcade walk on only part of
         # it: add the walk 3.5 m inside the court ring (outside Memorial Church) as a virtual path
@@ -1650,7 +1651,13 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
                 if memchu_fp is not None and sp.area < 400.0 and sp.distance(memchu_fp) < 1.5:
                     continue          # sliver between the court and the church facade: its porch
                 roof_meshes, refs = [], []
-                qm, walk, _ = detailed_building(sp, base_y, quad_ground + MAIN_QUAD_EAVE_M + 3.0, st, PAL["tile_roof"], roof="hip",
+                q_top = quad_ground + MAIN_QUAD_EAVE_M + 3.0
+                if "quad" in OCM_HEROES:      # S1: each range's ridge from the Open Campus Map Quad (front 17-20 m, court 12 m)
+                    ridge = stanford_heroes.quad_ridges([sp], Z.proj, T.y_ref, q=float(OCM_HEROES["quad"].get("ridge_q", 99.5)))[0]
+                    if ridge is not None:
+                        q_top = float(np.clip(ridge, quad_ground + 11.0, quad_ground + 20.0))
+                        quad_tops.append(round(q_top - quad_ground, 1))
+                qm, walk, _ = detailed_building(sp, base_y, q_top, st, PAL["tile_roof"], roof="hip",
                                                 level=2, edge_level=quad_edge_level, passages=plan["passages"], night=landmark_windows,
                                                 roof_triangles=roof_meshes, ground_y=quad_ground)
                 campus_tex(qm, st, PAL["tile_roof"], hero="quad")
@@ -1695,7 +1702,7 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
                         n_pl += 1
         removed_ids.add(mq["id"])
         open_fps.append(g)                    # arcades and passages: no trees or props in them
-        report["landmarks"]["main_quad"] = {"building_tris": n_q, "arcade_tris": len(arc), "arcade_runs": len(arc_segs),
+        report["landmarks"]["main_quad"] = {"building_tris": n_q, "ridges_m": quad_tops, "arcade_tris": len(arc), "arcade_runs": len(arc_segs),
                                             "passages": n_pass, "piers": len(posts), "planters": n_pl,
                                             "courtyard_area_m2": round(court.area) if court is not None else 0,
                                             "x": round(quad_center[0], 2), "z": round(quad_center[1], 2)}

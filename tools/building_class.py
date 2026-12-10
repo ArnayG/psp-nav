@@ -47,7 +47,9 @@ ARCHETYPES = {
     "campus_hall": dict(walls=(), roof=None, shapes="campus", facade=None, trim=None),
     "midcentury_brick": dict(walls=("brick_buff", "brick_red", "brick_flemish"), roof="membrane_roof",
                              shapes=None, facade="modern", trim="#B9B4AA"),
-    "modern_lab": dict(walls=("precast_panel", "brick_buff", "concrete", "limestone_ashlar"), roof="membrane_roof",
+    # modern halls on a brick campus are mostly brick-clad (Georgia Tech's Klaus, Scheller): red brick ranks second
+    "modern_lab": dict(walls=("precast_panel", "brick_red", "brick_buff", "concrete", "limestone_ashlar"),
+                       prior=("precast_panel", "concrete"),      # the campus-mix prior: its modern materials only roof="membrane_roof",
                        shapes=None, facade="modern", trim="#C1BEB6"),
     "brutalist": dict(walls=("concrete_board", "concrete", "precast_panel"), roof="membrane_roof",
                       shapes=None, facade="brutalist", trim="#B3AFA6"),
@@ -162,7 +164,7 @@ def classify(tags, g, style, naip=None, height=None):
     add(default, 1.0, "campus_default")
     # campus palette priors: the campus's own mix shares (0..1.5 points)
     for arch, spec in ARCHETYPES.items():
-        share = sum(mix.get(m, 0) for m in spec["walls"][:2]) / max(sum(mix.values()), 1e-6)
+        share = sum(mix.get(m, 0) for m in spec.get("prior", spec["walls"][:2])) / max(sum(mix.values()), 1e-6)
         if share > 0 and arch not in ("house", "church", "parking", "industrial", "midcentury_brick"):
             add(arch, round(1.5 * share, 2), "campus_mix")
     # --- OSM tags

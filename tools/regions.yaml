@@ -49,6 +49,7 @@ zones:
     ocm_heroes:
       hoover: {near: 1500, far: 160}
       memchu: {near: 1400, far: 140}
+      quad: {ridge_q: 99.5}    # our hand Quad, each range's ridge from the dataset mesh (its vertex-height percentile)
     # Stanford Open Campus Map building meshes (tools/stanford_ocm.py; ODbL 1.0, credit in zone.json): every OSM
     # building the dataset models is drawn from its decimated mesh; the hero models (Hoover, Main Quad, MemChu) stay
     ocm_buildings:
