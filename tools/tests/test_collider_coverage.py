@@ -4,6 +4,7 @@ than MIN_PARTIAL of it, unless a known build rule explains it: open structures (
 sheds under MIN_CHECK_M2 the build drops, footprints crossed by a mapped covered passage (cut on purpose), and the
 Main Quad relation (walkable courts and arcades). Runs on data/zones/stanford, so it guards every publish."""
 import json
+import math
 import os
 import sys
 
@@ -81,3 +82,16 @@ def test_drawn_roof_mostly_on_colliders(stanford):
     summary, _, _ = stanford
     # the remainder is arcades, porches, eaves and canopies (8.4 % on the 2026-12-09 pack)
     assert summary["drawn_roof_covered_pct"] >= 88.0, summary
+
+
+STADIUM_FIX = 1796842200   # 2026-12-09 18:50 UTC (10:50 PST): 8f46f90 tops the stadium collider above its berm
+
+
+def test_no_walkable_lids(stanford):
+    """No big collider topped below the ground beside it (an invisible floor you walk out onto)."""
+    summary, _, _ = stanford
+    lids = summary["lids"]
+    stadium = [b for b in lids if math.hypot(b["x"] - 804.8, b["z"] + 786.4) < 150]
+    if lids and len(stadium) == len(lids) and os.path.getmtime(os.path.join(ZDIR, "chunks.pak")) < STADIUM_FIX:
+        pytest.xfail("Stanford Stadium lid: fixed in 8f46f90, waiting for the next Stanford publish")
+    assert not lids, lids

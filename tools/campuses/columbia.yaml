@@ -20,32 +20,53 @@ landmarks:
     osm_type: way
     osm_id: 274995721
     type: model
-    parameters: {model: columbia.butler, body_windows: false, far_decoration_max: 460, height_m: 30, front_deg: 29, wall_material: limestone_ashlar,
-                 wall_colour: "#EEE6D4", stone_colour: "#EEE6D4", roof_colour: "#C8C2B4", columns: 14, base_m: 6.5, column_m: 13}
-    note: "limestone, 14 Ionic columns over a rusticated base facing South Lawn, attic storey above, flat roof"
+    parameters: {model: columbia.butler, body_windows: false, far_decoration_max: 460, height_m: 27, top_m: 31.4, front_deg: 29,
+                 wall_material: limestone_ashlar, wall_colour: "#F0E9D8", stone_colour: "#F0E9D8", roof_colour: "#B8B3A8",
+                 columns: 14, base_m: 6.5, column_m: 13}
+    note: "limestone, 14 Ionic columns over a rusticated base facing South Lawn, the eight names on the frieze, a window storey
+           to the main cornice and a set-back attic (OSM 31.4 m), flat roof; round-headed windows in the end bays"
   - name: "St. Paul's Chapel"
     osm_type: way
     osm_id: 274995768
     type: model
     parameters: {model: columbia.st_pauls, body_windows: false, height_m: 15, front_deg: 29, wall_material: brick_red, wall_colour: "#B27A5C",
-                 roof_colour: "#7E9C88", dome_colour: "#8E8F70"}
+                 roof_colour: "#7E9C88", dome_colour: "#7F9F8C"}
     note: "salmon brick + limestone Latin cross, copper gables, octagonal drum, Guastavino dome with lantern"
+  # Hamilton and Kent face each other across College Walk at Amsterdam: pale limestone, green copper hips with
+  # chimneys (Google 3D ref 20 + campusmapper, reference only); OSM heights 30.1 / 25.6 m to the roof top
   - name: "Hamilton Hall"
     osm_type: relation
     osm_id: 10036618
-    type: classical_portico
-    parameters: {columns: 4, height_m: 30}
+    type: model
+    parameters: {model: columbia.mck_hall, body_windows: false, far_decoration_max: 200, height_m: 25.6, roof_m: 4.5,
+                 front_deg: 299, wall_material: limestone_ashlar, wall_colour: "#D9D1C0", roof_colour: "#7FA596",
+                 portico_columns: 4, portico_width_m: 11.5, column_m: 8.5, base_m: 5.0, storey_m: 3.8}
+    note: "west front on the lawn by the Hamilton statue: 4-column entrance portico; rusticated base, cornice, copper hip"
+  - name: "Kent Hall"
+    osm_type: way
+    osm_id: 274995755
+    type: model
+    parameters: {model: columbia.mck_hall, body_windows: false, far_decoration_max: 200, height_m: 21.6, roof_m: 4.0,
+                 front_deg: 209, wall_material: limestone_ashlar, wall_colour: "#D6CEBD", roof_colour: "#7FA596",
+                 base_m: 4.6, storey_m: 3.6}
+    note: "long limestone front on College Walk, entrance frontispiece, rusticated base, cornice, copper hip with chimneys"
 extra_detail_areas:
   - {name: "Low Plaza / Steps", centre: {lat: 40.80772, lon: -73.96234}, radius_m: 90}
   - {name: "South Lawn", centre: {lat: 40.807, lon: -73.9624}, radius_m: 80}
 building_overrides:
-  - {osm: w/274995755, wall_material: limestone_ashlar, wall_colour: "#CFC7B6", note: "Kent Hall: pale limestone under copper (Google 3D)"}
+  - {osm: w/274995765, height: 29.0, roof_shape: hipped, roof_height: 4.5, wall_material: brick_red, wall_colour: "#8E4D3C",
+     roof_colour: "#7FA596", note: "Philosophy Hall: red brick over a limestone base under a copper hip (campusmapper, Google 3D)"}
   - {osm: w/274995731, wall_material: brick_red, wall_colour: "#7E4636", note: "Furnald Hall: dark red brick, limestone trim (Street View on Broadway)"}
 # north-facing pale limestone (Butler's South Lawn front) reads grey at the 0.60 baked ambient
 ambient_floor: 0.72
 structures:
-  - {name: "Alma Mater", type: statue, at: {lat: 40.80786, lon: -73.96215}, yaw_deg: 209,
-     parameters: {plinth_m: 1.6, figure_m: 3.2, plinth_colour: "#B9B2A4", colour: "#6E6A4E"}}
+  - {name: "Alma Mater", type: model, at: {lat: 40.80786, lon: -73.96215}, yaw_deg: 209,
+     parameters: {model: columbia.alma_mater, plinth_m: 1.6, figure_m: 3.2, plinth_colour: "#B9B2A4", colour: "#6E6A4E"}}
+  # the College Walk entrances at the building lines (OSM College Walk w/49688928 between Dodge/Pulitzer and Kent/Hamilton)
+  - {name: "College Walk gate (Broadway)", type: model, at: {lat: 40.807920, lon: -73.963643}, yaw_deg: 299,
+     parameters: {model: columbia.college_walk_gate, width_m: 29, opening_m: 13, figures: true}}
+  - {name: "College Walk gate (Amsterdam)", type: model, at: {lat: 40.806909, lon: -73.961217}, yaw_deg: 119,
+     parameters: {model: columbia.college_walk_gate, width_m: 29, opening_m: 13}}
   - {name: "Sundial", type: model, at: {lat: 40.807283, lon: -73.962531}, yaw_deg: 209,
      parameters: {model: columbia.sundial, radius_m: 1.5, height_m: 0.8, colour: "#8E8A84"}}
 osm_edits:

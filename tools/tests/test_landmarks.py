@@ -172,3 +172,16 @@ def test_landmark_triangles_in_built_pak(built):
         C = np.concatenate([landmark_centroids(k0 + i, k1 + j) for i in (-1, 0, 1) for j in (-1, 0, 1)])
         near = np.hypot(C[:, 0] - x, C[:, 2] - z) < 30.0 if len(C) else np.zeros(0, bool)
         assert near.sum() >= 20, (key, int(near.sum()))
+
+
+def test_stadium_collider_is_not_a_walkable_lid(built):
+    """The bowl is sunk into the berm: its collider must stand above the ground around it, or the player walks
+    off the berm onto an invisible lid over the stands (walk QA 2026-12-09)."""
+    lms, _, T, _ = built
+    if "stanford_stadium" not in lms:
+        pytest.skip("no stadium in this OSM extract")
+    ring, top = lms["stanford_stadium"]["colliders"][0]
+    from shapely.geometry import Polygon
+    edge = Polygon(ring.exterior).buffer(1.0).exterior
+    berm = max(float(T.y_at(*edge.interpolate(s).coords[0])) for s in range(0, int(edge.length), 2))
+    assert top >= berm + 2.0, (top, berm)

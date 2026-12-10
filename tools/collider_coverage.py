@@ -17,6 +17,8 @@ loader; parked cars aside, they are all world.c gather_rings uses):
    grouped into 4-connected blobs. A blob over --min-area m2 is drawn roof the player can walk under or
    into. Arcades and porches are legitimately walkable (their piers are the colliders), so the list
    says how high the roof is and how much of it lies inside an OSM footprint; read it with that in mind.
+3. Lids. Every collider over 500 m2 whose top is within a step of the highest ground just outside it: the
+   player walks off that ground onto an invisible floor (the sunken stadium bowl).
 
 The geometry comes from the published pack only (data/zones/<zone>/); nothing is rebuilt.
 """
@@ -232,6 +234,7 @@ def analyze(zone_id, d=None, osm=None, min_area=8.0, png=None):
                               "bbox": [int(gx0 + ix.min()), int(gz0 + iz.min()), int(gx0 + ix.max() + 1), int(gz0 + iz.max() + 1)]})
     blobs_out.sort(key=lambda r: -r["area_m2"])
 
+    lids = walkable_lids(cols, hf, proj)
     drawn_area = int(drawn.sum())
     uncovered = int((drawn & ~col).sum())
     summary = {
@@ -246,6 +249,7 @@ def analyze(zone_id, d=None, osm=None, min_area=8.0, png=None):
         "drawn_roof_m2": drawn_area, "drawn_roof_without_collider_m2": uncovered,
         "drawn_roof_covered_pct": round(100.0 * (1 - uncovered / max(drawn_area, 1)), 1),
         "uncovered_blobs": len(blobs_out),
+        "walkable_lids": len(lids),
     }
     if png:
         rgb = np.zeros((H, W, 3), np.uint8) + 255
@@ -253,7 +257,31 @@ def analyze(zone_id, d=None, osm=None, min_area=8.0, png=None):
         rgb[col] = (90, 140, 220)
         rgb[drawn & ~col] = (230, 30, 30)
         Image.fromarray(rgb).save(png)
+    summary["lids"] = lids
     return summary, rows, blobs_out
+
+
+LID_MIN_M2 = 500.0    # big colliders only: a small one whose top meets the uphill ground is a hillside roof
+
+
+def walkable_lids(cols, hf, proj):
+    """Big colliders whose top is within a step (0.35 m) of the highest ground just outside them, or below it:
+    the player walks off that ground onto an invisible lid (the sunken Stanford Stadium bowl, 2026-12-09)."""
+    out = []
+    for ring, top in cols:
+        if len(ring) < 3 or top == 0:
+            continue
+        p = Polygon(ring)
+        if not p.is_valid or p.area < LID_MIN_M2:
+            continue
+        edge = p.buffer(0.8).exterior
+        ground = max(hf.at(*edge.interpolate(s).coords[0]) for s in np.arange(0.0, edge.length, 2.0))
+        if ground > top - 0.35:
+            c = p.centroid
+            lat, lon = proj.inv(c.x, c.y)
+            out.append({"area_m2": round(p.area), "top_m": round(float(top), 2), "ground_m": round(float(ground), 2),
+                        "x": round(c.x, 1), "z": round(c.y, 1), "lat": round(float(lat), 6), "lon": round(float(lon), 6)})
+    return out
 
 
 KNOWN_OPEN = {"r35820": "Main Quad relation: inner courts and arcades are walkable by design"}
@@ -304,9 +332,12 @@ def main(argv=None):
     for b in blobs[:40]:
         print(f"  {b['area_m2']:6d} m2 at ({b['lat']:.5f},{b['lon']:.5f}) x{b['x']:.0f} z{b['z']:.0f} roof "
               f"{b['roof_m_median']}-{b['roof_m_max']} m, in OSM footprint {b['in_osm_footprint']:.0%}")
+    print(f"\nwalkable lids (collider >= {LID_MIN_M2:g} m2 topped below the ground beside it): {len(summary['lids'])}")
+    for b in summary["lids"]:
+        print(f"  {b['area_m2']:6d} m2 at ({b['lat']:.5f},{b['lon']:.5f}) top {b['top_m']} m, ground beside {b['ground_m']} m")
     if a.json:
         json.dump({"summary": summary, "footprints": rows, "uncovered_blobs": blobs}, open(a.json, "w"), indent=1)
-    return 1 if un else 0
+    return 1 if un or summary["lids"] else 0
 
 
 if __name__ == "__main__":

@@ -180,7 +180,13 @@ def build_extra_landmarks(polys, T, proj, nodes=None):
         field_y = float(T.y_at(hole.centroid.x, hole.centroid.y))
         mesh, rim = stadium.build(g, field_y, T.y_at)
         ring = Polygon(outer.exterior.coords, [hole.exterior.coords])
-        out.append({"key": "stanford_stadium", "remove_ids": {f["id"]}, "mesh": mesh, "colliders": [(ring, rim)],
+        # the bowl is sunk into the DEM's berm: the terrain just outside the outer wall stands up to ~6 m above
+        # the rim, so a collider topped at the rim was a walkable lid over the stands (walk QA 2026-12-09).
+        # Top it a wall's height above the highest ground around it: the field stays closed.
+        edge = outer.buffer(1.0).exterior
+        berm = max(float(T.y_at(*edge.interpolate(s).coords[0])) for s in range(0, int(edge.length), 2))
+        top = max(rim, berm + 3.0)
+        out.append({"key": "stanford_stadium", "remove_ids": {f["id"]}, "mesh": mesh, "colliders": [(ring, top)],
                     "report": _report(proj, hole.centroid.x, hole.centroid.y, mesh, f["id"], rim)})
     if "cantor_arts_center" in feats:
         f = feats["cantor_arts_center"]

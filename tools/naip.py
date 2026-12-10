@@ -75,7 +75,7 @@ class Mosaic:
         return (e - w) * proj.kx / self.w, (n - s) * proj.kz / self.h
 
 
-def _get(params, attempts=4):
+def _get(params, attempts=8):          # the USGS server 504s under load: be patient, never parallel
     import requests
     last = None
     for attempt in range(attempts):
@@ -86,7 +86,7 @@ def _get(params, attempts=4):
             last = f"HTTP {r.status_code}: {r.content[:120]!r}"
         except requests.RequestException as e:
             last = str(e)
-        time.sleep(3 * (attempt + 1))
+        time.sleep(min(60, 5 * (attempt + 1)))
     raise RuntimeError(f"NAIP export failed: {last}")
 
 

@@ -81,6 +81,7 @@ FOG_START, FOG_END = 120, 220
 HOOVER = {"id": 232805688, "name": "Hoover Tower"}
 MEMCHU = {"id": 836474103, "name": "Memorial Church"}
 MAINQUAD = {"id": 35820, "name": "Main Quad"}
+BIKES_HOT = 0.35                  # rack occupancy in near_cap_areas chunks (the Quad front view, S1 2026-12-09)
 MAIN_QUAD_EAVE_M = 10.5           # OSM says 5 levels (incl. basement/roof); the real quad is ~2-3 storeys
 
 
@@ -1566,13 +1567,16 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
     hot_chunks = {ck for ck in chunks if any(Z.chunk_box(*ck).intersects(g) for g in detail_areas)}
     # zone `near_cap_areas` [{centre: [lat, lon], radius_m, cap}]: a lower near cap where views are densest (the GE
     # sums every near chunk in a 90 m view: the Main Quad and Hoover views must stay <= 24 ms by bench_render)
-    chunk_cap = {}
+    chunk_cap, chunk_room = {}, {}
     for area in Z.cfg.get("near_cap_areas", []):
         x, z = Z.proj.fwd(*campus_config.coordinates(area["centre"]))
         disk = Point(float(x), float(z)).buffer(float(area["radius_m"]))
         for ck in chunks:
             if Z.chunk_box(*ck).intersects(disk):
-                chunk_cap[ck] = min(chunk_cap.get(ck, 10 ** 9), int(area["cap"]))
+                if "cap" in area:
+                    chunk_cap[ck] = min(chunk_cap.get(ck, 10 ** 9), int(area["cap"]))
+                if "room" in area:      # S1: a landmark-bound chunk keeps `room` triangles over its fixed geometry
+                    chunk_room[ck] = max(chunk_room.get(ck, 0), int(area["room"]))
 
     # ------------------------------------------------------------ landmarks (first: they remove OSM buildings)
     removed_ids, footprint_cut, paint_suppress = set(), [], set()
@@ -1588,6 +1592,7 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
 
     OCM_HEROES = dict(Z.cfg.get("ocm_heroes") or {}) if S.campus else {}    # S1 dataset heroes (tools/stanford_heroes.py)
     HERO_FAR = []                      # (footprint, far Mesh): dataset far stand-ins of the hero landmarks
+    quad_solid = []                    # the Main Quad's closed building pieces: the terrain under them is never seen
     hv = find_feature(polys, HOOVER) if S.campus else None
     hoover_fp = None
     if hv is not None:
@@ -1763,6 +1768,7 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
                 n_q += len(qm)
                 for cp in solid_minus_passages(sp, plan["passages"]):
                     landmark_cols.append((cp, walk))
+                    quad_solid.append(cp)
                     landmark_roofs[id(cp)] = (roof_meshes, refs)
             arc_segs += plan["arcade_segs"]
             n_pass += len(plan["passages"])
@@ -2610,7 +2616,8 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
     prop_buildings = [f for f in polys if "building" in f["tags"] and f["id"] not in removed_ids
                           and not (sub is not None and f["id"] in sub.osm_house_ids)]
     nprops = zone_props.place_all(chunks, Z, T, ways, polys, nodes, free, campus_xy, hard_u,
-                                 road_free, bld_u, prop_buildings, univ_u, procedural=not university)
+                                 road_free, bld_u, prop_buildings, univ_u, procedural=not university,
+                                 bike_occupancy=(lambda ck: BIKES_HOT if ck in chunk_cap else 0.75) if chunk_cap else None)
     log(f"props: {dict(nprops)}  ({time.time() - t0:.0f}s)")
     if university:      # street level: campus-style lamps, hedges along the busy walks, raised kerbs (campus_ground)
         roads_ = [p_ for k in ("road", "road_minor") if k in paint_trees for p_ in paint_trees[k][0]]
@@ -2729,8 +2736,18 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
     campus_far = {ck: far_geometry(ck, cd) for ck, cd in chunks.items()} if university else {}
     dropped_buildings = []
     dropped_chunks = set()
+    hidden_ground = unary_union(quad_solid).buffer(-0.6) if quad_solid else None
+    if hidden_ground is not None:
+        shapely.prepare(hidden_ground)
     for (cx, cz), cd in chunks.items():
         V, Cv = T.chunk_mesh(cx, cz, node_abgr)
+        if hidden_ground is not None and Z.chunk_box(cx, cz).intersects(hidden_ground):
+            # terrain wholly inside the Main Quad's closed ranges (walls down to base, roofs over): never seen
+            V3, C3 = V.reshape(-1, 3, 3), Cv.reshape(-1, 3)
+            vis = ~shapely.contains_xy(hidden_ground, V3[..., 0], V3[..., 2]).all(axis=1)
+            V, Cv = V3[vis].reshape(-1, 3), C3[vis].reshape(-1)
+            report.setdefault("terrain_hidden_tris", 0)
+            report["terrain_hidden_tris"] += int((~vis).sum())
         if (S.suburb or CAMPUS_LAWN) and tex_here((cx + 0.5) * Z.cs, (cz + 0.5) * Z.cs):
             # suburban lawns are mostly bare terrain: grass detail texture near home (PNCK v2);
             # university zones use their campus lawn material (`ground_materials.lawn`)
@@ -2758,9 +2775,20 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
                 dropped_chunks.add((cx, cz))
                 dropped_buildings.extend(dropped)
         else:
-            actions = enforce_budget(cd, min(cap, chunk_cap.get((cx, cz), cap)), lambda: painter.near(
+            cap_ck = min(cap, chunk_cap.get((cx, cz), cap))
+            trees_ = list(cd.trees) if (cx, cz) in chunk_room else None
+            actions = enforce_budget(cd, cap_ck, lambda: painter.near(
                 cx, cz, tex_here((cx + 0.5) * Z.cs, (cz + 0.5) * Z.cs), {}, with_decals=False
             )[0])
+            if trees_ is not None:
+                # the Inner Quad: the hero landmark alone is over the area cap, which left no room for its planter
+                # palms; the chunk keeps up to `room` triangles of its mapped trees (in their order) over the cap
+                room_ = min(cap, max(cap_ck, cd.tri_count()) + chunk_room[(cx, cz)]) - cd.tri_count()
+                kept_ = {id(t) for t in cd.trees}
+                for t in trees_:
+                    if id(t) not in kept_ and len(t[0]) <= room_:
+                        cd.trees.append(t)
+                        room_ -= len(t[0])
         steps.update(actions)
     if dropped_buildings:
         stale = collections.defaultdict(set)

@@ -124,3 +124,8 @@ osm_edits:
   # would only add ~17k draped tris of the same grey)
 # GE perf (bench_campus --fit, 2026-12-09): the largest near-triangle cap whose worst spot stays <= 24 ms
 budgets: {near_triangles: 2750}
+# The Quad's street fronts: the Spruce St range (Craig .. Mask & Wig), the 38th St end (Baldwin, McKean) and
+# Memorial Tower lose facade detail only after every other building in their chunk (build_zone.campus_budget)
+keep_facade: [w/320602403, w/320602404, w/320602405, w/320602406, w/320602407, w/320602408, w/320602402,
+              w/320602401, w/320602409, w/320602410, w/320602411, w/320602412, w/320602413, w/320602414,
+              w/320602427, w/320602426, w/320602390, w/320602391, w/320602389, w/320602388]

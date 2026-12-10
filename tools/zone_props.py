@@ -68,7 +68,8 @@ def _add(chunks, Z, x, z, P, C, prio, lamp=False):
     return False
 
 
-def place_all(chunks, Z, T, ways, polys, nodes, free, campus_xy, hard_u, road_free, bld_u, buildings, univ_u, *, procedural=True):
+def place_all(chunks, Z, T, ways, polys, nodes, free, campus_xy, hard_u, road_free, bld_u, buildings, univ_u, *, procedural=True,
+              bike_occupancy=None):
     cnt = collections.Counter()
     proj = Z.proj
     rng = np.random.default_rng(4242)
@@ -122,7 +123,7 @@ def place_all(chunks, Z, T, ways, polys, nodes, free, campus_xy, hard_u, road_fr
                 cap = 8
             cap = max(4, min(cap, 24))
             yaw = math.degrees(math.atan2(near[1], near[0])) if near else 360 * r
-            nb = _rack_row(chunks, Z, x, z, y, yaw, cap, n["id"], rng)
+            nb = _rack_row(chunks, Z, x, z, y, yaw, cap, n["id"], rng, occ=bike_occupancy)
             cnt["rack_osm"] += 1
             cnt["bikes"] += nb
         elif t.get("amenity") in ("waste_basket", "recycling"):
@@ -175,7 +176,8 @@ def place_all(chunks, Z, T, ways, polys, nodes, free, campus_xy, hard_u, road_fr
                 s = (j - (per - 1) / 2) * 3.3
                 d = (i - (rows - 1) / 2) * 2.6
                 x, z = cen.x + ux * s + vx * d, cen.y + uz * s + vz * d
-                cnt["bikes"] += _rack_row(chunks, Z, x, z, y_at(x, z), yaw, 8, f["id"] * 31 + i * 7 + j, rng)
+                cnt["bikes"] += _rack_row(chunks, Z, x, z, y_at(x, z), yaw, 8, f["id"] * 31 + i * 7 + j, rng,
+                                             occ=bike_occupancy)
                 cnt["rack_area"] += 1
 
     if not procedural:
@@ -281,9 +283,11 @@ def place_all(chunks, Z, T, ways, polys, nodes, free, campus_xy, hard_u, road_fr
     return cnt
 
 
-def _rack_row(chunks, Z, x, z, y, yaw, cap, key, rng):
+def _rack_row(chunks, Z, x, z, y, yaw, cap, key, rng, occ=None):
     """One 3 m rack (or several along the yaw axis for big capacities) with parked bikes on both
-    sides at ~75% occupancy. Returns the number of bikes placed."""
+    sides at ~75% occupancy (occ(chunk) -> occupancy overrides it: the densest views' PSP budget).
+    Returns the number of bikes placed."""
+    keep = 0.75 if occ is None else float(occ(Z.chunk_of(x, z)))
     n_racks = max(1, int(math.ceil(cap / 8.0)))
     th = math.radians(yaw)
     ux, uz = math.cos(th), math.sin(th)
@@ -295,7 +299,7 @@ def _rack_row(chunks, Z, x, z, y, yaw, cap, key, rng):
         _add(chunks, Z, rx, rz, P, C, 0)
         for j, t in enumerate(np.arange(-1.2, 1.25, 0.8)):
             for side in (-1, 1):
-                if rng.random() > 0.75:
+                if rng.random() > keep:
                     continue
                 bx, bz = rx + ux * (t + 0.2 * side), rz + uz * (t + 0.2 * side)
                 bx += -uz * 0.25 * side

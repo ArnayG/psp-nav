@@ -137,3 +137,5 @@ tree_free:
   - name: "Blair lawn"
     ring: [[40.348050, -74.660350], [40.347700, -74.660100], [40.347450, -74.660850], [40.347800, -74.661100],
            [40.348050, -74.660350]]
+# Blair Hall / Buyers Hall range (Commons views 13, 14): its facades are cut only after every other building in the chunk
+keep_facade: [w/40719672, w/40719660]

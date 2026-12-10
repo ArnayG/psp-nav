@@ -231,6 +231,39 @@ def test_houses_wear_house_walls():
     assert walls == {"brick_red", "limestone_ashlar"}         # the campus mix, minus modern panels (need evidence)
 
 
+def test_addressed_or_residential_small_buildings_are_houses():
+    # Michigan 07 (812 Monroe St): building=yes, 373 m2, 8 m, an address, a flat LiDAR roof -> was a campus brick hall
+    porch = feature(1, box(0, 0, 21, 18), {"building": "yes", "addr:housenumber": "812", "height": "8.2",
+                                           "roof:shape": "flat"})
+    BC.annotate([porch], STYLE, {})
+    assert porch["tags"]["_arch"] == "house"
+    assert porch["tags"]["_arch_style"]["historic_roof_shapes"] == {"flat": 1.0}        # LiDAR roof kept
+    # residential landuse: a small low unaddressed block inside it is a house, the same block outside is not
+    land = {"kind": "way", "id": 50, "tags": {"landuse": "residential"}, "xz": box(-100, -100, 0, 100)}
+    inside = feature(2, box(-40, 0, -20, 18), {"building": "yes", "height": "8"})
+    outside = feature(3, box(20, 0, 40, 18), {"building": "yes", "height": "8"})
+    BC.annotate([land, inside, outside], STYLE, {})
+    assert inside["tags"]["_arch"] == "house" and outside["tags"]["_arch"] != "house"
+    # big or tall addressed buildings stay campus buildings
+    hall = feature(4, box(0, 0, 50, 30), {"building": "yes", "addr:housenumber": "500", "height": "16"})
+    BC.annotate([hall], STYLE, {})
+    assert hall["tags"]["_arch"] != "house"
+    # houses can be wood: the house palette has lap siding in light and stained-wood tones
+    assert {c for w, c, _ in BC.HOUSE_WALLS if w == "siding_lap"} >= {"#E4E1D8", "#6E5A48"}
+
+
+def test_naip_only_sets_roof_material_and_colour():
+    red = {"rgb": [170, 80, 60], "cue": "pitched", "colour": naip.calibrate([170, 80, 60])}
+    grey = {"rgb": [120, 122, 126], "cue": "flat", "colour": naip.calibrate([120, 122, 126])}
+    a, b = feature(1, box(0, 0, 40, 20), {"building": "university"}), feature(2, box(0, 0, 40, 20), {"building": "university"})
+    st = BC.annotate([a, b], STYLE, {id(a): red, id(b): grey}, classify_buildings=False)
+    assert st["classified"] == 0 and st["naip_coloured"] == 2
+    assert "_arch" not in a["tags"] and "_facade" not in a["tags"]          # walls / facade untouched
+    assert a["tags"]["_arch_style"]["roof_material"] == "clay_tile_roof"
+    assert b["tags"]["_arch_style"]["roof_material"] == "slate_roof"
+    assert set(a["tags"]["_arch_style"]) <= {"roof_material", "roof_colour", "flat_roof_colour", "roof_tone_var"}
+
+
 def test_parts_follow_parent_archetype():
     parent = feature(10, box(0, 0, 40, 20), {"building": "church"})
     part = feature(11, box(0, 0, 10, 20), {"building:part": "yes", "building": "yes"}, parent=("way", 10))

@@ -68,7 +68,8 @@ ARCHETYPES = {
 USE_PITCH_CUE = False
 # houses wear the neighbourhood's siding and brick, not the campus palette (WALL, weight)
 HOUSE_WALLS = (("siding_lap", "#E4E1D8", 0.24), ("siding_lap", "#C9BFA8", 0.16), ("siding_lap", "#A9AEB0", 0.14),
-               ("siding_lap", "#D9CFA2", 0.07), ("siding_lap", "#8E9AA0", 0.07), ("brick_red", "#9A5444", 0.22),
+               ("siding_lap", "#D9CFA2", 0.07), ("siding_lap", "#8E9AA0", 0.07), ("siding_lap", "#6E5A48", 0.06),
+               ("brick_red", "#9A5444", 0.22),
                ("brick_buff", "#B9A27F", 0.10))
 STONE = {"gothic_rubble", "limestone_ashlar", "sandstone_ashlar", "rusticated_stone", "ledgestone"}
 BRICK = {"brick_red", "brick_buff", "brick_flemish"}
@@ -148,8 +149,9 @@ def _mix_materials(style):
         or {style.get("wall_material", "brick_red"): 1.0}
 
 
-def classify(tags, g, style, naip=None, height=None):
-    """-> (archetype, score, reasons). Pure rules; every point recorded in `reasons`."""
+def classify(tags, g, style, naip=None, height=None, residential=False):
+    """-> (archetype, score, reasons). Pure rules; every point recorded in `reasons`.
+    `residential`: the footprint's centroid lies in landuse=residential (annotate looks it up)."""
     score = collections.Counter()
     why = collections.defaultdict(list)
 
@@ -182,6 +184,13 @@ def classify(tags, g, style, naip=None, height=None):
         add("modern_lab", 2, f"building={kind}")
     if kind in HOUSE_TYPES or (kind in ("residential", "apartments", "yes") and fp["area"] < 220 and (height or 9) < 11):
         add("house", 4 if kind in HOUSE_TYPES else 2, f"building={kind} small")
+    # a small, low, addressed building or one in residential landuse is a house (Michigan 07: 812 Monroe St, a
+    # wooden porch house tagged building=yes at 373 m2, came out a campus brick hall)
+    if kind in ("yes", "residential", "apartments", "detached", "house") and fp["area"] < 450 and (height or 9) <= 12:
+        if tags.get("addr:housenumber"):
+            add("house", 3, "addr small")
+        if residential:
+            add("house", 1.5, "residential landuse small")
     if kind in ("hospital", "office", "commercial", "retail", "government"):
         add("modern_lab", 2, f"building={kind}")
     if kind in ("dormitory", "residential", "apartments") and fp["area"] >= 220:
@@ -368,14 +377,8 @@ def knobs(arch, tags, g, style, key, naip=None):
     if spec["shapes"] == "campus" and not (cue and not shape):
         # the campus's own roof mix decides pitched or flat (finish/historic_roof); NAIP sets material and colour
         del out["historic_share"]
-        by_family = {"red": "clay_tile_roof", "green": "copper_roof", "dark": "slate_roof", "brown": "shingle_arch",
-                     "grey": "slate_roof", "white": "metal_roof"}
-        if family in by_family:
-            out["roof_material"] = by_family[family]
-        if naip and naip.get("colour") is not None:
-            out["roof_colour"] = _naip_roof(naip, out.get("roof_material") or style.get("roof_material"))
-            out["flat_roof_colour"] = _naip_roof(naip, style.get("flat_roof_material") or "membrane_roof")
-            out["roof_tone_var"] = 0.03
+        if naip:
+            out.update(naip_roof_knobs(naip, style))
         return out
     if spec["shapes"] == "campus":
         spec = dict(spec, shapes={"hipped": 0.5, "gabled": 0.5}, roof="slate_roof")
@@ -411,8 +414,24 @@ def naip_knobs(tags, style, naip):
     """NAIP roof colour only (naip_roofs without building_class): keep the campus's knobs, colour the roof."""
     import campus_buildings
     import naip as naip_mod
-    return {"roof_tone_var": 0.03, "roof_colour": _naip_roof(naip, style.get("roof_material")),
-            "flat_roof_colour": _naip_roof(naip, style.get("flat_roof_material") or "membrane_roof")}
+    return naip_roof_knobs(naip, style)
+
+
+ROOF_BY_FAMILY = {"red": "clay_tile_roof", "green": "copper_roof", "dark": "slate_roof", "brown": "shingle_arch",
+                  "grey": "slate_roof", "white": "metal_roof"}
+
+
+def naip_roof_knobs(naip, style):
+    """Roof material from the NAIP colour family, roof colours from the calibrated NAIP colour (the pilots' roof win)."""
+    out = {}
+    family = roof_family(np.asarray(naip["rgb"]) / 255.0) if naip.get("rgb") is not None else None
+    if family in ROOF_BY_FAMILY:
+        out["roof_material"] = ROOF_BY_FAMILY[family]
+    if naip.get("colour") is not None:
+        out["roof_colour"] = _naip_roof(naip, out.get("roof_material") or style.get("roof_material"))
+        out["flat_roof_colour"] = _naip_roof(naip, style.get("flat_roof_material") or "membrane_roof")
+        out["roof_tone_var"] = 0.03
+    return out
 
 
 def _naip_roof(naip, material):
@@ -444,6 +463,17 @@ def _key(f):
     return ("relation" if f.get("kind") == "rel" else "way", f["id"])
 
 
+def _residential_index(features):
+    """-> fn(geometry) -> bool: is the footprint's centroid inside a landuse=residential polygon."""
+    from shapely import STRtree
+    polys = [f["xz"] for f in features if f["tags"].get("landuse") == "residential"
+             and getattr(f.get("xz"), "geom_type", "") in ("Polygon", "MultiPolygon")]
+    if not polys:
+        return lambda g: False
+    tree = STRtree(polys)
+    return lambda g: len(tree.query(g.representative_point(), predicate="within")) > 0
+
+
 def annotate(features, style, naip_samples=None, *, pinned=(), classify_buildings=True, skip_refs=()):
     """Tag campus building features in place with `_arch`, `_arch_style`, `_facade` (and `_naip_roof`).
     Pinned landmarks and yaml building_overrides are left alone. -> stats."""
@@ -454,6 +484,7 @@ def annotate(features, style, naip_samples=None, *, pinned=(), classify_building
              "archetypes": collections.Counter(), "agreement": {"material_checked": 0, "material_agree": 0,
                                                                "pitch_checked": 0, "pitch_agree": 0}}
     parents = {}
+    residential = _residential_index(features) if classify_buildings else None
     ordered = sorted(features, key=lambda f: "parent" in f)      # parents before their parts
     for f in ordered:
         tg = f["tags"]
@@ -488,7 +519,7 @@ def annotate(features, style, naip_samples=None, *, pinned=(), classify_building
             if parent_arch:
                 arch, why = parent_arch, ["parent"]
             else:
-                arch, _, why = classify(tg, g, style, sample, h)
+                arch, _, why = classify(tg, g, style, sample, h, residential=residential(g))
             tags["_arch_why"] = " ".join(why)            # transparent: the rules that picked it
             if "parent" not in f:
                 parents[key] = arch

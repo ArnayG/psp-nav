@@ -68,5 +68,7 @@ zones:
       roof_tint: "#B4684F"                      # clay tile roofs match S1's hero terracotta
     # lower near caps where the 90 m view is densest (bench_render: Main Quad inner and front, Hoover top <= 24 ms GE)
     near_cap_areas:
-      - {centre: [37.42821, -122.17020], radius_m: 200, cap: 3600}    # Main Quad, Memorial Court, the Oval end
+      - {centre: [37.42821, -122.17020], radius_m: 200, cap: 3200}    # Main Quad, Memorial Court, the Oval end
       - {centre: [37.42760, -122.16692], radius_m: 120, cap: 4000}    # Hoover Tower
+      # S1: the Inner Quad chunks are over the cap on the hero landmark alone; `room` keeps its planter palms
+      - {centre: [37.42734, -122.17035], radius_m: 45, room: 300}
