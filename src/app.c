@@ -208,8 +208,14 @@ int app_show_unlisted(void) {
     if (e && *e) return strcmp(e, "0") != 0;
     return g_app.cfg.show_unlisted;
 }
+/* A row is listed when its "listed" key says so (no key: listed), or, in a personal install, when its id is in
+ * [campuses] preview (config.h). PN_SHOW_UNLISTED, when set, overrides everything: 1 shows every campus,
+ * 0 is the player's public view (the preview list is ignored too). */
 static int uni_listed(const JNode *row) {
-    return app_show_unlisted() || json_bool(json_get(row, "listed"), 1);
+    const char *e = getenv("PN_SHOW_UNLISTED");
+    if (json_bool(json_get(row, "listed"), 1)) return 1;
+    if (e && *e) return strcmp(e, "0") != 0;
+    return g_app.cfg.show_unlisted || config_preview_has(&g_app.cfg, json_str(json_get(row, "id"), ""));
 }
 
 static int g_unlisted;   /* unlisted universities hidden by the last load (for the log line) */
@@ -616,6 +622,9 @@ int app_load_data(void) {
         if (g_unlisted) plat_log("data: %d unlisted campus(es) hidden ([debug] show_unlisted_campuses = 1 shows them)",
                                  g_unlisted);
         else if (app_show_unlisted()) plat_log("data: showing unlisted campuses (test override)");
+        if (g_app.cfg.npreview || g_app.cfg.preview_dropped)
+            plat_log("data: [campuses] preview lists %d campus(es)%s (personal install)", g_app.cfg.npreview,
+                     g_app.cfg.preview_dropped ? ", some ids skipped (bad or past the limit)" : "");
     }
     return g_app.error[0] ? -1 : 0;
 }

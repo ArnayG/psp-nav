@@ -144,6 +144,18 @@ if [[ $SYNC -eq 1 ]]; then
   # Agents' test runs only (ppsspp-autotest.sh sets it; play-stable.sh clears it): show the campuses not yet
   # listed in data/universities.json. The user's own launch never gets this key.
   if [[ "${PN_SHOW_UNLISTED:-0}" == 1 ]]; then printf '\n[debug]\nshow_unlisted_campuses = 1\n' >> "$CFG"; fi
+  # Personal preview tier: the campuses listed in private/preview_campuses.txt (gitignored, one id per line,
+  # # comments) play as if listed, in this personal install only (what play-stable.sh shows the user; an
+  # autotest with PN_SHOW_UNLISTED=0 sees the same). PN_PUBLIC=1, a public clone's view, leaves it out.
+  # PN_PREVIEW_FILE overrides the path (play-stable.sh points it at the main checkout from its worktree).
+  PREVIEW_FILE="${PN_PREVIEW_FILE:-$REPO/private/preview_campuses.txt}"
+  if [[ "${PN_PUBLIC:-0}" != 1 && -f "$PREVIEW_FILE" ]]; then
+    PREVIEW_IDS="$(sed -e 's/#.*//' -e 's/[[:space:]]//g' "$PREVIEW_FILE" | grep -E '^[a-z0-9_-]+$' | paste -sd, - || true)"
+    if [[ -n "$PREVIEW_IDS" ]]; then
+      printf '\n[campuses]\npreview = %s\n' "$PREVIEW_IDS" >> "$CFG"
+      echo "==> preview campuses (personal): $PREVIEW_IDS"
+    fi
+  fi
 fi
 
 # ---- 4. controls & launch ---------------------------------------------------

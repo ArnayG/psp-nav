@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Build and launch the latest COMMITTED version of PSP Nav in PPSSPP, ignoring agents' uncommitted edits.
 # It uses a throwaway worktree at ~/Desktop/psp-nav-stable.nosync, your real data/ (homes included) and your emu/ sandbox.
-#   scripts/play-stable.sh            # with sound
-#   scripts/play-stable.sh --public   # without the private overlay (what a public clone sees)
+#   scripts/play-stable.sh            # with sound; Stanford plus your preview campuses (private/preview_campuses.txt)
+#   scripts/play-stable.sh --public   # without the private overlay or the preview list (what a public clone sees)
 set -euo pipefail
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 WT="$HOME/Desktop/psp-nav-stable.nosync"
@@ -31,5 +31,6 @@ else
   git worktree add -q --detach "$WT" HEAD
 fi
 echo "==> PSP Nav at $(git -C "$WT" log --oneline -1)"
-PSPDEV="$REPO/toolchain/pspdev" DATA_SRC="$REPO/data" EMU_DIR="$REPO/emu" \
+# your preview campuses (private/preview_campuses.txt, gitignored) live in this checkout, not the worktree
+PSPDEV="$REPO/toolchain/pspdev" DATA_SRC="$REPO/data" EMU_DIR="$REPO/emu" PN_PREVIEW_FILE="$REPO/private/preview_campuses.txt" \
   "$WT/scripts/run-emulator.sh" --sound ${EXTRA[@]+"${EXTRA[@]}"}

@@ -107,3 +107,63 @@ def test_stage_writes_filtered_manifest_and_prunes(data, tmp_path):
     pkg.stage(eboot, data, stick, False, "listed", private=False, prune=True)
     assert not (game / "data/private").exists()
     assert PurePosixPath("data/private/manifest.json").as_posix() not in (game / "SHA256SUMS.txt").read_text()
+
+
+def test_preview_file_parsing(tmp_path):
+    f = tmp_path / "preview_campuses.txt"
+    assert pkg.read_preview(f) == []                                  # no file: no preview tier
+    f.write_text("# my campuses\nmit\n\n  yale  # half done\nmit\n")
+    assert pkg.read_preview(f) == ["mit", "yale"]
+    f.write_text("mit\nYale\n")
+    with pytest.raises(ValueError, match="bad campus id"):
+        pkg.read_preview(f)
+    f.write_text("a" * pkg.PREVIEW_ID + "\n")                       # the app would skip it: refuse instead
+    with pytest.raises(ValueError, match="bad campus id"):
+        pkg.read_preview(f)
+    f.write_text("".join(f"c{i}\n" for i in range(pkg.PREVIEW_MAX + 1)))
+    with pytest.raises(ValueError, match="at most"):
+        pkg.read_preview(f)
+
+
+def test_personal_preview_packs_those_campuses_and_writes_the_config(data):
+    plan = pkg.install_files(data, "listed", True, ["mit"])
+    files = names(plan)
+    assert plan.dropped_zones == ["u_yale"] and plan.dropped_regions == []
+    assert {"zones/u_mit/chunks.pak", "regions/u_mit/tiles.pak"} <= files and "zones/u_yale/chunks.pak" not in files
+    assert json.loads(plan.manifest_bytes)["zones"] == ["stanford", "u_mit"]
+    cfg = plan.staged(PurePosixPath("config.ini")).decode()
+    assert cfg.endswith("\n[campuses]\npreview = mit\n")
+    assert pkg.install_files(data).config_bytes is None              # no preview: data/config.ini as is
+    one = pkg.sizes(Path(data / "config.ini"), data, plan)[1]
+    two = pkg.sizes(Path(data / "config.ini"), data, pkg.install_files(data))[1]
+    assert one > two                                                 # --size counts the preview packs
+
+
+def test_public_refuses_the_preview(data):
+    with pytest.raises(ValueError, match="public"):
+        pkg.install_files(data, "listed", False, ["mit"])
+    plan = pkg.install_files(data, "listed", False)
+    assert plan.config_bytes is None and "zones/u_mit/chunks.pak" not in names(plan)
+
+
+def test_stage_preview_config(data, tmp_path):
+    eboot = tmp_path / "EBOOT.PBP"
+    eboot.write_bytes(b"pbp")
+    stick = tmp_path / "stick"
+    stick.mkdir()
+    game = stick / "PSP" / "GAME" / "PSPNAV"
+    pkg.stage(eboot, data, stick, False, "listed", preview=["mit", "yale"])
+    assert (game / "data/zones/u_yale/chunks.pak").is_file()
+    assert (game / "data/config.ini").read_text().endswith("preview = mit,yale\n")
+    pkg.stage(eboot, data, stick, True, "listed", preview=["mit", "yale"])   # verify-only checks the staged config
+    pkg.stage(eboot, data, stick, False, "listed", private=False, prune=True)
+    assert (game / "data/config.ini").read_bytes() == (data / "config.ini").read_bytes()
+    assert not (game / "data/zones/u_mit").exists()
+
+
+def test_cli_public_with_preview_is_refused(data, tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr("sys.argv", ["psp_package.py", str(tmp_path / "EBOOT.PBP"), "--public", "--preview",
+                                     str(tmp_path / "p.txt"), "--size"])
+    with pytest.raises(SystemExit):
+        pkg.main()
+    assert "never includes the personal preview" in capsys.readouterr().err

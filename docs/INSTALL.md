@@ -92,6 +92,7 @@ every file back to check its checksum. Packaging options:
 |---|---|
 | `--campuses listed` (default) | Copies only the campuses listed in `data/universities.json` (Stanford for now), plus your home zones, the map regions and the world map. Hidden campuses are skipped, which saves about 1.2 GB. The packaged `manifest.json` lists only what was copied. |
 | `--campuses all` | Copies every campus pack, including the hidden ones. |
+| `--preview FILE` | Personal packages only. The campuses in `private/preview_campuses.txt` (the default file: gitignored, one `universities.json` id per line) are copied and shown as if listed: the installed `config.ini` gets `[campuses] preview = ...`. `scripts/play-stable.sh` does the same in PPSSPP. `--public` never reads it and refuses an explicit `--preview`. |
 | `--public` | Leaves out `data/private/`, the private home overlay. Use it for any package you give to someone else. |
 | `--size` | Prints the package size of every option without copying anything. |
 | `--prune` | Deletes files an earlier package left in `PSPNAV/` (for example hidden campuses from an `--campuses all` copy). Your favourites (`data/user/`) and `log.txt` are kept. |

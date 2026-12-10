@@ -57,6 +57,34 @@ static void copy(char *dst, size_t n, const char *src) {
     dst[n - 1] = 0;
 }
 
+int config_preview_has(const Config *c, const char *id) {
+    int i;
+    if (!id || !*id) return 0;
+    for (i = 0; i < c->npreview; i++) if (!strcmp(c->preview[i], id)) return 1;
+    return 0;
+}
+
+int config_preview_parse(Config *c, const char *v) {
+    static const char ok[] = "abcdefghijklmnopqrstuvwxyz0123456789_-";
+    c->npreview = c->preview_dropped = 0;
+    while (v && *v) {
+        size_t n, lead;
+        v += strspn(v, " \t,");
+        n = strcspn(v, ",");
+        if (!n) break;
+        lead = n;
+        while (lead > 0 && isspace((unsigned char)v[lead - 1])) lead--;   /* trailing blanks before the comma */
+        if (lead && lead < CONFIG_PREVIEW_ID && strspn(v, ok) >= lead && c->npreview < CONFIG_PREVIEW_MAX) {
+            char id[CONFIG_PREVIEW_ID];
+            memcpy(id, v, lead);
+            id[lead] = 0;
+            if (!config_preview_has(c, id)) memcpy(c->preview[c->npreview++], id, lead + 1);
+        } else if (lead) c->preview_dropped++;
+        v += n;
+    }
+    return c->npreview;
+}
+
 int config_load(Config *c, const char *path) {
     char *text = plat_load_file(path, NULL), *line, *next, sect[32] = "";
     if (!text) return -1;
@@ -112,6 +140,8 @@ int config_load(Config *c, const char *path) {
         } else if (!strcmp(sect, "debug")) {
             if (!strcmp(k, "perf")) c->debug_perf = atof(v) != 0;
             else if (!strcmp(k, "show_unlisted_campuses")) c->show_unlisted = atof(v) != 0;
+        } else if (!strcmp(sect, "campuses")) {
+            if (!strcmp(k, "preview")) config_preview_parse(c, v);
         } else if (!strcmp(sect, "game")) {
             if (!strcmp(k, "walk_speed")) { if (in_range(v, 0.1, 20)) c->walk_speed = (float)atof(v); }
             else if (!strcmp(k, "sprint_speed")) { if (in_range(v, 0.1, 40)) c->sprint_speed = (float)atof(v); }

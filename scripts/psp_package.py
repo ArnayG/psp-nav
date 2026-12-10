@@ -14,11 +14,16 @@ Release defaults (docs/INSTALL.md):
   --campuses all     every campus pack (what the agents' PPSSPP sandboxes see with PN_SHOW_UNLISTED=1).
   --public           leave out data/private/ (the home overlay). Use it for any package that leaves your hands:
                      the home data belongs on your own Memory Stick only.
+  --preview FILE     personal packages only (default private/preview_campuses.txt, gitignored, one
+                     universities.json id per line, # comments): those campuses are packed as if listed and the
+                     installed config.ini gets "[campuses] preview = ..." so the app shows them. --public never
+                     reads it, and refuses an explicit --preview.
 """
 import argparse
 import hashlib
 import json
 from pathlib import Path, PurePosixPath
+import re
 import shutil
 import struct
 import subprocess
@@ -28,6 +33,9 @@ GAME = PurePosixPath("PSP", "GAME", "PSPNAV")
 FAT32_MAX = (1 << 32) - 1
 CLUSTER = 32 * 1024   # the PSP formats Memory Sticks over 2 GB with 32 KB FAT32 clusters
 KEEP_ON_STICK = ("data/user/", "log.txt")   # the player's favourites and the app log: never pruned
+PREVIEW_FILE = REPO / "private" / "preview_campuses.txt"
+PREVIEW_MAX, PREVIEW_ID = 64, 40              # src/core/config.h CONFIG_PREVIEW_MAX / CONFIG_PREVIEW_ID
+PREVIEW_RE = re.compile(r"[a-z0-9_-]+")
 
 EXPECTED_SFO = {
     "TITLE": "PSP Nav",
@@ -108,16 +116,43 @@ def zone_region(zone, regions):
     return None
 
 
-def unlisted_drops(data, manifest, kept_private_zones, regions):
+def read_preview(path):
+    """Campus ids of a preview file (one per line, # comments, blanks ignored), as the app accepts them
+    (config.c config_preview_parse): [a-z0-9_-], shorter than PREVIEW_ID, at most PREVIEW_MAX, no repeats.
+    A missing file is an empty list; a bad line is an error (better than a campus silently missing)."""
+    if path is None or not Path(path).is_file():
+        return []
+    ids = []
+    for n, line in enumerate(Path(path).read_text(encoding="utf-8").splitlines(), 1):
+        cid = line.split("#", 1)[0].strip()
+        if not cid:
+            continue
+        if not PREVIEW_RE.fullmatch(cid) or len(cid) >= PREVIEW_ID:
+            raise ValueError(f"{path}:{n}: bad campus id {cid!r} (use universities.json ids: a-z 0-9 _ -)")
+        if cid not in ids:
+            ids.append(cid)
+    if len(ids) > PREVIEW_MAX:
+        raise ValueError(f"{path}: {len(ids)} preview campuses, the app reads at most {PREVIEW_MAX}")
+    return ids
+
+
+def preview_config(data, ids):
+    """data/config.ini with the [campuses] preview line appended (the app takes the last preview line)."""
+    text = (data / "config.ini").read_bytes().decode("utf-8")
+    return (text.rstrip("\n") + "\n\n[campuses]\npreview = " + ",".join(ids) + "\n").encode("utf-8")
+
+
+def unlisted_drops(data, manifest, kept_private_zones, regions, preview=()):
     """Zones and regions the app's listing gate (app.c hide_unlisted) hides: the public lite campus zones
-    (category "university") of rows with "listed": false, and their regions unless a kept zone uses them."""
+    (category "university") of rows with "listed": false, and their regions unless a kept zone uses them.
+    Rows whose id is in preview (the personal preview tier) count as listed."""
     try:
         rows = read_json(data / "universities.json").get("universities", [])
     except FileNotFoundError:
         return set(), set()
     dropz, dropr = set(), set()
     for row in rows:
-        if not isinstance(row, dict) or not row.get("id") or row.get("listed", True):
+        if not isinstance(row, dict) or not row.get("id") or row.get("listed", True) or row["id"] in preview:
             continue
         for cand in (f"u_{row['id']}", row.get("zone"), row.get("region")):
             if not cand:
@@ -179,16 +214,30 @@ def overlay_files(data, prefix, manifest):
 
 
 class Plan:
-    def __init__(self, files, manifest_bytes, dropped_zones, dropped_regions, private):
+    def __init__(self, files, manifest_bytes, dropped_zones, dropped_regions, private, preview=(), config_bytes=None):
         self.files = files                    # sorted PurePosixPath under data/
         self.manifest_bytes = manifest_bytes  # the staged manifest.json when it differs from data/'s, else None
         self.dropped_zones = dropped_zones
         self.dropped_regions = dropped_regions
         self.private = private
+        self.preview = list(preview)          # campus ids packed and shown as if listed (personal only)
+        self.config_bytes = config_bytes      # the staged config.ini (with the preview line), else None
+
+    def staged(self, name):
+        """The bytes to write for data/<name> when the package changes the file, else None."""
+        if name == PurePosixPath("manifest.json"):
+            return self.manifest_bytes
+        if name == PurePosixPath("config.ini"):
+            return self.config_bytes
+        return None
 
 
-def install_files(data, campuses="listed", private=True):
-    """Plan the data/ part of the package (see the module docstring)."""
+def install_files(data, campuses="listed", private=True, preview=()):
+    """Plan the data/ part of the package (see the module docstring). preview: campus ids of the personal
+    preview tier (read_preview); a public package must not get any."""
+    preview = list(preview)
+    if preview and not private:
+        raise ValueError("a --public package never includes the personal preview campuses")
     manifest = read_manifest(data / "manifest.json")
     priv_manifest = None
     if private and (data / "private" / "manifest.json").is_file():
@@ -199,7 +248,8 @@ def install_files(data, campuses="listed", private=True):
         regions.update({r: data / "private" / "regions" / r / "region.json" for r in priv_manifest["regions"]
                         if r not in regions})
         priv_zones = [data / "private" / "zones" / z / "zone.json" for z in priv_manifest["zones"]]
-    dropz, dropr = (unlisted_drops(data, manifest, priv_zones, regions) if campuses == "listed" else (set(), set()))
+    dropz, dropr = (unlisted_drops(data, manifest, priv_zones, regions, preview) if campuses == "listed"
+                    else (set(), set()))
     public = dict(manifest, regions=[r for r in manifest["regions"] if r not in dropr],
                   zones=[z for z in manifest["zones"] if z not in dropz])
 
@@ -234,7 +284,8 @@ def install_files(data, campuses="listed", private=True):
     staged = None
     if dropz or dropr:
         staged = (json.dumps(public, indent=2) + "\n").encode("utf-8")
-    return Plan(sorted(files), staged, sorted(dropz), sorted(dropr), bool(priv_manifest))
+    config = preview_config(data, preview) if preview else None
+    return Plan(sorted(files), staged, sorted(dropz), sorted(dropr), bool(priv_manifest), preview, config)
 
 
 def digest_bytes(blob):
@@ -253,10 +304,8 @@ def sizes(eboot, data, plan):
     """(file count, bytes, bytes allocated on a 32 KB-cluster FAT32 stick) for EBOOT + data/ + SHA256SUMS."""
     lengths = [eboot.stat().st_size]
     for name in plan.files:
-        if name == PurePosixPath("manifest.json") and plan.manifest_bytes is not None:
-            lengths.append(len(plan.manifest_bytes))
-        else:
-            lengths.append((data / name).stat().st_size)
+        blob = plan.staged(name)
+        lengths.append(len(blob) if blob is not None else (data / name).stat().st_size)
     lengths.append(len(plan.files) * 100)   # SHA256SUMS.txt, about one 100-byte line per file
     alloc = sum(-(-n // CLUSTER) * CLUSTER for n in lengths)
     return len(lengths), sum(lengths), alloc
@@ -266,17 +315,23 @@ def fmt_bytes(n):
     return f"{n:,} B = {n / 1e6:,.1f} MB ({n / 2**20:,.1f} MiB)"
 
 
-def report_sizes(eboot, data):
+def report_sizes(eboot, data, preview=()):
     print("PSP Nav package size (EBOOT.PBP + data/ + SHA256SUMS.txt):")
-    for campuses in ("listed", "all"):
-        for private in (True, False):
-            plan = install_files(data, campuses, private)
-            count, total, alloc = sizes(eboot, data, plan)
-            label = f"--campuses {campuses}{'' if private else ' --public'}"
-            note = " (release default)" if campuses == "listed" and private else ""
-            print(f"  {label:<28} {count:>4} files  {fmt_bytes(total)}  on a 32 KB-cluster stick "
-                  f"{alloc / 1e6:,.1f} MB{note}")
-    plan = install_files(data, "listed", True)
+    rows = []
+    if preview:
+        rows.append(("listed", True, preview, f"--campuses listed + {len(preview)} preview", " (your personal default)"))
+    rows += [("listed", True, (), "--campuses listed" + (" (no preview)" if preview else ""),
+              "" if preview else " (personal default)"),
+             ("listed", False, (), "--campuses listed --public", " (public release)"),
+             ("all", True, preview, "--campuses all", ""), ("all", False, (), "--campuses all --public", "")]
+    for campuses, private, pv, label, note in rows:
+        plan = install_files(data, campuses, private, pv)
+        count, total, alloc = sizes(eboot, data, plan)
+        print(f"  {label:<34} {count:>4} files  {fmt_bytes(total)}  on a 32 KB-cluster stick "
+              f"{alloc / 1e6:,.1f} MB{note}")
+    plan = install_files(data, "listed", True, preview)
+    if preview:
+        print(f"  preview campuses (private/preview_campuses.txt, personal only): {', '.join(preview)}")
     if plan.dropped_zones:
         print(f"  listed leaves out {len(plan.dropped_zones)} unlisted campus zone(s) and "
               f"{len(plan.dropped_regions)} region(s) the app hides anyway")
@@ -295,17 +350,17 @@ def inside_repo_unignored(path):
     return result.returncode != 0
 
 
-def stage(eboot, data, stick, verify_only, campuses="listed", private=True, prune=False):
+def stage(eboot, data, stick, verify_only, campuses="listed", private=True, prune=False, preview=()):
     if not stick.is_dir():
         raise ValueError(f"Memory Stick mount does not exist: {stick}")
     target = stick / GAME
-    plan = install_files(data, campuses, private)
+    plan = install_files(data, campuses, private, preview)
     if plan.private and inside_repo_unignored(target):
         raise ValueError(f"{target} is inside the git checkout and not ignored: the private home overlay "
                          "must never land where it can be committed (use --public or a path outside the repo)")
     entries = [(eboot, None, PurePosixPath("EBOOT.PBP"))]
     for name in plan.files:
-        blob = plan.manifest_bytes if name == PurePosixPath("manifest.json") else None
+        blob = plan.staged(name)
         entries.append((data / name, blob, PurePosixPath("data") / name))
     inventory = []
     for source, blob, relative in entries:
@@ -342,6 +397,8 @@ def stage(eboot, data, stick, verify_only, campuses="listed", private=True, prun
     count, total, _ = sizes(eboot, data, plan)
     print(f"Verified {len(entries)} files in {target}: {fmt_bytes(total)}"
           f" [campuses {campuses}, {'with' if plan.private else 'without'} the private overlay]")
+    if plan.preview:
+        print(f"Preview campuses (personal, shown as listed): {', '.join(plan.preview)}")
     if plan.dropped_zones:
         print(f"Left out {len(plan.dropped_zones)} unlisted campus zone(s): {', '.join(plan.dropped_zones)}")
 
@@ -354,18 +411,24 @@ def main():
     parser.add_argument("--campuses", choices=("listed", "all"), default="listed",
                         help="listed (default): only the campuses the player can see; all: every campus pack")
     parser.add_argument("--public", action="store_true", help="leave out the private home overlay (data/private/)")
+    parser.add_argument("--preview", type=Path, default=None,
+                        help="personal preview campus list (default private/preview_campuses.txt); never with --public")
     parser.add_argument("--size", action="store_true", help="print the package size of every option and exit")
     parser.add_argument("--prune", action="store_true", help="delete files an earlier package left on the stick")
     parser.add_argument("--verify-only", action="store_true")
     args = parser.parse_args()
     if args.verify_only and not args.stick:
         parser.error("--verify-only requires --stick")
+    if args.public and args.preview is not None:
+        parser.error("--public never includes the personal preview campuses (drop --preview)")
     try:
         check_eboot(args.eboot)
+        preview = [] if args.public else read_preview(PREVIEW_FILE if args.preview is None else args.preview)
         if args.size:
-            report_sizes(args.eboot, args.data)
+            report_sizes(args.eboot, args.data, preview)
         if args.stick:
-            stage(args.eboot, args.data, args.stick, args.verify_only, args.campuses, not args.public, args.prune)
+            stage(args.eboot, args.data, args.stick, args.verify_only, args.campuses, not args.public, args.prune,
+                  preview)
     except (OSError, KeyError, ValueError, struct.error) as error:
         parser.exit(1, f"PSP packaging: {error}\n")
 

@@ -501,6 +501,64 @@ static void test_unlisted(const char *td) {
     app_load_data();
     CHECK(!app_show_unlisted() && app_zone_by_id("u_hid") < 0, "PN_SHOW_UNLISTED=0 beats the config key");
     unsetenv("PN_SHOW_UNLISTED");
+
+    /* personal preview tier: [campuses] preview = hid treats that one campus as listed, nothing else */
+    memset(&g_app, 0, sizeof(g_app));
+    snprintf(g_app.data_dir, sizeof(g_app.data_dir), "%s/", dir);
+    config_preview_parse(&g_app.cfg, "hid");
+    app_load_data();
+    CHECK(!app_show_unlisted(), "preview is not the test override");
+    CHECK(app_zone_by_id("u_hid") >= 0 && app_region_by_id("u_hid") >= 0 && g_app.nzones == 4,
+          "preview: its zone and region load (%d zones)", g_app.nzones);
+    CHECK(app_zone_at(40, -80) == app_zone_by_id("u_hid"), "preview: GPS zone detection / TP prompt");
+    CHECK(count_lm_named("Hidden U") == 1 && count_lm_named("Hidden Quad") == 1 && g_app.nuni == 4,
+          "preview: map marker and landmark set (%d universities)", g_app.nuni);
+    CHECK(app_zone_by_id("u_hid2") < 0 && count_lm_named("Hidden Two") == 0 && count_lm_named("Ghost College") == 0,
+          "preview: campuses not in the list stay hidden");
+    n = dest_list(d, MAX_DESTS);
+    CHECK(find_dest(d, n, "hid") >= 0 && travel_destination_by_id("hid") >= 0 && find_dest(d, n, "ghost") < 0,
+          "preview: picker row and flight for the previewed campus only");
+    setenv("PN_SHOW_UNLISTED", "0", 1);   /* the player's public view ignores the preview list */
+    memset(&g_app, 0, sizeof(g_app));
+    snprintf(g_app.data_dir, sizeof(g_app.data_dir), "%s/", dir);
+    config_preview_parse(&g_app.cfg, "hid");
+    app_load_data();
+    CHECK(app_zone_by_id("u_hid") < 0 && count_lm_named("Hidden U") == 0, "PN_SHOW_UNLISTED=0 beats the preview list");
+    unsetenv("PN_SHOW_UNLISTED");
+    {   /* preview parsing: separators, blanks, duplicates, bad ids, id length and count limits */
+        static Config c;
+        static char big[8192];
+        char id[CONFIG_PREVIEW_ID + 8];
+        int k, len = 0;
+        config_defaults(&c);
+        CHECK(c.npreview == 0 && !config_preview_has(&c, "hid"), "preview defaults empty");
+        CHECK(config_preview_parse(&c, " harvard, yale ,,ut-austin,uw_madison, ") == 4 && c.preview_dropped == 0 &&
+              config_preview_has(&c, "yale") && config_preview_has(&c, "ut-austin") && config_preview_has(&c, "uw_madison") &&
+              !config_preview_has(&c, "") && !config_preview_has(&c, NULL), "preview list: commas and blanks");
+        CHECK(config_preview_parse(&c, "yale,yale,Yale,a b,../x,ok") == 2 && c.preview_dropped == 3 &&
+              config_preview_has(&c, "ok") && !config_preview_has(&c, "Yale"), "duplicates folded, bad ids skipped (%d, %d)",
+              c.npreview, c.preview_dropped);
+        memset(id, 'a', sizeof(id)); id[CONFIG_PREVIEW_ID - 1] = 0;          /* longest id that fits */
+        CHECK(config_preview_parse(&c, id) == 1 && strlen(c.preview[0]) == CONFIG_PREVIEW_ID - 1, "an id of %d chars fits",
+              CONFIG_PREVIEW_ID - 1);
+        id[CONFIG_PREVIEW_ID - 1] = 'a'; id[CONFIG_PREVIEW_ID] = 0;          /* one longer: skipped, not truncated */
+        CHECK(config_preview_parse(&c, id) == 0 && c.preview_dropped == 1, "an id of %d chars is skipped", CONFIG_PREVIEW_ID);
+        for (k = 0; k < CONFIG_PREVIEW_MAX + 10; k++) len += snprintf(big + len, sizeof(big) - len, "c%d,", k);
+        CHECK(config_preview_parse(&c, big) == CONFIG_PREVIEW_MAX && c.preview_dropped == 10 &&
+              config_preview_has(&c, "c0") && config_preview_has(&c, "c63") && !config_preview_has(&c, "c64"),
+              "at most %d ids, the rest counted as dropped", CONFIG_PREVIEW_MAX);
+        {
+            char path[300];
+            const char *ini = "[campuses]\npreview = a,b ; old\npreview = hid, shown  # personal\n[debug]\npreview = nope\n";
+            snprintf(path, sizeof(path), "%s/preview-config.ini", dir);
+            plat_write_file(path, ini, strlen(ini));
+            config_defaults(&c);
+            CHECK(config_load(&c, path) == 0 && c.npreview == 2 && config_preview_has(&c, "hid") &&
+                  config_preview_has(&c, "shown") && !config_preview_has(&c, "a") && !config_preview_has(&c, "nope"),
+                  "[campuses] preview parses; a later line replaces, other sections ignored");
+            remove(path);
+        }
+    }
     {   /* config.ini parsing */
         Config c;
         char path[300];

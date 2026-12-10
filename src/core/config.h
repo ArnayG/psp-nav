@@ -26,6 +26,14 @@ typedef struct {
     int volume;             /* [audio] volume = 0..100 (percent) */
     int debug_perf;         /* [debug] perf = 1: profiler overlay on from the start */
     int show_unlisted;      /* [debug] show_unlisted_campuses = 1: load campuses not yet "listed" (agents' tests) */
+    /* [campuses] preview = id1,id2,...: universities.json ids the personal install treats as listed (written
+     * from private/preview_campuses.txt by run-emulator.sh / psp_package.py; never in a public package).
+     * Ids are [a-z0-9_-], shorter than CONFIG_PREVIEW_ID; bad ids and ids past CONFIG_PREVIEW_MAX are skipped
+     * (counted in preview_dropped). A later preview line replaces an earlier one. */
+#define CONFIG_PREVIEW_MAX 64
+#define CONFIG_PREVIEW_ID 40
+    char preview[CONFIG_PREVIEW_MAX][CONFIG_PREVIEW_ID];
+    int npreview, preview_dropped;
 } Config;
 
 /* [gfx] time_of_day values, in the order of DaylightMode (src/world3d/daylight.h). */
@@ -34,6 +42,10 @@ const char *config_tod_name(int tod);      /* "auto" | "day" | "evening" | "nigh
 int  config_tod_parse(const char *s);      /* unknown -> CONFIG_TOD_AUTO */
 
 void config_defaults(Config *c);
+/* 1 when id is in [campuses] preview. */
+int  config_preview_has(const Config *c, const char *id);
+/* Parse a preview value ("a, b,c") into c->preview (replacing it). Returns the ids kept. */
+int  config_preview_parse(Config *c, const char *value);
 int  config_load(Config *c, const char *path);          /* 0 = ok, -1 missing (defaults kept) */
 /* Set key in section and rewrite the file, keeping comments/other keys. 0 = ok. */
 int  config_save_value(const char *path, const char *section, const char *key, const char *value);
