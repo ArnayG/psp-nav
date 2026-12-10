@@ -1,0 +1,20 @@
+{
+  "id": "u_brown",
+  "name": "Brown University",
+  "format": 1,
+  "bbox": [
+    -71.427110197942,
+    41.808112565340856,
+    -71.37888980205801,
+    41.844287434659144
+  ],
+  "data_zooms": [
+    12,
+    14,
+    16
+  ],
+  "min_view_zoom": 11,
+  "max_view_zoom": 19,
+  "pak": "tiles.pak",
+  "attribution": "© OpenStreetMap contributors"
+}

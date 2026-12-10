@@ -77,6 +77,7 @@ typedef struct {
     int has_airport_ll;                          /* zone.json "airport_ll" */
     double airport_lat, airport_lon;
     int priv;                                    /* listed in data/private/manifest.json (files under private/) */
+    int travel_only;                             /* explicit travel destination with no GPS entry */
     int has_home;
     double home_lat, home_lon;  /* travel arrival point (zone.json "home") */
     int region;                 /* index into g_app.regions, -1 none ("region" key, else bbox of origin) */

@@ -51,12 +51,24 @@ def _clock(m, y, r, half, sign_axis):
                 x = sx * (half + 0.06)
                 m.tri((x, y, 0), (x, y + a[1], a[0]), (x, y + b[1], b[0]), IVORY, out=(sx, 0, 0))
         t = r * 0.08
+        hx, hy = r * 0.78 * math.sin(math.radians(60)), r * 0.78 * math.cos(math.radians(60))
         if sz:
             z = sz * (half + 0.1)
-            m.quad((-t, y, z), (t, y, z), (t, y + r * 0.75, z), (-t, y + r * 0.75, z), DARK, out=(0, 0, sz))
+            m.quad((-t, y, z), (t, y, z), (t, y + r * 0.55, z), (-t, y + r * 0.55, z), DARK, out=(0, 0, sz))
+            m.quad((0, y - t, z), (0, y + t, z), (hx * -sz, y + hy + t, z), (hx * -sz, y + hy - t, z), DARK,
+                   out=(0, 0, sz))
         else:
             x = sx * (half + 0.1)
-            m.quad((x, y, -t), (x, y, t), (x, y + r * 0.75, t), (x, y + r * 0.75, -t), DARK, out=(sx, 0, 0))
+            m.quad((x, y, -t), (x, y, t), (x, y + r * 0.55, t), (x, y + r * 0.55, -t), DARK, out=(sx, 0, 0))
+            m.quad((x, y - t, 0), (x, y + t, 0), (x, y + hy + t, hx * sx), (x, y + hy - t, hx * sx), DARK,
+                   out=(sx, 0, 0))
+
+
+def _bell(m, x, y, z, r, colour):
+    """A chime bell hung at (x, y_top, z): flared bronze body and lip, about 1.3 r tall."""
+    prims.frustum(m, x, z, r * 0.45, r * 0.62, y - 0.35 * r, y, 6, colour * 1.1)
+    prims.frustum(m, x, z, r * 0.62, r, y - 1.15 * r, y - 0.35 * r, 6, colour, cap=False)
+    prims.frustum(m, x, z, r * 1.08, r * 1.08, y - 1.3 * r, y - 1.15 * r, 6, colour * 0.9, cap=False)
 
 
 def mcgraw_tower(poly, ground, body_top, params, stone, roof):
@@ -64,6 +76,7 @@ def mcgraw_tower(poly, ground, body_top, params, stone, roof):
     m = Mesh()
     st = col(params, "stone_colour", "#8E8474")
     slate = col(params, "roof_colour", "#4D4C55")
+    bronze = col(params, "bell_colour", "#8A6E3A")
     h = body_top - ground
     w = float(params.get("width_m", 2 * min(f.reach(1, 0), f.reach(0, 1))))
     half = w / 2
@@ -72,10 +85,24 @@ def mcgraw_tower(poly, ground, body_top, params, stone, roof):
     _box_panes(m, 0, 0, w, w, 3.0, h - 12.5, bay=w / 2 - 0.2, rows=4, w=0.55, h=2.2, arch=0.35, margin=0.9,
                 colour=PANE)
     _box_panes(m, 0, 0, w, w, h - 7.0, h - 0.8, bay=w, rows=1, w=0.9, h=3.0, arch=0.5, margin=1.0, colour=PANE)
-    # belfry stage: slightly set back, arcaded (dark openings), corner pinnacles
+    # the open belfry of the chimes: corner piers and a centre mullion each face round a dark core, the bells
+    # hung in the two openings of every face, a sill and a cornice; corner pinnacles
     bw = w * 0.92
     by0, by1 = h, h + float(params.get("belfry_m", 6.5))
-    tower(m, 0, 0, bw, bw, by0, by1, st * 1.03, cap="flat", belfry=True, openings=2)
+    prims.box(m, 0, 0, bw + 0.5, bw + 0.5, by0 - 0.1, by0 + 0.6, st * 1.06)                 # sill
+    prims.box(m, 0, 0, bw - 2.6, bw - 2.6, by0 + 0.6, by1 - 0.9, DARK * 0.9)               # the shadowed core
+    pier = max(0.8, bw * 0.16)
+    for sx in (-1, 1):
+        for sz in (-1, 1):
+            prims.box(m, sx * (bw - pier) / 2, sz * (bw - pier) / 2, pier, pier, by0 + 0.6, by1 - 0.9, st * 1.03)
+    for sx, sz in ((0, -1), (0, 1), (-1, 0), (1, 0)):
+        mx, mz = sx * (bw / 2 - 0.3), sz * (bw / 2 - 0.3)
+        prims.box(m, mx, mz, 0.6, 0.6, by0 + 0.6, by1 - 0.9, st)                            # centre mullion
+        for k in (-1, 1):                                                                   # bells in the openings
+            ox, oz = (k * bw * 0.195, 0) if sz else (0, k * bw * 0.195)
+            _bell(m, sx * (bw / 2 - 0.75) + ox, by1 - 1.6, sz * (bw / 2 - 0.75) + oz, 0.55, bronze)
+    prims.box(m, 0, 0, bw + 0.2, bw + 0.2, by1 - 0.9, by1 - 0.4, st * 1.02)                 # lintel course
+    prims.box(m, 0, 0, bw + 0.7, bw + 0.7, by1 - 0.4, by1, st * 1.08)                       # cornice
     for sx in (-1, 1):
         for sz in (-1, 1):
             prims.box(m, sx * (bw / 2 - 0.5), sz * (bw / 2 - 0.5), 1.1, 1.1, by1 - 0.6, by1 + 1.6, st)
@@ -165,11 +192,22 @@ def goldwin_smith(poly, ground, body_top, params, stone, roof):
     f = Frame(poly, params)
     p = Mesh()
     h = body_top - ground
-    portico(p, float(params.get("portico_width_m", 16.0)), -f.reach(0, -1) + 0.2, 4.5,
-            int(params.get("columns", 4)), min(h * 0.72, 12.0), lime * 1.04, roof=slate, pediment=True,
-            col_r=0.75)
-    m.extend(f.place(p, ground))
     pw = float(params.get("portico_width_m", 16.0))
+    zf = -f.reach(0, -1)
+    depth = float(params.get("portico_depth_m", 5.5))
+    top = portico(p, pw, zf + 0.2, depth, int(params.get("columns", 4)), min(h * 0.72, 12.0), lime * 1.04,
+                  pediment=False, col_r=float(params.get("column_r_m", 0.95)))
+    # the pediment, steep as on the Commons photo (about a quarter of the span), its cornice and a dark
+    # inscription line on the frieze
+    rise = pw * float(params.get("pediment_pitch", 0.24))
+    z0, z1 = zf + 0.2 - depth - 0.4, zf + 0.2
+    prims.box(p, 0, (z0 + z1) / 2, pw + 1.0, z1 - z0, top - 0.1, top + 0.45, lime * 1.1)
+    prims.gable(p, -pw / 2 - 0.5, pw / 2 + 0.5, z0, z1, top + 0.45, top + 0.45 + rise, lime * 1.07, slate,
+                ridge_axis="z")
+    yi = top - 1.0
+    p.quad((-pw * 0.3, yi, z0 + 0.38), (pw * 0.3, yi, z0 + 0.38), (pw * 0.3, yi + 0.4, z0 + 0.38),
+           (-pw * 0.3, yi + 0.4, z0 + 0.38), DARK * 2.0, out=(0, 0, -1))
+    m.extend(f.place(p, ground))
     footprint_windows(m, poly, ground + 1.0, ground + h - 1.2, skip=_front_skip(f, pw / 2 + 1.0), bay=3.6,
                       storey=4.6, w=1.4, h=2.4, margin=1.5, colour=PANE)
     # tall arched openings behind the columns (Commons photo)
@@ -182,4 +220,111 @@ def goldwin_smith(poly, ground, body_top, params, stone, roof):
 
 MODELS = {"goldwin_smith": goldwin_smith, "mcgraw_tower": mcgraw_tower, "uris_library": uris_library, "sage_chapel": sage_chapel,
           "willard_straight": willard_straight, "sibley": sibley}
-STRUCTURES = {}
+def _edges(ring):
+    """Exterior edges of a local ring [(x, z), ...] as (a, b, unit dir, outward normal, length), CCW-normalised."""
+    from shapely.geometry import Polygon
+    from shapely.geometry.polygon import orient
+    pts = list(orient(Polygon(ring), sign=1.0).exterior.coords)
+    out = []
+    for (ax, az), (bx, bz) in zip(pts, pts[1:]):
+        L = math.hypot(bx - ax, bz - az)
+        if L >= 1.0:
+            d = ((bx - ax) / L, (bz - az) / L)
+            out.append(((ax, az), (bx, bz), d, (d[1], -d[0]), L))
+    return out
+
+
+def _strip(m, a, b, n, off, y0, y1, colour):
+    """A vertical quad along a..b set `off` m out along n, from y0 to y1."""
+    (ax, az), (bx, bz) = a, b
+    m.quad((ax + n[0] * off, y0, az + n[1] * off), (bx + n[0] * off, y0, bz + n[1] * off),
+           (bx + n[0] * off, y1, bz + n[1] * off), (ax + n[0] * off, y1, az + n[1] * off), colour,
+           out=(n[0], 0, n[1]))
+
+
+def olin_library(p):
+    """Olin Library (1961) dressed over its builder body: a dark recessed ground storey under the cantilevered
+    block, a pale fascia at the cantilever, the upper floors as dark glass behind close-set pale vertical fins,
+    a dark band under the roof and a pale roof fascia (Google 3D, reference only). `ring` is the OSM footprint in
+    this structure's local frame (front -z at yaw), heights from the structure's ground."""
+    m = Mesh()
+    ring = [tuple(v) for v in p["ring"]]
+    top = float(p.get("top_m", 23.0))
+    rec = float(p.get("recess_m", 4.4))
+    low = float(p.get("below_m", -2.5))
+    pitch = float(p.get("fin_pitch_m", 1.6))
+    pale = col(p, "fin_colour", "#E4E0D5")
+    glass = col(p, "glass_colour", "#4C5862")
+    dark = col(p, "recess_colour", "#3B3E42")
+    for a, b, d, n, L in _edges(ring):
+        _strip(m, a, b, n, 0.05, low, rec, dark)                                   # recessed ground storey
+        _strip(m, a, b, n, 0.05, rec + 0.9, top - 2.3, glass)                      # glazing behind the fins
+        _strip(m, a, b, n, 0.05, top - 2.3, top - 1.1, dark * 1.1)                 # top-floor band
+        for y0, y1, o in ((rec, rec + 0.9, 0.55), (top - 1.1, top + 0.15, 0.4)):   # fascias, with ledge + soffit
+            ea = (a[0] - d[0] * o, a[1] - d[1] * o)
+            eb = (b[0] + d[0] * o, b[1] + d[1] * o)
+            _strip(m, ea, eb, n, o, y0, y1, pale)
+            for y, c, ny in ((y1, pale * 1.03, 1), (y0, pale * 0.62, -1)):
+                m.quad((a[0], y, a[1]), (b[0], y, b[1]), (eb[0] + n[0] * o, y, eb[1] + n[1] * o),
+                       (ea[0] + n[0] * o, y, ea[1] + n[1] * o), c, out=(0, ny, 0))
+        k = max(1, int(L / pitch))
+        fw = min(0.75, L / k * 0.45) / 2
+        for i in range(k):
+            t = (i + 0.5) * L / k
+            cx, cz = a[0] + d[0] * t, a[1] + d[1] * t
+            _strip(m, (cx - d[0] * fw, cz - d[1] * fw), (cx + d[0] * fw, cz + d[1] * fw), n, 0.3, rec + 0.9,
+                   top - 2.3, pale)
+    return m, []
+
+
+def _mansard(m, cx, cz, w, d, y0, rise, inset, slate, cap):
+    """A mansard cap on the w x d rectangle at y0: four steep slopes inset `inset` over `rise`, a flat top."""
+    x0, x1, z0, z1 = cx - w / 2, cx + w / 2, cz - d / 2, cz + d / 2
+    i = inset
+    lo = [(x0, z0), (x1, z0), (x1, z1), (x0, z1)]
+    hi = [(x0 + i, z0 + i), (x1 - i, z0 + i), (x1 - i, z1 - i), (x0 + i, z1 - i)]
+    for k in range(4):
+        (ax, az), (bx, bz) = lo[k], lo[(k + 1) % 4]
+        (cx1, cz1), (dx1, dz1) = hi[(k + 1) % 4], hi[k]
+        mx, mz = (ax + bx) / 2 - cx, (az + bz) / 2 - cz
+        m.quad((ax, y0, az), (bx, y0, bz), (cx1, y0 + rise, cz1), (dx1, y0 + rise, dz1), slate, out=(mx, 0.4, mz))
+    m.quad(*[(x, y0 + rise, z) for x, z in hi], cap, out=(0, 1, 0))
+
+
+def white_hall(p):
+    """White Hall (1868), Second Empire on Stone Row: over the builder's stone body and slate hip, raised
+    mansard pavilions at the centre and both ends (dark slate, windows in their stone faces) and a row of
+    gabled dormers on the quad slope. Local -z faces the Arts Quad (yaw), x along the range."""
+    m = Mesh()
+    L, D = float(p.get("length_m", 51.6)), float(p.get("depth_m", 16.4))
+    eave = float(p.get("eave_m", 13.5))
+    rise = float(p.get("roof_m", 4.5))
+    stone = col(p, "stone_colour", "#8A8379")
+    slate = col(p, "roof_colour", "#4F535B")
+    cap = col(p, "cap_colour", "#5E646B")
+    pavs = p.get("pavilions") or [[0.0, 11.0, 4.8], [-L / 2 + 4.6, 9.2, 3.4], [L / 2 - 4.6, 9.2, 3.4]]
+    for x, pw, extra in pavs:
+        y1 = eave + extra
+        prims.box(m, x, 0, pw, D + 0.8, eave - 0.6, y1, stone * 1.02, top=False)
+        prims.box(m, x, 0, pw + 0.5, D + 1.3, y1 - 0.4, y1, stone * 1.1, top=False)       # cornice
+        for zs in (-1, 1):
+            wall_windows(m, (x - pw / 2, zs * (D / 2 + 0.4)), (x + pw / 2, zs * (D / 2 + 0.4)), eave - 0.2,
+                         y1 - 0.6, (0, zs), bay=pw / 3, rows=1, w=1.1, h=2.0, arch=0.4, round_arch=True,
+                         colour=PANE, margin=0.8)
+        _mansard(m, x, 0, pw + 0.5, D + 1.3, y1, float(p.get("mansard_m", 3.6)), 1.3, slate, cap)
+    # gabled dormers on the quad slope between the pavilions
+    zc = -D / 2 + 2.6
+    for x0, x1 in ((pavs[1][0] + pavs[1][1] / 2, pavs[0][0] - pavs[0][1] / 2),
+                   (pavs[0][0] + pavs[0][1] / 2, pavs[2][0] - pavs[2][1] / 2)):
+        n = max(1, int((x1 - x0) / 4.2))
+        for k in range(n):
+            x = x0 + (x1 - x0) * (k + 0.5) / n
+            prims.box(m, x, zc, 1.6, 2.2, eave, eave + 2.3, stone * 1.05, top=False)
+            prims.gable(m, x - 1.0, x + 1.0, zc - 1.2, zc + 1.1, eave + 2.3, eave + 3.3, stone * 1.05, slate,
+                        ridge_axis="z")
+            m.quad((x - 0.45, eave + 0.5, zc - 1.13), (x + 0.45, eave + 0.5, zc - 1.13),
+                   (x + 0.45, eave + 2.0, zc - 1.13), (x - 0.45, eave + 2.0, zc - 1.13), PANE, out=(0, 0, -1))
+    return m, []
+
+
+STRUCTURES = {"olin_library": olin_library, "white_hall": white_hall}

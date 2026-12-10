@@ -189,11 +189,13 @@
     -71.0924053
   ],
   "credits": {
-    "toast": "Data: OpenStreetMap, USGS 3DEP, City of Cambridge GIS",
+    "toast": "Data: OpenStreetMap, USGS 3DEP, City of Cambridge GIS, Overture",
     "lines": [
       "Map data: OpenStreetMap contributors (ODbL)",
       "Elevation: USGS 3DEP (public domain)",
-      "City of Cambridge GIS (https://github.com/cambridgegis/cambridgegis_data): surveyed building heights and eaves, 2018 flyover (PDDL)"
+      "City of Cambridge GIS (https://github.com/cambridgegis/cambridgegis_data): surveyed building heights and eaves, 2018 flyover (PDDL)",
+      "Overture Maps Foundation (https://overturemaps.org): buildings (ODbL / CDLA-Permissive-2.0)",
+      "USDA NAIP imagery via USGS The National Map (https://apps.nationalmap.gov): roof colours (public domain)"
     ]
   }
 }

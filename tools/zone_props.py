@@ -169,12 +169,12 @@ def place_all(chunks, Z, T, ways, polys, nodes, free, campus_xy, hard_u, road_fr
         ux, uz, vx, vz = lx / L, lz / L, sx / max(W, 1e-6), sz / max(W, 1e-6)
         yaw = math.degrees(math.atan2(uz, ux))
         cen = g.centroid
-        rows = max(1, min(3, int(W // 2.6)))
+        rows = max(1, min(3, int(W // RACK_ROW_PITCH)))
         per = max(1, min(6, int(L // 3.3)))
         for i in range(rows):
             for j in range(per):
                 s = (j - (per - 1) / 2) * 3.3
-                d = (i - (rows - 1) / 2) * 2.6
+                d = (i - (rows - 1) / 2) * RACK_ROW_PITCH
                 x, z = cen.x + ux * s + vx * d, cen.y + uz * s + vz * d
                 cnt["bikes"] += _rack_row(chunks, Z, x, z, y_at(x, z), yaw, 8, f["id"] * 31 + i * 7 + j, rng,
                                              occ=bike_occupancy)
@@ -283,6 +283,10 @@ def place_all(chunks, Z, T, ways, polys, nodes, free, campus_xy, hard_u, road_fr
     return cnt
 
 
+BIKE_OFFSET = 0.62          # rail -> parked bike centre (m): the front hub (0.52 m ahead of the centre) at the rail
+RACK_ROW_PITCH = 3.4        # parallel double-sided racks in a bike-parking area: 2 x 1.5 m of bikes + an aisle
+
+
 def _rack_row(chunks, Z, x, z, y, yaw, cap, key, rng, occ=None):
     """One 3 m rack (or several along the yaw axis for big capacities) with parked bikes on both
     sides at ~75% occupancy (occ(chunk) -> occupancy overrides it: the densest views' PSP budget).
@@ -301,10 +305,12 @@ def _rack_row(chunks, Z, x, z, y, yaw, cap, key, rng, occ=None):
             for side in (-1, 1):
                 if rng.random() > keep:
                     continue
+                # front wheel in the rail, the bike standing out from it on its own side (the old 0.25 m offset
+                # put the 1.7 m bikes of both sides through each other: walk-QA's "fields of shards")
                 bx, bz = rx + ux * (t + 0.2 * side), rz + uz * (t + 0.2 * side)
-                bx += -uz * 0.25 * side
-                bz += ux * 0.25 * side
-                P, C = props.instance("bike", bx, y, bz, yaw + 2.0 * (rng.random() - 0.5) * 6.0,
+                bx += -uz * BIKE_OFFSET * side
+                bz += ux * BIKE_OFFSET * side
+                P, C = props.instance("bike", bx, y, bz, yaw + (180.0 if side > 0 else 0.0) + (rng.random() - 0.5) * 6.0,
                                       variant=int(rng.random() * 8))
                 if _add(chunks, Z, bx, bz, P, C, 0):
                     nb += 1

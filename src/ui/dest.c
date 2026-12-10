@@ -42,12 +42,14 @@ int dest_list(Dest *out, int max) {
             d->color2 = u->color2;
             continue;
         }
-        l = strlen(d->name);
-        if (l > 7 && !strcmp(d->name + l - 7, " Campus")) d->name[l - 7] = 0;   /* "Stanford Campus" */
-        c = strstr(d->name, ", ");
-        if (c) {                                    /* "Springfield, IL": the state goes to `where` */
-            if (!d->where[0]) copy(d->where, sizeof(d->where), c + 2);
-            *c = 0;
+        if (s->zone < 0 || !g_app.zones[s->zone].travel_only) {
+            l = strlen(d->name);
+            if (l > 7 && !strcmp(d->name + l - 7, " Campus")) d->name[l - 7] = 0;   /* "Stanford Campus" */
+            c = strstr(d->name, ", ");
+            if (c) {                                    /* "Springfield, IL": the state goes to `where` */
+                if (!d->where[0]) copy(d->where, sizeof(d->where), c + 2);
+                *c = 0;
+            }
         }
         d->icon = d->cat == CAT_HOME ? ICON_HOME : d->cat == CAT_UNI ? ICON_UNI : ICON_STAR;
         d->color = d->cat == CAT_HOME ? COL_CARDINAL : d->cat == CAT_UNI ? RGB(60, 90, 160) : RGB(200, 150, 20);

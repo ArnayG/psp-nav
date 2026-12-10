@@ -1,22 +1,53 @@
 # Brown University (Rhode Island). Public; schema in docs/UNIVERSITIES.md, style profiles in tools/style_profiles/
-# (docs/CAMPUS_STYLES.md). Facts only: OSM ids from Overpass, heights from public descriptions.
-# College Hill: the Georgian brick Front Green (University Hall, 1770) behind the Van Wickle Gates, the Main Green and Carrie Tower.
+# (docs/CAMPUS_STYLES.md). Facts only: OSM ids from Overpass, heights from public descriptions and 3DEP LiDAR.
+# College Hill: the Georgian brick Front Green (University Hall, 1770) behind the Van Wickle Gates, Manning Hall's
+# Greek temple beside it, the Main Green to the east, Carrie Tower on the Prospect/Waterman corner.
 style_profile: campus_u_brown
-centre: {lat: 41.8262, lon: -71.403}
+centre: {lat: 41.8262, lon: -71.4030}
 radius_m: 800
+# near tri cap from tools/bench_campus.py --fit brown: 3250 -> 22.5 ms worst GE (3500: 24.6 ms)
+budgets: {near_triangles: 3250}
 landmarks:
+  # Own low-poly models in tools/models/campus_brown.py from Google 3D aerials (reference only, refs 01-03).
   - name: "University Hall"
     osm_type: way
     osm_id: 166668947
-    type: clock_tower
-    parameters: {height_m: 16}
+    type: model
+    parameters: {model: brown.university_hall, height_m: 15, front_deg: 270, storeys: 4, roof_rise_m: 4.5,
+                 cupola_w_m: 4.2, wall_material: brick_red, wall_colour: "#8A4B3B", roof_colour: "#4F545A",
+                 trim_colour: "#E6E2D6", body_windows: false, far_decoration_max: 140}
+    note: "four storeys of red brick, hipped grey slate, pedimented central pavilions, white wood belfry cupola"
+  - name: "Manning Hall"
+    osm_type: way
+    osm_id: 166668954
+    type: model
+    parameters: {model: brown.temple, height_m: 11, front_deg: 270, columns: 6, wall_material: stucco,
+                 wall_colour: "#D8D2C2", roof_colour: "#7FA592", body_windows: false, far_decoration_max: 100}
+    note: "Greek Revival temple, pale stucco, six Doric columns, low green copper gable (ref 01)"
   - name: "Carrie Tower"
     osm_type: way
     osm_id: 185021519
-    type: clock_tower
-    parameters: {height_m: 29}
-  - name: "Sayles Hall"
-    osm_type: way
-    osm_id: 166668957
-    type: chapel
-    parameters: {height_m: 16}
+    type: model
+    parameters: {model: brown.carrie_tower, height_m: 21, belfry_m: 4.5, wall_material: brick_red,
+                 wall_colour: "#8A3F31", trim_colour: "#C9BFA8", roof_colour: "#6E9C8A", body_windows: false,
+                 far_decoration_max: 120}
+    note: "29 m brick clock tower with limestone quoins, open belfry, green copper cupola (ref 03)"
+extra_detail_areas:
+  - {name: "Front Green", centre: {lat: 41.8262, lon: -71.4042}, radius_m: 90}
+  - {name: "Main Green", centre: {lat: 41.8265, lon: -71.4030}, radius_m: 100}
+structures:
+  - {name: "Van Wickle Gates", type: gate, at: {lat: 41.82614, lon: -71.40447}, yaw_deg: 0,
+     parameters: {width_m: 10, height_m: 7, depth_m: 1.6, stone_colour: "#C9BFA8", metal_colour: "#2E3236"}}
+# College Hill's elms and oaks close over the greens and streets (refs 01-03): a denser LiDAR canopy
+lidar_canopy: {min_m: 4.0, spacing_m: 6.0}
+osm_edits:
+  - {remove: w/1422757084}     # the gate's OSM barrier way: the Van Wickle Gates structure stands there
+  # College Hill round the campus: 19th-century clapboard houses painted white, grey, cream and pale yellow under
+  # dark gables (refs 01-03), not brick
+  - {retag_buildings: {outside: "amenity=university", types: ["yes", house, detached, residential, apartments, semidetached_house],
+                       unless: ["building:material", "building:colour"],
+                       mix: [{weight: 3, tags: {"building:material": wood, "building:colour": "#E4E1D8"}},
+                             {weight: 2, tags: {"building:material": wood, "building:colour": "#B9BDBC"}},
+                             {weight: 1, tags: {"building:material": wood, "building:colour": "#D9CDA4"}},
+                             {weight: 1, tags: {"building:material": wood, "building:colour": "#8C9A9A"}},
+                             {weight: 1, tags: {"building:material": brick, "building:colour": "#8A4B3B"}}]}}

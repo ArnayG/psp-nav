@@ -107,4 +107,8 @@ tree_free:
                                                 [40.807047, -73.962133], [40.807193, -73.962484]]}
   - {name: "South Lawn axis", ring: [[40.806749, -73.962975], [40.806714, -73.962891], [40.807188, -73.96254],
                                      [40.807226, -73.962629]]}
-budgets: {near_triangles: 3000}   # GE headroom: densest chunk / street view <= 24 ms (tools/bench_campus.py, worst of 16 yaws)
+budgets: {near_triangles: 3250}   # bench_campus --fit (facades-last trim, NAIP roofs + Overture): 3250
+# WorldCraft (tools/worldcraft.py): NAIP roof colour + material (USGS, public domain); Overture Maps heights
+# and footprints OSM lacks. Archetype walls (building_class) stay off unless the sbs shows them improve.
+naip_roofs: true
+overture_fill: true

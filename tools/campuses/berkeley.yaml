@@ -102,3 +102,8 @@ credits:
     author: rikh1l
     url: "https://berkeley-simulator.pages.dev"
     data: "building heights, LiDAR roof shapes and colours (from OpenStreetMap, USGS 3DEP and USDA NAIP)"
+# WorldCraft (tools/worldcraft.py): NAIP roof colour + material (USGS, public domain); Overture Maps heights
+# and footprints OSM lacks. Archetype walls (building_class) stay off unless the sbs shows them improve.
+naip_roofs: true
+overture_fill: true
+budgets: {near_triangles: 5500}   # bench_campus --fit (facades-last trim, NAIP roofs + Overture)

@@ -51,10 +51,17 @@
     "u_georgetown",
     "u_uchicago",
     "u_manipal",
-    "u_duke"
+    "u_duke",
+    "u_brown",
+    "u_dartmouth",
+    "u_caltech",
+    "u_notre-dame",
+    "u_washu",
+    "u_emory"
   ],
   "zones": [
     "stanford",
+    "stanford_lidar",
     "u_mit",
     "u_berkeley",
     "u_yale",
@@ -104,6 +111,12 @@
     "u_georgetown",
     "u_uchicago",
     "u_manipal",
-    "u_duke"
+    "u_duke",
+    "u_brown",
+    "u_dartmouth",
+    "u_caltech",
+    "u_notre-dame",
+    "u_washu",
+    "u_emory"
   ]
 }

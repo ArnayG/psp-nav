@@ -137,6 +137,47 @@ Quad front, White Plaza, Palm Drive, Engineering Quad, Green Library, stadium, C
 `_height.png`, and `_core.obj` (vertex-coloured OBJ of the core campus; open it in Preview or Quick
 Look). `--out DIR` writes elsewhere (e.g. before/after sets) and `--only-views` skips the slow parts.
 
+### Experimental LiDAR zones
+
+Set these keys on a zone in the regular zone configuration or in the personal overlay.
+
+```yaml
+zones:
+  <zone_id>:
+    name: "<display name>"
+    origin: [<latitude>, <longitude>]
+    bbox: [<west>, <south>, <east>, <north>]
+    polygon: [[<latitude>, <longitude>], ...]
+    chunk_size: 128
+    style: <style_name>
+    category: <university_or_home>
+    travel_only: true
+    listed: false
+    buildings_source: lidarmethod
+    trees_source: lidar_crowns
+    pak_cap_mb: <size_in_MB>
+```
+
+- Fetch the bare-earth DEM with `tools/fetch_dem.py --zone <zone_id> --res 1`. Use the configured bbox
+  plus an edge margin for the DSM and DTM from `tools/fetch_lidar.py`. The crown reader takes the
+  raster pair from `tools/cache/dem/<zone_id>_{dsm,dtm}.tif` and its JSON sidecars.
+- Generate the building cache under `tools/cache/lidarmethod/<zone_id>/`, then run
+  `tools/build_zone.py --zone <zone_id>`. Each unusable or absent building entry uses the regular
+  footprint extrusion. The near pieces keep the source UVs across chunk boundaries, at four metres
+  per repeat, with material IDs 59 wall, 60 roof, 61 trim and 62 plinth. Assign those slots in the
+  zone's texture set when tiles are ready. The stock set shows the existing baked vertex colours in
+  those slots. The far meshes are plain and use coarsened geometry.
+- Tree crowns come from a smoothed DSM minus DTM and respect the zone's `tree_free` rings. Without
+  a DSM, the normal tree sources apply. Cache a NAIP mosaic and sidecar with `tools/naip.py` under
+  `tools/cache/naip/<zone_id>.*` for spectral cues and surface tinting.
+- `pak_cap_mb` is a chunk pack ceiling in decimal MB. Larger zones can set it as high as 300.
+  `tri_cap` and `far_cap` control the chunk geometry budgets. Bench a finished pack with
+  `tools/bench_campus.py <zone_id>`, using `--data <zones_root>` for scratch builds.
+- `travel_only` enables explicit picker and flight arrivals and excludes the zone from automatic
+  location entry. Public-data zones with `listed: false` use their zone ID in the personal
+  `private/preview_campuses.txt` list and `[campuses] preview`. Public PSP packages omit those entries. Personal overlay homes
+  are loaded through the private manifest and use the name and category from their zone configuration.
+
 ### What gets built
 | layer (submesh kind) | source | notes |
 |---|---|---|
@@ -176,9 +217,8 @@ the mesh's up-facing roof triangles inside the ring (currently 100% set, 99.5% w
 
 Building heights: OSM `height`, else `building:levels` x 3.5 m + `roof:levels` x 2 m + 1 m, else a
 per-type default (`zone_style.DEFAULT_H`: house 7.5 m, university 13 m, hospital 22 m, `yes` 9 m...).
-For Stanford about 3.7% of buildings have a tagged height or levels; the rest use defaults. Deriving
-heights from 3DEP LiDAR (first-return DSM minus DTM) is future work: there is no simple public DSM
-endpoint like the DEM `exportImage` one, and it would mean processing point-cloud tiles.
+For the default Stanford extrusion about 3.7% of buildings have a tagged height or levels. The
+experimental LiDAR method can supply separate measured wall and roof meshes from 3DEP point clouds.
 
 Landmarks (original procedural models, `tools/models/`; nothing is taken from other projects):
 - `hoover.py`: Hoover Tower, 87 m: shaft with window channels and a cornice ledge at 64.5 m, an open
@@ -300,6 +340,11 @@ Open Campus Map meshes, trees, props and draped ground. The GE draws it for free
   contact darkening. The colour is scaled by new/old light under `shade()`'s model, and shadowed light leans
   slightly blue. Water, lit windows and emissive overlays are untouched. Ground vertices hidden inside
   footprints don't smear their darkness outward.
+- Walls take no cast sun shadow (`wall_sun: 0`), only AO, eave cover and contact. Long facades are a few
+  coarse quads or zigzag strips, and a per-vertex shadow edge across them lerps into sawtooth patches.
+- `dedupe_walls`: coincident back-to-back wall faces (party walls, building parts on their outline, dataset
+  shells) z-fight with culling off. Where opposite faces cover a face, the copy facing into the building mass
+  is dropped (or, failing that, the one turned from the sun). Stanford: 1,655 faces, -0.3 to -0.5 ms GE.
 - `ground_cut`: near ground (paint first, then terrain not under paint) is split along the building shadow
   outlines, then the tree shadow outlines. Biggest triangles go first, within `min(ground_cut_max, the chunk's
   spare near budget after night overlays)`, so the cut never costs a lit window or pushes a chunk past its cap.

@@ -70,7 +70,7 @@ void travel_destinations_load(void) {
         const ZoneInfo *z = &g_app.zones[i];
         Destination *d;
         if (travel_destination_for_zone(i) >= 0) continue;   /* one row for a linked university and its zone */
-        if (named_by_university(i)) continue;   /* a lite campus zone whose school links a full zone instead */
+        if (!z->travel_only && named_by_university(i)) continue;   /* a lite campus zone whose school links a full zone instead */
         d = &destinations[count++];
         memset(d, 0, sizeof(*d));
         snprintf(d->id, sizeof(d->id), "%s", z->id);

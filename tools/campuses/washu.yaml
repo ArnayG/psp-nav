@@ -4,14 +4,23 @@
 style_profile: campus_u_washu
 centre: {lat: 38.6478, lon: -90.308}
 radius_m: 800
+# near tri cap from tools/bench_campus.py --fit washu: 3500 -> 23.6 ms worst GE (3750: 27.6 ms)
+budgets: {near_triangles: 3500}
+naip_roofs: true
+overture_fill: true
 landmarks:
   - name: "Brookings Hall"
     osm_type: way
     osm_id: 44076778
-    type: collegiate_gothic_quad
-    parameters: {height_m: 18}
+    type: model
+    parameters: {model: washu.brookings, height_m: 16, front_deg: 90, roof_rise_m: 8, gate_w_m: 16, tower_m: 30,
+                 wall_material: gothic_rubble, wall_colour: "#9C7F6C", trim_colour: "#C9BFA8", roof_colour: "#4F5559",
+                 body_windows: false, far_decoration_max: 200}
+    note: "pink-red granite Collegiate Gothic range, steep slate, central gatehouse with two octagonal turrets (ref 01)"
   - name: "Graham Chapel"
     osm_type: way
     osm_id: 185357811
     type: chapel
     parameters: {height_m: 16}
+extra_detail_areas:
+  - {name: "Brookings Quadrangle", centre: {lat: 38.6481, lon: -90.3062}, radius_m: 90}

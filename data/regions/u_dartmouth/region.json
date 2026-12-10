@@ -1,0 +1,20 @@
+{
+  "id": "u_dartmouth",
+  "name": "Dartmouth College",
+  "format": 1,
+  "bbox": [
+    -72.31335233573932,
+    43.68591256534086,
+    -72.26364766426067,
+    43.722087434659144
+  ],
+  "data_zooms": [
+    12,
+    14,
+    16
+  ],
+  "min_view_zoom": 11,
+  "max_view_zoom": 19,
+  "pak": "tiles.pak",
+  "attribution": "© OpenStreetMap contributors"
+}

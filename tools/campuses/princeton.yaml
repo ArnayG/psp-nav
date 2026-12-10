@@ -139,3 +139,8 @@ tree_free:
            [40.348050, -74.660350]]
 # Blair Hall / Buyers Hall range (Commons views 13, 14): its facades are cut only after every other building in the chunk
 keep_facade: [w/40719672, w/40719660]
+# WorldCraft (tools/worldcraft.py): NAIP roof colour + material (USGS, public domain); Overture Maps heights
+# and footprints OSM lacks. Archetype walls (building_class) stay off unless the sbs shows them improve.
+naip_roofs: true
+overture_fill: true
+budgets: {near_triangles: 5500}   # bench_campus --fit (facades-last trim, NAIP roofs + Overture)

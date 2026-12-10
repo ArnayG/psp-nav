@@ -1,12 +1,25 @@
-# Caltech: campus-specific look (starter profile; refined in the campus's fidelity pass). Facts only.
+# Caltech (Pasadena, CA): campus-specific look from Google 3D aerials (reference only; facts only).
 # Inherits campus_spanish_colonial; the `campus` block overrides the builder defaults.
+# Distinctive: cream/buff stucco Mediterranean halls with red clay tile hips and arcades (Goodhue's plan), white
+#   modernist labs and flat roofs round Beckman Mall, olive and oak allees, a flat Pasadena grid.
 id: campus_u_caltech
 kind: campus_site
 parent: campus_spanish_colonial
 campus:
   wall_material: stucco
-  wall_colour: '#D8CDB6'
+  wall_colour: '#DCCFB4'
+  wall_mix:
+  - {material: stucco, colour: '#DCCFB4', weight: 0.5}
+  - {material: concrete, colour: '#D8D5CC', weight: 0.3}
+  - {material: glass_curtain, colour: '#8FA2AA', weight: 0.2}
   roof_material: clay_tile_roof
   roof_colour: '#A85C46'
   roof_shape: hipped
+  historic_roof_shapes: {hipped: 0.6, gabled: 0.1}
   flat_roof_material: membrane_roof
+  flat_roof_colour: '#C9C6BF'
+  palette: {lawn: '#7A9150', park: '#7A9150', footway: '#C9BFAE', path: '#C9BFAE', flat_roof: '#C9C6BF'}
+  ground_materials: {footway: concrete_slab, path: concrete_slab}
+  trees: {live_oak: 0.5, shade_oak: 0.2, broadleaf: 0.3, tall_spruce: 0.0}
+  tree_density_per_ha: 28
+  pitched_max_area_m2: 3500

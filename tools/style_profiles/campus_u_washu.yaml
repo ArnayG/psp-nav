@@ -1,12 +1,27 @@
-# Washington University in St. Louis: campus-specific look (starter profile; refined in the campus's fidelity pass). Facts only.
-# Inherits campus_collegiate_gothic; the `campus` block overrides the builder defaults.
+# Washington University in St. Louis (Danforth Campus): campus-specific look from Google 3D aerials (reference
+# only; facts only). Inherits campus_collegiate_gothic; the `campus` block overrides the builder defaults.
+# Distinctive: Collegiate Gothic in pink-red Missouri granite with buff limestone trim under grey slate, Brookings
+#   Hall's gate towers over the Hilltop lawn, red-brick herringbone paths in Brookings Quadrangle.
 id: campus_u_washu
 kind: campus_site
 parent: campus_collegiate_gothic
 campus:
   wall_material: gothic_rubble
   wall_colour: '#9C7F6C'
+  wall_mix:
+  - {material: gothic_rubble, colour: '#9C7F6C', weight: 0.6}
+  - {material: gothic_rubble, colour: '#A88B76', weight: 0.15}
+  - {material: limestone_ashlar, colour: '#C9BFA8', weight: 0.1}
+  - {material: glass_curtain, colour: '#8FA2AA', weight: 0.15}
   roof_material: slate_roof
   roof_colour: '#4F5559'
   roof_shape: gabled
+  roof_angle: 48
+  historic_roof_shapes: {hipped: 0.1, gabled: 0.8}
   flat_roof_material: membrane_roof
+  flat_roof_colour: '#9C9A95'
+  palette: {lawn: '#6F8B47', park: '#6F8B47', footway: '#A0705E', path: '#A0705E', flat_roof: '#9C9A95'}
+  ground_materials: {footway: brick_paving, path: brick_paving}
+  trees: {shade_oak: 0.4, shade_maple: 0.35, shade_lean: 0.25, tall_spruce: 0.0}
+  tree_density_per_ha: 30
+  pitched_max_area_m2: 5000

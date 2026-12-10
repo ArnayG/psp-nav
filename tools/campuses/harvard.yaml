@@ -93,3 +93,7 @@ tree_free:
   - {name: "Memorial Hall north lawn sightline", ring: [[42.37635, -71.114143], [42.376036, -71.114658], [42.376204, -71.114842], [42.376518, -71.114328]]}
   - {name: "University Hall west lawn", ring: [[42.374554, -71.117255], [42.374554, -71.117753], [42.374355, -71.117753],
                                                [42.374355, -71.117255]]}
+# WorldCraft (tools/worldcraft.py): NAIP roof colour + material (USGS, public domain); Overture Maps heights
+# and footprints OSM lacks. Archetype walls (building_class) stay off unless the sbs shows them improve.
+naip_roofs: true
+overture_fill: true

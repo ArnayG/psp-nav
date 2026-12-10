@@ -167,3 +167,17 @@ def test_cli_public_with_preview_is_refused(data, tmp_path, monkeypatch, capsys)
     with pytest.raises(SystemExit):
         pkg.main()
     assert "never includes the personal preview" in capsys.readouterr().err
+
+
+def test_preview_only_zone_in_personal_packages(data):
+    manifest = json.loads((data / "manifest.json").read_text())
+    manifest["zones"].append("campus_lidar")
+    put(data / "manifest.json", manifest)
+    zone(data, "campus_lidar", category="university", region="paloalto", listed=False, travel_only=True)
+    asset = "zones/campus_lidar/chunks.pak"
+    assert asset not in names(pkg.install_files(data))
+    assert asset in names(pkg.install_files(data, preview=["campus_lidar"]))
+    for campuses in ("listed", "all"):
+        plan = pkg.install_files(data, campuses, private=False)
+        assert "campus_lidar" not in json.loads(plan.manifest_bytes)["zones"]
+        assert asset not in names(plan)

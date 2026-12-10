@@ -115,7 +115,8 @@ def university_configs(row, paloalto):
                 tri_cap=caps["near_triangles"], far_cap=caps["far_triangles"])
     zone.update({key: row[key] for key in ("airport", "airport_ll", "style_profile", "landmarks", "extra_detail_areas",
                                          "sources", "credits", "building_overrides", "keep_facade", "structures", "tree_free",
-                                         "country", "building_class", "naip_roofs", "overture_fill", "baked_lighting") if key in row})
+                                         "tree_keep_areas", "country", "building_class", "naip_roofs", "overture_fill",
+                                         "baked_lighting") if key in row})
     # Include the heightfield's rectangular chunk grid and a small interpolation margin.
     dem_bbox = bbox(math.ceil(radius / zone["chunk_size"]) * zone["chunk_size"] + 2)
     return region, zone, dem_bbox

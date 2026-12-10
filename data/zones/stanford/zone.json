@@ -41,14 +41,14 @@
   "pak": "chunks.pak",
   "height": "height.bin",
   "sky_rgb": [
-    140,
-    196,
-    242
+    122,
+    172,
+    228
   ],
   "fog_rgb": [
-    206,
-    224,
-    240
+    200,
+    213,
+    226
   ],
   "fog_start": 120,
   "fog_end": 220,
@@ -57,7 +57,7 @@
     -9.5,
     196
   ],
-  "attribution": "© OpenStreetMap contributors (ODbL); elevation: USGS 3DEP Bare Earth DEM (exportImage)",
+  "attribution": "Contains data from the Stanford Open Campus Map and © OpenStreetMap contributors, ODbL 1.0. Elevation: USGS 3DEP (public domain).",
   "style": "stanford",
   "vehicles": [
     {
@@ -83,5 +83,14 @@
     }
   ],
   "region": "paloalto",
-  "airport": "SFO"
+  "airport": "SFO",
+  "credits": {
+    "toast": "Data: Stanford Open Campus Map, OpenStreetMap, USGS 3DEP",
+    "lines": [
+      "Contains data from the Stanford Open Campus Map and © OpenStreetMap contributors, ODbL 1.0.",
+      "Stanford Open Campus Map 1.0 (huggingface.co/datasets/Alexanderyue/stanford-open-campus-map): building models, ODbL 1.0 / DbCL 1.0; unofficial, not affiliated with Stanford University",
+      "Map data: © OpenStreetMap contributors, ODbL 1.0 (openstreetmap.org/copyright)",
+      "Elevation: U.S. Geological Survey, 3D Elevation Program (public domain)"
+    ]
+  }
 }

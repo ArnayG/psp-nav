@@ -32,7 +32,7 @@ ROOT = TOOLS.parent
 sys.path.insert(0, str(TOOLS))
 import hillclimb as hc  # noqa: E402
 
-REF_ROOTS = ("campus-fidelity", "hillclimb", "worldcraft")
+REF_ROOTS = ("campus-fidelity", "hillclimb", "worldcraft", "lidar-method")
 MAX_SPOTS = 16
 DEFAULT_NEAR_TRIANGLES = 5000   # campus_config.budgets' default
 FIT_LO, FIT_STEP = 2500, 250
@@ -102,8 +102,9 @@ def measure(zone_dir):
     if not rows:
         raise RuntimeError(f"{zone_dir}: bench_render printed no spot rows")
     worst = max(rows, key=lambda k: rows[k][1])
+    zone = json.loads((zone_dir / "zone.json").read_text())
     return {"zone": zone_dir.name, "ms": rows[worst][1], "spot": worst, "tris": rows[worst][0],
-            "cap": near_cap(campus), "spots": len(spots), "views": len(street_views(campus)),
+            "cap": zone.get("tri_cap", near_cap(campus)), "spots": len(spots), "views": len(street_views(campus)),
             "rows": {k: list(v) for k, v in rows.items()}}
 
 
@@ -218,7 +219,7 @@ def main(argv=None):
     if argv is None and len(sys.argv) > 1 and sys.argv[1] == "_build":
         return _build_entry(*sys.argv[2:6])
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("zones", nargs="*", help="campus ids (yale or u_yale)")
+    ap.add_argument("zones", nargs="*", help="zone ids (e.g. yale, u_yale or stanford_lidar)")
     ap.add_argument("--all", action="store_true", help="every u_* pack under --data")
     ap.add_argument("--data", default=str(ROOT / "data" / "zones"), help="zones root (default data/zones)")
     ap.add_argument("--jobs", type=int, default=4)
@@ -233,7 +234,7 @@ def main(argv=None):
     if a.all:
         dirs = sorted(p for p in data.glob("u_*") if (p / "zone.json").is_file())
     else:
-        dirs = [data / f"u_{campus_id(z)}" for z in a.zones]
+        dirs = [data / z if (data / z / "zone.json").is_file() else data / f"u_{campus_id(z)}" for z in a.zones]
     if not dirs:
         ap.error("name a campus or pass --all")
     if a.fit:

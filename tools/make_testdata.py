@@ -301,13 +301,18 @@ def write_sim_route(out_dir, zid, origin):
 
 
 def travel_fixtures(out):
+    overlap = [[-0.2, -0.2], [-0.2, 0.2], [0.2, 0.2], [0.2, -0.2]]
+    home_overlap = [[9.9, 19.9], [9.9, 20.1], [10.1, 20.1], [10.1, 19.9]]
     for with_overlay in (False, True):
         root = Path(out) / ("travel-overlay" if with_overlay else "travel-public")
         fixtures = {
-            "manifest.json": {"regions": ["testregion", "u_region"], "zones": ["campus", "u_zone"]},
+            "manifest.json": {"regions": ["testregion", "u_region"], "zones": ["campus_lidar", "campus", "u_zone"]},
             "regions/testregion/region.json": {"bbox": [-10, -10, 10, 10]},
             "regions/u_region/region.json": {"bbox": [50, 50, 52, 52]},
-            "zones/campus/zone.json": {"origin": [0, 0], "airport": "SFO", "region": "testregion"},
+            "zones/campus/zone.json": {"origin": [0, 0], "airport": "SFO", "region": "testregion", "polygon": overlap},
+            "zones/campus_lidar/zone.json": {"name": "Campus (LiDAR method)", "origin": [0, 0],
+                                             "category": "university", "region": "testregion",
+                                             "listed": False, "travel_only": True, "polygon": overlap},
             "zones/u_zone/zone.json": {"origin": [1, 2], "category": "university", "region": "testregion",
                                          "home": [1.01, 2.01], "default_spawn": [8.5, -3, 47]},
             "landmarks.json": {"landmarks": [{"name": "Public POI", "lat": 0, "lon": 0}]},
@@ -320,10 +325,15 @@ def travel_fixtures(out):
         }
         if with_overlay:
             fixtures.update({
-                "private/manifest.json": {"regions": ["private-test", "testregion"], "zones": ["test-home", "campus"]},
+                "private/manifest.json": {"regions": ["private-test", "testregion"], "zones": ["home_lidar", "test-home", "campus"]},
                 "private/regions/testregion/region.json": {"name": "Conflicting private region", "bbox": [30, 30, 35, 35]},
                 "private/regions/private-test/region.json": {"bbox": [19, 9, 22, 12]},
+                "private/zones/home_lidar/zone.json": {
+                    "name": "Synthetic LiDAR Home, Example", "origin": [10, 20], "category": "home",
+                    "polygon": home_overlap, "region": "private-test", "travel_only": True,
+                },
                 "private/zones/test-home/zone.json": {
+                    "polygon": home_overlap,
                     "origin": [10, 20], "home": [10.5, 20.5], "category": "home",
                     "where": "Synthetic Region", "airport": "TST", "airport_ll": [11, 21],
                 },

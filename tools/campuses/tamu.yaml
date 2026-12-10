@@ -34,4 +34,8 @@ landmarks:
     parameters: {height_m: 40, storeys: 11}
 extra_detail_areas:
   - {name: "Academic Plaza", centre: {lat: 30.61539, lon: -96.34138}, radius_m: 110}
-budgets: {near_triangles: 3250}   # GE headroom: densest chunk / street view <= 24 ms (tools/bench_campus.py, worst of 16 yaws)
+budgets: {near_triangles: 3000}   # bench_campus --fit (facades-last trim, NAIP roofs + Overture): 3000
+# WorldCraft (tools/worldcraft.py): NAIP roof colour + material (USGS, public domain); Overture Maps heights
+# and footprints OSM lacks. Archetype walls (building_class) stay off unless the sbs shows them improve.
+naip_roofs: true
+overture_fill: true

@@ -164,6 +164,11 @@ def test_campus_budget_cuts_facades_last(monkeypatch):
     cd = _budget_chunk()
     steps = build_zone.enforce_budget(cd, 1600, None)
     assert steps[0] == "trees_proc" and all(r["level"] == 3 for r in cd.bld)
+    # a `tree_keep_areas` chunk (a canopied green) keeps every tree until the facades are spent
+    cd = _budget_chunk()
+    cd.tree_keep = 1.0
+    steps = build_zone.enforce_budget(cd, 1800, None, simplify_fixed=True, campus=True)
+    assert steps[0] == "facade_2" and len(cd.trees_proc) == 40 and cd.tri_count() <= 1800
 
 
 def test_campus_budget_drops_ground_detail_before_facades(monkeypatch):

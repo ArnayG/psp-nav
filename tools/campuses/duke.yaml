@@ -48,3 +48,7 @@ tree_free:
   # the Chapel's west-front axis down Abele Quad (refs 06-08): open lawn, so the tower reads end to end
   - {name: "Chapel axis", ring: [[36.000942, -78.938665], [36.001202, -78.938465], [36.001749, -78.939668],
                                  [36.001535, -78.939833]]}
+# WorldCraft (tools/worldcraft.py): NAIP roof colour + material (USGS, public domain); Overture Maps heights
+# and footprints OSM lacks. Archetype walls (building_class) stay off unless the sbs shows them improve.
+naip_roofs: true
+overture_fill: true

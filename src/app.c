@@ -211,11 +211,11 @@ int app_show_unlisted(void) {
 /* A row is listed when its "listed" key says so (no key: listed), or, in a personal install, when its id is in
  * [campuses] preview (config.h). PN_SHOW_UNLISTED, when set, overrides everything: 1 shows every campus,
  * 0 is the player's public view (the preview list is ignored too). */
-static int uni_listed(const JNode *row) {
+static int entry_listed(const JNode *row, const char *id) {
     const char *e = getenv("PN_SHOW_UNLISTED");
     if (json_bool(json_get(row, "listed"), 1)) return 1;
     if (e && *e) return strcmp(e, "0") != 0;
-    return g_app.cfg.show_unlisted || config_preview_has(&g_app.cfg, json_str(json_get(row, "id"), ""));
+    return g_app.cfg.show_unlisted || config_preview_has(&g_app.cfg, id);
 }
 
 static int g_unlisted;   /* unlisted universities hidden by the last load (for the log line) */
@@ -236,7 +236,7 @@ static void hide_unlisted(void) {
             const char *id = it->type == J_OBJ ? json_str(json_get(it, "id"), "") : "", *ids[3];
             char own[40];
             int k;
-            if (!*id || uni_listed(it)) continue;
+            if (!*id || entry_listed(it, id)) continue;
             snprintf(own, sizeof(own), "u_%s", id);
             ids[0] = own;
             ids[1] = json_str(json_get(it, "zone"), "");
@@ -284,7 +284,7 @@ static void load_universities(void) {
             plat_log("universities.json: invalid university ID");
             continue;
         }
-        if (!uni_listed(it)) continue;   /* not perfected yet: no marker, no picker row (app_show_unlisted) */
+        if (!entry_listed(it, id)) continue;   /* not perfected yet: no marker, no picker row (app_show_unlisted) */
         memset(u, 0, sizeof(*u));
         copy(u->id, sizeof(u->id), id);
         copy(u->name, sizeof(u->name), json_str(json_get(it, "name"), u->id));
@@ -307,6 +307,7 @@ static void load_universities(void) {
         u->color = app_parse_color(json_str(json_at(n, 0), NULL), 0xff1515aau);
         u->color2 = app_parse_color(json_str(json_at(n, 1), NULL), 0xffffffffu);
         u->zone = app_zone_by_id(u->zone_id[0] ? u->zone_id : NULL);
+        if (u->zone >= 0 && g_app.zones[u->zone].travel_only) u->zone = -1;
         if (u->zone < 0) u->zone = app_zone_at(u->lat, u->lon);   /* e.g. a full campus zone that holds it */
         u->region = -1;
         {
@@ -315,7 +316,7 @@ static void load_universities(void) {
              * wins over a lite university zone: the school links it, so the picker shows one Stanford row
              * in Universities and no separate "Campus" entry (travel_destinations_load). */
             for (zi = 0; zi < g_app.nzones && full < 0; zi++)
-                if (app_zone_group(zi) == CAT_OTHER && g_app.zones[zi].npoly >= 3 &&
+                if (!g_app.zones[zi].travel_only && app_zone_group(zi) == CAT_OTHER && g_app.zones[zi].npoly >= 3 &&
                     geo_point_in_poly(u->lat, u->lon, g_app.zones[zi].poly, g_app.zones[zi].npoly)) full = zi;
             if (full >= 0 && full != u->zone) { u->zone = full; u->region = g_app.zones[full].region; }
             if (u->region < 0) u->region = app_region_by_id(u->region_id);
@@ -448,6 +449,12 @@ static int load_zone(const char *id, int priv) {
     copy(z->name, sizeof(z->name), json_str(json_get(r, "name"), id));
     snprintf(z->dir, sizeof(z->dir), "%szones/%s/", priv ? "private/" : "", id);
     z->priv = priv;
+    z->travel_only = json_bool(json_get(r, "travel_only"), 0);
+    if (!priv && !entry_listed(r, id)) {
+        json_free(&d);
+        plat_free_aligned(text);
+        return 0;
+    }
     n = json_get(r, "origin");
     z->origin_lat = json_num(json_at(n, 0), 37.4274);
     z->origin_lon = json_num(json_at(n, 1), -122.1702);
@@ -632,7 +639,8 @@ int app_load_data(void) {
 int app_zone_at(double lat, double lon) {
     int i;
     for (i = 0; i < g_app.nzones; i++)
-        if (g_app.zones[i].npoly >= 3 && geo_point_in_poly(lat, lon, g_app.zones[i].poly, g_app.zones[i].npoly)) return i;
+        if (!g_app.zones[i].travel_only && g_app.zones[i].npoly >= 3 &&
+            geo_point_in_poly(lat, lon, g_app.zones[i].poly, g_app.zones[i].npoly)) return i;
     return -1;
 }
 
@@ -663,7 +671,8 @@ int app_region_near(double lat, double lon) {
 }
 int app_zone_in_region(int region) {
     int i;
-    for (i = 0; region >= 0 && i < g_app.nzones; i++) if (g_app.zones[i].region == region) return i;
+    for (i = 0; region >= 0 && i < g_app.nzones; i++)
+        if (!g_app.zones[i].travel_only && g_app.zones[i].region == region) return i;
     return -1;
 }
 

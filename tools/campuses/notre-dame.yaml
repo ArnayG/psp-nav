@@ -4,19 +4,32 @@
 style_profile: campus_u_notre-dame
 centre: {lat: 41.702, lon: -86.2375}
 radius_m: 900
+# near tri cap from tools/bench_campus.py --fit notre-dame: 3250 -> 23.4 ms worst GE (3500: 26.3 ms)
+budgets: {near_triangles: 3250}
+naip_roofs: true
+overture_fill: true
 landmarks:
   - name: "Main Building"
     osm_type: relation
     osm_id: 16131680
-    type: dome
-    parameters: {height_m: 30}
+    type: model
+    parameters: {model: notre-dame.main_building, height_m: 22, front_deg: 180, storeys: 5, roof_rise_m: 6,
+                 rotunda_w_m: 16, base_m: 9, drum_m: 8, dome_m: 11, wall_material: brick_buff, wall_colour: "#CDB98F",
+                 roof_colour: "#5A6470", dome_colour: "#C9A24A", body_windows: false, far_decoration_max: 220}
+    note: "cream brick Second Empire hall, slate mansards, drum and gilded dome with the statue of Mary, ~57 m (ref 01)"
   - name: "Basilica of the Sacred Heart"
     osm_type: relation
     osm_id: 16131678
-    type: chapel
-    parameters: {height_m: 22}
+    type: model
+    parameters: {model: notre-dame.basilica, height_m: 17, front_deg: 180, nave_half_m: 11, tower_w_m: 9, tower_m: 70,
+                 roof_rise_m: 10, wall_material: brick_buff, wall_colour: "#CDB98F", roof_colour: "#56606B",
+                 body_windows: false, far_decoration_max: 200}
+    note: "French Gothic Revival in cream brick, steep slate, front tower with an octagonal belfry and spire ~70 m (ref 02)"
   - name: "Notre Dame Stadium"
     osm_type: relation
     osm_id: 287545
     type: stadium_bowl
     parameters: {tiers: 4, capacity: 77622}
+extra_detail_areas:
+  - {name: "Main Quad", centre: {lat: 41.7015, lon: -86.2390}, radius_m: 110}
+  - {name: "God Quad", centre: {lat: 41.7029, lon: -86.2385}, radius_m: 80}

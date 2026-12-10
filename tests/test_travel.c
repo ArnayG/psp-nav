@@ -3,6 +3,7 @@
 #include "../src/travel/destinations.h"
 #include "../src/travel/flight_map.h"
 #include "../src/app.h"
+#include "../src/ui/picker.h"
 #include "../src/core/geo.h"
 #include "../src/core/smooth.h"
 #include "../src/gps/gps.h"
@@ -80,8 +81,10 @@ static void test_destinations(const char *root, int with_overlay) {
     snprintf(g_app.data_dir, sizeof(g_app.data_dir), "%s/travel-%s/", root, with_overlay ? "overlay" : "public");
     CHECK(app_load_data() == 0, "load destination fixtures");
     list = travel_destinations(&n);
-    CHECK(n == 4 + with_overlay, "one linked campus and all destination types (%d)", n);
+    CHECK(n == 4 + 2 * with_overlay, "one linked campus and all destination types (%d)", n);
     CHECK(list[0].category == (with_overlay ? CAT_HOME : CAT_UNI), "category order");
+    CHECK(app_zone_by_id("campus_lidar") < 0 && travel_destination_by_id("campus_lidar") < 0,
+          "preview-only campus starts hidden");
     dest = travel_destination(travel_destination_by_id("marker"));
     CHECK(dest && dest->zone == -1 && dest->region == -1 &&
           dest->marker_color == 0xff563412u && NEAR(dest->airport_lat, 40.5, 1e-9) &&
@@ -145,6 +148,37 @@ static void test_destinations(const char *root, int with_overlay) {
     saved = plat_load_file(app_path("landmarks.json"), NULL);
     CHECK(saved && strstr(saved, "Public POI") && !strstr(saved, "Overlay POI"), "private landmarks never saved publicly");
     if (saved) plat_free_aligned(saved);
+}
+
+static void test_travel_only(const char *root) {
+    Dest picker[MAX_DESTS];
+    int zi, home, n, i, campus_rows = 0, home_rows = 0;
+    memset(&g_app, 0, sizeof(g_app));
+    snprintf(g_app.data_dir, sizeof(g_app.data_dir), "%s/travel-overlay/", root);
+    config_preview_parse(&g_app.cfg, "campus_lidar");
+    CHECK(app_load_data() == 0, "load travel-only zones");
+    zi = app_zone_by_id("campus_lidar");
+    home = app_zone_by_id("home_lidar");
+    CHECK(zi >= 0 && app_zone_at(0, 0) == app_zone_by_id("campus") &&
+          app_zone_in_region(app_region_by_id("testregion")) == app_zone_by_id("campus"),
+          "GPS and region entry skip the overlapping preview campus");
+    CHECK(home >= 0 && app_zone_at(10, 20) == app_zone_by_id("test-home") &&
+          app_zone_at(10.5, 20.5) < 0 && app_zone_in_region(app_region_by_id("private-test")) == app_zone_by_id("test-home"),
+          "GPS and region entry skip the overlapping home and travel-only region");
+    n = dest_list(picker, MAX_DESTS);
+    for (i = 0; i < n; i++) {
+        const Dest *d = &picker[i];
+        if (!strcmp(d->id, "campus_lidar")) {
+            campus_rows++;
+            CHECK(d->zone == zi && d->cat == CAT_UNI && !strcmp(d->name, "Campus (LiDAR method)"),
+                  "preview campus is its own Universities destination");
+        } else if (!strcmp(d->id, "home_lidar")) {
+            home_rows++;
+            CHECK(d->zone == home && d->cat == CAT_HOME && !strcmp(d->name, "Synthetic LiDAR Home, Example"),
+                  "private LiDAR home preserves its configured name");
+        }
+    }
+    CHECK(campus_rows == 1 && home_rows == 1, "picker lists each travel-only variant once");
 }
 
 static void test_regions(void) {
@@ -449,6 +483,7 @@ void test_travel_all(const char *test_data, const char *real_data) {
     test_world_routes();
     test_destinations(test_data, 0);
     test_destinations(test_data, 1);
+    test_travel_only(test_data);
     test_regions();
     test_flight();
     test_polar_transition();

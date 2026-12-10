@@ -1,12 +1,27 @@
-# University of Notre Dame: campus-specific look (starter profile; refined in the campus's fidelity pass). Facts only.
-# Inherits campus_collegiate_gothic; the `campus` block overrides the builder defaults.
+# University of Notre Dame (Notre Dame, IN): campus-specific look from Google 3D aerials (reference only; facts
+# only). Inherits campus_collegiate_gothic; the `campus` block overrides the builder defaults.
+# Distinctive: cream-yellow "Notre Dame brick" everywhere (Gothic, Second Empire and modern Gothic dorms) under
+#   blue-grey slate gables; the Golden Dome and the Basilica spire; criss-cross paths over big lawns, two lakes.
 id: campus_u_notre-dame
 kind: campus_site
 parent: campus_collegiate_gothic
 campus:
   wall_material: brick_buff
-  wall_colour: '#C9B28A'
+  wall_colour: '#CDB98F'
+  wall_mix:
+  - {material: brick_buff, colour: '#CDB98F', weight: 0.7}
+  - {material: limestone_ashlar, colour: '#C8BFA8', weight: 0.12}
+  - {material: concrete, weight: 0.06}
+  - {material: glass_curtain, colour: '#8FA2AA', weight: 0.12}
   roof_material: slate_roof
-  roof_colour: '#555B60'
+  roof_colour: '#56606B'
   roof_shape: gabled
+  roof_angle: 45
+  historic_roof_shapes: {hipped: 0.25, gabled: 0.65}
   flat_roof_material: membrane_roof
+  flat_roof_colour: '#A3A19B'
+  palette: {lawn: '#6F8B47', park: '#6F8B47', footway: '#BDB7AC', path: '#BDB7AC', flat_roof: '#A3A19B'}
+  ground_materials: {footway: concrete_slab, path: concrete_slab}
+  trees: {shade_oak: 0.35, shade_maple: 0.35, tall_spruce: 0.1, shade_lean: 0.2}
+  tree_density_per_ha: 26
+  pitched_max_area_m2: 5000

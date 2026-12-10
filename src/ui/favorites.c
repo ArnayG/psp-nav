@@ -90,7 +90,7 @@ static int lm_home_zone(int li) {
     if (app_lm_group(l) != CAT_HOME) return -1;
     for (zi = 0; zi < g_app.nzones; zi++) {
         const ZoneInfo *z = &g_app.zones[zi];
-        if (app_zone_group(zi) == CAT_HOME && z->npoly >= 3 && geo_point_in_poly(l->lat, l->lon, z->poly, z->npoly)) return zi;
+        if (!z->travel_only && app_zone_group(zi) == CAT_HOME && z->npoly >= 3 && geo_point_in_poly(l->lat, l->lon, z->poly, z->npoly)) return zi;
     }
     return -1;
 }

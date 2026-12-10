@@ -67,6 +67,11 @@ PF_MASK = 1
 POOL, POND, LAKE, RIVER, STREAM, CANAL, FOUNTAIN, RESERVOIR, SPA = range(9)
 KIND_NAMES = ["pool", "pond", "lake", "river", "stream", "canal", "fountain", "reservoir", "spa"]
 F_LIT, F_NODRAW, F_HARD, F_FLOW, F_SEASONAL, F_PRIVATE = 1, 2, 4, 8, 16, 32
+# Lake Lagunita has been a dry grass-and-dirt basin nearly every year since Stanford stopped filling it (2001): only
+# the rare very wet winter floods it, so it carries no water body (walk-QA 2026-12-09: a December swim lake read wrong)
+DRY_BASINS = {"Lake Lagunita"}
+# fountains whose zone_landmarks model draws its own basin and water (the OSM ring would draw a flat patch beside it)
+MODELLED_FOUNTAINS = {"Shumway Fountain"}
 # kind -> (depth m, edge m, shelf m, flags)
 PARAMS = {
     POOL: (1.6, 1.6, 0.0, F_HARD), SPA: (0.9, 0.9, 0.0, F_HARD), FOUNTAIN: (0.4, 0.4, 0.0, F_HARD),
@@ -614,8 +619,10 @@ def make_bodies(areas, lines, fountains, frame, hts_mesh, lift, extra_pools=(), 
         for p in polys(free(clip(g))):
             if p.area >= MIN_AREA:
                 s = surface_from_shore(shoreline(p, frame_edge), hp)
-                bodies.append(Body(p, FOUNTAIN, 0, s if s is not None else hp(*p.representative_point().coords[0]),
-                                   draw_cm=natural_draw_cm(p, s or 0.0, hp), name=t.get("name", "")))
+                own = t.get("name") in MODELLED_FOUNTAINS     # its landmark model draws a round basin and water
+                bodies.append(Body(p, FOUNTAIN, F_NODRAW if own else 0,
+                                   s if s is not None else hp(*p.representative_point().coords[0]),
+                                   draw_cm=0 if own else natural_draw_cm(p, s or 0.0, hp), name=t.get("name", "")))
                 taken.append(p)
     for x, z, r in fountains:        # zone_props basins (the prop draws the water)
         p = Point(x, z).buffer(max(0.5, r - FOUNTAIN_RIM), quad_segs=4)
@@ -634,6 +641,8 @@ def make_bodies(areas, lines, fountains, frame, hts_mesh, lift, extra_pools=(), 
             continue
         k = area_kind(t, to_area(g2))
         if k in (POOL, SPA, FOUNTAIN, None):
+            continue
+        if t.get("name") in DRY_BASINS:      # drawn as a dry lakebed (zone_style "lakebed"), never water
             continue
         nat.append((t, k, g2))
     centre = [ln for t, ln in lines]

@@ -27,8 +27,9 @@ landmarks:
     osm_id: 107869114
     type: model
     parameters: {model: cornell.goldwin_smith, body_windows: false, columns: 4, height_m: 16, roof_rise_m: 4, front_deg: 270,
-                 portico_width_m: 16, wall_material: limestone_ashlar, wall_colour: "#CFC9B8", roof_colour: "#5E646B"}
-    note: "pale limestone, 4-column portico with pediment facing the Arts Quad, slate hip (Commons photo, Google 3D)"
+                 portico_width_m: 17, portico_depth_m: 5.5, column_r_m: 0.95, pediment_pitch: 0.24,
+                 wall_material: limestone_ashlar, wall_colour: "#D4CEBE", roof_colour: "#5E646B"}
+    note: "pale limestone, 4 heavy Doric columns under a steep pediment facing the Arts Quad, slate hip (Commons photo, Google 3D)"
   - name: "Willard Straight Hall"
     osm_type: way
     osm_id: 310881325
@@ -53,8 +54,21 @@ building_overrides:
   - {osm: w/155290562, height: 20, roof_shape: hipped, roof_height: 4.5, wall_material: gothic_rubble, wall_colour: "#88817A", roof_colour: "#5E646B", note: "McGraw Hall"}
   - {osm: w/155290560, height: 18, roof_shape: hipped, roof_height: 4.5, wall_material: gothic_rubble, wall_colour: "#8A8379", roof_colour: "#5E646B", note: "White Hall"}
   - {osm: w/155290561, height: 24, roof_shape: flat, wall_material: concrete, wall_colour: "#D3CEC2", roof_colour: "#A8A59E", note: "Olin Library: pale 1961 block, flat"}
+  - {osm: w/321748525, height: 14, roof_shape: flat, wall_material: glass_curtain, wall_colour: "#9FB0B8", roof_colour: "#D2D7D8",
+     note: "Klarman Hall (2016): the pale glass-roofed atrium filling Goldwin Smith's court (Google 3D ref 21)"}
   - {osm: w/200984984, height: 17, roof_shape: hipped, roof_height: 4.5, wall_material: sandstone_ashlar, wall_colour: "#B3A893", roof_colour: "#5E646B", note: "Stimson Hall: buff stone, slate hip"}
   - {osm: w/200984208, roof_shape: hipped, wall_material: brick_red, wall_colour: "#8A5E50", roof_colour: "#5E646B", note: "Lincoln Hall: red brick Victorian"}
+structures:
+  # Olin Library's facade over its override body (w/155290561): the ring is its OSM footprint in the body's own
+  # frame (yaw 267.9, centroid), top_m = the body top over the terrain at the centroid (Google 3D ref 20)
+  - {name: "Olin Library facade", type: model, at: {lat: 42.447846, lon: -76.484280}, yaw_deg: 267.94,
+     parameters: {model: cornell.olin_library, top_m: 23.1, recess_m: 4.4, below_m: -2.5, fin_pitch_m: 1.6,
+                  ring: [[-27.1, -40.6], [-26.5, 40.1], [22.1, 40.6], [22.3, 32.6], [28.1, 33.1], [28.1, -29.8],
+                         [21.5, -30.0], [21.5, -40.6]]}}
+  # White Hall's Second Empire roof over its override (w/155290560: 18 m, slate hip from 13.5 m): mansard pavilions
+  # at the centre and ends, dormers on the Arts Quad slope (Google 3D ref 21)
+  - {name: "White Hall pavilions", type: model, at: {lat: 42.450252, lon: -76.485392}, yaw_deg: 87.36,
+     parameters: {model: cornell.white_hall, length_m: 51.6, depth_m: 16.4, eave_m: 13.5, roof_m: 4.5}}
 osm_edits:
   # Uris Library (W. H. Miller, 1891): OSM's one 1,870 m2 outline made a single huge gable. Cut along the footprint
   # (Google 3D, view 06): two parallel steep slate ranges on the west, a cross-gabled north wing, a lower hipped link
@@ -95,5 +109,5 @@ tree_free:
            [42.44731, -76.48503], [42.44682, -76.48503], [42.44676, -76.48606], [42.44700, -76.48625],
            [42.44780, -76.48620], [42.44780, -76.48768], [42.44912, -76.48772], [42.44962, -76.48776],
            [42.45015, -76.48727], [42.45132, -76.48668]]
-# GE perf (bench_campus --fit, 2026-12-09): the largest near-triangle cap whose worst spot stays <= 24 ms
-budgets: {near_triangles: 3500}
+# GE perf (bench_campus --fit --fit-window 500, 2026-12-10: 3250 24.0 ms, 3500 24.7): the largest near-triangle cap whose worst spot stays <= 24 ms
+budgets: {near_triangles: 3250}

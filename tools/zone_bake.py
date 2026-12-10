@@ -49,6 +49,9 @@ DEFAULTS = {
     "contact": 0.22,        # extra darkening of walls at ground contact
     "contact_m": 1.4,       # its falloff height
     "tree_shadow": 0.62,    # sun blocked by a canopy (1 = as dark as a building shadow)
+    "wall_sun": 0.0,        # cast sun shadows on walls (0 = none: AO, eave cover and contact only). Long facades
+                            # are a few coarse quads or zigzag strips, and a per-vertex shadow edge across them
+                            # lerps into sawtooth patches (walk-QA, Lagunita and the dorms), so walls stay smooth
     "shadow_tint": [0.97, 0.99, 1.03],   # shadowed light is sky light: a little bluer
     "min_factor": 0.42,
     "ground_cut": True,     # split near ground along building shadow outlines
@@ -57,6 +60,7 @@ DEFAULTS = {
     "ground_cut_min_m2": 4.0,     # smaller shadow patches keep the vertex lerp
     "ground_cut_trees": True,     # cut tree shadows too (not only buildings, landmarks and props)
     "far": True,            # also bake lod 2 stand-ins (keeps the near/far switch from popping)
+    "dedupe_walls": True,   # drop coincident back-to-back wall faces (they z-fight in a sawtooth; see back_to_back)
 }
 
 SOLID_KINDS = (F.SUB_BUILDING, F.SUB_LANDMARK, F.SUB_PROP)
@@ -220,6 +224,8 @@ class Maps:
         vis_tree = np.clip((Q[:, 1] - ST.sample(Q[:, 0], Q[:, 2])) / soft + 0.5, 0.0, 1.0)
         vis_tree = np.where(tree, 1.0, vis_tree)          # canopies don't shadow canopies (their own crown)
         sunvis = vis_solid * (1.0 - cfg["tree_shadow"] * (1.0 - vis_tree))
+        solid_wall = wall & ~tree & ~ground
+        sunvis = np.where(solid_wall, 1.0 - cfg["wall_sun"] * (1.0 - sunvis), sunvis)
 
         # ---- sky visibility: horizon scan of H in 8 directions
         Qa = V + np.where(ground[:, None], np.array([0.0, 0.2, 0.0]), N * 0.3)
@@ -468,6 +474,66 @@ def _attach(spec, cfg, sun, terrain):
     _W["terrain"] = terrain
 
 
+def back_to_back(maps, walls, sun, cover_min=0.95):
+    """Coincident wall faces with opposite normals (party walls, building parts on their outline, dataset shells)
+    z-fight in a sawtooth with culling off, and the bake makes their two colours differ more. walls: [(P (n,3,3),
+    normals (n,3))] of one LOD -> [bool (n,) drop masks]. A face is dropped when opposite faces in its plane cover
+    it; of a pair the one facing into the building mass goes (else the one turned from the sun), so the kept
+    face keeps the colour of the side people see."""
+    import shapely
+    if not walls:
+        return []
+    P = np.concatenate([w[0] for w in walls])
+    N = np.concatenate([w[1] for w in walls])
+    sizes = [len(w[0]) for w in walls]
+    drop = np.zeros(len(P), bool)
+    vert = np.abs(N[:, 1]) < 0.3
+    if vert.sum() < 2:
+        return np.split(drop, np.cumsum(sizes)[:-1])
+    idx = np.flatnonzero(vert)
+    n = N[idx]
+    flip = (n[:, 0] < -1e-6) | ((np.abs(n[:, 0]) <= 1e-6) & (n[:, 2] < 0))
+    cn = np.where(flip[:, None], -n, n)                       # canonical plane normal
+    c = P[idx].mean(axis=1)
+    d = (cn * c).sum(axis=1)
+    ang = np.round(np.arctan2(cn[:, 2], cn[:, 0]) / 0.02).astype(np.int64)
+    db = np.floor(d / 0.04).astype(np.int64)
+    bins = {}
+    for j, key in enumerate(zip(ang.tolist(), db.tolist())):
+        bins.setdefault(key, []).append(j)
+    Re = maps.g["Re"]
+    def enclosed(cc, nn):
+        a = Re.sample(cc[:, 0] + nn[:, 0], cc[:, 2] + nn[:, 2]) > cc[:, 1] + 0.3
+        b = Re.sample(cc[:, 0] + 2 * nn[:, 0], cc[:, 2] + 2 * nn[:, 2]) > cc[:, 1] + 0.3
+        return a & b
+    enc = enclosed(c, n)
+    score = n @ np.asarray(sun, np.float64) + 1e-3 * (n @ np.array([0.6, 0.0, 0.8]))
+    u = np.stack([-cn[:, 2], np.zeros(len(cn)), cn[:, 0]], axis=1)       # in-plane horizontal axis
+    for (a_, b_), js in bins.items():
+        cand = [k for da in (-1, 0, 1) for dd in (-1, 0, 1) for k in bins.get((a_ + da, b_ + dd), ())]
+        if len(cand) < 2:
+            continue
+        cand = np.array(sorted(set(cand)))
+        for j in js:
+            opp = cand[((n[cand] @ n[j]) < -0.995) & (np.abs(d[cand] - d[j]) < 0.03)]
+            if not len(opp):
+                continue
+            uj = u[j]
+            tri = lambda k: shapely.Polygon([(p @ uj, p[1]) for p in P[idx[k]]])
+            A = tri(j)
+            if not A.is_valid or A.area < 1e-4:
+                continue
+            polys = [tri(k) for k in opp]
+            ov = np.array([A.intersection(q).area if q.is_valid else 0.0 for q in polys])
+            if ov.max() <= 0.0 or shapely.union_all([q for q, o in zip(polys, ov) if o > 0]).intersection(A).area \
+                    < cover_min * A.area:
+                continue
+            m = opp[int(np.argmax(ov))]
+            if (enc[j] and not enc[m]) or (enc[j] == enc[m] and score[j] < score[m]):
+                drop[idx[j]] = True
+    return np.split(drop, np.cumsum(sizes)[:-1])
+
+
 def _cls(kind):
     return CLS_GROUND if kind in GROUND_KINDS else CLS_TREE if kind == F.SUB_TREE else CLS_SOLID
 
@@ -478,6 +544,16 @@ def _bake_task(task):
     maps, terrain = _W["maps"], _W["terrain"]
     cfg = maps.cfg
     geo = {idx: [P, C, UV, None] for idx, kind, lod, P, C, UV in entries}
+    dropped = 0
+    if cfg["dedupe_walls"]:
+        for lod in sorted({e[2] for e in entries if e[1] in SOLID_KINDS}):
+            group = [e for e in entries if e[1] in SOLID_KINDS and e[2] == lod]
+            masks = back_to_back(maps, [(e[3], _normals(e[3])) for e in group], maps.sun)
+            for e, mk in zip(group, masks):
+                if mk.any():
+                    P, C, UV, side = geo[e[0]]
+                    geo[e[0]] = [P[~mk], C[~mk], None if UV is None else np.asarray(UV)[~mk], side]
+                    dropped += int(mk.sum())
     added = 0
     outlines = {}
     if cfg["ground_cut"] and budget > 0:
@@ -544,7 +620,7 @@ def _bake_task(task):
         if kind in GROUND_KINDS:
             f = unhide(maps, P, f)
         out[idx] = [P, scale_abgr(C, f), UV]
-    return key, out, added
+    return key, out, (added, dropped)
 
 
 class Baker:
@@ -634,8 +710,10 @@ class Baker:
                 results = [_bake_task(t) for t in tasks]
                 for shm in _W.pop("shm", []):
                     shm.close()
-            for key, out, added in results:
+            dropped_total = 0
+            for key, out, (added, dropped) in results:
                 subs, tex = chunks[key]
+                dropped_total += dropped
                 added_total += added
                 cut_chunks += added > 0
                 for (where_, i), (P, C, UV) in out.items():
@@ -654,6 +732,7 @@ class Baker:
                 shm.close()
                 shm.unlink()
         stats = {"chunks": len(chunks), "maps_s": round(t1 - t0, 1), "bake_s": round(time.time() - t1, 1),
-                 "ground_cut_tris": int(added_total), "ground_cut_chunks": int(cut_chunks)}
+                 "ground_cut_tris": int(added_total), "ground_cut_chunks": int(cut_chunks),
+                 "back_to_back_walls_dropped": int(dropped_total)}
         self.log(f"baked lighting: {stats}")
         return stats

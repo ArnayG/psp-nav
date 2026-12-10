@@ -1,0 +1,20 @@
+{
+  "id": "u_notre-dame",
+  "name": "University of Notre Dame",
+  "format": 1,
+  "bbox": [
+    -86.26156357284604,
+    41.683912565340854,
+    -86.21343642715395,
+    41.72008743465914
+  ],
+  "data_zooms": [
+    12,
+    14,
+    16
+  ],
+  "min_view_zoom": 11,
+  "max_view_zoom": 19,
+  "pak": "tiles.pak",
+  "attribution": "© OpenStreetMap contributors"
+}

@@ -13,10 +13,13 @@ import json
 import math
 import sys
 from concurrent.futures import ThreadPoolExecutor
+from itertools import islice
 from pathlib import Path
 
 import numpy as np
 import requests
+
+from downloads import atomic_path
 
 TOOLS = Path(__file__).resolve().parent
 CACHE = TOOLS / "cache" / "lidar"
@@ -44,10 +47,8 @@ def _get(session, url, path=None):
             r = session.get(url, timeout=60, headers=UA)
             if r.status_code == 200:
                 if path is not None:
-                    path.parent.mkdir(parents=True, exist_ok=True)
-                    tmp = path.with_suffix(path.suffix + ".part")
-                    tmp.write_bytes(r.content)
-                    tmp.replace(path)
+                    with atomic_path(path) as tmp:
+                        tmp.write_bytes(r.content)
                 return r.content
             if r.status_code == 404:
                 return None
@@ -57,12 +58,11 @@ def _get(session, url, path=None):
 
 
 def resources(bbox):
-    """EPT resources whose boundary covers the bbox centre, newest first (name year)."""
+    """EPT resources intersecting the bbox, preferring near-complete coverage and recent surveys."""
     from shapely.geometry import Point, shape, box
     path = CACHE / "resources.geojson"
-    if not path.is_file():
-        CACHE.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(requests.get(RESOURCES, timeout=120, headers=UA).content)
+    if not path.is_file() and _get(requests.Session(), RESOURCES, path) is None:
+        raise RuntimeError("3DEP EPT resource catalog was not found")
     w, s, e, n = bbox
     area = box(w, s, e, n)
     out = []
@@ -76,7 +76,7 @@ def resources(bbox):
     return [p for *_, p in out]
 
 
-def nodes(session, base, ept, bbox_m, depth):
+def nodes(session, base, ept, bbox_m, depth, *, get=_get):
     """Octree node keys (D-X-Y-Z) intersecting the mercator bbox, down to `depth`."""
     x0, y0, _, x1, y1, _ = ept["bounds"]
     width = x1 - x0
@@ -84,7 +84,7 @@ def nodes(session, base, ept, bbox_m, depth):
     out = []
 
     def walk(hier_key):
-        h = json.loads(_get(session, f"{base}/ept-hierarchy/{hier_key}.json",
+        h = json.loads(get(session, f"{base}/ept-hierarchy/{hier_key}.json",
                             CACHE / "ept" / base.rsplit("/", 1)[-1] / "hier" / f"{hier_key}.json"))
         for key, count in h.items():
             d, x, y, z = map(int, key.split("-"))
@@ -104,10 +104,10 @@ def nodes(session, base, ept, bbox_m, depth):
     return sorted(set(out))
 
 
-def read_node(session, base, key):
+def read_node(session, base, key, *, get=_get):
     import laspy
     name = base.rsplit("/", 1)[-1]
-    data = _get(session, f"{base}/ept-data/{key}.laz", CACHE / "ept" / name / "data" / f"{key}.laz")
+    data = get(session, f"{base}/ept-data/{key}.laz", CACHE / "ept" / name / "data" / f"{key}.laz")
     if data is None:
         return None
     las = laspy.read(__import__("io").BytesIO(data))
@@ -198,6 +198,78 @@ def build(zone_id, bbox, *, cell=1.0, depth=None, jobs=8, log=print):
         log(f"{zone_id}: wrote {dsm.shape[1]}x{dsm.shape[0]} DSM/DTM ({cover:.0%} cells with returns)")
         return res["name"]
     raise RuntimeError(f"{zone_id}: no 3DEP point cloud covers the campus")
+
+
+def build_points(zone_id, bbox, proj, y_ref, *, root=None, area_mode="exact", block_deg=0.05,
+                 depth=None, jobs=8, offline=False, log=print):
+    """Keep classified returns from the full-resolution EPT hierarchy (or an explicit depth)."""
+    from lidarmethod import CACHE as point_cache
+    from lidarmethod.points import PointTiles, request_areas, write_tiles
+
+    if jobs < 1 or (depth is not None and depth < 0):
+        raise ValueError("EPT jobs must be positive and depth must be nonnegative")
+    root = Path(root) if root is not None else point_cache / zone_id / "points"
+    areas = request_areas(bbox, area_mode, block_deg)
+    metadata = {"bbox": list(bbox), "areas": [list(a) for a in areas], "area_mode": area_mode, "depth": depth}
+    if (root / "index.json").is_file():
+        cached = PointTiles(root).meta
+        if (all(cached.get(k) == v for k, v in metadata.items())
+                and cached["origin"] == [proj.lat0, proj.lon0] and abs(cached["y_ref_m"] - y_ref) < 0.001):
+            log(f"{zone_id}: {cached['zone_points']:,} cached points ({cached['points_per_m2']:.2f} pts/m²)")
+            return cached
+
+    def read(session, url, path):
+        if offline and not path.is_file():
+            raise FileNotFoundError(f"EPT response is not cached: {path.name}")
+        return _get(session, url, path)
+
+    if offline and not (CACHE / "resources.geojson").is_file():
+        raise FileNotFoundError("EPT resource catalog is not cached")
+    session = requests.Session()
+    plan = {}
+    sources = set()
+    for area in areas:
+        bm = (*merc(area[1], area[0]), *merc(area[3], area[2]))
+        for res in resources(area):
+            base = res["url"].rsplit("/", 1)[0]
+            path = CACHE / "ept" / base.rsplit("/", 1)[-1] / "ept.json"
+            raw = read(session, res["url"], path)
+            if raw is None:
+                continue
+            ept = json.loads(raw)
+            if str(ept.get("srs", {}).get("horizontal")) != "3857" or ept.get("dataType") != "laszip":
+                continue
+            keys = nodes(session, base, ept, bm, depth if depth is not None else math.inf, get=read)
+            if keys:
+                for key in keys:
+                    plan.setdefault((base, key), []).append(area)
+                sources.add(res["name"])
+                break
+        else:
+            raise RuntimeError(f"{zone_id}: no supported 3DEP point cloud covers a requested cell")
+
+    def batch(item):
+        (base, key), cells = item
+        p = read_node(session, base, key, get=read)
+        if p is None:
+            raise FileNotFoundError(f"EPT hierarchy references missing node {key}")
+        x, y, elev, cls, _ = p
+        lat, lon = unmerc(x, y)
+        mask = np.zeros(len(x), bool)
+        for w, s, e, n in cells:
+            mask |= (w <= lon) & (lon < e) & (s <= lat) & (lat < n)
+        return lat[mask], lon[mask], elev[mask], cls[mask]
+
+    log(f"{zone_id}: {len(plan)} EPT nodes for {len(areas)} request cells")
+    metadata["datasets"] = sorted(sources)
+    items = iter(plan.items())
+    with ThreadPoolExecutor(jobs) as pool:
+        def batches():
+            while group := list(islice(items, jobs * 2)):
+                yield from pool.map(batch, group)
+        result = write_tiles(root, batches(), proj, y_ref, metadata)
+    log(f"{zone_id}: {result['zone_points']:,} points ({result['points_per_m2']:.2f} pts/m² in zone)")
+    return result
 
 
 def main(argv=None):

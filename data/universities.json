@@ -1055,7 +1055,9 @@
       "airport_ll": [
         41.724,
         -71.4282
-      ]
+      ],
+      "region": "u_brown",
+      "zone": "u_brown"
     },
     {
       "id": "dartmouth",
@@ -1073,7 +1075,9 @@
       "airport_ll": [
         42.9326,
         -71.4357
-      ]
+      ],
+      "region": "u_dartmouth",
+      "zone": "u_dartmouth"
     },
     {
       "id": "caltech",
@@ -1091,7 +1095,9 @@
       "airport_ll": [
         33.9416,
         -118.4085
-      ]
+      ],
+      "region": "u_caltech",
+      "zone": "u_caltech"
     },
     {
       "id": "jhu",
@@ -1127,7 +1133,9 @@
       "airport_ll": [
         41.7868,
         -87.7522
-      ]
+      ],
+      "region": "u_notre-dame",
+      "zone": "u_notre-dame"
     },
     {
       "id": "washu",
@@ -1145,7 +1153,9 @@
       "airport_ll": [
         38.7487,
         -90.37
-      ]
+      ],
+      "region": "u_washu",
+      "zone": "u_washu"
     },
     {
       "id": "emory",
@@ -1163,7 +1173,9 @@
       "airport_ll": [
         33.6407,
         -84.4277
-      ]
+      ],
+      "region": "u_emory",
+      "zone": "u_emory"
     },
     {
       "id": "unc",

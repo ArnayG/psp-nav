@@ -15,7 +15,7 @@ PAL = {
     "sand":        hexrgb("#D4C08E"),
     "farmland":    hexrgb("#B3A465"),
     "urban":       hexrgb("#A8A28A"),
-    "lakebed":     hexrgb("#C8AC5C"),   # Lake Lagunita: usually dry golden grass
+    "lakebed":     hexrgb("#B39A6E"),   # Lake Lagunita: a dry, dull tan bowl (S5: reads apart from the golden hills)
     # ground paint
     "road":        hexrgb("#5B5D61"),
     "road_minor":  hexrgb("#6B6D70"),

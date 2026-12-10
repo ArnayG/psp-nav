@@ -1,22 +1,43 @@
 # Caltech (California). Public; schema in docs/UNIVERSITIES.md, style profiles in tools/style_profiles/
-# (docs/CAMPUS_STYLES.md). Facts only: OSM ids from Overpass, heights from public descriptions.
-# Pasadena: Mediterranean/Spanish Colonial stucco and red tile on the Olive Walk, Beckman Auditorium's round drum to the north.
+# (docs/CAMPUS_STYLES.md). Facts only: OSM ids from Overpass, heights from public descriptions and 3DEP LiDAR.
+# Pasadena: Mediterranean / Spanish Colonial stucco and red tile on the Olive Walk, Beckman Auditorium's white
+# colonnaded drum at the head of Beckman Mall, Millikan Library's (now Caltech Hall) nine-storey tower.
 style_profile: campus_u_caltech
-centre: {lat: 34.1375, lon: -118.125}
+centre: {lat: 34.1375, lon: -118.1250}
 radius_m: 700
+# near tri cap from tools/bench_campus.py --fit caltech: 3250 -> 23.7 ms worst GE (3500: 24.8 ms)
+budgets: {near_triangles: 3250}
 landmarks:
+  # Own low-poly models in tools/models/campus_caltech.py from Google 3D aerials (reference only, refs 01-02).
   - name: "Beckman Auditorium"
     osm_type: way
     osm_id: 30086742
-    type: dome
-    parameters: {height_m: 12}
+    type: model
+    parameters: {model: caltech.beckman, height_m: 13, columns: 32, colonnade_depth_m: 3.2, dome_m: 4.5,
+                 wall_material: stucco, wall_colour: "#E9E6DE", body_windows: false, far_decoration_max: 160}
+    note: "round white drum ringed by slim columns under a flat overhang, low white cone roof (refs 01, 03)"
   - name: "The Athenaeum"
     osm_type: relation
     osm_id: 364267
-    type: classical_portico
-    parameters: {height_m: 13, columns: 4}
+    type: model
+    parameters: {model: caltech.mission, height_m: 13, front_deg: 180, storeys: 3, arches: 5, roof_rise_m: 3.5,
+                 wall_material: stucco, wall_colour: "#DCCFB4", roof_colour: "#A85C46", body_windows: false,
+                 far_decoration_max: 120}
   - name: "Dabney Hall"
     osm_type: way
     osm_id: 44635060
-    type: classical_portico
-    parameters: {height_m: 13, columns: 4}
+    type: model
+    parameters: {model: caltech.mission, height_m: 12, front_deg: 0, storeys: 3, arches: 5, roof_rise_m: 3.2,
+                 wall_material: stucco, wall_colour: "#DACDB2", roof_colour: "#A85C46", body_windows: false,
+                 far_decoration_max: 120}
+extra_detail_areas:
+  - {name: "Beckman Mall", centre: {lat: 34.1380, lon: -118.1255}, radius_m: 100}
+  - {name: "Olive Walk", centre: {lat: 34.1372, lon: -118.1240}, radius_m: 90}
+building_overrides:
+  - {osm: w/44635068, height: 44, roof_shape: flat, wall_material: concrete, wall_colour: "#5E6266",
+     note: "Millikan Library (Caltech Hall, 1967): nine storeys of dark glass between white precast fins (ref 02)"}
+tree_free:
+  # Beckman Mall (OSM landuse=grass w87244093 and its southern run toward the Beckman Institute): an open lawn axis
+  # framed by trees at its edges, the Auditorium at its head (ref 01)
+  - {name: "Beckman Mall", ring: [[34.139000, -118.125670], [34.139000, -118.125420], [34.137400, -118.125420],
+                                  [34.137400, -118.125670]]}

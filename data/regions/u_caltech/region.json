@@ -1,0 +1,20 @@
+{
+  "id": "u_caltech",
+  "name": "Caltech",
+  "format": 1,
+  "bbox": [
+    -118.14670637993314,
+    34.11941256534086,
+    -118.10329362006686,
+    34.15558743465915
+  ],
+  "data_zooms": [
+    12,
+    14,
+    16
+  ],
+  "min_view_zoom": 11,
+  "max_view_zoom": 19,
+  "pak": "tiles.pak",
+  "attribution": "© OpenStreetMap contributors"
+}

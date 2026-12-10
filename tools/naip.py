@@ -39,11 +39,13 @@ SERVICE = "https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPImagery/
 UA = {"User-Agent": "psp-nav-pipeline/1.0 (campus data import)"}
 PIXEL_M = 0.6
 TILE_PX = 1500
+DEADLINE_S = 180         # per request, whole response
 CREDIT = {"name": "USDA NAIP imagery via USGS The National Map", "short": False,     # About / Credits only: the toast is full
           "url": "https://apps.nationalmap.gov",
           "data": "roof colours (public domain)"}
 
 ERODE_M = 1.0
+EDGE_M = 5.0             # the roof's outer band: tile / copper eaves around a flat membrane centre (Purdue)
 NDVI_VEG = 0.20
 MIN_PIXELS = 20
 MIN_VALID_SHARE = 0.30
@@ -80,10 +82,19 @@ def _get(params, attempts=8):          # the USGS server 504s under load: be pat
     last = None
     for attempt in range(attempts):
         try:
-            r = requests.get(SERVICE, params=params, headers=UA, timeout=120)
-            if r.status_code == 200:
-                return r
-            last = f"HTTP {r.status_code}: {r.content[:120]!r}"
+            # hard deadline: after a stalled TLS read the server can hold a socket open for hours (a hung build
+            # holds data/.university-build/lock and blocks every campus build), so stream with a total budget
+            t0 = time.monotonic()
+            with requests.get(SERVICE, params=params, headers=UA, timeout=(15, 60), stream=True) as r:
+                chunks = []
+                for chunk in r.iter_content(1 << 16):
+                    chunks.append(chunk)
+                    if time.monotonic() - t0 > DEADLINE_S:
+                        raise requests.Timeout(f"NAIP request over {DEADLINE_S} s")
+                r._content = b"".join(chunks)
+                if r.status_code == 200:
+                    return r
+                last = f"HTTP {r.status_code}: {r.content[:120]!r}"
         except requests.RequestException as e:
             last = str(e)
         time.sleep(min(60, 5 * (attempt + 1)))
@@ -264,6 +275,18 @@ def sample(mosaic, poly_xz, proj, height_m=10.0, debug=False):
     if keep.sum() < MIN_PIXELS or keep.mean() < MIN_VALID_SHARE:
         return None
     rgb = np.median(px[keep, :3].astype(float), axis=0)
+    edge_rgb = None
+    inner = core.buffer(-EDGE_M)
+    if not inner.is_empty and inner.area >= 0.15 * core.area:
+        inner_mask = np.zeros_like(mask)
+        for part in getattr(inner, "geoms", [inner]):
+            if part.geom_type == "Polygon":
+                inner_mask |= _mask(to_px(part), x0, y0, w, h)
+        band = mask & ~inner_mask
+        bpx = sub[band]
+        bkeep = _valid(bpx) if len(bpx) else np.zeros(0, bool)
+        if bkeep.sum() >= MIN_PIXELS:
+            edge_rgb = np.median(bpx[bkeep, :3].astype(float), axis=0)
     yy, xx = np.nonzero(mask)
     pts = np.column_stack([xx, yy]).astype(float)
     mrr = np.asarray(pp.minimum_rotated_rectangle.exterior.coords[:4])
@@ -289,7 +312,8 @@ def sample(mosaic, poly_xz, proj, height_m=10.0, debug=False):
         return {"features": vals, "features_names": names}
     return {"rgb": [round(float(v), 1) for v in rgb], "pitch": round(float(pitch), 3), "cue": cue,
             "pixels": int(len(px)), "valid": round(float(keep.mean()), 3),
-            "shift_m": round(math.hypot(dx * pmx, dy * pmz), 1)}
+            "shift_m": round(math.hypot(dx * pmx, dy * pmz), 1),
+            "edge_rgb": None if edge_rgb is None else [round(float(v), 1) for v in edge_rgb]}
 
 
 def _height(tags):
@@ -316,6 +340,8 @@ def sample_features(features, mosaic, proj):
     gains = white_balance([s["rgb"] for s in raw.values()])
     for s in raw.values():
         s["colour"] = calibrate(s["rgb"], gains)
+        if s.get("edge_rgb") is not None:
+            s["edge_colour"] = calibrate(s["edge_rgb"], gains)
     cues = [s["cue"] for s in raw.values()]
     stats = {"buildings": total, "sampled": len(raw), "pitched_cue": cues.count("pitched"),
              "flat_cue": cues.count("flat"), "gains": [round(g, 3) for g in gains],

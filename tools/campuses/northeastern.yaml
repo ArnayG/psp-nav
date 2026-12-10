@@ -29,3 +29,7 @@ landmarks_pending:
 extra_detail_areas:
   - {name: "Centennial Common", centre: {lat: 42.3391, lon: -71.0885}, radius_m: 70}
 budgets: {near_triangles: 3000}   # GE headroom: densest chunk / street view <= 24 ms (tools/bench_campus.py, worst of 16 yaws)
+# WorldCraft (tools/worldcraft.py): NAIP roof colour + material (USGS, public domain); Overture Maps heights
+# and footprints OSM lacks. Archetype walls (building_class) stay off unless the sbs shows them improve.
+naip_roofs: true
+overture_fill: true

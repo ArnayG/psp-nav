@@ -1,0 +1,20 @@
+{
+  "id": "u_washu",
+  "name": "Washington University in St. Louis",
+  "format": 1,
+  "bbox": [
+    -90.3310041357035,
+    38.62971256534085,
+    -90.28499586429652,
+    38.66588743465914
+  ],
+  "data_zooms": [
+    12,
+    14,
+    16
+  ],
+  "min_view_zoom": 11,
+  "max_view_zoom": 19,
+  "pak": "tiles.pak",
+  "attribution": "© OpenStreetMap contributors"
+}

@@ -66,9 +66,52 @@ zones:
       wall_tint: {r35820: "#D4B994"}            # the Quad's dressed stone bakes too grey
       saturation: 1.15
       roof_tint: "#B4684F"                      # clay tile roofs match S1's hero terracotta
+    # S5 Stanford Open Campus Map trees (tools/stanford_ocm_trees.py; ODbL 1.0, credit in zone.json): its real trees
+    # (position, height, yaw, species) replace ours inside its cover; lean models and harder thinning on the hills.
+    # hot: the bench_render spots (zone m): a lower tree budget (tris per chunk) with the inventory species first,
+    # no far palm silhouettes in the Quad / Oval views; Palm Drive's avenue stays whole (far_palms: null)
+    ocm_trees:
+      hot_r_m: 150
+      hot_tris: 400
+      room_max: 200            # tris of the Inner Quad planter palms in the near_cap_areas `room` chunks (Quad front GE)
+      hot:
+        - {at: [-15, -35], far_palms: 0}                      # Main Quad inner
+        - {at: [10, -190], far_palms: 0, r_m: 200, tris: 120}   # Quad front / Oval
+        - {at: [182, -705], far_palms: null}                  # Palm Drive
+      boost:                   # the woods round dry Lake Lagunita are the view across the open basin (walk-QA)
+        - {at: [-520, 550], r_m: 270, tris: 1400}
+    # S5 dataset ground: lawn-mask cover colours (lawn, dry grass, mulch, leaf litter), the Oval's inset V-lawn and
+    # dry Lake Lagunita (a golden grass basin with a damp low centre and its shore trail)
+    ocm_ground: true
     # lower near caps where the 90 m view is densest (bench_render: Main Quad inner and front, Hoover top <= 24 ms GE)
     near_cap_areas:
       - {centre: [37.42821, -122.17020], radius_m: 200, cap: 3200}    # Main Quad, Memorial Court, the Oval end
       - {centre: [37.42760, -122.16692], radius_m: 120, cap: 4000}    # Hoover Tower
       # S1: the Inner Quad chunks are over the cap on the hero landmark alone; `room` keeps its planter palms
       - {centre: [37.42734, -122.17035], radius_m: 45, room: 300}
+
+  stanford_lidar:
+    name: Stanford (LiDAR method)
+    origin: [37.4274, -122.1702]
+    chunk_size: 128
+    polygon:
+      - [37.4380, -122.1820]
+      - [37.4380, -122.1580]
+      - [37.4180, -122.1530]
+      - [37.4130, -122.1650]
+      - [37.4180, -122.1850]
+    bbox: [-122.1900, 37.4100, -122.1500, 37.4420]
+    terrain_cell_m: 4
+    default_spawn: [-5.5, -9.5, 196]
+    style: campus
+    category: university
+    where: California
+    region: paloalto
+    airport: SFO
+    listed: false
+    travel_only: true
+    buildings_source: lidarmethod
+    trees_source: lidar_crowns
+    tri_cap: 3400
+    far_cap: 700
+    pak_cap_mb: 165

@@ -30,3 +30,7 @@ landmarks:
 extra_detail_areas:
   - {name: "Drillfield", centre: {lat: 37.2272, lon: -80.4222}, radius_m: 160}
 budgets: {near_triangles: 3500}   # GE headroom: densest chunk / street view <= 24 ms (tools/bench_campus.py, worst of 16 yaws)
+# WorldCraft (tools/worldcraft.py): NAIP roof colour + material (USGS, public domain); Overture Maps heights
+# and footprints OSM lacks. Archetype walls (building_class) stay off unless the sbs shows them improve.
+naip_roofs: true
+overture_fill: true

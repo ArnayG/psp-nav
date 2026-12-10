@@ -264,6 +264,27 @@ def test_naip_only_sets_roof_material_and_colour():
     assert set(a["tags"]["_arch_style"]) <= {"roof_material", "roof_colour", "flat_roof_colour", "roof_tone_var"}
 
 
+def test_naip_eave_band_colours_pitched_roofs():
+    # Purdue: a flat grey membrane centre ringed by red tile eaves; the footprint median is grey
+    def paint(img, to_px):
+        fill(img, to_px, -30, -20, 30, 20, (175, 85, 60, 60))        # tile ring
+        fill(img, to_px, -25, -15, 25, 15, (150, 150, 150, 90))      # flat membrane centre
+    s = naip.sample(mosaic(paint), box(-30, -20, 30, 20), PROJ, height_m=1.0)
+    assert BC.roof_family(s["rgb"]) in ("grey", "white")
+    assert BC.roof_family(s["edge_rgb"]) == "red"
+    s["colour"], s["edge_colour"] = naip.calibrate(s["rgb"]), naip.calibrate(s["edge_rgb"])
+    k = BC.naip_roof_knobs(s, STYLE)
+    assert k["roof_material"] == "clay_tile_roof"
+    r, g, b = (int(k["roof_colour"][i:i + 2], 16) for i in (1, 3, 5))
+    assert r > g + 20 and r > b + 20                              # pitched roofs: the tile
+    r, g, b = (int(k["flat_roof_colour"][i:i + 2], 16) for i in (1, 3, 5))
+    assert abs(r - b) < 20                                       # flat roofs: the grey membrane
+    # an all-grey roof keeps its median everywhere
+    plain = naip.sample(mosaic(lambda img, to_px: fill(img, to_px, -30, -20, 30, 20, (150, 150, 150, 90))),
+                        box(-30, -20, 30, 20), PROJ, height_m=1.0)
+    assert BC.naip_pitched({**plain, "colour": [0.6] * 3, "edge_colour": [0.6] * 3}).get("_edge") is None
+
+
 def test_parts_follow_parent_archetype():
     parent = feature(10, box(0, 0, 40, 20), {"building": "church"})
     part = feature(11, box(0, 0, 10, 20), {"building:part": "yes", "building": "yes"}, parent=("way", 10))

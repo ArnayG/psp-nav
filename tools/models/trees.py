@@ -349,6 +349,192 @@ def arborvitae():
     return m
 
 
+# ---------------------------------------------------------------- Stanford species (Stanford Open Campus Map)
+# The dataset (HF Alexanderyue/stanford-open-campus-map, ODbL/DbCL) places every campus tree with a species
+# prototype, height and crown width (tools/stanford_ocm_trees.py). These are its main species at PSP cost: each
+# reads by its silhouette (broad dome, umbrella, cone, a tall pole with a head) and colour, at unit height.
+CLO = hexrgb("#3E5A2F")            # coast live oak: dark, dense olive green
+CLO2 = hexrgb("#4B6A37")
+VOAK = hexrgb("#5D7B3C")           # valley oak: lighter, yellower, open
+VOAK2 = hexrgb("#6C8B45")
+OAK_BARK = hexrgb("#5A4C40")
+CIDP_FROND = hexrgb("#557F36")     # Canary Island date palm: heavy dark crown on a thick trunk
+CIDP_TRUNK = hexrgb("#8A7354")
+CIDP_KNOB = hexrgb("#9C8458")      # the pineapple-cut stubs under the crown
+WASH_FROND = hexrgb("#6A8F42")     # Mexican fan palm: small bright fan head on a very slim pole
+WASH_TRUNK = hexrgb("#8E7E68")
+WASH_SKIRT = hexrgb("#7C6648")     # the dead-frond skirt
+EUC = hexrgb("#6B8262")            # eucalyptus: blue-grey green, open, on a pale trunk
+EUC2 = hexrgb("#7A9070")
+EUC_BARK = hexrgb("#C4B9A2")
+REDWOOD = hexrgb("#2F4B2D")        # coast redwood: very dark narrow spire, red-brown trunk
+REDWOOD_BARK = hexrgb("#7B4A35")
+OLIVE = hexrgb("#8A9677")          # olive: silvery grey-green
+OLIVE2 = hexrgb("#97A283")
+PINE = hexrgb("#3B5832")           # Monterey / Aleppo pine: dark irregular crown high on a bare trunk
+PINE2 = hexrgb("#47663A")
+STONE_PINE = hexrgb("#466335")     # Italian stone pine: flat umbrella
+
+
+def coast_live_oak():
+    """Unit coast live oak (as wide as tall): spike trunk (3) + one broad lumpy cushion dome, low on the trunk,
+    darker underneath (16) = 19. The commonest Stanford tree, so it stays cheap."""
+    m = Mesh()
+    _spike_trunk(m, 0.05, 0.45, OAK_BARK * 0.8)
+    _dome(m, 0.0, 0.0, 0.42, 0.50, 0.55, 4, [CLO, CLO2, CLO * 1.05], CLO * 0.74, CLO2 * 1.06, under=0.34, phase=0.3,
+          lumps=0.12, seed=1.1)
+    return m
+
+
+def oak_lean():
+    """Unit coast live oak for dense woods (the hills, the Arboretum interior): spike trunk (3) + a lumpy
+    4-gon crown with a domed top (8) = 11. Same size and colour as coast_live_oak."""
+    m = Mesh()
+    _spike_trunk(m, 0.05, 0.42, OAK_BARK * 0.8)
+    _crown(m, 0.50, 0.50, 0.97, 0.25, 4, [CLO, CLO2 * 1.03], CLO * 0.74, phase=0.4, lumps=0.1, seed=0.7)
+    return m
+
+
+def euc_lean():
+    """Unit eucalyptus for woods and far-off groves: pale spike trunk (3) + one loose crown high up (8) = 11."""
+    m = Mesh()
+    _spike_trunk(m, 0.02, 0.7, EUC_BARK)
+    _crown(m, 0.74, 0.25, 1.0, 0.50, 4, [EUC, EUC2], EUC * 0.72, phase=0.3, lumps=0.16, top_off=(0.03, -0.03), seed=0.6)
+    return m
+
+
+def round_lean():
+    """Unit rounded deciduous tree for far-off streets (shade_lean's colours): spike trunk (3) + a lumpy 4-gon
+    crown with a domed top (8) = 11."""
+    m = Mesh()
+    _spike_trunk(m, 0.03, 0.55, BARK)
+    _crown(m, 0.58, 0.40, 0.98, 0.28, 4, [SHADE, SHADE2], SHADE * 0.84, phase=0.3, lumps=0.1, seed=0.9)
+    return m
+
+
+def valley_oak():
+    """Unit valley oak (wider than tall): a grey trunk (3) under a broad, open, lighter crown: a 4-sided dome
+    (16) and a lower offset side lobe (6) = 25."""
+    m = Mesh()
+    _spike_trunk(m, 0.045, 0.55, OAK_BARK)
+    _dome(m, 0.04, 0.02, 0.50, 0.46, 0.46, 4, [VOAK, VOAK2, VOAK * 1.04], VOAK * 0.76, VOAK2 * 1.06, under=0.3,
+          phase=0.2, lumps=0.14, seed=2.3)
+    side = Mesh()
+    _crown(side, 0.44, 0.26, 0.70, 0.30, 3, [VOAK2, VOAK * 1.06], VOAK * 0.74, phase=0.5, lumps=0.1, seed=1.4)
+    m.extend(side.transformed(tx=-0.25, tz=0.14))
+    return m
+
+
+def _palm_head(m, cy, n, L, w, col, lift_up, drop_lo, phase=0.0):
+    """n arching fronds round a crown at cy in two tiers (2 tris each, creased blades)."""
+    for k in range(n):
+        upper = k % 2 == 0
+        a = phase + 2 * math.pi * k / n + (0.0 if upper else 0.25)
+        dx, dz = math.cos(a), math.sin(a)
+        px, pz = -dz, dx
+        LL = L * (0.92 if upper else 1.0)
+        lift, drop = lift_up if upper else drop_lo
+        c = col * (1.08 if upper else 0.86)
+        base = (0, cy + 0.02, 0)
+        mid_l = (dx * LL * 0.48 + px * w, cy + lift, dz * LL * 0.48 + pz * w)
+        mid_r = (dx * LL * 0.48 - px * w, cy + lift, dz * LL * 0.48 - pz * w)
+        tip = (dx * LL, cy + drop, dz * LL)
+        m.tri(base, mid_r, mid_l, c, out=(0, 1, 0), two_sided=True)
+        m.tri(mid_l, mid_r, tip, c * 0.92, out=(0, 1, 0), two_sided=True)
+
+
+def canary_palm():
+    """Unit Canary Island date palm (Palm Drive; crown ~0.8 of the height across): a thick trunk (6), the
+    pineapple knob of frond stubs under the crown (3) and 8 long, wide, arching fronds (16) = 25."""
+    m = Mesh()
+    _trunk(m, 0.034, 0.80, CIDP_TRUNK)
+    cy = 0.80
+    ring = [(0.06 * math.cos(a), cy - 0.01, 0.06 * math.sin(a)) for a in (0.4 + k * 2 * math.pi / 3 for k in range(3))]
+    for k in range(3):
+        a, b = ring[k], ring[(k + 1) % 3]
+        m.tri(a, b, (0, cy - 0.09, 0), CIDP_KNOB, out=((a[0] + b[0]) / 2, -0.3, (a[2] + b[2]) / 2), two_sided=True)
+    _palm_head(m, cy, 8, 0.42, 0.10, CIDP_FROND, (0.15, 0.04), (0.07, -0.13))
+    return m
+
+
+def fan_palm():
+    """Unit Mexican fan palm (a tall slim pole, the head ~0.18 of the height across): a slim trunk (6), the
+    brown dead-frond skirt (3) and 6 short stiff fans (12) = 21."""
+    m = Mesh()
+    _trunk(m, 0.013, 0.90, WASH_TRUNK)
+    cy = 0.91
+    ring = [(0.030 * math.cos(a), cy - 0.005, 0.030 * math.sin(a)) for a in (0.2 + k * 2 * math.pi / 3 for k in range(3))]
+    for k in range(3):
+        a, b = ring[k], ring[(k + 1) % 3]
+        m.tri(a, b, (0, cy - 0.07, 0), WASH_SKIRT, out=((a[0] + b[0]) / 2, -0.3, (a[2] + b[2]) / 2), two_sided=True)
+    _palm_head(m, cy, 6, 0.10, 0.035, WASH_FROND, (0.07, 0.06), (0.03, -0.02), phase=0.3)
+    return m
+
+
+def palm_far():
+    """Far stand-in for one palm (zone_far): spike trunk (3) + a 4-gon crown mass with apex and drooping point
+    (8) = 11. A palm reads by its pole and head, so palms never merge into round canopy blobs."""
+    m = Mesh()
+    _spike_trunk(m, 0.03, 0.86, CIDP_TRUNK)
+    _bicone(m, 0.86, 0.30, 0.98, 0.74, 4, [CIDP_FROND * 1.05, CIDP_FROND * 0.95], CIDP_FROND * 0.7, phase=0.4)
+    return m
+
+
+def eucalyptus():
+    """Unit eucalyptus (blue gum, ironbark; crown ~0.5 of the height across): a pale trunk (6) and a fork (3) into
+    two loose, flat-bottomed lumpy crowns at different heights (10 + 8) = 27."""
+    m = Mesh()
+    _trunk(m, 0.018, 0.62, EUC_BARK)
+    _limb(m, (0.0, 0.40, 0.0), (0.12, 0.62, 0.05), 0.010, EUC_BARK * 0.92)
+    _crown(m, 0.82, 0.26, 1.0, 0.68, 5, [EUC, EUC2], EUC * 0.72, phase=0.3, lumps=0.16, top_off=(0.03, -0.03), seed=0.6)
+    lo = Mesh()
+    _crown(lo, 0.62, 0.20, 0.76, 0.50, 4, [EUC2, EUC * 1.04], EUC * 0.7, phase=0.7, lumps=0.15, seed=2.0)
+    m.extend(lo.transformed(tx=0.13, tz=0.06))
+    return m
+
+
+def redwood():
+    """Unit coast redwood (crown ~0.45 of the height across): a red-brown spike trunk (3) + three stacked dark
+    cones, 6-, 5- and 4-sided, skirts starting at a fifth of the height (6 + 5 + 4) = 18."""
+    m = Mesh()
+    _spike_trunk(m, 0.022, 0.4, REDWOOD_BARK)
+    _bicone(m, 0.18, 0.23, 0.62, None, 6, [REDWOOD, REDWOOD * 1.08], None, wobble=0.06)
+    _bicone(m, 0.44, 0.16, 0.83, None, 5, [REDWOOD * 1.05, REDWOOD * 0.95], None, phase=0.3, wobble=0.05)
+    _bicone(m, 0.68, 0.10, 1.0, None, 4, REDWOOD * 1.08, None, phase=0.7)
+    return m
+
+
+def olive():
+    """Unit olive (wider than tall, silvery): a short dark trunk (3) + one lumpy grey-green dome (16) = 19."""
+    m = Mesh()
+    _spike_trunk(m, 0.05, 0.40, OAK_BARK * 0.9)
+    _dome(m, 0.0, 0.0, 0.46, 0.52, 0.50, 4, [OLIVE, OLIVE2, OLIVE * 1.04], OLIVE * 0.74, OLIVE2 * 1.05, under=0.4,
+          phase=0.1, lumps=0.16, seed=0.4)
+    return m
+
+
+def pine():
+    """Unit Monterey / Aleppo pine: a bare trunk (6) to an irregular dark crown in two lumps, one high and one
+    lower to the side (10 + 8) = 24."""
+    m = Mesh()
+    _trunk(m, 0.022, 0.70, PINE_TRUNK)
+    _crown(m, 0.80, 0.32, 0.98, 0.66, 5, [PINE, PINE2], PINE * 0.72, phase=0.2, lumps=0.18, top_off=(0.04, 0.02), seed=1.6)
+    lo = Mesh()
+    _crown(lo, 0.62, 0.22, 0.76, 0.52, 4, [PINE2, PINE * 1.05], PINE * 0.7, phase=0.6, lumps=0.15, seed=0.3)
+    m.extend(lo.transformed(tx=-0.15, tz=0.10))
+    return m
+
+
+def stone_pine():
+    """Unit Italian stone pine (an umbrella ~1.1 of the height across): a bare trunk (3) + a wide flat-topped
+    5-gon crown high up (10) = 13."""
+    m = Mesh()
+    _spike_trunk(m, 0.03, 0.80, PINE_TRUNK)
+    _crown(m, 0.80, 0.55, 1.0, 0.66, 5, [STONE_PINE, STONE_PINE * 1.1], STONE_PINE * 0.7, phase=0.3, lumps=0.08,
+           seed=1.2)
+    return m
+
+
 # average canopy colour per kind (far cluster blobs, minimaps)
 FAR_COLOURS = {
     "broadleaf": (PAL["leaf"] + PAL["leaf2"]) / 2 * 0.95,
@@ -366,11 +552,27 @@ FAR_COLOURS = {
     "shade_lean": (SHADE + SHADE2) / 2 * 0.95,
     "tall_spruce": TALL_SPRUCE,
     "arborvitae": ARBORVITAE,
+    "coast_live_oak": (CLO + CLO2) / 2 * 0.95,
+    "oak_lean": (CLO + CLO2) / 2 * 0.95,
+    "valley_oak": (VOAK + VOAK2) / 2 * 0.95,
+    "canary_palm": CIDP_FROND * 0.85 + CIDP_TRUNK * 0.15,
+    "fan_palm": WASH_FROND * 0.7 + WASH_TRUNK * 0.3,
+    "palm_far": CIDP_FROND * 0.85 + CIDP_TRUNK * 0.15,
+    "eucalyptus": (EUC + EUC2) / 2 * 0.95,
+    "redwood": REDWOOD,
+    "olive": (OLIVE + OLIVE2) / 2 * 0.95,
+    "euc_lean": (EUC + EUC2) / 2 * 0.95,
+    "round_lean": (SHADE + SHADE2) / 2 * 0.95,
+    "pine": (PINE + PINE2) / 2 * 0.95,
+    "stone_pine": STONE_PINE,
 }
 # recommended width_scale for instance() per kind
 WIDTH_SCALE = {"broadleaf": 1.0, "conifer": 1.0, "palm": 1.0, "oak": 1.6, "maple": 1.0, "live_oak": 1.75,
                "slash_pine": 1.0, "sabal": 1.0, "spruce": 0.9, "midwest_oak": 1.25,
-               "shade_maple": 1.0, "shade_oak": 1.15, "shade_lean": 1.0, "tall_spruce": 0.8, "arborvitae": 0.32}
+               "shade_maple": 1.0, "shade_oak": 1.15, "shade_lean": 1.0, "tall_spruce": 0.8, "arborvitae": 0.32,
+               "coast_live_oak": 1.0, "oak_lean": 1.0, "valley_oak": 1.0, "canary_palm": 1.0, "fan_palm": 1.0,
+               "palm_far": 1.0, "eucalyptus": 1.0, "redwood": 1.0, "olive": 1.0, "pine": 1.0, "stone_pine": 1.0, "euc_lean": 1.0,
+               "round_lean": 1.0}
 
 
 def blob_colour(kind_or_colour):
@@ -402,7 +604,10 @@ _TEMPLATES = {}
 _KINDS = {"broadleaf": broadleaf, "conifer": conifer, "palm": palm, "oak": oak, "maple": maple,
           "live_oak": live_oak, "slash_pine": slash_pine, "sabal": sabal, "spruce": spruce, "midwest_oak": midwest_oak,
           "shade_maple": shade_maple, "shade_oak": shade_oak, "shade_lean": shade_lean, "tall_spruce": tall_spruce,
-          "arborvitae": arborvitae}
+          "arborvitae": arborvitae, "coast_live_oak": coast_live_oak, "oak_lean": oak_lean, "valley_oak": valley_oak,
+          "canary_palm": canary_palm, "fan_palm": fan_palm, "palm_far": palm_far, "eucalyptus": eucalyptus,
+          "redwood": redwood, "olive": olive, "pine": pine, "stone_pine": stone_pine, "euc_lean": euc_lean,
+          "round_lean": round_lean}
 # per-variant colour tints (rgb multipliers) for kinds whose instances should differ in colour; the
 # older kinds stay untinted so existing zones (Stanford near content) are unchanged
 TINTS = {k: [(1.0, 1.0, 1.0), (0.92, 0.95, 0.9), (1.05, 1.06, 0.98), (0.97, 0.92, 0.86), (1.03, 1.0, 1.06),

@@ -8,7 +8,8 @@ only have to read as the right mass and colour through fog:
   * landmarks: their collider footprints clipped to the chunk, extruded to top_dm, in the mean wall /
     roof colour of the landmark triangles in that chunk (small landmark pieces stay lod 0 instead);
   * trees: merged into grounded canopy masses (one 13-triangle rounded blob per grid cell of trees;
-    short of budget on the coarsest cell, the smallest masses go first);
+    short of budget on the coarsest cell, the smallest masses go first); palms instead keep an 11-triangle
+    pole-and-head each (up to half the tree budget, tallest first), so an avenue reads as a row of palms;
   * props: nothing.
 `fit_far()` keeps every chunk under the far cap by simplifying harder, boxing, dropping the smallest
 buildings and coarsening the tree grid, in that order.
@@ -252,9 +253,10 @@ def tree_blobs(pts, cell):
     return np.concatenate(Ps), np.concatenate(Cs)
 
 
-def fit_far(recs, fixed, tree_pts, cap, min_cell=0.0, max_cell=None):
+def fit_far(recs, fixed, tree_pts, cap, min_cell=0.0, max_cell=None, max_palms=None):
     """Choose stand-ins for one chunk under `cap` triangles. min_cell: smallest tree-blob cell (m)
-    to try (zone `far_tree_cell_m`, a pak-size lever).
+    to try (zone `far_tree_cell_m`, a pak-size lever). max_palms: most palm silhouettes (the rest join the blobs;
+    the GE-critical bench views keep their far tree triangles down).
     recs: building records; fixed: [(P, C)] that must stay (landmark stand-ins).
     -> (building (P, C) list, tree (P, C), steps)"""
     nfix = sum(len(P) for P, _ in fixed)
@@ -285,6 +287,20 @@ def fit_far(recs, fixed, tree_pts, cap, min_cell=0.0, max_cell=None):
     bld = [pc for _, pc in parts]
     budget = cap - n
     tp = (np.zeros((0, 3, 3)), np.zeros((0, 3), np.uint32))
+    palms_far = None
+    if tree_pts and any(p[5] in PALM_KINDS for p in tree_pts):
+        # palms keep their own pole-and-head silhouette (Palm Drive from the arrival view), tallest first, within
+        # half the tree budget; the rest join the canopy blobs
+        palms = sorted((p for p in tree_pts if p[5] in PALM_KINDS), key=lambda p: -p[3])
+        k = min(len(palms), max(0, budget // 2) // PALM_FAR_TRIS)
+        if max_palms is not None:
+            k = min(k, int(max_palms))
+        if k:
+            palms_far = palm_stand_ins(palms[:k])
+            budget -= len(palms_far[0])
+            tree_pts = [p for p in tree_pts if p[5] not in PALM_KINDS] + palms[k:]
+            if len(palms) > k:
+                steps.append("palms_cut")
     if tree_pts and budget >= BLOB_TRIS:
         cells = [c for c in BLOB_CELLS if c >= min_cell and (max_cell is None or c <= max_cell)]
         for cell in cells or BLOB_CELLS[-1:]:
@@ -299,4 +315,23 @@ def fit_far(recs, fixed, tree_pts, cap, min_cell=0.0, max_cell=None):
             keep = np.sort(np.argsort(-size, kind="stable")[:budget // BLOB_TRIS])
             tp = (B[keep].reshape(-1, 3, 3), tp[1].reshape(n, BLOB_TRIS, *tp[1].shape[1:])[keep].reshape(-1, *tp[1].shape[1:]))
             steps.append("blobs_cut")
+    if palms_far is not None:
+        tp = (np.concatenate([tp[0], palms_far[0]]), np.concatenate([tp[1], palms_far[1]]))
     return bld, tp, steps
+
+
+PALM_KINDS = {"palm", "canary_palm", "fan_palm"}
+PALM_FAR_TRIS = 11
+
+
+def palm_stand_ins(pts):
+    """[(x, y, z, height, width, kind)] palms -> (P, C): one 11-tri pole-and-head (trees.palm_far) each; width is
+    the tree_pts blob width (crown radius = h * width * 0.35)."""
+    from models import trees
+    Ps, Cs = [], []
+    for i, (x, y, z, h, w, kind) in enumerate(pts):
+        ws = min(1.4, max(0.3, w * 0.7 / 0.55))
+        P, C = trees.instance("palm_far", x, y - 0.2, z, h, ws, i)
+        Ps.append(P)
+        Cs.append(C)
+    return np.concatenate(Ps), np.concatenate(Cs)

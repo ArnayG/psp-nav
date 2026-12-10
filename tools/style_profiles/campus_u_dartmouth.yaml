@@ -1,12 +1,26 @@
-# Dartmouth College: campus-specific look (starter profile; refined in the campus's fidelity pass). Facts only.
+# Dartmouth College (Hanover, NH): campus-specific look from Google 3D aerials (reference only; facts only).
 # Inherits campus_georgian_red_brick; the `campus` block overrides the builder defaults.
+# Distinctive: red brick Georgian halls with white trim and slate roofs round the big open Green, white clapboard
+#   Dartmouth Row on the east side, Baker's white tower on the north; maples, white pines, elms.
 id: campus_u_dartmouth
 kind: campus_site
 parent: campus_georgian_red_brick
 campus:
   wall_material: brick_red
   wall_colour: '#8C4A38'
+  wall_mix:
+  - {material: brick_red, colour: '#8C4A38', weight: 0.65}
+  - {material: siding_lap, colour: '#EAE7DE', weight: 0.12}
+  - {material: concrete, weight: 0.08}
+  - {material: glass_curtain, colour: '#8FA2AA', weight: 0.15}
   roof_material: slate_roof
   roof_colour: '#4E5358'
   roof_shape: gabled
+  historic_roof_shapes: {hipped: 0.4, gabled: 0.5}
   flat_roof_material: membrane_roof
+  flat_roof_colour: '#9A9893'
+  palette: {lawn: '#6C8A45', park: '#6C8A45', footway: '#B4AEA4', path: '#B4AEA4', flat_roof: '#9A9893'}
+  ground_materials: {footway: concrete_slab, path: concrete_slab}
+  trees: {shade_maple: 0.45, shade_oak: 0.25, tall_spruce: 0.15, shade_lean: 0.15}
+  tree_density_per_ha: 30
+  pitched_max_area_m2: 4000

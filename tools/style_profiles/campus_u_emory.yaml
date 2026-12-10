@@ -1,12 +1,26 @@
-# Emory University: campus-specific look (starter profile; refined in the campus's fidelity pass). Facts only.
-# Inherits campus_neoclassical_limestone; the `campus` block overrides the builder defaults.
+# Emory University (Druid Hills, Atlanta): campus-specific look from Google 3D aerials (reference only; facts
+# only). Inherits campus_neoclassical_limestone; the `campus` block overrides the builder defaults.
+# Distinctive: Italian Renaissance halls faced in pink-and-grey Georgia marble under red clay tile hips round the
+#   long Quadrangle; dense oak and pine canopy on the hills; white modern blocks of the medical campus to the NE.
 id: campus_u_emory
 kind: campus_site
 parent: campus_neoclassical_limestone
 campus:
   wall_material: limestone_ashlar
   wall_colour: '#D9CFC4'
+  wall_mix:
+  - {material: limestone_ashlar, colour: '#D9CFC4', weight: 0.55}
+  - {material: limestone_ashlar, colour: '#CDBFB4', weight: 0.15}
+  - {material: concrete, colour: '#D8D5CC', weight: 0.15}
+  - {material: glass_curtain, colour: '#8FA2AA', weight: 0.15}
   roof_material: clay_tile_roof
   roof_colour: '#A85A44'
   roof_shape: hipped
+  historic_roof_shapes: {hipped: 0.75, gabled: 0.1}
   flat_roof_material: membrane_roof
+  flat_roof_colour: '#C3C0B8'
+  palette: {lawn: '#6F8B47', park: '#6F8B47', footway: '#BDB4A6', path: '#BDB4A6', flat_roof: '#C3C0B8'}
+  ground_materials: {footway: concrete_slab, path: concrete_slab}
+  trees: {shade_oak: 0.45, slash_pine: 0.2, shade_maple: 0.15, shade_lean: 0.2, tall_spruce: 0.0}
+  tree_density_per_ha: 45
+  pitched_max_area_m2: 6000

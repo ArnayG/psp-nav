@@ -37,7 +37,8 @@ class PrivateZoneError(RuntimeError):
 
 
 def enabled(cfg, flag):
-    return bool(cfg.get(flag))
+    # PN_WORLDCRAFT_OFF=1: dev-only "before" builds for side-by-sides (scratch --data-dir, never data/)
+    return bool(cfg.get(flag)) and not os.environ.get("PN_WORLDCRAFT_OFF")
 
 
 def any_enabled(cfg):

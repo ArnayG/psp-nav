@@ -163,7 +163,7 @@
   "default_spawn": [
     -11.288471388064046,
     -37.95187648759906,
-    255.0
+    70.0
   ],
   "attribution": "© OpenStreetMap contributors (ODbL); elevation: USGS 3DEP (public domain); USGS 3DEP surface heights (public domain)",
   "style": "campus",
@@ -189,11 +189,13 @@
     -122.25962846200484
   ],
   "credits": {
-    "toast": "Data: OpenStreetMap, USGS 3DEP, Berkeley Simulator by rikh1l",
+    "toast": "Data: OpenStreetMap, USGS 3DEP, Berkeley Simulator by rikh1l, Overture",
     "lines": [
       "Map data: OpenStreetMap contributors (ODbL)",
       "Elevation: USGS 3DEP (public domain)",
-      "Berkeley Simulator by rikh1l (https://berkeley-simulator.pages.dev): building heights, LiDAR roof shapes and colours (from OpenStreetMap, USGS 3DEP and USDA NAIP)"
+      "Berkeley Simulator by rikh1l (https://berkeley-simulator.pages.dev): building heights, LiDAR roof shapes and colours (from OpenStreetMap, USGS 3DEP and USDA NAIP)",
+      "Overture Maps Foundation (https://overturemaps.org): buildings (ODbL / CDLA-Permissive-2.0)",
+      "USDA NAIP imagery via USGS The National Map (https://apps.nationalmap.gov): roof colours (public domain)"
     ]
   }
 }

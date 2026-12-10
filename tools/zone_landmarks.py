@@ -32,6 +32,7 @@ LANDMARK_OSM = {
     "rodin_garden": (31711449, "Rodin Sculpture Garden"),
     "the_claw": (9704740, "White Memorial Fountain"),
     "tanner_fountain": (31706081, "Tanner Fountain"),
+    "red_hoop_fountain": (676399051, "Shumway Fountain"),     # the Red Hoop Fountain by Green Library (walk-QA)
     "tresidder": (26252222, "Tresidder Memorial Union"),
     "gates": (232841885, "Gates Computer Science"),
     "huang": (81794792, "Huang Engineering Center"),
@@ -229,13 +230,13 @@ def build_extra_landmarks(polys, T, proj, nodes=None):
                         "colliders": [(ring, gy + clocktower.HEIGHT - 2.2)],
                         "report": _report(proj, x, z, mesh, nd["id"], gy + clocktower.HEIGHT)})
             break
-    for key, kind in (("the_claw", "claw"), ("tanner_fountain", "tanner")):
+    for key, kind in (("the_claw", "claw"), ("tanner_fountain", "tanner"), ("red_hoop_fountain", "red_hoop")):
         if key in feats:
             f = feats[key]
             g = _main_poly(f["xz"])
             mesh, (x, z), r = fountain.from_footprint(kind, g, T.y_at)
             gy = float(T.y_at(x, z))
-            rim = gy + 0.5
+            rim = gy + (0.45 if kind == "red_hoop" else 0.5)
             out.append({"key": key, "remove_ids": set(), "mesh": mesh,
                         "colliders": [(Polygon(g.exterior).buffer(-0.2) if kind == "claw" else Polygon(g.exterior), rim)],
                         "report": _report(proj, x, z, mesh, f["id"], rim)})

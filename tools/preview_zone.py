@@ -68,7 +68,7 @@ def decode_np(blob, with_lod=False, with_texture=False):
         else:
             if textured:   # untextured preview: vertex colour times the tile's average colour
                 from zone_common import materials
-                rgb = np.clip(rgb * materials()[int(field)]["mean_rgb"], 0, 1)
+                rgb = np.clip(rgb * materials().get(int(field), {}).get("mean_rgb", 1), 0, 1)
             subs.append((kind, P, rgb, lod) if with_lod else (kind, P, rgb))
     cols = []
     for _ in range(nc):

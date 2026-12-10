@@ -232,6 +232,10 @@ class Plan:
         return None
 
 
+def preview_only_zone(path):
+    return path.is_file() and read_json(path).get("listed", True) is False
+
+
 def install_files(data, campuses="listed", private=True, preview=()):
     """Plan the data/ part of the package (see the module docstring). preview: campus ids of the personal
     preview tier (read_preview); a public package must not get any."""
@@ -250,6 +254,10 @@ def install_files(data, campuses="listed", private=True, preview=()):
         priv_zones = [data / "private" / "zones" / z / "zone.json" for z in priv_manifest["zones"]]
     dropz, dropr = (unlisted_drops(data, manifest, priv_zones, regions, preview) if campuses == "listed"
                     else (set(), set()))
+    for zid in manifest["zones"]:
+        path = data / "zones" / zid / "zone.json"
+        if zid not in preview and preview_only_zone(path):
+            dropz.add(zid)
     public = dict(manifest, regions=[r for r in manifest["regions"] if r not in dropr],
                   zones=[z for z in manifest["zones"] if z not in dropz])
 
@@ -385,6 +393,10 @@ def stage(eboot, data, stick, verify_only, campuses="listed", private=True, prun
         leaked = [p for p in stale if p.relative_to(target).as_posix().startswith("data/private/")]
         if leaked and not prune:
             raise ValueError(f"{target} still holds the private overlay from an earlier package; rerun with --prune")
+        preview_prefixes = tuple(f"data/zones/{zid}/" for zid in plan.dropped_zones
+                                 if preview_only_zone(data / "zones" / zid / "zone.json"))
+        if not prune and any(p.relative_to(target).as_posix().startswith(preview_prefixes) for p in stale):
+            raise ValueError(f"{target} still holds a preview-only zone from an earlier package; rerun with --prune")
     if stale and prune and not verify_only:
         for p in stale:
             p.unlink()

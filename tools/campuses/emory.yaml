@@ -4,19 +4,29 @@
 style_profile: campus_u_emory
 centre: {lat: 33.7905, lon: -84.324}
 radius_m: 800
+# near tri cap from tools/bench_campus.py --fit emory: 3000 -> 22.0 ms worst GE (3250: 24.6 ms)
+budgets: {near_triangles: 3000}
+naip_roofs: true
+overture_fill: true
 landmarks:
   - name: "Administration Building"
     osm_type: way
     osm_id: 41109061
-    type: classical_portico
-    parameters: {height_m: 13, columns: 4}
+    type: model
+    parameters: {model: emory.marble_hall, height_m: 13, front_deg: 90, storeys: 3, arches: 5, roof_rise_m: 3.5,
+                 wall_material: limestone_ashlar, wall_colour: "#D9CFC4", roof_colour: "#A85A44", body_windows: false,
+                 far_decoration_max: 120}
   - name: "Michael C. Carlos Museum"
     osm_type: way
     osm_id: 51284602
-    type: classical_portico
-    parameters: {height_m: 13, columns: 4}
+    type: model
+    parameters: {model: emory.marble_hall, height_m: 13, front_deg: 270, storeys: 3, arches: 3, roof_rise_m: 3.5,
+                 wall_material: limestone_ashlar, wall_colour: "#D6C8BC", roof_colour: "#A85A44", body_windows: false,
+                 far_decoration_max: 120}
   - name: "Glenn Memorial"
     osm_type: way
     osm_id: 51294626
     type: chapel
     parameters: {height_m: 14}
+extra_detail_areas:
+  - {name: "The Quadrangle", centre: {lat: 33.7905, lon: -84.3245}, radius_m: 110}

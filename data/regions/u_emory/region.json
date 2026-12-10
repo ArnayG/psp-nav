@@ -1,0 +1,20 @@
+{
+  "id": "u_emory",
+  "name": "Emory University",
+  "format": 1,
+  "bbox": [
+    -84.34561800902914,
+    33.77241256534086,
+    -84.30238199097086,
+    33.808587434659145
+  ],
+  "data_zooms": [
+    12,
+    14,
+    16
+  ],
+  "min_view_zoom": 11,
+  "max_view_zoom": 19,
+  "pak": "tiles.pak",
+  "attribution": "© OpenStreetMap contributors"
+}

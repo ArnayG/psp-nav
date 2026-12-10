@@ -3,7 +3,7 @@
 Each template is a zone_common.Mesh in local metres, base at y=0, "front" facing local -z.
 instance() rotates by an arbitrary compass yaw, translates and bakes lighting, so props can face
 the path they stand beside. Triangle counts (see tests): lamp 12, bench 10, picnic table 12,
-bike rack 4, bike 10, bin 10, bollard 6, bush 8, flagpole 6, artwork 10.
+bike rack 4, bike 11, bin 10, bollard 6, bush 8, flagpole 6, artwork 10.
 """
 import math
 
@@ -65,27 +65,30 @@ def picnic_table():
 
 
 def bike_rack():
-    """Low wave rack rail (two-sided quad strip, 4 tris), 3 m long along local x."""
+    """Rack rail 3 m long along local x, 4 tris: a top rail and a low rail (two-sided strips), so the rack reads
+    as rails the wheels stand in, not as a wall panel."""
     m = Mesh()
-    m.quad((-1.5, 0.0, 0), (0, 0.0, 0), (0, 0.85, 0), (-1.5, 0.85, 0), METAL * 0.95, out=(0, 0, -1), two_sided=True)
-    m.quad((0, 0.0, 0), (1.5, 0.0, 0), (1.5, 0.85, 0), (0, 0.85, 0), METAL, out=(0, 0, -1), two_sided=True)
+    m.quad((-1.5, 0.70, 0), (1.5, 0.70, 0), (1.5, 0.82, 0), (-1.5, 0.82, 0), METAL, out=(0, 0, -1), two_sided=True)
+    m.quad((-1.5, 0.22, 0), (1.5, 0.22, 0), (1.5, 0.32, 0), (-1.5, 0.32, 0), METAL * 0.95, out=(0, 0, -1), two_sided=True)
     return m
 
 
 def bike(frame_col):
-    """Side-on bicycle silhouette along local z (1.7 m long), 10 tris: two wheels as hexagon-ish
-    discs (3 tris each), frame triangle (1), seat stay/fork (2), handlebar (1)."""
+    """Parked bicycle along local z (front wheel at +z, 1.7 m long), 11 tris, no slivers or spikes: two
+    flat-bottomed hexagon wheels (4 tris each), the frame's front triangle (bottom bracket, saddle, head tube; 1)
+    and a handlebar bar facing forward (2), which keeps a bike visible end-on. (A filled 4-point frame panel read
+    as a coloured gem from above.)
+    (The old 10-tri silhouette of pentagon fans and long stay / fork slivers read as shards in rack rows.)"""
     m = Mesh()
-    r = 0.34
-    for zc in (-0.55, 0.55):
-        pts = [(0, 0.34 + r * math.sin(a), zc + r * math.cos(a)) for a in np.arange(5) * 2 * math.pi / 5]
-        for k in (1, 2, 3):
+    r = 0.33
+    hub = r * math.sin(math.pi / 3)                  # flat-bottomed hexagon: the bottom edge sits on the ground
+    for zc in (-0.52, 0.52):
+        pts = [(0, hub + r * math.sin(a), zc + r * math.cos(a)) for a in np.arange(6) * math.pi / 3]
+        for k in (1, 2, 3, 4):
             m.tri(pts[0], pts[k], pts[k + 1], TIRE, out=(1, 0, 0), two_sided=True)
-    bb, seat, head = (0, 0.36, 0.0), (0, 0.95, -0.12), (0, 0.98, 0.42)
-    m.tri(bb, seat, head, frame_col, out=(1, 0, 0), two_sided=True)
-    m.tri(bb, (0, 0.34, -0.55), seat, frame_col * 0.85, out=(1, 0, 0), two_sided=True)
-    m.tri(head, (0, 0.34, 0.55), (0, 0.98, 0.50), frame_col * 0.85, out=(1, 0, 0), two_sided=True)
-    m.tri((-0.28, 1.05, 0.46), (0.28, 1.05, 0.46), (0, 0.98, 0.42), TIRE, out=(0, 1, 0), two_sided=True)
+    m.tri((0, 0.36, -0.02), (0, 0.80, -0.20), (0, 0.82, 0.34), frame_col, out=(1, 0, 0), two_sided=True)   # front triangle
+    m.quad((-0.28, 0.80, 0.40), (0.28, 0.80, 0.40), (0.28, 0.93, 0.40), (-0.28, 0.93, 0.40), TIRE * 1.4,
+           out=(0, 0, 1), two_sided=True)
     return m
 
 

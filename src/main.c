@@ -303,15 +303,19 @@ int main(int argc, char **argv) {
             g_zone = zi;
             world_enter(zi, have_spawn ? spawn : NULL);
         } else arrive_zone(zi);
-    } else if (!strcmp(mode, "campus") && g_app.nzones > 0) {
-#ifdef __PSP__
-        psp_loading("Loading campus");
-#endif
-        g_app.mode = MODE_CAMPUS;
-        g_zone = g_app.fix.valid && app_zone_at(g_app.fix.lat, g_app.fix.lon) >= 0 && !have_spawn ? app_zone_at(g_app.fix.lat, g_app.fix.lon) : 0;
-        world_enter(g_zone, have_spawn ? spawn : NULL);
     } else if (!strcmp(mode, "campus")) {
-        app_toast("No 3D zone in data");
+        int zi = g_app.fix.valid && !have_spawn ? app_zone_at(g_app.fix.lat, g_app.fix.lon) : -1;
+        if (zi < 0) {
+            for (zi = 0; zi < g_app.nzones && g_app.zones[zi].travel_only; zi++) {}
+        }
+        if (zi < g_app.nzones) {
+#ifdef __PSP__
+            psp_loading("Loading campus");
+#endif
+            g_app.mode = MODE_CAMPUS;
+            g_zone = zi;
+            world_enter(g_zone, have_spawn ? spawn : NULL);
+        } else app_toast("No 3D zone in data");
     }
 
 #ifdef __PSP__

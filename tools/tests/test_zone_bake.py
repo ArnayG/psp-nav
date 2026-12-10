@@ -113,6 +113,60 @@ def test_wall_base_darker_than_wall_top_and_water_untouched():
     assert np.array_equal(subs[2][2], water_before)
 
 
+def test_walls_take_no_sawtooth_cast_shadow():
+    """A tall tower on the sun side shades part of a long, coarsely split wall. Walls take no cast shadow by
+    default (a per-vertex shadow edge across a coarse facade lerps into sawtooth patches), so the top row of
+    that wall stays even; wall_sun=1 would put the shadow on it."""
+    sun_h = np.array([SUN[0], 0, SUN[2]]) / np.hypot(SUN[0], SUN[2])
+    face = np.array([np.sign(sun_h[0]), 0.0, 0.0])                    # the wall of the long box facing the sun in x
+    def build():
+        lP, lC = box_mesh(-3, -30, 3, 30, 8.0, rows=2)                 # 60 m long, 6 m deep
+        m, x = Mesh(), face[0] * 3.001                                 # its sun-side facade: 6 m bays
+        for z in range(-30, 30, 6):
+            m.quad((x, 0, z), (x, 0, z + 6), (x, 8, z + 6), (x, 8, z), np.array([0.6] * 3), out=face)
+        fP = m.arrays()[0]
+        lP = np.concatenate([lP, fP]); lC = np.concatenate([lC, np.full((len(fP), 3), GREY, np.uint32)])
+        tower = np.array([face[0] * 3 + sun_h[0] * 12, 0, sun_h[2] * 12])
+        tP, tC = box_mesh(tower[0] - 2, tower[2] - 2, tower[0] + 2, tower[2] + 2, 40.0)
+        gP, gC = ground_grid(-48, -48, 48, 48, 8.0)
+        return {F.chunk_key(0, 0): ([(F.SUB_GROUND, gP, gC, 1), (F.SUB_BUILDING, lP, lC, 1),
+                                     (F.SUB_BUILDING, tP, tC, 1)], [])}
+    def top_row(cfg):
+        chunks = build()
+        run(chunks, dict(cfg, ground_cut=False))
+        bP, bC = chunks[F.chunk_key(0, 0)][0][1][1:3]
+        n = np.cross(bP[:, 1] - bP[:, 0], bP[:, 2] - bP[:, 0])
+        n /= np.linalg.norm(n, axis=1, keepdims=True)
+        sel = np.flatnonzero(n @ face > 0.9)
+        V, Cv = bP[sel].reshape(-1, 3), rgb(bC[sel]).reshape(-1)
+        return Cv[V[:, 1] > 7.99]
+    smooth, hard = top_row({}), top_row({"wall_sun": 1.0})
+    assert np.ptp(hard) > 40, hard                  # the tower's shadow does cross the wall
+    # what is left is the tower's sky occlusion (soft, a fraction of the sun step)
+    assert np.ptp(smooth) < 0.5 * np.ptp(hard) and smooth.min() > hard.min() + 20, (smooth, hard)
+
+
+def test_back_to_back_walls_drop_the_inward_face():
+    """A dataset shell or building part puts a reversed copy of a wall in the same plane: with culling off the
+    two z-fight. The copy facing into the building goes, the outward wall stays."""
+    bP, bC = box_mesh(-5, -5, 5, 5, 10.0)
+    n = np.cross(bP[:, 1] - bP[:, 0], bP[:, 2] - bP[:, 0])
+    east = np.flatnonzero(n[:, 0] > 0.5 * np.linalg.norm(n, axis=1))
+    rev = bP[east][:, ::-1].copy()                                 # same triangles, opposite winding
+    P = np.concatenate([bP, rev])
+    C = np.concatenate([bC, bC[east]])
+    gP, gC = ground_grid(-40, -40, 40, 40, 8.0)
+    chunks = {F.chunk_key(0, 0): ([(F.SUB_GROUND, gP, gC, 1), (F.SUB_BUILDING, P, C, 1)], [])}
+    st = run(chunks, {"ground_cut": False})
+    assert st["back_to_back_walls_dropped"] == len(east)
+    P2 = chunks[F.chunk_key(0, 0)][0][1][1]
+    n2 = np.cross(P2[:, 1] - P2[:, 0], P2[:, 2] - P2[:, 0])
+    assert len(P2) == len(bP) and (n2[:, 0] > 0.5 * np.linalg.norm(n2, axis=1)).sum() == len(east)
+    chunks = {F.chunk_key(0, 0): ([(F.SUB_GROUND, gP, gC, 1), (F.SUB_BUILDING, P, C, 1)], [])}
+    assert run(chunks, {"ground_cut": False, "dedupe_walls": False})["back_to_back_walls_dropped"] == 0
+    assert len(chunks[F.chunk_key(0, 0)][0][1][1]) == len(P)
+
+
 def test_ground_cut_respects_budget_and_keeps_area():
     chunks = scene(ground_step=8.0)
     n0 = len(chunks[F.chunk_key(0, 0)][0][0][1])

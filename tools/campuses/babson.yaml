@@ -21,4 +21,8 @@ landmarks:
     osm_id: 42650815
     type: modern_glass_box
     parameters: {height_m: 14, cladding: brick}
-budgets: {near_triangles: 3500}   # GE headroom: densest chunk / street view <= 24 ms (tools/bench_campus.py, worst of 16 yaws)
+budgets: {near_triangles: 3750}   # bench_campus --fit (facades-last trim, NAIP roofs + Overture): 3750
+# WorldCraft (tools/worldcraft.py): NAIP roof colour + material (USGS, public domain); Overture Maps heights
+# and footprints OSM lacks. Archetype walls (building_class) stay off unless the sbs shows them improve.
+naip_roofs: true
+overture_fill: true

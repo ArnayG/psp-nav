@@ -11,7 +11,10 @@ import style_profile as SPf  # noqa: E402
 import zone_suburb as ZS  # noqa: E402
 from models import trees  # noqa: E402
 
-MAX_TRIS = {"oak": 30, "live_oak": 30, "palm": 25, "shade_maple": 45, "shade_oak": 45, "shade_lean": 19, "tall_spruce": 18, "arborvitae": 15}
+MAX_TRIS = {"oak": 30, "live_oak": 30, "palm": 25, "shade_maple": 45, "shade_oak": 45, "shade_lean": 19, "tall_spruce": 18, "arborvitae": 15,
+            # Stanford Open Campus Map species (tools/stanford_ocm_trees.py)
+            "coast_live_oak": 19, "oak_lean": 11, "valley_oak": 25, "canary_palm": 25, "fan_palm": 21, "palm_far": 11,
+            "eucalyptus": 27, "euc_lean": 11, "round_lean": 11, "redwood": 18, "olive": 19, "pine": 24, "stone_pine": 13}
 
 
 @pytest.mark.parametrize("kind", sorted(trees._KINDS))

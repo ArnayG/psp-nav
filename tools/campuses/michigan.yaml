@@ -33,4 +33,4 @@ extra_detail_areas:
 building_class: true
 naip_roofs: true
 overture_fill: true
-budgets: {near_triangles: 3750}     # tools/bench_campus.py: 23.6 ms GE worst yaw (4000: 27.1)
+budgets: {near_triangles: 3250}   # bench_campus --fit (facades-last trim, NAIP roofs + Overture): 3250

@@ -46,7 +46,7 @@ landmarks:
 extra_detail_areas:
   - {name: "Old Campus", centre: {lat: 41.30875, lon: -72.92867}, radius_m: 130}
   - {name: "Cross Campus", centre: {lat: 41.3105, lon: -72.9282}, radius_m: 100}
-budgets: {near_triangles: 3000}   # GE headroom: densest street view <= 24 ms (tools/bench_campus.py --fit: 23.3 ms)
+budgets: {near_triangles: 3250}   # bench_campus --fit (facades-last trim, NAIP roofs + Overture): 3250
 # the warm grey-tan stone reads grey-brown under the baked 0.60 ambient
 ambient_floor: 0.72
 # Campus-fidelity pass: the ranges round Old Campus and the gothic colleges by their real material (Google 3D and
@@ -84,3 +84,7 @@ building_overrides:
   # Beaux-Arts limestone on Hewitt Plaza
   - {osm: w/139759935, wall_material: limestone_ashlar, wall_colour: "#CFC7B5", note: "Woolsey Hall"}
   - {osm: w/363426802, wall_material: limestone_ashlar, wall_colour: "#CFC7B5", note: "Schwarzman Center (Commons)"}
+# WorldCraft (tools/worldcraft.py): NAIP roof colour + material (USGS, public domain); Overture Maps heights
+# and footprints OSM lacks. Archetype walls (building_class) stay off unless the sbs shows them improve.
+naip_roofs: true
+overture_fill: true

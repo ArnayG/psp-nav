@@ -163,7 +163,7 @@
   "default_spawn": [
     0.2957672205988491,
     3.2069260662805803,
-    190.0
+    185.0
   ],
   "attribution": "© OpenStreetMap contributors (ODbL); elevation: Copernicus DEM GLO-30 (modified)",
   "style": "campus",
@@ -189,9 +189,11 @@
     -91.17999691913171
   ],
   "credits": {
-    "toast": "Data: OpenStreetMap",
+    "toast": "Data: OpenStreetMap, Overture",
     "lines": [
-      "Map data: OpenStreetMap contributors (ODbL)"
+      "Map data: OpenStreetMap contributors (ODbL)",
+      "Overture Maps Foundation (https://overturemaps.org): buildings (ODbL / CDLA-Permissive-2.0)",
+      "USDA NAIP imagery via USGS The National Map (https://apps.nationalmap.gov): roof colours (public domain)"
     ]
   }
 }

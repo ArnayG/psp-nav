@@ -20,7 +20,10 @@ if [ ! -d "$WT" ]; then
   git -C "$REPO" worktree add -q -b "codex/$NAME" "$WT" main
 fi
 # Shared read-only assets the task may need (toolchain, venv, caches, generated data) via symlinks.
-for p in toolchain tools/.venv tools/cache; do
+LINKS="toolchain tools/.venv tools/cache"
+# CODEX_LINK_PRIVATE=1: also link the gitignored private/ overlay and data/private (home zones; never commit them).
+[ "${CODEX_LINK_PRIVATE:-0}" = 1 ] && LINKS="$LINKS private data/private"
+for p in $LINKS; do
   [ -e "$WT/$p" ] || { mkdir -p "$(dirname "$WT/$p")"; ln -s "$REPO/$p" "$WT/$p"; }
 done
 RULES="Rules: work only inside $WT. Do not touch any other directory, the user's home folder, or
@@ -29,6 +32,8 @@ branch with focused commits ending in a blank line plus 'Co-Authored-By: Codex <
 Do not push. Do not edit docs/FORMATS.md binary layouts. Run the relevant tests before finishing and
 report what you verified."
 MODEL_ARGS=()
+# CODEX_NETWORK=1: allow network inside the sandbox (public data downloads such as 3DEP, OSM, NAIP).
+[ "${CODEX_NETWORK:-0}" = 1 ] && MODEL_ARGS+=(-c sandbox_workspace_write.network_access=true)
 [ -n "${CODEX_MODEL:-}" ] && MODEL_ARGS=(-m "$CODEX_MODEL")
 { cat "$PROMPT_FILE"; printf '\n\n%s\n' "$RULES"; } | \
   "$CODEX" exec ${MODEL_ARGS[@]+"${MODEL_ARGS[@]}"} -C "$WT" -s workspace-write --add-dir "$REPO/.git" \

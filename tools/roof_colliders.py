@@ -15,13 +15,13 @@ SLOPE_SCALE = 65536
 MAX_POINTS = 32
 
 
-def facets(triangles):
+def facets(triangles, *, include_flat=False):
     """Return (polygon, dx, dz, intercept) for upward-facing roof surfaces."""
     normals = np.cross(triangles[:, 1] - triangles[:, 0], triangles[:, 2] - triangles[:, 0])
     upward = normals[:, 1] > 1e-8
     triangles, normals = triangles[upward], normals[upward]
     slopes = -normals[:, [0, 2]] / normals[:, 1, None]
-    if not np.any(np.abs(slopes) > 1e-5):
+    if not include_flat and not np.any(np.abs(slopes) > 1e-5):
         return []
     groups = defaultdict(list)
     for tri, (dx, dz) in zip(triangles, slopes):

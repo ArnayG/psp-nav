@@ -100,3 +100,7 @@ tree_free:
     ring: [[42.359198, -71.092150], [42.358710, -71.091855], [42.358937, -71.091168], [42.359433, -71.091435],
            [42.359198, -71.092150]]
 budgets: {near_triangles: 3250}   # GE: bench_campus --fit (2026-12-09) 3250 -> 23.9 ms worst spot, 3500 -> 25.5 (<= 24 ms)
+# WorldCraft (tools/worldcraft.py): NAIP roof colour + material (USGS, public domain); Overture Maps heights
+# and footprints OSM lacks. Archetype walls (building_class) stay off unless the sbs shows them improve.
+naip_roofs: true
+overture_fill: true

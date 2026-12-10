@@ -1,22 +1,39 @@
 # Dartmouth College (New Hampshire). Public; schema in docs/UNIVERSITIES.md, style profiles in tools/style_profiles/
-# (docs/CAMPUS_STYLES.md). Facts only: OSM ids from Overpass, heights from public descriptions.
-# Hanover: the Green with Baker Library's white tower to the north and white Dartmouth Row to the east.
+# (docs/CAMPUS_STYLES.md). Facts only: OSM ids from Overpass, heights from public descriptions and 3DEP LiDAR.
+# Hanover: the Green with Baker Library's white tower to the north and white clapboard Dartmouth Row to the east.
 style_profile: campus_u_dartmouth
-centre: {lat: 43.704, lon: -72.2885}
+centre: {lat: 43.7040, lon: -72.2885}
 radius_m: 800
+# near tri cap from tools/bench_campus.py --fit dartmouth: 3250 -> 24.0 ms worst GE (3500: 26.5 ms)
+budgets: {near_triangles: 3250}
 landmarks:
+  # Own low-poly models in tools/models/campus_dartmouth.py from Google 3D aerials (reference only, refs 01-02).
   - name: "Baker Library"
     osm_type: way
     osm_id: 295888783
-    type: bell_tower
-    parameters: {height_m: 18}
+    type: model
+    parameters: {model: dartmouth.baker, height_m: 13, front_deg: 180, roof_rise_m: 5, tower_w_m: 9, tower_m: 61,
+                 tower_from_front_m: 12, wall_material: brick_red, wall_colour: "#8C4A38", roof_colour: "#4E5358",
+                 trim_colour: "#EAE7DE", body_windows: false, far_decoration_max: 200}
+    note: "Georgian brick range after Independence Hall; brick tower turning into white wood clock stage, belfry,
+      lantern and spire, ~61 m (200 ft)"
   - name: "Dartmouth Hall"
     osm_type: way
     osm_id: 48784540
-    type: clock_tower
-    parameters: {height_m: 14}
+    type: model
+    parameters: {model: dartmouth.row_hall, height_m: 12, front_deg: 270, storeys: 3, roof_rise_m: 4, cupola_w_m: 3.6,
+                 pavilion_w_m: 14, wall_material: siding_lap, wall_colour: "#EAE7DE", roof_colour: "#4E5358",
+                 trim_colour: "#F2F0EA", body_windows: false, far_decoration_max: 140}
+    note: "white clapboard, three storeys, hipped slate, pedimented centre and a white cupola, facing the Green (west)"
   - name: "Rollins Chapel"
     osm_type: way
     osm_id: 48465838
     type: chapel
     parameters: {height_m: 14}
+extra_detail_areas:
+  - {name: "The Green", centre: {lat: 43.7030, lon: -72.2890}, radius_m: 110}
+tree_free:
+  # the Green (OSM Dartmouth Green, inset ~8 m): an open lawn crossed by paths, its elms and maples only at the edges
+  # (refs 01, 03). LiDAR canopy and procedural trees both stay out.
+  - {name: "The Green", ring: [[43.704030, -72.289250], [43.704055, -72.288030], [43.702730, -72.287940],
+                               [43.702600, -72.289180]]}

@@ -398,6 +398,9 @@ def knobs(arch, tags, g, style, key, naip=None):
         out["historic_roof_shapes"] = {"flat": 1.0}
     if spec.get("roof_angle"):
         out["roof_angle"] = spec["roof_angle"]
+    if pitched and naip:
+        naip = naip_pitched(naip)
+        family = roof_family(np.asarray(naip["rgb"]) / 255.0) if naip.get("rgb") is not None else family
     roof = _roof_material_for(arch, family, pitched, style)
     out["roof_material"] = roof
     base_roof = (style.get("roof_colour") if roof == style.get("roof_material") else None) \
@@ -421,14 +424,29 @@ ROOF_BY_FAMILY = {"red": "clay_tile_roof", "green": "copper_roof", "dark": "slat
                   "grey": "slate_roof", "white": "metal_roof"}
 
 
+def naip_pitched(naip):
+    """The sample that colours *pitched* roofs: the outer band's when it is tile / copper / shingle and the whole
+    footprint's median is a neutral grey or white (a flat membrane centre ringed by red tile eaves: Purdue's halls
+    went grey from the median while the tile ring is what every oblique and street view sees)."""
+    if not naip or naip.get("edge_rgb") is None or naip.get("edge_colour") is None or naip.get("rgb") is None:
+        return naip
+    fam = roof_family(np.asarray(naip["rgb"]) / 255.0)
+    efam = roof_family(np.asarray(naip["edge_rgb"]) / 255.0)
+    if efam in ("red", "green", "brown") and fam in ("grey", "white", "dark"):
+        return {**naip, "rgb": naip["edge_rgb"], "colour": naip["edge_colour"], "_edge": True}
+    return naip
+
+
 def naip_roof_knobs(naip, style):
-    """Roof material from the NAIP colour family, roof colours from the calibrated NAIP colour (the pilots' roof win)."""
+    """Roof material from the NAIP colour family, roof colours from the calibrated NAIP colour (the pilots' roof win).
+    Pitched roofs take the eave band when it is tile / copper (naip_pitched); flat roofs keep the footprint median."""
     out = {}
-    family = roof_family(np.asarray(naip["rgb"]) / 255.0) if naip.get("rgb") is not None else None
+    pitched = naip_pitched(naip)
+    family = roof_family(np.asarray(pitched["rgb"]) / 255.0) if pitched.get("rgb") is not None else None
     if family in ROOF_BY_FAMILY:
         out["roof_material"] = ROOF_BY_FAMILY[family]
     if naip.get("colour") is not None:
-        out["roof_colour"] = _naip_roof(naip, out.get("roof_material") or style.get("roof_material"))
+        out["roof_colour"] = _naip_roof(pitched, out.get("roof_material") or style.get("roof_material"))
         out["flat_roof_colour"] = _naip_roof(naip, style.get("flat_roof_material") or "membrane_roof")
         out["roof_tone_var"] = 0.03
     return out

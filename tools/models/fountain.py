@@ -1,6 +1,6 @@
 """Fountains (original low-poly models): a generic round basin, White Plaza's "Claw" (White
-Memorial Fountain: dark bronze prongs curling up out of a round pool) and Tanner Fountain (a
-square, stepped pool with a grid of jets). Local builders use local coords (base centre at the
+Memorial Fountain: dark bronze prongs curling up out of a round pool), Tanner Fountain (a
+square, stepped pool with a grid of jets) and the Red Hoop (Shumway) Fountain by Green Library. Local builders use local coords (base centre at the
 origin, y up); the *_from_footprint helpers build in zone coords from OSM rings."""
 import math
 
@@ -18,6 +18,8 @@ WATER_LIGHT = hexrgb("#9CCBE6")
 SPRAY = hexrgb("#E2F0F8")
 BRONZE_DARK = hexrgb("#3B3027")
 BRONZE = hexrgb("#7A5A36")
+HOOP_RED = hexrgb("#B8322A")
+PAVERS = hexrgb("#C9B99A")
 
 
 def _disc(m, cx, cz, r, y, n, col):
@@ -108,6 +110,31 @@ def tanner(size=12.0):
     return m
 
 
+def red_hoop(radius=4.5, n=12):
+    """Red Hoop (Shumway) Fountain: a low round stone basin on a paved apron, a big red steel hoop standing
+    on edge across the pool. Local coords. ~5n + 2n + 48 tris."""
+    m = basin(radius, rim_h=0.45, n=n, jet=False)
+    ro, ri = ngon(0, 0, radius + 1.6, n, math.pi / n), ngon(0, 0, radius, n, math.pi / n)
+    for k in range(n):                                          # pavers round the rim (not a pool on the lawn)
+        a, b, c, d = ro[k], ro[(k + 1) % n], ri[(k + 1) % n], ri[k]
+        m.quad((a[0], 0.04, a[1]), (b[0], 0.04, b[1]), (c[0], 0.04, c[1]), (d[0], 0.04, d[1]), PAVERS, out=(0, 1, 0))
+    R, t, segs = radius * 0.62, 0.16, 8                         # the hoop: an 8-gon ring of 3-sided tube in the x-y plane
+    cy = R + 0.15
+    ring = [(R * math.sin(2 * math.pi * k / segs), cy - R * math.cos(2 * math.pi * k / segs)) for k in range(segs)]
+    for k in range(segs):
+        (x0, y0), (x1, y1) = ring[k], ring[(k + 1) % segs]
+        prof = []
+        for (x, y) in ((x0, y0), (x1, y1)):
+            dx, dy = x / R, (y - cy) / R                        # outward in the hoop plane
+            prof.append([(x + dx * t * c1, y + dy * t * c1, t * s1)
+                         for c1, s1 in ((math.cos(a), math.sin(a)) for a in (0.0, 2.09, 4.19))])
+        for j in range(3):
+            p0, p1, q1, q0 = prof[0][j], prof[0][(j + 1) % 3], prof[1][(j + 1) % 3], prof[1][j]
+            mid = ((p0[0] + q1[0]) / 2, (p0[1] + q1[1]) / 2 - cy, (p0[2] + q1[2]) / 2)
+            m.quad(p0, p1, q1, q0, HOOP_RED, out=mid)
+    return m
+
+
 def from_footprint(kind, fp, ground_y):
     """Place a fountain in zone coords fitted to an OSM footprint. kind: 'claw' | 'tanner' | 'basin'.
     -> (Mesh, centre (x, z), radius)."""
@@ -134,6 +161,8 @@ def from_footprint(kind, fp, ground_y):
         side = math.sqrt(outer.area) * 1.05
         yaw = math.degrees(math.atan2(e[0], -e[1])) % 90.0
         mesh = tanner(side).transformed(yaw_deg=yaw)
+    elif kind == "red_hoop":
+        mesh = red_hoop(r)
     else:
         mesh = basin(r)
     gy = float(ground_y(c.x, c.y))

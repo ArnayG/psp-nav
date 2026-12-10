@@ -1,12 +1,27 @@
-# Brown University: campus-specific look (starter profile; refined in the campus's fidelity pass). Facts only.
-# Inherits campus_georgian_red_brick; the `campus` block overrides the builder defaults.
+# Brown University (Providence, RI): campus-specific look from Google 3D aerials (reference only; colours read
+# from imagery, facts only). Inherits campus_georgian_red_brick; the `campus` block overrides the builder defaults.
+# Distinctive: red brick Georgian and Federal halls with white trim and grey slate hips round the Front and Main
+#   Greens; Manning Hall's pale Greek temple; Victorian frame houses of College Hill all round; big elms and oaks.
 id: campus_u_brown
 kind: campus_site
 parent: campus_georgian_red_brick
 campus:
   wall_material: brick_red
   wall_colour: '#8A4B3B'
+  wall_mix:
+  - {material: brick_red, colour: '#8A4B3B', weight: 0.6}
+  - {material: brick_red, colour: '#7E4436', weight: 0.15}
+  - {material: stucco, colour: '#D8D2C2', weight: 0.1}
+  - {material: concrete, colour: '#D9D6CE', weight: 0.11}
+  - {material: glass_curtain, colour: '#8FA2AA', weight: 0.04}
   roof_material: slate_roof
   roof_colour: '#4F545A'
   roof_shape: hipped
+  historic_roof_shapes: {hipped: 0.5, gabled: 0.4}
   flat_roof_material: membrane_roof
+  flat_roof_colour: '#9A9893'
+  palette: {lawn: '#6E8C47', park: '#6E8C47', footway: '#9C8A7C', path: '#9C8A7C', flat_roof: '#9A9893'}
+  ground_materials: {footway: brick_paving, path: brick_paving}
+  trees: {shade_oak: 0.4, shade_maple: 0.4, shade_lean: 0.2, tall_spruce: 0.0}
+  tree_density_per_ha: 45
+  pitched_max_area_m2: 4000
