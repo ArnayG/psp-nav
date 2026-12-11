@@ -39,7 +39,11 @@ def _auxiliary(zone, source, cfg, args, parser):
     aligned = point_mode == "aligned_blocks"
     aux_id = f"{source}_lidarmethod_blocks_{str(block_size).replace('.', '_')}" if aligned else source
     tif, meta = map(Path, fetch_dem.dem_paths(source))
-    if aligned and not (tif.is_file() and meta.is_file()):
+    if cfg.get("dem_source") == "tiles":
+        # Private places: whole 1x1 degree 3DEP tiles cropped locally (the same terrain build_zone uses).
+        dem = fetch_dem.Dem(source)
+        tif = meta = None
+    elif aligned and not (tif.is_file() and meta.is_file()):
         tif, meta = map(Path, fetch_dem.dem_paths(aux_id))
         if args.fetch and not (tif.is_file() and meta.is_file()):
             with cache_lock(tif):
@@ -49,9 +53,10 @@ def _auxiliary(zone, source, cfg, args, parser):
                     pending.write_text(json.dumps({"bbox": registered_bbox, "source": "USGS 3DEP"}))
     elif args.fetch and not (tif.is_file() and meta.is_file()):
         fetch_dem.fetch(source, res_m=1.)
-    if not (tif.is_file() and meta.is_file()):
-        parser.error(f"no cached DEM for {source!r}; use --fetch to acquire inputs")
-    dem = fetch_dem.Dem(source, paths=(tif, meta))
+    if tif is not None:
+        if not (tif.is_file() and meta.is_file()):
+            parser.error(f"no cached DEM for {source!r}; use --fetch to acquire inputs")
+        dem = fetch_dem.Dem(source, paths=(tif, meta))
 
     points_path = CACHE / zone / "points"
     if args.fetch:
@@ -86,7 +91,7 @@ def _auxiliary(zone, source, cfg, args, parser):
             parser.error(f"no cached OSM for {source!r}; use --fetch")
 
     mosaic = None
-    for ident in dict.fromkeys((source, aux_id)):
+    for ident in dict.fromkeys((zone, source, aux_id)):
         try:
             mosaic = naip.fetch(ident, request_bbox, offline=True)
             break
@@ -94,7 +99,7 @@ def _auxiliary(zone, source, cfg, args, parser):
             continue
     if mosaic is None and args.fetch and not args.cached_ept:
         try:
-            mosaic = naip.fetch(aux_id, request_bbox)
+            mosaic = naip.fetch(zone, cfg["bbox"])
         except RuntimeError as error:
             print(f"NAIP download failed: {error}")
     if mosaic is None:
@@ -116,6 +121,9 @@ def main(argv=None):
     build.add_argument("--area-mode", choices=("exact", "aligned_blocks"))
     build.add_argument("--block-deg", type=float)
     build.add_argument("--depth", type=int, help="cap EPT octree depth")
+    build.add_argument("--jobs", type=int, help="fitting processes (default: cores - 2, at most 12)")
+    build.add_argument("--skip-surfaces", action="store_true",
+                       help="do not rewrite the DSM/DTM rasters used by trees_source: lidar_crowns")
     validate = sub.add_parser("validate", help="compare a Stanford LiDAR cache to the OCM meshes")
     validate.add_argument("--zone", default="stanford_lidar")
     validate.add_argument("--out", type=Path, default=Path(".orchestrator/ref/lidar-method"))
@@ -136,7 +144,11 @@ def main(argv=None):
             method = dict(cfg.get("lidar_method") or {})
             method["hero_buildings"] = [*(method.get("hero_buildings") or ()), *args.hero]
             cfg = {**cfg, "lidar_method": method}
-        build_zone_cache(CACHE / args.zone, cfg, *_auxiliary(args.zone, source, cfg, args, parser))
+        features, dem, tiles, mosaic = _auxiliary(args.zone, source, cfg, args, parser)
+        if not args.skip_surfaces:
+            from .surface import write_surfaces
+            write_surfaces(args.zone, cfg, tiles)
+        build_zone_cache(CACHE / args.zone, cfg, features, dem, tiles, mosaic, jobs=args.jobs)
     return 0
 
 

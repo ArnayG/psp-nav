@@ -37,6 +37,7 @@
 #include "ambient.h"
 #include "nightlights.h"
 #include "water.h"
+#include "skyline.h"
 #include "fclip.h"
 #include "beam.h"
 #include "../app.h"
@@ -369,6 +370,8 @@ void world_enter_ex(int zi, const float *spawn, int flags) {
         wt_set_ground(ground_nl);   /* water never sits under the chunk's painted water */
         wt_set_month(utc > 0 ? wt_month_from_utc(utc) : 0);   /* seasonal water (Lake Lagunita) */
     }
+    snprintf(rel, sizeof(rel), "%sskyline.bin", W.zone->dir);   /* hero skyline past the fog (optional file) */
+    sk_load(app_path(rel));
     W.near_car = -1;
     {   /* the zone's drivable cars, parked at their placements (a fresh session every visit) */
         PEnv e = env();
@@ -443,6 +446,7 @@ void world_leave(void) {
     am_end();
     nl_free();
     wt_free();
+    sk_free();
     wt_set_ground(NULL);
     W.have_water = 0;
     minimap_release();
@@ -1714,6 +1718,7 @@ void world_draw(void) {
         r_cull(0);
         r_fog(0, 0, 0, 0);
         draw_hills();
+        if (!under) sk_draw(W.eye, W.planes, W.far_m, fog, daylight_state()->world_light);   /* hero skyline */
         if (under) wr_fog(1, uw_start, uw_end, fog);   /* under water: short blue-green fog */
         else wr_fog(1, wr_fog_start(W.zone), wr_fog_end(W.zone), fog);
         r_world_light(daylight_state()->world_light);

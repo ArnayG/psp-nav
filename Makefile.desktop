@@ -54,6 +54,7 @@ TEST_SRC += tests/test_sway.c   # tree wind sway: segmentation, displacement, mo
 TEST_SRC += tests/test_fclip.c src/world3d/fclip.c   # landmark beam / home shaft frustum clip (no mirrored slivers)
 TEST_SRC += tests/test_beam.c src/world3d/beam.c   # landmark beam: above the model, fades out near the camera
 TEST_SRC += tests/test_presence.c src/core/presence.c   # real location vs viewing: badge, return, back to 3D, map TP
+TEST_SRC += tests/test_skyline.c src/world3d/skyline.c   # hero skyline past the fog: hand-over, culling, order, haze
 $(BUILD)/test_pspnav: $(TEST_SRC) $(wildcard src/*.h src/*/*.h tests/*.h)
 	@mkdir -p $(BUILD)
 	$(CC) -std=c99 -O1 -g -Wall -Wextra -Wno-unused-parameter -D_POSIX_C_SOURCE=200809L -o $@ $(TEST_SRC) -lm
@@ -187,7 +188,7 @@ clean:
 .PHONY: all test autotest audiotest clean
 
 # ---- render-path bench: old vs new triangles, GE estimate, memory, streaming at speed ----
-BENCH_SRC := tests/bench_render.c src/world3d/daylight.c src/world3d/sky.c src/ui/draw2d.c src/world3d/wrender.c src/world3d/chunks.c src/world3d/sway.c src/world3d/grade.c src/world3d/lod.c src/world3d/mesh.c \
+BENCH_SRC := tests/bench_render.c src/world3d/skyline.c src/world3d/daylight.c src/world3d/sky.c src/ui/draw2d.c src/world3d/wrender.c src/world3d/chunks.c src/world3d/sway.c src/world3d/grade.c src/world3d/lod.c src/world3d/mesh.c \
              src/core/mat.c src/core/prof.c src/core/utf8.c src/data/pak.c src/data/textures.c
 $(BUILD)/bench_render: $(BENCH_SRC) $(wildcard src/*/*.h)
 	@mkdir -p $(BUILD)

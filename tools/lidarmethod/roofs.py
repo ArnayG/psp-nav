@@ -52,34 +52,72 @@ def _rms(residual):
     return float(np.sqrt(np.mean(np.minimum(np.abs(residual), 3.0) ** 2)))
 
 
-def segment(xz, y):
-    """Deterministic RANSAC with a full-support refit and near-coplanar merge."""
+def _cell_planes(xz, y, cell=1.5, min_points=6, flatness=0.07):
+    """Least-squares planes of small grid cells. -> (cell planes (k, 3), per-point slope (n, 2), NaN where
+    the point's cell is too sparse or not planar: ridges, valleys, chimneys, trees)."""
+    keys = np.floor(xz / cell).astype(np.int64)
+    _, inverse, counts = np.unique(keys, axis=0, return_inverse=True, return_counts=True)
+    inverse = inverse.ravel()
+    order = np.argsort(inverse, kind="stable")
+    starts = np.r_[0, np.cumsum(counts)]
+    xy = affine(xz)
+    slopes = np.full((len(counts), 2), np.nan)
+    planes = []
+    for c in np.flatnonzero(counts >= min_points):
+        ids = order[starts[c]:starts[c + 1]]
+        local = xy[ids] - [xz[ids, 0].mean(), xz[ids, 1].mean(), 0]
+        p, *_ = np.linalg.lstsq(local, y[ids], rcond=None)
+        if np.sqrt(np.mean((local @ p - y[ids]) ** 2)) < flatness and np.linalg.norm(p[:2]) <= 1.6:
+            slopes[c] = p[:2]
+            planes.append([p[0], p[1], p[2] - p[0] * xz[ids, 0].mean() - p[1] * xz[ids, 1].mean()])
+    return np.asarray(planes).reshape(-1, 3), slopes[inverse]
+
+
+def segment(xz, y, *, max_planes=12):
+    """Deterministic, normal-consistent RANSAC with a full-support refit and near-coplanar merge.
+    Hypotheses are global point triples plus the planes of small planar grid cells; a point only supports a
+    plane when its own cell's slope agrees, so a shallow plane slicing across several facets of a hip roof
+    cannot collect a band of contour points from each of them."""
     rng = np.random.default_rng(21)
     xy = affine(xz)
+    cell_planes, point_slope = _cell_planes(xz, y)
+    known = np.isfinite(point_slope[:, 0])
     keep = np.arange(len(y))
     planes = []
-    minimum = max(8, int(0.065 * len(y)))
-    for _ in range(7):
+    minimum = max(8, int(0.03 * len(y))) if len(y) >= 400 else max(8, int(0.065 * len(y)))
+
+    def support(p, ids, tol):
+        ok = np.abs(xy[ids] @ p - y[ids]) < tol
+        agree = ~known[ids] | (np.linalg.norm(point_slope[ids] - p[:2], axis=1) < 0.16)
+        return ids[ok & agree]
+
+    for _ in range(max_planes):
         if len(keep) < minimum:
             break
         sample = keep if len(keep) <= 1200 else rng.choice(keep, 1200, replace=False)
         picks = rng.choice(sample, size=(110, 3))
         fits = xy[picks]
         stable = np.abs(np.linalg.det(fits)) > 0.3
-        if not np.any(stable):
-            break
-        trials = np.linalg.solve(fits[stable], y[picks[stable], None])[..., 0]
-        trials = np.vstack(([0, 0, np.median(y[sample])], trials))
-        valid = np.linalg.norm(trials[:, :2], axis=1) <= 1.6
-        trials = trials[valid]
+        trials = [np.array([[0, 0, np.median(y[sample])]])]
+        if np.any(stable):
+            trials.append(np.linalg.solve(fits[stable], y[picks[stable], None])[..., 0])
+        if len(cell_planes):
+            pick = cell_planes if len(cell_planes) <= 240 else cell_planes[rng.choice(len(cell_planes), 240, replace=False)]
+            trials.append(pick)
+        trials = np.vstack(trials)
+        trials = trials[np.linalg.norm(trials[:, :2], axis=1) <= 1.6]
         residual = np.abs(xy[sample] @ trials.T - y[sample, None])
-        inliers = residual < 0.19
+        agree = ~known[sample, None] | (np.linalg.norm(point_slope[sample, None, :] - trials[None, :, :2], axis=2) < 0.16)
+        inliers = (residual < 0.19) & agree
         score = inliers.sum(axis=0) - (np.minimum(residual, 0.19) / 0.19).mean(axis=0)
         p = trials[np.argmax(score)]
-        ids = keep[np.abs(xy[keep] @ p - y[keep]) < 0.22]
+        ids = support(p, keep, 0.22)
         if len(ids) < minimum:
             break
         p = np.linalg.lstsq(xy[ids], y[ids], rcond=None)[0]
+        ids = support(p, keep, 0.22)
+        if len(ids) < minimum:
+            break
         for j, (q, members) in enumerate(planes):
             if np.linalg.norm(p[:2] - q[:2]) < 0.07 and np.max(np.abs(xy[ids] @ (p - q))) < 0.45:
                 ids = np.concatenate((members, ids))
@@ -87,7 +125,8 @@ def segment(xz, y):
                 break
         else:
             planes.append((p, ids))
-        keep = keep[np.abs(xy[keep] @ p - y[keep]) >= 0.22]
+        keep = np.setdiff1d(keep, ids, assume_unique=True)
+    planes.sort(key=lambda entry: -len(entry[1]))
     return planes
 
 
@@ -126,6 +165,45 @@ def classify_slopes(slopes):
     if len(dirs) >= 6 and not np.any(np.linalg.norm(dirs.mean(axis=0)) > 0.32):
         return "dome"
     return "complex"
+
+
+def label_roof(tris):
+    """Roof form of a finished shell's upward faces, from projected-area-weighted slope clusters (the rule
+    lidarmethod.validate applies to the OCM meshes, so labels describe the geometry the same way)."""
+    tris = np.asarray(tris, dtype=float)
+    if not len(tris):
+        return "flat"
+    n = np.cross(tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0])
+    length = np.linalg.norm(n, axis=1)
+    up = n[:, 1] > 0.4 * np.maximum(length, 1e-12)
+    if not up.any():
+        return "flat"
+    n, tris = n[up], tris[up]
+    weight = n[:, 1] / 2                      # projected (plan) area
+    slope = -n[:, (0, 2)] / n[:, 1:2]
+    flat = np.linalg.norm(slope, axis=1) < 0.10
+    total = weight.sum()
+    if weight[flat].sum() > 0.66 * total:
+        heights = tris[flat, :, 1].mean(axis=1)
+        order = np.argsort(heights)
+        h, w = heights[order], weight[flat][order]
+        cuts = np.flatnonzero(np.diff(h) > 0.85) + 1
+        levels = [part.sum() for part in np.split(w, cuts)]
+        return "tiered" if sum(level >= 0.12 * total for level in levels) > 1 else "flat"
+    groups = []
+    for k in np.argsort(-weight):
+        for g in groups:
+            if np.linalg.norm(slope[k] - g[0] / g[1]) < 0.13:
+                g[0] += slope[k] * weight[k]
+                g[1] += weight[k]
+                break
+        else:
+            groups.append([slope[k] * weight[k], weight[k]])
+    large = [g[0] / g[1] for g in groups if g[1] >= 0.065 * total]
+    kind = classify_slopes(large)
+    if kind == "shed" and weight[flat].sum() > 0.16 * total:
+        return "complex"
+    return kind
 
 
 def _cut(poly, plane):
@@ -360,14 +438,134 @@ def _parapet(poly, xz, y, xy, flat):
         (piece, flat, 1) for piece in polygons(setback)]
 
 
+def _coverage(outline, pieces, grid=None):
+    """Pieces made into a coverage of `outline`: overlaps go to the larger piece, gaps to the neighbour
+    sharing most border (the nearest when they only touch at a corner)."""
+    from shapely import union_all
+    taken, out = None, []
+    for patch, plane, part in sorted(pieces, key=lambda e: -e[0].area):
+        cell = patch.intersection(outline) if grid is None else patch.intersection(outline, grid_size=grid)
+        if taken is not None and not cell.is_empty:
+            cell = cell.difference(taken) if grid is None else cell.difference(taken, grid_size=grid)
+        found = list(polygons(cell))
+        if not found:
+            continue
+        out.extend((piece, plane, part) for piece in found)
+        taken = union_all([taken, *found] if taken is not None else found, grid_size=grid)
+    if not out:
+        return []
+    rest = outline.difference(taken) if grid is None else outline.difference(taken, grid_size=grid)
+    for hole in polygons(rest):
+        shared = [hole.boundary.intersection(p.boundary).length for p, _, _ in out]
+        j = int(np.argmax(shared)) if max(shared) > 0 else int(np.argmin([hole.distance(p) for p, _, _ in out]))
+        out.append((hole, out[j][1], out[j][2]))
+    return out
+
+
+def _merge_slivers(patches, min_area, simplify=0.05, outline=None):
+    """Hand pieces smaller than min_area (or thinner than ~0.6 m) to the neighbour sharing most of their
+    border (the nearest one when they only touch at a corner), dissolve pieces that share a plane, and
+    repeat until stable. Slivers between plane intersections otherwise leave T-junctions and inverted
+    triangles in the closed shell."""
+    from shapely import union_all
+    from shapely.geometry import MultiPolygon
+
+    def dissolve(pieces):
+        groups = {}
+        for piece, plane, part in pieces:
+            groups.setdefault((tuple(np.round(plane, 8)), part), []).append(piece)
+        return [[cell, np.asarray(key[0]), key[1]]
+                for key, group in groups.items()
+                for cell in polygons(union_all([q for g in group for q in polygons(g)], grid_size=1e-6))]
+
+    pieces = dissolve(patches)
+    for _ in range(64):
+        small = [i for i, (piece, _, _) in enumerate(pieces)
+                 if len(pieces) > 1 and (piece.area < min_area or piece.area < 0.3 * piece.length)]
+        if not small:
+            break
+        i = min(small, key=lambda k: pieces[k][0].area)
+        piece = pieces[i][0]
+        others = [j for j in range(len(pieces)) if j != i]
+        shared = [piece.boundary.intersection(pieces[j][0].boundary).length for j in others]
+        if max(shared) > 1e-6:
+            target = others[int(np.argmax(shared))]
+        else:
+            target = others[int(np.argmin([piece.distance(pieces[j][0]) for j in others]))]
+        merged = [q for q in polygons(union_all([pieces[target][0], piece], grid_size=1e-6))]
+        pieces[target][0] = merged[0] if len(merged) == 1 else MultiPolygon(merged)
+        del pieces[i]
+        pieces = dissolve(pieces)
+    if not simplify:
+        return [(cell, plane, part) for cell, plane, part in pieces]
+    # Seams are simplified as one coverage, so neighbouring pieces stay watertight; the outline is kept.
+    import shapely
+    try:
+        outline = outline if outline is not None else union_all([cell for cell, _, _ in pieces])
+        cells = shapely.coverage_simplify([cell for cell, _, _ in pieces], simplify)
+        # Clip back to the exact footprint: seams meet it only where they cross it, so split nodes left
+        # along the outline (each one a wall subdivision) are gone. Pin-holes are filled; overlaps and
+        # slivers of outline are resolved as one coverage.
+        out = []
+        for (_, plane, part), simple in zip(pieces, cells):
+            for cell in polygons(simple):
+                cell = Polygon(cell.exterior, [r for r in cell.interiors if Polygon(r).area >= min_area])
+                out.extend((c, plane, part) for c in polygons(cell.intersection(outline)))
+        clean = _coverage(outline, out)
+        return clean if clean else [(cell, plane, part) for cell, plane, part in pieces]
+    except (shapely.GEOSException, ValueError):
+        return [(cell, plane, part) for cell, plane, part in pieces]
+
+
+def sanitize(poly, patches, min_area=0.3):
+    """-> (footprint, patches) on a 1 cm grid, or None. A clean coverage of the footprint: patches clipped and snapped to 1 cm, overlaps given to the larger
+    patch, gaps and slivers handed to the neighbour sharing most border, same-plane pieces dissolved.
+    Snapping can collapse a sliver to a line, so only polygonal parts are ever carried forward."""
+    from shapely import GEOSException, set_precision, union_all
+    from shapely.geometry import MultiPolygon
+
+    def area_only(geom):
+        return MultiPolygon(list(polygons(geom))) if not isinstance(geom, Polygon) else geom
+
+    try:
+        poly = area_only(set_precision(poly, 0.01))
+        taken, pieces = None, []
+        for patch, plane, part in sorted(patches, key=lambda e: -e[0].area):
+            cell = area_only(area_only(set_precision(patch, 0.01)).intersection(poly))
+            if taken is not None and not cell.is_empty:
+                cell = area_only(cell.difference(taken, grid_size=0.01))
+            found = list(polygons(cell))
+            if not found:
+                continue
+            pieces.extend((piece, plane, part) for piece in found)
+            taken = cell if taken is None else area_only(union_all([taken, cell], grid_size=0.01))
+        if not pieces:
+            return None
+        for hole in polygons(poly.difference(taken, grid_size=0.01)):
+            shared = [hole.boundary.intersection(p.boundary).length for p, _, _ in pieces]
+            j = int(np.argmax(shared)) if max(shared) > 0 else int(np.argmin([hole.distance(p) for p, _, _ in pieces]))
+            pieces.append((hole, pieces[j][1], pieces[j][2]))
+        return poly, _merge_slivers(pieces, min_area, simplify=0)
+    except (GEOSException, ValueError):
+        return None
+
+
 def _complex(poly, xz, y, planes):
-    """Partition by plane intersections, choosing the plane with local return support."""
-    if len(planes) < 3:
+    """Partition by the intersections of neighbouring planes, choosing the plane with local return support."""
+    if len(planes) < 2:
         return None
     w, s, e, n = poly.bounds
     extent = max(e - w, n - s)
+    # Planes only meet where their returns do: skip the lines of facets on opposite wings.
+    reach = []
+    for p, ids in planes:
+        pts = xz[ids]
+        hull = MultiPoint(pts[:: max(1, len(pts) // 400)]).convex_hull.buffer(1.2)
+        reach.append(hull)
     patches = [poly]
-    for (p, _), (q, _) in combinations(planes, 2):
+    for (i, (p, _)), (j, (q, _)) in combinations(enumerate(planes), 2):
+        if not reach[i].intersects(reach[j]):
+            continue
         delta = p - q
         norm = np.linalg.norm(delta[:2])
         if norm < 0.08:
@@ -377,26 +575,90 @@ def _complex(poly, xz, y, planes):
         centre -= (centre @ normal + delta[2] / norm) * normal
         along = np.array([-normal[1], normal[0]]) * extent * 4
         line = LineString([centre - along, centre + along])
+        overlap = reach[i].intersection(reach[j])
+        if overlap.area < 0.5 or not line.intersects(overlap.buffer(0.5)):
+            continue
         patches = [piece for patch in patches for piece in polygons(split(patch, line))]
-        if len(patches) > 65:
+        if len(patches) > 320:
             return None
     xy = affine(xz)
     heights = xy @ np.array([p for p, _ in planes]).T
     errors = np.abs(y[:, None] - heights)
     prediction = y.copy()
-    groups = {}
+    chosen = []
     for patch in patches:
         inside = contains_xy(patch, *xz.T)
         point = patch.representative_point()
         near = np.sum((xz - [point.x, point.y]) ** 2, axis=1)
         support = inside if inside.sum() >= 5 else np.argsort(near)[:8]
         j = np.argmin(np.minimum(errors[support], 3).mean(axis=0))
-        prediction[inside] = heights[inside, j]
-        groups.setdefault(j, []).append(patch)
-    from shapely import union_all
-    return Roof("complex", [(piece, planes[j][0], 1) for j, group in groups.items()
-                            for piece in polygons(union_all(group, grid_size=1e-6))],
-                _rms(prediction - y), False)
+        chosen.append((patch, planes[j][0], 1))
+    cleaned = _merge_slivers(chosen, max(1.5, 0.01 * poly.area), simplify=0.15, outline=poly)
+    for patch, plane, _ in cleaned:
+        inside = contains_xy(patch, *xz.T)
+        prediction[inside] = xy[inside] @ plane
+    return Roof("complex", cleaned, _rms(prediction - y), False)
+
+
+def _label_partition(poly, xz, y, planes):
+    """Partition a large roof by a smoothed raster of each return's best plane.
+
+    Pairwise plane intersections shatter courtyard and multi-wing footprints whose wings share slopes;
+    a label map keeps parallel wings apart because their returns sit in different places."""
+    if len(planes) < 2:
+        return None
+    import shapely
+    cell = 1.0 if poly.area < 2500 else 1.5 if poly.area < 12000 else 2.0
+    w, s, e, n = poly.bounds
+    nx, nz = int(np.ceil((e - w) / cell)) + 1, int(np.ceil((n - s) / cell)) + 1
+    xy = affine(xz)
+    stack = np.array([p for p, _ in planes])
+    errors = np.abs(y[:, None] - xy @ stack.T)
+    best = np.argmin(errors, axis=1)
+    good = errors[np.arange(len(y)), best] < 0.45
+    ix = np.clip(((xz[:, 0] - w) / cell).astype(int), 0, nx - 1)
+    iz = np.clip(((xz[:, 1] - s) / cell).astype(int), 0, nz - 1)
+    k = len(planes)
+    votes = np.zeros((nz, nx, k))
+    np.add.at(votes, (iz[good], ix[good], best[good]), 1.)
+    for _ in range(2):
+        padded = np.pad(votes, ((1, 1), (1, 1), (0, 0)))
+        votes = sum(padded[dz:dz + nz, dx:dx + nx] for dz in range(3) for dx in range(3)) + votes
+    labels = np.where(votes.sum(axis=2) > 0, np.argmax(votes, axis=2), -1)
+    for _ in range(max(nx, nz)):
+        empty = labels < 0
+        if not empty.any():
+            break
+        padded = np.pad(labels, 1, constant_values=-1)
+        for dz, dx in ((0, 1), (2, 1), (1, 0), (1, 2)):
+            shifted = padded[dz:dz + nz, dx:dx + nx]
+            take = empty & (shifted >= 0)
+            labels[take] = shifted[take]
+            empty &= ~take
+    if (labels < 0).any():
+        return None
+    gz, gx = np.mgrid[0:nz, 0:nx]
+    chosen = []
+    for j in np.unique(labels):
+        mask = labels == j
+        boxes = shapely.box(w + gx[mask] * cell, s + gz[mask] * cell,
+                            w + (gx[mask] + 1) * cell, s + (gz[mask] + 1) * cell)
+        region = shapely.union_all(boxes, grid_size=1e-3).intersection(poly)
+        for piece in polygons(region):
+            chosen.append((piece, planes[j][0], 1))
+    if len(chosen) < 2:
+        return None
+    try:
+        cleaned = _merge_slivers(chosen, max(2.0, 0.006 * poly.area), simplify=1.2 * cell, outline=poly)
+    except Exception:
+        return None
+    if not cleaned:
+        return None
+    prediction = y.copy()
+    for patch, plane, _ in cleaned:
+        inside = contains_xy(patch, *xz.T)
+        prediction[inside] = xy[inside] @ plane
+    return Roof("complex", cleaned, _rms(prediction - y), False)
 
 
 def _wings(poly, xz, y, baseline, fallback_top, tagged):
@@ -481,11 +743,13 @@ def fit(poly, xz, y, *, baseline, fallback_top, tagged=None, roof_h=None, total_
         return Roof("flat", [(poly, np.array([0, 0, top]), 1)], 3.0, True)
 
     # Bound fitting cost on unusually dense footprints while sampling all scan lines.
-    if len(y) > 2400:
-        ids = np.random.default_rng(43).choice(len(y), 2400, replace=False)
+    # Large footprints keep ~3 returns/m² (up to 6000) so each wing's facets stay resolvable.
+    cap = int(np.clip(3 * poly.area, 2400, 6000))
+    if len(y) > cap:
+        ids = np.random.default_rng(43).choice(len(y), cap, replace=False)
         xz, y, xy = xz[ids], y[ids], xy[ids]
 
-    planes = segment(xz, y)
+    planes = segment(xz, y, max_planes=12 if poly.area < 800 else 20)
     candidates = []
     median = float(np.median(y))
     if total_h is not None and abs(total_h - median) < 0.40 and np.ptp(y) < 0.85:
@@ -495,13 +759,17 @@ def fit(poly, xz, y, *, baseline, fallback_top, tagged=None, roof_h=None, total_
         flat = np.array([0., 0., np.median(y[planes[0][1]])])
     flat_error = _rms(y - xy @ flat)
     best = Roof("flat", [(poly, flat, 1)], flat_error, False)
-    score = flat_error + (0.04 if tagged and tagged != "flat" else 0)
+    # Most returns on clearly pitched planes: a flat roof is the wrong form even when the rise is small
+    # and its height error looks modest.
+    pitched_share = sum(len(ids) for p, ids in planes if np.linalg.norm(p[:2]) >= 0.12) / max(len(y), 1)
+    flat_penalty = 0.15 if pitched_share > 0.45 else 0.
+    score = flat_error + flat_penalty + (0.04 if tagged and tagged != "flat" else 0)
     candidates.append((score, "flat", flat_error, lambda: [(poly, flat, 1)]))
     parapet = _parapet(poly, xz, y, xy, flat)
     if parapet:
         best = Roof("flat", parapet, flat_error * 0.65, False)
-        score = best.rms
-        candidates.append((score, "flat", score, lambda: parapet))
+        score = best.rms + flat_penalty
+        candidates.append((score, "flat", best.rms, lambda: parapet))
     tier = _tiered(poly, planes, xz, y, basis)
     if tier:
         candidates.append((tier.rms + 0.13, "tiered", tier.rms, lambda: tier.patches))
@@ -534,13 +802,20 @@ def fit(poly, xz, y, *, baseline, fallback_top, tagged=None, roof_h=None, total_
             est = (xy @ p.T).min(axis=1)
             if (corners @ p.T).min() >= baseline - 0.2:
                 consider(kind, _rms(est - y), 0.12, lambda: envelope(poly, p))
-        # More than one roof wing can be supported by intersecting local planes.
-        if best.kind != "tiered" and (score > 0.38 or kind == "complex"):
-            usable = [(p, ids) for p, ids in planes[:6]
-                      if (corners @ p).min() > baseline - 0.5 and (corners @ p).max() < y.max() + 12]
+        # More than one roof wing can be supported by intersecting local planes. A wing's plane may run
+        # below the eaves at the far corners of an L or a T, so planes are judged where the data put them.
+        pitched = [p for p, ids in planes if np.linalg.norm(p[:2]) >= 0.085 and len(ids) > 0.04 * len(y)]
+        if best.kind != "tiered" and (score > 0.18 or kind == "complex") and pitched:
+            usable = [(p, ids) for p, ids in planes[:8 if poly.area < 800 else 14]
+                      if (corners @ p).max() < y.max() + 12]
             candidate = _complex(poly, xz, y, usable)
             if candidate:
-                consider("complex", candidate.rms, 0.34, lambda: candidate.patches)
+                consider("complex", candidate.rms, 0.05 + 0.008 * len(usable), lambda: candidate.patches)
+        if poly.area >= 600 and len(y) >= 400 and score > 0.30:
+            labelled = _label_partition(poly, xz, y, planes[:16])
+            if labelled:
+                consider("complex", labelled.rms, 0.08 + 0.008 * min(len(labelled.patches), 30),
+                         lambda: labelled.patches)
 
     for kind, p in _rect_templates(poly, basis):
         profile = (xy @ p.T).min(axis=1)

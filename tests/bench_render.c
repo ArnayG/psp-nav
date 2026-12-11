@@ -14,6 +14,7 @@
 #include "../src/world3d/wrender.h"
 #include "../src/world3d/lod.h"
 #include "../src/world3d/mesh.h"
+#include "../src/world3d/skyline.h"
 #include "../src/core/mat.h"
 #include "../src/core/prof.h"
 #include "../src/data/textures.h"
@@ -198,6 +199,13 @@ typedef struct { const char *name; float x, z, yfix, pitch, fov; int sweep; floa
 
 static double texture_estimate(long verts, int sampled, int binds);
 
+/* Hero skyline (skyline.bin next to the pak, if any): its vertices are part of the new path's GE. */
+static long g_sky_worst;
+static long sky_verts(const View *v, float far_m) {
+    static Vertex buf[SK_MAX_TRIS * 3];
+    return sk_build(v->eye, v->planes, far_m, 0xffe2d5c8u, UINT32_MAX, buf, SK_MAX_TRIS * 3);
+}
+
 static void bench_spot(const char *pak, const Spot *s, SpotStats *stats) {
     char err[128];
     ChunkCache all, real;
@@ -217,6 +225,11 @@ static void bench_spot(const char *pak, const Spot *s, SpotStats *stats) {
         make_view(&v, s->x, eye_y, s->z, yaw, s->pitch, s->fov, far_new);
         o = old_verts(&all, &v, far_old, &ch);
         n = new_verts(&all, &v, &cells, &clip);
+        {
+            long sk = sky_verts(&v, far_new);
+            n += sk;
+            if (sk > g_sky_worst) g_sky_worst = sk;
+        }
         if (n > worst_new) { worst_new = n; best_i = i; wn_cells = cells; wn_clip = clip; }
         if (o > worst_old) { worst_old = o; wo_ch = ch; }
     }
@@ -247,6 +260,13 @@ static void bench_spot(const char *pak, const Spot *s, SpotStats *stats) {
            worst_old / 3, worst_old / GE_VPS * 1000, wo_ch, worst_new / 3, worst_new / GE_VPS * 1000, wn_cells, wn_clip / 3 * 3 / 3,
            old_bytes(&real, s->x, s->z, far_old) / 1048576.0, real.bytes / 1048576.0, s->sweep ? best_i * 22.5f : s->yaw);
     cc_close(&real);
+    if (sk_count()) {
+        View v;
+        make_view(&v, s->x, eye_y, s->z, s->sweep ? best_i * 22.5f : s->yaw, s->pitch, s->fov, far_new);
+        fprintf(stderr, "skyline %-22s worst-yaw %ld tris (%.3f ms), any yaw up to %ld tris (%.3f ms)\n", s->name,
+                sky_verts(&v, far_new) / 3, sky_verts(&v, far_new) / GE_VPS * 1000, g_sky_worst / 3, g_sky_worst / GE_VPS * 1000);
+    }
+    g_sky_worst = 0;
 }
 
 static void print_spot_stats(const SpotStats *stats) {
@@ -627,6 +647,9 @@ int main(int argc, char **argv) {
         bench_route(p, getenv("PN_BENCH_ROUTE"), getenv("PN_BENCH_SPEED") ? (float)atof(getenv("PN_BENCH_SPEED")) : 15);
         return 0;
     }
+    snprintf(p, sizeof(p), "%s/skyline.bin", dir);
+    sk_load(p);                              /* optional; PN_NO_SKYLINE=1 benches without it */
+    snprintf(p, sizeof(p), "%s/chunks.pak", dir);
     printf("zone %s  near %.0f m  far %.0f m (old far %.0f m)  GE %.1fM verts/s\n\n", dir, wr_near_m(),
            wr_far_m(&g_zone), g_zone.fog_end + 20, GE_VPS / 1e6);
     printf("| view (worst yaw)       | old tri | GE ms | chk | new tri | GE ms | cells | clipT | oldMB | newMB | yaw   |\n");

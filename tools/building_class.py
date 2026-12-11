@@ -458,8 +458,8 @@ def _sunlit_slate(family, naip, style):
     Those keep the campus roof, nudged by NAIP's lightness; flat roofs are untouched (flat_roof_colour)."""
     if family != "white" or style.get("roof_material") not in ("slate_roof", "shingle_arch") or naip.get("rgb") is None:
         return False
-    _, _, s = colorsys.rgb_to_hls(*np.clip(np.asarray(naip["rgb"], float) / 255.0, 0, 1))
-    return s < 0.08
+    c = np.clip(np.asarray(naip["rgb"], float) / 255.0, 0, 1)
+    return float(c.max() - c.min()) < 0.08          # absolute chroma: near white, HLS saturation overstates a tint
 
 
 def _nudged(own, material, naip, k=0.4, span=0.08):

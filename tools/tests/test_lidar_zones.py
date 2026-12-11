@@ -13,7 +13,7 @@ import osm_common
 import pnfmt
 import zone_lidar_buildings
 import zone_lidar_trees
-from zone_common import Proj
+from zone_common import Proj, material_id
 
 
 def test_zone_build_uses_cache_across_chunks_and_falls_back_per_building(tmp_path, monkeypatch):
@@ -51,7 +51,7 @@ def test_zone_build_uses_cache_across_chunks_and_falls_back_per_building(tmp_pat
     for cx in (0, 1):
         key = pnfmt.chunk_key(cx, 0)
         _, submeshes, _ = pnfmt.decode_chunk(chunks[key], with_lod=True)
-        roof = next(sm[1] for sm in submeshes if len(sm) == 4 and sm[3] == 60)
+        roof = next(sm[1] for sm in submeshes if len(sm) == 4 and sm[3] == material_id("shingle_arch"))
         assert any(x == 128 and y > 6 for _, _, _, x, y, _ in roof)
         assert all(cx * 128 <= x <= (cx + 1) * 128 for _, _, _, x, _, _ in roof)
         assert any(sm[0] == pnfmt.SUB_BUILDING and sm[2] == 2 for sm in submeshes)

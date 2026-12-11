@@ -71,6 +71,8 @@ def mesh(name, target, proj, ground_y, y_ref, *, textured=True, keep=None):
     if keep is not None:
         sel = keep(Q)
         Q, C, names = Q[sel], C[sel], [n for n, s in zip(names, sel) if s]
+    sel = ~dark_slivers(Q, C)
+    Q, C, names = Q[sel], C[sel], [n for n, s in zip(names, sel) if s]
     m = Mesh()
     try:
         from stanford_ocm_materials import ocm_material
@@ -86,6 +88,19 @@ def mesh(name, target, proj, ground_y, y_ref, *, textured=True, keep=None):
         else:
             m.add_arrays(Q[sel], C[sel])
     return m
+
+
+def dark_slivers(Q, C, *, min_len=3.0, aspect=0.03, dark=0.22):
+    """Mask of decimation leftovers: long needle triangles (area / longest edge^2 < aspect, longest edge
+    > min_len m) in dark colours (bronze trim collapsed by the decimator), which read as stray black
+    wedges on the ground (walk QA: the Hoover north plaza, 2026-12-09)."""
+    Q = np.asarray(Q, float)
+    if not len(Q):
+        return np.zeros(0, bool)
+    e = np.linalg.norm(Q[:, [1, 2, 0]] - Q, axis=2).max(axis=1)
+    area = 0.5 * np.linalg.norm(np.cross(Q[:, 1] - Q[:, 0], Q[:, 2] - Q[:, 0]), axis=1)
+    lum = np.asarray(C, float).reshape(len(Q), -1, 3).mean(axis=1) @ np.array([0.3, 0.59, 0.11])
+    return (e > min_len) & (area < aspect * e * e) & (lum < dark)
 
 
 def to_local(Q, cx, cz, yaw_deg):

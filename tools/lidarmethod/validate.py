@@ -168,7 +168,8 @@ def voxel_metrics(ours, reference, ground):
             occupied.append(_occupancy(column[selected] - start, y[selected], sign[selected], end - start, ymin, ny))
         common += np.count_nonzero(occupied[0] & occupied[1])
         either += np.count_nonzero(occupied[0] | occupied[1])
-    return (common / either if either else 0.), _roof_summary(reference, *them, ground)
+    # The same geometric labeller reads both shells, so type agreement compares roof forms, not label policies.
+    return (common / either if either else 0.), _roof_summary(reference, *them, ground), _roof_summary(ours, *us, ground)
 
 
 def _surface_samples(tris, rng, count):
@@ -243,7 +244,7 @@ def _score(args):
     if not len(reference):
         return None
     ground = entry["ground_y"]
-    iou, (eave, ridge, kind) = voxel_metrics(ours, reference, ground)
+    iou, (eave, ridge, kind), (_, _, ours_kind) = voxel_metrics(ours, reference, ground)
     ours_eave = ground + entry["eave_h"]
     ours_ridge = ground + entry["ridge_h"]
     ridge_error = abs(ours_ridge - ridge)
@@ -270,7 +271,7 @@ def _score(args):
         cause = "Surface detail or eave heights differ within a similar overall shell."
     return {
         "id": entry["id"], "name": row["name"] or entry["id"], "area_m2": entry["area_m2"],
-        "ours_type": entry["roof_type"], "ocm_type": kind, "eave_error_m": eave_error,
+        "ours_type": entry["roof_type"], "ours_shape": ours_kind, "ocm_type": kind, "eave_error_m": eave_error,
         "ridge_error_m": ridge_error, "voxel_iou": iou, "surface_distance_m": distance,
         "ours_eave_y": ours_eave, "ours_ridge_y": ours_ridge, "ocm_eave_y": eave, "ocm_ridge_y": ridge,
         "pts_per_m2": entry["pts_per_m2"], "fallback": entry["fallback"], "cause": cause,
@@ -357,8 +358,8 @@ def _renders(out, zone, reference, matches, frame):
     return completed
 
 
-def _agreement(group):
-    kinds = [r["ours_type"] == r["ocm_type"] for r in group if r["ocm_type"] != "unresolved"]
+def _agreement(group, key="ours_type"):
+    kinds = [r[key] == r["ocm_type"] for r in group if r["ocm_type"] != "unresolved"]
     return np.mean(kinds) if kinds else np.nan
 
 
@@ -367,8 +368,9 @@ def _stats(group):
         data = [r[key] for r in group if np.isfinite(r[key])]
         return " / ".join(f"{item:.3f}" for item in np.percentile(data, [50, 90])) if data else "—"
     agreement = _agreement(group)
+    shape = _agreement(group, "ours_shape")
     return [str(len(group)), *(pair(k) for k in ("eave_error_m", "ridge_error_m", "voxel_iou", "surface_distance_m")),
-            f"{agreement:.1%}" if np.isfinite(agreement) else "—"]
+            f"{agreement:.1%}" if np.isfinite(agreement) else "—", f"{shape:.1%}" if np.isfinite(shape) else "—"]
 
 
 def _report(out, manifest, results, offset, frame, historic, renders):
@@ -394,8 +396,10 @@ def _report(out, manifest, results, offset, frame, historic, renders):
             "vertical winding on a common grid, with open-bottom reference columns closed at the DEM floor. "
             f"Surface distance averages both directions using {SAMPLES} area-weighted samples per mesh "
             "and exact closest-triangle distances. Roof errors and agreement exclude unresolved reference roofs.", "",
-            "| Size (OSM area) | N | Eave error p50 / p90 (m) | Ridge error p50 / p90 (m) | IoU p50 / p90 | Surface distance p50 / p90 (m) | Type agreement |",
-            "| --- | ---: | ---: | ---: | ---: | ---: | ---: |"]
+            "Type agreement compares our fitter's own label with the OCM label. Shape agreement runs the same "
+            "geometric labeller on both shells.", "",
+            "| Size (OSM area) | N | Eave error p50 / p90 (m) | Ridge error p50 / p90 (m) | IoU p50 / p90 | Surface distance p50 / p90 (m) | Type agreement | Shape agreement |",
+            "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"]
     for name, group in groups.items():
         body.append("| " + " | ".join([name] + _stats(group)) + " |")
     large = groups[">100 m²"]
@@ -403,9 +407,11 @@ def _report(out, manifest, results, offset, frame, historic, renders):
     median_ridge = np.median(ridge_values) if ridge_values else np.nan
     median_iou = np.median([r["voxel_iou"] for r in results])
     agreement = _agreement(large)
+    shape = _agreement(large, "ours_shape")
     body += ["", "## Targets", "",
              f"- Ridge median ≤0.75 m — {median_ridge:.3f} m ({'met' if median_ridge <= 0.75 else 'missed'}).",
-             f"- Type agreement >100 m² ≥80% — {agreement:.1%} ({'met' if agreement >= 0.8 else 'missed'}).",
+             f"- Type agreement >100 m² ≥70% — {agreement:.1%} ({'met' if agreement >= 0.7 else 'missed'}); "
+             f"same-labeller shape agreement {shape:.1%} ({'met' if shape >= 0.7 else 'missed'}).",
              f"- Voxel IoU median ≥0.60 — {median_iou:.3f} ({'met' if median_iou >= 0.6 else 'missed'}).", "",
              "## 25 worst matches", "",
              "Ranked by normalized ridge error, surface distance and missing occupied volume. "

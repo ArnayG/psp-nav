@@ -3,7 +3,8 @@
 Our own low-poly geometry from public facts, Commons photos and Google 3D / Street View (visual reference only):
   techtower  Tech Tower (1888, the Lettie Pate Whitehead Evans Administration Building's tower): a square red
              brick shaft with stone string courses, a tall round-arched stage, a triple-window top stage and a
-             corbelled cornice, the gold TECH letters standing on the cornice on all four faces, and the steep
+             corbelled cornice, the gold TECH letters standing on the cornice on all four faces (lit
+             gold at night: campus_kit.night), and the steep
              pale slate pyramid roof with small gablets and a finial; pinned on the Evans building, whose
              grey slate hip it also roofs.
   dodd       (structure) Bobby Dodd Stadium at Historic Grant Field: the field sunk in a bowl of grey aluminium stands, the
@@ -18,7 +19,7 @@ import numpy as np
 from shapely.geometry import Polygon
 
 from models import prims
-from models.campus_kit import DARK, GLASS, body_roof, col
+from models.campus_kit import DARK, GLASS, body_roof, col, glow_quad, night
 from zone_common import Mesh
 
 # TECH in strokes on a unit cell (x right, y up): (x0, y0, x1, y1) with stroke widths sx, sy
@@ -32,7 +33,7 @@ def _glyph(ch, sx, sy):
     }[ch]
 
 
-def _sign(m, centre, t, n, y0, word, lw, lh, gap, stroke, colour):
+def _sign(m, centre, t, n, y0, word, lw, lh, gap, stroke, colour, glow=None, glow_colour=None):
     """`word` in flat letter strokes on the vertical plane through `centre` (x, z), n = out, t = the reader's
     right as seen from outside."""
     total = len(word) * lw + (len(word) - 1) * gap
@@ -46,6 +47,8 @@ def _sign(m, centre, t, n, y0, word, lw, lh, gap, stroke, colour):
                 du = ul + u * lw
                 pts.append((centre[0] + t[0] * du, y0 + v * lh, centre[1] + t[1] * du))
             m.quad(*pts, colour, out=(n[0], 0, n[1]))
+            if glow is not None:                # the bulbs: the same strokes again in the night overlay
+                glow_quad(glow, *pts, glow_colour, (n[0], 0, n[1]))
 
 
 def _arch_window(m, a, b, y0, y1, out, colour=GLASS):
@@ -75,6 +78,7 @@ def techtower(poly, ground, body_top, params, stone, roof):
     slate = col(params, "roof_colour", "#8F969B")
     tslate = col(params, "tower_roof_colour", "#9DAEB4")
     gold = col(params, "sign_colour", "#F6D57E")
+    lit = col(params, "sign_glow_colour", "#D9A246")
     m = Mesh()
     body_roof(m, poly, body_top, float(params.get("roof_rise_m", 6.0)), slate, brick)       # zone coords
     c = poly.centroid
@@ -87,7 +91,7 @@ def techtower(poly, ground, body_top, params, stone, roof):
     shaft = float(params.get("tower_m", 30.0))
     peak = float(params.get("roof_top_m", 42.0))
     eave = body_top - ground
-    t = Mesh()
+    t, glow = Mesh(), Mesh()
     hw = w / 2
     prims.box(t, 0, 0, w, w, 0, shaft, brick, top=False)
     for y in (eave - 0.6, eave + 6.6, shaft - 4.2):                                   # stone string courses
@@ -106,7 +110,7 @@ def techtower(poly, ground, body_top, params, stone, roof):
             t0 = w * (0.22 + 0.2 * k)
             _arch_window(t, at(t0), at(t0 + w * 0.16), shaft - 3.7, shaft - 2.2, o, DARK)
         mid = ((a[0] + b[0]) / 2 + o[0] * 0.62, (a[1] + b[1]) / 2 + o[1] * 0.62)
-        _sign(t, mid, (-ux, -uz), o, shaft + 0.15, "TECH", w * 0.19, 1.9, w * 0.05, 0.36, gold)   # on the cornice
+        _sign(t, mid, (-ux, -uz), o, shaft + 0.15, "TECH", w * 0.19, 1.9, w * 0.05, 0.36, gold, glow, lit)   # on the cornice
         g0, g1 = at(w * 0.32), at(w * 0.68)                                        # a gablet on each roof face
         gm = ((g0[0] + g1[0]) / 2 + o[0] * 0.05, (g0[1] + g1[1]) / 2 + o[1] * 0.05)
         t.tri((g0[0], shaft + 2.3, g0[1]), (g1[0], shaft + 2.3, g1[1]), (gm[0], shaft + 4.6, gm[1]), trim * 0.95,
@@ -115,8 +119,9 @@ def techtower(poly, ground, body_top, params, stone, roof):
                   phase=math.pi / 4, cap=False)                                    # eave flare
     prims.frustum(t, 0, 0, (hw - 0.3) * math.sqrt(2), 0.0, shaft + 1.0, peak, 4, tslate, phase=math.pi / 4)
     prims.box(t, 0, 0, 0.25, 0.25, peak - 0.4, peak + 2.2, trim * 0.7, top=True)   # finial
-    m.extend(t.transformed(yaw_deg=math.degrees(yaw), tx=cx, ty=ground, tz=cz))
-    return m
+    place = dict(yaw_deg=math.degrees(yaw), tx=cx, ty=ground, tz=cz)
+    m.extend(t.transformed(**place))
+    return night(m, glow.transformed(**place))       # the TECH letters glow gold after dark
 
 
 def dodd(p):

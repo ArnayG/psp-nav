@@ -215,9 +215,16 @@ def build(specs, T, proj, log=print):
             m, cols = memorial(p)
         placed = [(affinity.translate(affinity.rotate(g, yaw, origin=(0, 0)), ox, oz), gy + top)
                   for g, top in cols if top is not None]
-        out.append({"key": spec.get("key") or spec["name"], "mesh": m.transformed(yaw_deg=yaw, tx=ox, ty=gy, tz=oz),
-                    "colliders": placed, "remove_ids": [],
-                    "report": {"name": spec["name"], "type": kind, "x": round(ox, 1), "z": round(oz, 1),
-                               "tris": len(m.arrays()[0])}})
+        item = {"key": spec.get("key") or spec["name"], "mesh": m.transformed(yaw_deg=yaw, tx=ox, ty=gy, tz=oz),
+                "colliders": placed, "remove_ids": [],
+                "report": {"name": spec["name"], "type": kind, "x": round(ox, 1), "z": round(oz, 1),
+                           "tris": len(m.arrays()[0])}}
+        glow = getattr(m, "night_glow", None)        # models.campus_kit.night(): emissive overlay + light points
+        if glow is not None:
+            item["glow"] = glow.transformed(yaw_deg=yaw, tx=ox, ty=gy, tz=oz)
+        if getattr(m, "night_lights", None):
+            c, s_ = math.cos(math.radians(yaw)), math.sin(math.radians(yaw))
+            item["lights"] = [(k, ox + x * c - z * s_, gy + y, oz + x * s_ + z * c, gy) for k, x, y, z in m.night_lights]
+        out.append(item)
         log(f"structure {spec['name']} ({kind}) at {ox:.0f},{oz:.0f}")
     return out

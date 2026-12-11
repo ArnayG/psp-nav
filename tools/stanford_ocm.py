@@ -17,6 +17,7 @@ records() feeds the building loop, make() / roof_factory() mesh the records. Ord
 facade walls with windows to the dataset's measured eave, the dataset mesh above it); buildings whose walls don't
 sit on the OSM outline (colonnades, the stadium) use the whole decimated mesh. docs/PIPELINE.md has the details.
 """
+import collections
 import io
 import json
 import math
@@ -26,6 +27,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
+import shapely
 
 TOOLS = Path(__file__).resolve().parent
 CACHE = TOOLS / "cache" / "stanford-ocm"
@@ -247,10 +249,13 @@ def tri_normals(tris):
 
 
 def transfer(src_tris, src_col, src_mat, dst_tris, normal_weight=4.0, block=4096):
-    """Per-triangle colour and material for the decimated mesh: each source triangle votes for the nearest
-    output triangle (centroid distance plus a penalty for facing another way), and an output triangle takes the
-    area-weighted mean (linear light) of its voters and their dominant material; one without voters takes its
-    nearest source triangle's."""
+    """Per-triangle orientation, colour and material for the decimated mesh -> (dst_tris, colour, mat).
+
+    Each source triangle votes for the nearest output triangle (centroid distance plus a penalty for lying in
+    another plane, either facing). The quadric collapse flips about a quarter of the Main Quad's faces (welded
+    thin parts), which bakes them dark: an output triangle is turned to face the area-weighted normal of its
+    voters (or of its nearest source triangle). It then takes the voters' area-weighted mean colour (linear
+    light) and dominant material; one without voters takes its nearest source triangle's."""
     sc, dc = src_tris.mean(axis=1), dst_tris.mean(axis=1)
     sn, sa = tri_normals(src_tris)
     dn, _ = tri_normals(dst_tris)
@@ -259,25 +264,31 @@ def transfer(src_tris, src_col, src_mat, dst_tris, normal_weight=4.0, block=4096
     for i in range(0, len(sc), block):
         c, n = sc[i:i + block], sn[i:i + block]
         dist = (c * c).sum(1)[:, None] + d2[None, :] - 2 * c @ dc.T
-        dist += normal_weight * (1.0 - n @ dn.T)
+        dist += normal_weight * (1.0 - np.abs(n @ dn.T))
         owner[i:i + block] = dist.argmin(axis=1)
-    lin = srgb_to_linear(src_col)
     w = np.maximum(sa, 1e-6)
+    wsum = np.bincount(owner, w, minlength=len(dc))
+    empty = wsum <= 0
+    nearest = {int(j): int(((sc - dc[j]) ** 2).sum(1).argmin()) for j in np.nonzero(empty)[0]}
+    ref = np.zeros((len(dc), 3))
+    np.add.at(ref, owner, sn * w[:, None])
+    for j, k in nearest.items():
+        ref[j] = sn[k]
+    flip = (dn * ref).sum(1) < 0
+    dst_tris = dst_tris.copy()
+    dst_tris[flip] = dst_tris[flip][:, ::-1]
+    lin = srgb_to_linear(src_col)
     acc = np.zeros((len(dc), 3))
     np.add.at(acc, owner, lin * w[:, None])
-    wsum = np.bincount(owner, w, minlength=len(dc))
     col = acc / np.maximum(wsum, 1e-12)[:, None]
     # dominant material by area
     nm = int(src_mat.max()) + 1 if len(src_mat) else 1
     votes = np.zeros((len(dc), nm))
     np.add.at(votes, (owner, src_mat), w)
     mat = votes.argmax(axis=1).astype(np.int32)
-    empty = wsum <= 0
-    if empty.any():
-        for j in np.nonzero(empty)[0]:
-            k = int(((sc - dc[j]) ** 2).sum(1).argmin())
-            col[j], mat[j] = lin[k], src_mat[k]
-    return linear_to_srgb(col), mat
+    for j, k in nearest.items():
+        col[j], mat[j] = lin[k], src_mat[k]
+    return dst_tris, linear_to_srgb(col), mat
 
 
 def components(faces, n_verts):
@@ -357,7 +368,7 @@ def decimate(g, target, *, pre_weld=0.1, min_part_m2=0.6, boundary_weight=5.0):
         out = out[np.sort(np.argsort(-area, kind="stable")[:max(1, int(target))])]
     if not len(out):
         return np.zeros((0, 3, 3)), np.zeros((0, 3), np.float32), np.zeros(0, np.int32), info
-    col, mat = transfer(src, g.colour, g.mat, out)
+    out, col, mat = transfer(src, g.colour, g.mat, out)
     return out, col, mat, info
 
 
@@ -430,7 +441,7 @@ def osm_key(meta_row):
 
 
 # ------------------------------------------------------------------------------------------------ importer
-VERSION = 2                     # bump to invalidate tools/cache/stanford-ocm/lod/
+VERSION = 10                    # bump to invalidate tools/cache/stanford-ocm/lod/
 LOD_FRACTIONS = {2: 1.0, 1: 0.5, 0: 0.25}       # build_zone facade levels -> share of the piece's near target
 DEFAULTS = {
     "near_chunk_tris": 2600,    # buildings' share of a 128 m chunk at level 2 (cap 6000: terrain, paint, trees, props)
@@ -518,6 +529,125 @@ def _eave_and_walls(tz, colour, mat, fp, base):
     return eave, share, wc
 
 
+MASS_GAP_M = 2.0        # roof levels further apart than this are separate masses (a tower over its podium)
+MASS_MIN_M2 = 60.0      # ... when the higher level's roof covers at least this much plan area
+MASS_MIN_SHARE = 0.03   # ... and this share of the footprint (rooftop plant and stair heads stay dataset)
+MASS_MAX = 6             # the biggest levels by plan area
+
+
+def _masses(tz, pfp, base, eave):
+    """Stepped massing of a hybrid piece -> [(plan polygon, wall top y)]: mass 0 is the footprint up to the eave,
+    then each higher roof level (a tower over its podium) with its plan region; regions are disjoint (a higher
+    level takes its plan area from the lower ones). Our facade walls are extruded per mass, the dataset keeps
+    only what is above the mass under it, so a tower's storeys are our clean walls, not decimated panels.
+
+    Levels come from the plan's top surface: a 1 m grid over the footprint, each cell's highest flat (up-facing,
+    near level) dataset face. Balconies and sills under a tower roof are hidden by the max, pitched roofs don't
+    count, so the sorted cell tops break into plateaus (podium roof, tower roof) at gaps over MASS_GAP_M."""
+    n, a = tri_normals(tz)
+    cen = tz.mean(axis=1)
+    flat = (n[:, 1] > 0.95) & (cen[:, 1] > eave + MASS_GAP_M)
+    masses, taken = [], shapely.Polygon()
+    if flat.sum() >= 2:
+        x0, z0, x1, z1 = pfp.bounds
+        gx, gz = np.meshgrid(np.arange(x0 + 0.5, x1, 1.0), np.arange(z0 + 0.5, z1, 1.0))
+        gx, gz = gx.ravel(), gz.ravel()
+        inside = shapely.contains_xy(pfp, gx, gz)
+        gx, gz = gx[inside], gz[inside]
+        fi = np.nonzero(flat)[0]
+        polys = shapely.polygons(tz[fi][:, :, [0, 2]])
+        ok = shapely.is_valid(polys) & (shapely.area(polys) > 1e-3)
+        fi, polys = fi[ok], polys[ok]
+        top = np.full(len(gx), -np.inf)
+        if len(fi) and len(gx):
+            pi, ti = shapely.STRtree(polys).query(shapely.points(gx, gz), predicate="within")
+            np.maximum.at(top, pi, cen[fi[ti], 1])
+        cell = np.isfinite(top)
+        levels = []
+        if cell.sum() >= MASS_MIN_M2:
+            idx = np.nonzero(cell)[0][np.argsort(top[cell])]
+            ys = top[idx]
+            for grp in np.split(idx, np.nonzero(np.diff(ys) > MASS_GAP_M)[0] + 1):
+                if len(grp) < max(MASS_MIN_M2, MASS_MIN_SHARE * pfp.area):
+                    continue
+                h = float(np.percentile(top[grp], 10))
+                sq = shapely.box(gx[grp] - 0.55, gz[grp] - 0.55, gx[grp] + 0.55, gz[grp] + 0.55)
+                reg = shapely.union_all(sq).buffer(-0.6, join_style="mitre").buffer(0.6, join_style="mitre")
+                # the 1 m cell staircase along a diagonal tower face would be dozens of wall edges: simplify
+                # before the clip so the outline's own edges stay exact
+                reg = _clean_region(reg.simplify(2.0).buffer(0)).intersection(pfp).simplify(0.3)
+                if reg.area >= max(MASS_MIN_M2, MASS_MIN_SHARE * pfp.area):
+                    levels.append((reg, h))
+        levels = sorted(levels, key=lambda t: -t[0].area)[:MASS_MAX]
+        for reg, h in sorted(levels, key=lambda t: -t[1]):
+            r = reg.difference(taken) if not taken.is_empty else reg
+            r = _clean_region(r.buffer(-0.3, join_style="mitre").buffer(0.3, join_style="mitre"))
+            if r.area >= MASS_MIN_M2:
+                masses.append((r, h))
+                taken = taken.union(r)
+    rest = pfp.difference(taken) if not taken.is_empty else pfp
+    return [(rest, eave)] + sorted(masses, key=lambda t: t[1])
+
+
+def _piece_masses(gm, pfp, eave):
+    """A chunk piece's share of the building's higher masses (those over this piece's eave), mass 0 the rest."""
+    higher, taken = [], shapely.Polygon()
+    for g, h in gm:
+        if h <= eave + MASS_GAP_M:
+            continue
+        q = shapely.MultiPolygon([x for x in _polys(g.intersection(pfp).difference(taken)) if x.area >= 1.0])
+        if q.area >= 1.0:
+            higher.append((q, h))
+            taken = taken.union(q)
+    rest = pfp.difference(taken) if higher else pfp
+    return [(rest, eave)] + sorted(higher, key=lambda t: t[1])
+
+
+def _clean_region(g, hole_m2=150.0):
+    """A mass plan without slivers: pieces under MASS_MIN_M2 and holes under hole_m2 (rooftop plant, light wells
+    the dataset roof covers anyway) go, so a tower is a few wall runs, not a fringe of short edges."""
+    keep = []
+    for q in _polys(g):
+        if q.area < MASS_MIN_M2:
+            continue
+        holes = [r for r in q.interiors if shapely.Polygon(r).area >= hole_m2]
+        keep.append(shapely.Polygon(q.exterior, holes))
+    return shapely.MultiPolygon(keep) if len(keep) > 1 else keep[0] if keep else shapely.Polygon()
+
+
+def _mass_heights(masses, cen, up):
+    """Per triangle centroid: the wall top of the mass under it (vertical faces: within 0.8 m of a higher mass
+    count as its wall, so a tower's dataset walls go with the tower's own facade)."""
+    H = np.full(len(cen), masses[0][1])
+    for g, h in masses[1:]:
+        gin = shapely.contains_xy(g, cen[:, 0], cen[:, 2])
+        gnear = shapely.contains_xy(g.buffer(0.8), cen[:, 0], cen[:, 2])
+        H = np.where((up & gin) | (~up & gnear), np.maximum(H, h), H)
+    return H
+
+
+def entry_masses(e):
+    """[(polygon zone xz, wall top zone y)] of a hybrid entry (mass 0 first), cached."""
+    if "masses" not in e:
+        meta = e["lods"]["meta"]
+        if "mass_h" in meta:
+            gs = list(shapely.from_wkb(np.asarray(meta["mass_wkb"], np.uint8).tobytes()).geoms)
+            e["masses"] = [(g, float(h) + e["dy"]) for g, h in zip(gs, np.asarray(meta["mass_h"]))]
+        else:
+            e["masses"] = [(e["fp"], e["eave_y"])]
+    return e["masses"]
+
+
+def mass_slabs(e, poly):
+    """[(polygon, slab y)]: the slabs under the dataset roof inside poly, one per mass (disjoint)."""
+    out = []
+    for g, h in entry_masses(e):
+        q = g.intersection(poly) if poly is not None else g
+        if not q.is_empty and q.area > 1.0:
+            out.append((q, h - SLAB_DROP_M))
+    return out
+
+
 def _pack(d):
     return {k: (np.asarray(v) if not isinstance(v, np.ndarray) else v) for k, v in d.items()}
 
@@ -554,41 +684,70 @@ def _decimate_piece(args):
     fp = shapely.from_wkb(fp_wkb) if fp_wkb else None
     base = float(g.tris[:, :, 1].min())
     out, flat = {}, {}
+    gm = []             # the building's higher masses, measured on the whole mesh: a tower split by a chunk line
+    if fp is not None and not force_mesh and len(sp) > 1:      # stays one tower, not a sliver per piece
+        tz_all = frame.points(g.tris)
+        e_all = _eave_and_walls(tz_all, g.colour, g.mat, fp, base)[0]
+        gm = _masses(tz_all, fp, base, e_all)[1:] if e_all is not None else []
     for ck, ts in targets.items():
         ix = sp.get(ck)
         if ix is None or not len(ix):
             continue
         tz = frame.points(g.tris[ix])
         piece = GlbMesh(tz, g.colour[ix], g.mat[ix], g.materials)
-        mode, eave, wc = 0, None, None
-        if fp is not None and not force_mesh:
+        mode, eave, wc, masses = 0, None, None, None
+        if fp is not None and not force_mesh and ts[0] > 0:
             box = shapely.box(ck[0] * cs, ck[1] * cs, (ck[0] + 1) * cs, (ck[1] + 1) * cs)
             pfp = fp.intersection(box) if len(sp) > 1 else fp
             if not pfp.is_empty:
                 eave, share, wc = _eave_and_walls(tz, piece.colour, piece.mat, pfp, base)
-                if eave is not None and wc is not None and share >= HYBRID_WALL_SHARE and eave > base + 2.5:
-                    mode = 1
+                # shell hybrid by default: our clean facade walls on the OSM outline up to the dataset's eave,
+                # the decimated dataset roof above; no roof level found -> our extrusion (mode 2)
+                mode = 1 if eave is not None and eave > base + 2.5 else 2
+                if mode == 1:
+                    masses = _piece_masses(gm, pfp, eave) if len(sp) > 1 else _masses(tz, pfp, base, eave)
+        elif ts[0] <= 0 and not force_mesh:     # far-only landmark (the Main Quad): roof forms over plain walls
+            n_, a_ = tri_normals(tz)
+            cy_ = tz.mean(axis=1)[:, 1]
+            up_ = (n_[:, 1] > 0.5) & (cy_ > base + 2.5)
+            if up_.any():
+                o_ = np.argsort(cy_[up_])
+                cum_ = np.cumsum(a_[up_][o_])
+                eave = float(cy_[up_][o_][np.searchsorted(cum_, 0.1 * cum_[-1])])
+                mode = 3
+        if mode == 2:
+            out[ck] = {"meta": {"mode": np.array(2), "eave": np.array(np.nan),
+                                "wall": np.asarray((0.8, 0.75, 0.68), np.float32)}}
+            for what, v in out[ck]["meta"].items():
+                flat[f"{ck[0]}|{ck[1]}|meta|{what}"] = v
+            continue
         res = {}
-        lods = ("far",) if mode or ts[0] <= 0 else ("2", "1", "0", "far")
+        lods = () if mode in (1, 3) else ("far",) if ts[0] <= 0 else ("2", "1", "0", "far")
         for lod in lods:
             t = ts[{"2": 0, "1": 1, "0": 2, "far": 3}[lod]]
             tris, col, mat, _ = decimate(piece, max(4, int(t)))
             tris, col, mat = drop_hidden(tris, col, mat, base)
             res[lod] = _lod_arrays(tris, col, mat)
-        if mode:
+        if mode in (1, 3):
             cy = tz.mean(axis=1)[:, 1]
             nup, _ = tri_normals(tz)
-            above = (cy > eave + 0.25) | ((nup[:, 1] > 0.5) & (cy > eave - 0.5))
+            H = _mass_heights(masses, tz.mean(axis=1), nup[:, 1] > 0.5) if masses else eave
+            above = (cy > H + 0.25) | ((nup[:, 1] > 0.5) & (cy > H - 0.5))
             top = GlbMesh(tz[above], piece.colour[above], piece.mat[above], g.materials)
-            for lod, t in zip(("r2", "r1", "r0"), ts[:3]):
-                if len(top):
-                    tris, col, mat, _ = decimate(top, max(4, int(t * ROOF_SHARE)))
+            for lod, t in zip(("r2", "r1", "r0", "far") if mode == 1 else ("far",),
+                              (*(x * ROOF_SHARE for x in ts[:3]), ts[3]) if mode == 1 else (ts[3],)):
+                if len(top):     # far: the roof only too; build_zone adds plain walls to the eave (hybrid_far)
+                    tris, col, mat, _ = decimate(top, max(4, int(t)))
                     tris, col, mat = drop_hidden(tris, col, mat, eave)
                 else:
                     tris, col, mat = np.zeros((0, 3, 3)), np.zeros((0, 3)), np.zeros(0, np.int32)
                 res[lod] = _lod_arrays(tris, col, mat)
         res["meta"] = {"mode": np.array(mode), "eave": np.array(eave if eave is not None else np.nan),
                        "wall": np.asarray(wc if wc is not None else (0.8, 0.75, 0.68), np.float32)}
+        if masses:
+            res["meta"]["mass_h"] = np.array([h for _, h in masses], np.float64)
+            res["meta"]["mass_wkb"] = np.frombuffer(shapely.to_wkb(shapely.GeometryCollection(
+                [g for g, _ in masses])), np.uint8)
         out[ck] = res
         for lod, arrs in res.items():
             for what, v in arrs.items():
@@ -689,12 +848,13 @@ class Importer:
         self.rows_by_id = rows
         self._ident = {r["id"]: ident(*k) for k, r in self.rows.items()}
         self.far_only = far_only
-        self.stats["hybrid_pieces"] = int(sum(int(p["meta"]["mode"]) for v in self.pieces.values() for p in v.values()))
+        modes = collections.Counter(int(p["meta"]["mode"]) for v in self.pieces.values() for p in v.values())
+        self.stats["hybrid_pieces"], self.stats["ours_pieces"] = modes[1], modes[2]
         self.stats.update(matched=len(rows) - len(far_only), pieces=sum(len(v) for v in self.pieces.values()),
                           dataset_tris=int(sum(sum(c.values()) for c in counts.values())),
                           near_tris_l2=int(sum(len((p.get("2") or p.get("r2") or {"P": ()})["P"]) for v in self.pieces.values()
                                                for p in v.values())),
-                          far_tris=int(sum(len(p["far"]["P"]) for v in self.pieces.values() for p in v.values())),
+                          far_tris=int(sum(len(p["far"]["P"]) for v in self.pieces.values() for p in v.values() if "far" in p)),
                           seconds=round(__import__("time").time() - t0, 1))
         self.log(f"ocm buildings: {self.stats}")
         return self.stats
@@ -747,22 +907,42 @@ class Importer:
         """dy that seats the dataset mesh's lowest point 0.15 m into our terrain under the footprint."""
         return float(ground_y) - float(self.rows_by_id[rid]["bounds"][1]) - 0.15
 
-    def records(self, f, fp_xz, ground_y, chunk_box):
-        """-> [(chunk, ocm entry)] for a matched feature; entry goes into a build_zone record as rec['ocm']."""
+    def records(self, f, fp_xz, ground_y, chunk_box, y_at=None):
+        """-> [(chunk, ocm entry)] for a matched feature; entry goes into a build_zone record as rec['ocm'].
+        y_at(x, z): terrain, for the highest ground round the outline (a mesh-mode collider stands above it)."""
         row = self.match(f)
         if row is None or row["id"] not in self.pieces:
             return []
         rid = row["id"]
         dy = self.ground_offset(rid, ground_y)
+        berm = ground_y
+        if y_at is not None:
+            edge = fp_xz.buffer(1.0).boundary
+            berm = max([ground_y] + [float(y_at(*edge.interpolate(d).coords[0])) for d in np.arange(0, edge.length, 2.0)])
         out = []
         for ck, lods in self.pieces[rid].items():
             piece_fp = fp_xz.intersection(chunk_box(*ck)) if len(self.pieces[rid]) > 1 else fp_xz
             meta = lods["meta"]
-            hybrid = bool(int(meta["mode"]))
+            if int(meta["mode"]) == 2:          # no dataset roof level: our extrusion stays
+                continue
+            hybrid = int(meta["mode"]) == 1
             out.append((ck, {"rid": rid, "lods": lods, "dy": dy, "fp": piece_fp, "base_y": ground_y, "hybrid": hybrid,
+                             "berm_y": berm,
                              "eave_y": float(meta["eave"]) + dy if hybrid else None,
-                             "wall": np.asarray(meta["wall"], np.float64)}))
+                             "wall": self.wall_colour(rid, lods)}))
+        for _, e in out:                # part_walks: a part's roof can come from every chunk piece
+            e["siblings"] = [x for _, x in out if x["hybrid"]]
         return out
+
+    def hybrid_far(self, e, polys, base_y):
+        """Far stand-in of a hybrid piece: the dataset roof's far LOD over plain walls up to the eave (as near)."""
+        from zone_buildings import walls
+        m = self.mesh(e["rid"], e["lods"]["far"], e["dy"])
+        for p in polys:                 # whole outline: towers' far walls start at the eave (mass_records)
+            for q in _polys(p.simplify(1.0)):
+                if q.area > 4.0:
+                    walls(m, shapely.geometry.polygon.orient(q, 1.0), base_y, e["eave_y"], np.clip(e["wall"], 0, 1))
+        return m.bake()
 
     def landmark_far_meshes(self, T, polys):
         """{chunk: [(P, C)]}: dataset far stand-ins for the hero landmarks (`landmark_far`), in place of
@@ -772,14 +952,37 @@ class Importer:
         for row in self.landmark_rows():
             f = by_key.get(_row_key(row))
             gy = float(T.min_under(f["xz"])) if f is not None else float(row["bounds"][1]) + ORIGIN_H - T.y_ref
-            for ck, pc in self.far_pieces(row["id"], gy).items():
+            for ck, pc in self.far_pieces(row["id"], gy, f["xz"] if f is not None else None).items():
                 out.setdefault(ck, []).append(pc)
         return out
 
-    def far_pieces(self, rid, ground_y):
-        """{chunk: (P, C baked)} far stand-ins of a landmark (our hero model keeps the near view)."""
+    def far_pieces(self, rid, ground_y, fp=None):
+        """{chunk: (P, C baked)} far stand-ins of a landmark (our hero model keeps the near view): the dataset roof
+        above the eave over plain walls on the footprint (mode 3), or the whole decimated mesh."""
         dy = self.ground_offset(rid, ground_y)
-        return {ck: self.mesh(rid, lods["far"], dy).bake() for ck, lods in self.pieces.get(rid, {}).items()}
+        out = {}
+        for ck, lods in self.pieces.get(rid, {}).items():
+            if "far" not in lods:
+                continue
+            if int(lods["meta"]["mode"]) == 3 and fp is not None:
+                e = {"rid": rid, "lods": lods, "dy": dy, "eave_y": float(lods["meta"]["eave"]) + dy,
+                     "wall": self.wall_colour(rid, lods)}
+                piece = fp.intersection(shapely.box(ck[0] * self.cs, ck[1] * self.cs, (ck[0] + 1) * self.cs,
+                                                    (ck[1] + 1) * self.cs))
+                out[ck] = self.hybrid_far(e, [] if piece.is_empty else [piece], ground_y)
+            else:
+                out[ck] = self.mesh(rid, lods["far"], dy).bake()
+        return out
+
+    def wall_colour(self, rid, lods):
+        """The zone's wall_tint for a landmark (the Quad's dressed stone), else the piece's measured wall colour
+        graded like the dataset's own faces (adjust: `saturation`), so shell walls meet the roof storeys."""
+        tint = self.wall_tint.get(self._ident.get(rid)) if hasattr(self, "_ident") else None
+        if tint:
+            return np.array([int(tint[i:i + 2], 16) for i in (1, 3, 5)]) / 255.0
+        c = np.asarray(lods["meta"]["wall"], np.float64)
+        lum = float(c @ np.array([0.299, 0.587, 0.114]))
+        return np.clip(lum + (c - lum) * self.saturation, 0, 1)
 
 
 def _rescale(C, area, sel, hexcol):
@@ -805,22 +1008,253 @@ def make(rec, roof_parts=None, split_tex=None):
     else:
         arrays = e["lods"].get(lod) or e["lods"]["2"]
         m = imp.mesh(e["rid"], arrays, e["dy"])
+    if not e["hybrid"]:         # plazas, steps and floors at grade: our ground draws them, and they are no roof
+        m = _drop_low_floors(m, rec["base_y"] + LOW_FLOOR_M)
     if split_tex is not None:
         P, C, TX = split_tex(m)
     else:
         (P, C), TX = m.bake(), None
     rec["T"] = TX
     allP = P if TX is None else np.concatenate([P, TX[0]])
-    n, a = tri_normals(allP) if len(allP) else (np.zeros((0, 3)), np.zeros(0))
+    n, _ = tri_normals(allP) if len(allP) else (np.zeros((0, 3)), np.zeros(0))
     up = n[:, 1] > 0.35
-    walk = float((allP[up][:, :, 1].mean(axis=1) * a[up]).sum() / max(a[up].sum(), 1e-9)) if up.any() else rec["top_y"]
     if roof_parts is not None:          # one roof list per part (build_zone zips parts, walks, roof_parts)
         roof_parts.append([(allP[up], float(allP[up][:, :, 1].min()))] if up.any() else [])
         roof_parts.extend([] for _ in range(len(rec.get("parts") or [1]) - 1))
     if rec.get("far") is None:
-        far = e["lods"]["far"]
-        rec["far"] = imp.mesh(e["rid"], far, e["dy"]).bake()
-    return P, C, [walk] * max(1, len(rec.get("parts") or [1]))
+        rec["far"] = (imp.hybrid_far(e, [] if rec.get("ocm_piece") else [e["fp"]], rec["base_y"]) if e["hybrid"]
+                      else imp.mesh(e["rid"], e["lods"]["far"], e["dy"]).bake())
+    # a collider top the player can never step onto, nor walk onto from the ground round it (the stadium bowl
+    # is sunk into its berm: walk QA 2026-12-09)
+    floor = max(rec["base_y"], e.get("berm_y", rec["base_y"])) + MIN_TOP_M
+    whole = max(floor, roof_mean(allP, None, rec["top_y"]))
+    return P, C, [max(floor, roof_mean(allP, p, whole)) for p in (rec.get("parts") or [None])]
+
+
+LOW_FLOOR_M = 1.0       # mesh mode: upward faces lower than this over the base are dropped (grade, steps)
+MIN_TOP_M = 2.5         # collider tops at least this over the base: no dataset building can be walked onto
+SLAB_DROP_M = 0.4       # hybrid: our roof slab under the dataset roof, this far below the eave (shows through gaps)
+
+
+def _drop_low_floors(m, y):
+    """zone_common.Mesh without its upward faces lying entirely below y."""
+    from zone_common import Mesh
+    P, C, T = m.arrays()
+    if not len(P):
+        return m
+    M, G = m.mats()
+    n, _ = tri_normals(P)
+    keep = ~((n[:, 1] > 0.5) & (P[:, :, 1].max(axis=1) < y))
+    if keep.all():
+        return m
+    out = Mesh()
+    out._P, out._C, out._two, out._M, out._G = [P[keep]], [C[keep]], [T[keep]], [M[keep]], [G[keep]]
+    return out
+
+
+def roof_mean(P, poly, fallback):
+    """Plan-area-weighted mean height of the upward faces of P whose centroid lies in poly (all of them when poly
+    is None): a collider's top_dm is the roof height the mesh shows (test_zone.test_collider_top_dm_matches_roof_mesh)."""
+    if not len(P):
+        return fallback
+    n = np.cross(P[:, 1] - P[:, 0], P[:, 2] - P[:, 0])
+    ln = np.linalg.norm(n, axis=1)
+    up = (n[:, 1] / np.maximum(ln, 1e-12)) > 0.3
+    if poly is not None:
+        cen = P.mean(axis=1)
+        up &= shapely.contains_xy(poly, cen[:, 0], cen[:, 2])
+    area = 0.5 * np.abs(n[up, 1])
+    if area.sum() < 1e-6:
+        return fallback
+    return float((P[up].mean(axis=1)[:, 1] * area).sum() / area.sum())
+
+
+def part_walks(rec, walks):
+    """Collider tops for a hybrid record's parts: the dataset roof over each part (only the first part's
+    roof_factory call adds the roof piece, so detailed_building leaves the others at the eave)."""
+    P = roof_triangles(rec)
+    return [ring_walk(rec, P, p) for p in rec["parts"]]
+
+
+def ring_walk(rec, P, p):
+    """Collider top over polygon p of a hybrid building: the plan-area-weighted mean of the dataset's upward
+    faces in p and the mass slabs under them (what test_zone's top_dm check measures), never below the floor."""
+    e = rec["ocm"]
+    hu = e.get("higher_union")
+    if rec.get("ocm_mass") is None and hu is not None and not hu.is_empty:
+        q = p.difference(hu)            # the podium; each tower over it has its own collider at its own top
+        p = q if q.area >= 4.0 else p           # as collider_parts (all tower: no podium ring, any top)
+    n = np.cross(P[:, 1] - P[:, 0], P[:, 2] - P[:, 0])
+    ln = np.linalg.norm(n, axis=1)
+    cen = P.mean(axis=1)
+    up = ((n[:, 1] / np.maximum(ln, 1e-12)) > 0.3) & shapely.contains_xy(p, cen[:, 0], cen[:, 2])
+    a = 0.5 * np.abs(n[up, 1])
+    num, den = float((cen[up, 1] * a).sum()), float(a.sum())
+    for g, y in e.get("slab_set") or mass_slabs(e, None):
+        q = g.intersection(p)
+        if not q.is_empty:
+            num, den = num + q.area * y, den + q.area
+    floor = max(rec["base_y"], e.get("berm_y", rec["base_y"])) + MIN_TOP_M
+    return max(floor, num / den) if den > 1e-9 else floor
+
+
+def ring_colliders(rec, poly, walk):
+    """[(hole-free ring polygon, top)] for a hybrid record's collider polygon: each ring at the roof the pack
+    shows over it (near roof piece + slabs, and the far stand-in: test_zone's top_dm measures every LOD), so a
+    podium ring, a tower ring and the slivers between them each stand at their own roof."""
+    from zone_buildings import collider_rings
+    e = rec.get("ocm")
+    if e is None or not e.get("hybrid"):
+        return [(poly, walk)]
+    if "_ring_P" not in rec:
+        P = [roof_triangles(rec)]
+        for x in e.get("siblings") or [e]:
+            Q = np.asarray(x["lods"].get("far", {}).get("P", np.zeros((0, 3, 3))), np.float64).reshape(-1, 3, 3)
+            if len(Q):
+                Q = Q.copy()
+                Q[..., 1] += x["dy"]
+                P.append(Q)
+        P = np.concatenate(P)
+        n = np.cross(P[:, 1] - P[:, 0], P[:, 2] - P[:, 0])
+        up = (n[:, 1] / np.maximum(np.linalg.norm(n, axis=1), 1e-12)) > 0.3
+        cen = P[up].mean(axis=1)
+        rec["_ring_P"] = (cen, 0.5 * np.abs(n[up, 1]))
+    cen, a = rec["_ring_P"]
+    slabs = e.get("slab_set") or mass_slabs(e, None)
+    towers = slabs[1:]                  # far: the towers' stand-ins have their slab too, the podium's none
+    floor = max(rec["base_y"], e.get("berm_y", rec["base_y"])) + MIN_TOP_M
+    out = []
+    for p in zone_polys(poly):
+        for ring in collider_rings(p):
+            R = shapely.Polygon(ring)
+            inside = shapely.contains_xy(R, cen[:, 0], cen[:, 2])
+            num, den = float((cen[inside, 1] * a[inside]).sum()), float(a[inside].sum())
+            for k, (g, y) in enumerate(slabs + towers):
+                q = g.intersection(R)
+                if not q.is_empty:
+                    num, den = num + q.area * y, den + q.area
+            top = max(floor, num / den) if den >= 0.3 * R.area and den > 1e-9 else walk
+            out.append((R, top))
+    return out
+
+
+def zone_polys(g):
+    return _polys(g) if g.geom_type != "Polygon" else [g]
+
+
+def roof_triangles(rec):
+    """All chunk pieces' dataset roof triangles at the record's level (zone y), for ring_walk."""
+    e = rec["ocm"]
+    lod = {2: "r2", 3: "r2", 1: "r1", 0: "r0"}.get(rec["level"], "r0")
+    Ps = []
+    for x in e.get("siblings") or [e]:
+        Q = np.asarray(x["lods"][lod]["P"], np.float64)
+        if len(Q):
+            Q = Q.copy()
+            Q[..., 1] += x["dy"]
+            Ps.append(Q)
+    return np.concatenate(Ps) if Ps else np.zeros((0, 3, 3))
+
+
+def setup_masses(rec, e_main):
+    """For a hybrid building's main record: every chunk piece's higher masses, the union they take from mass 0,
+    and the slab set (mass 0 over the record's parts at its eave, each higher mass at its top) that ring_walk
+    and HybridRoof share. -> [(polygon, top y)] of the higher masses."""
+    sibs = e_main.get("siblings") or [e_main]
+    by_h = collections.defaultdict(list)     # one tower split by chunk lines: its pieces share the height
+    for x in sibs:
+        for g, h in entry_masses(x)[1:]:
+            by_h[round(h, 2)].append(g)
+    higher = [(shapely.union_all(gs).buffer(0.01, join_style="mitre").buffer(-0.01, join_style="mitre"), h)
+              for h, gs in sorted(by_h.items())]
+    base = shapely.union_all(rec["parts"])
+    higher = [(g.intersection(base), h) for g, h in higher]     # this record's own outline only
+    higher = [(shapely.MultiPolygon([q for q in _polys(g) if q.area >= 20.0]), h) for g, h in higher]   # as mass_records
+    higher = [(g, h) for g, h in higher if g.area >= 1.0]
+    if higher:      # podium pieces left between towers and the outline: slivers, and pieces whose dataset roof
+        hu = shapely.union_all([g for g, _ in higher])      # stands at a tower's height, join the tower they touch
+        P = roof_triangles(rec)
+        for q in _polys(base.difference(hu)):
+            if q.area >= 400.0:
+                continue
+            near = [i for i in range(len(higher)) if higher[i][0].distance(q) < 0.5]
+            if not near:
+                continue
+            m = roof_mean(P, q, None) if q.area >= 20.0 else None
+            if m is not None and m > e_main["eave_y"] + MASS_GAP_M:
+                k = min(near, key=lambda i: abs(higher[i][1] - m))
+            elif q.area < 20.0:
+                k = near[0]
+            else:
+                continue
+            higher[k] = (shapely.union_all([higher[k][0], q.buffer(0.05, join_style="mitre")]), higher[k][1])
+    hu = shapely.union_all([g for g, _ in higher]) if higher else shapely.Polygon()
+    slab_set = [(base.difference(hu) if higher else base, e_main["eave_y"] - SLAB_DROP_M)] + \
+        [(g, h - SLAB_DROP_M) for g, h in higher]
+    for x in sibs:
+        x["slab_set"], x["higher_union"] = slab_set, hu
+    return higher
+
+
+def mass_records(rec, e_main, make_building):
+    """Extra building records for the higher masses (towers over a podium): our facade up to each mass's top
+    with a slab under the dataset roof (MassRoof). Call setup_masses first. -> [(record, walks)]."""
+    out = []
+    for g, h in setup_masses(rec, e_main):
+        parts = [q for q in _polys(g) if q.area >= 20.0]
+        if not parts:
+            continue
+        # the tower's facade starts just under the podium eave: below it the record's own walls (on the outline)
+        # or the podium's volume (inside) show, and two coincident walls would z-fight; ribbon windows (level 1)
+        # keep a tower's storeys cheap; first to go when its chunk is over the cap
+        y0 = min(e_main["eave_y"], h - 2.5) - 0.5
+        mr = {"parts": parts, "base_y": y0, "floor_y": rec["base_y"], "top_y": h, "st": rec["st"],
+              "roof_col": rec["roof_col"], "roof": "flat", "level": min(rec["level"], 1), "id": rec["id"],
+              "boxes": False, "passages": [], "canopy": False, "min_h": rec.get("min_h", 0.0), "ocm": e_main,
+              "ocm_mass": h, "detail_priority": -1, "night_profile": rec.get("night_profile", "default")}
+        mr["P"], mr["C"], walks = make_building(mr)
+        mr["walks"] = walks
+        mr["far"] = _walls_far(shapely.union_all(parts).simplify(1.0), y0, h, e_main["wall"])
+        out.append((mr, walks))
+    return out
+
+
+def collider_parts(rec, polys):
+    """A hybrid record's collider polygons less its towers' plan (each tower has its own collider at its top),
+    so a podium ring's top is the podium roof the mesh shows."""
+    hu = (rec.get("ocm") or {}).get("higher_union")
+    if hu is None or hu.is_empty:
+        return polys
+    out = []
+    for p in polys:
+        q = p.difference(hu.buffer(-0.05, join_style="mitre"))
+        out += [g for g in _polys(q) if g.area >= 4.0]     # a part all tower: the towers' colliders only
+    return out
+
+
+class MassRoof:
+    """roof_factory object of a mass record: walls to the mass top, a slab just under the dataset roof."""
+
+    def __init__(self, poly, top, colour):
+        self.poly, self.eave, self.colour = poly, top, colour
+
+    def add(self, mesh, roof_colour, wall_colour):
+        from zone_buildings import flat_roof
+        for q in _polys(self.poly):
+            if q.area >= LID_MIN_M2:
+                flat_roof(mesh, shapely.geometry.polygon.orient(q, 1.0), self.eave - SLAB_DROP_M, self.colour)
+
+
+def _walls_far(g, y0, y1, colour):
+    from zone_common import Mesh
+    from zone_buildings import walls, flat_roof
+    m = Mesh()
+    for q in _polys(g):
+        if q.area > 4.0:
+            q = shapely.geometry.polygon.orient(q, 1.0)
+            walls(m, q, y0, y1, np.clip(colour, 0, 1))
+            flat_roof(m, q, y1 - SLAB_DROP_M, np.clip(colour, 0, 1) * 0.8)
+    return m.bake()
 
 
 class HybridRoof:
@@ -828,25 +1262,65 @@ class HybridRoof:
     dataset's eave, and the dataset mesh above the eave (roof, parapets, upper storeys of taller parts) is the roof.
     The first part of a record adds the whole roof piece; later parts (split by passages) add nothing."""
 
-    def __init__(self, rec):
-        self.rec, self.eave = rec, rec["ocm"]["eave_y"]
+    def __init__(self, rec, poly=None):
+        self.rec, self.poly, self.eave = rec, poly, rec["ocm"]["eave_y"]
 
     def add(self, mesh, roof_colour, wall_colour):
+        e = self.rec["ocm"]
+        if self.poly is not None and not self.poly.is_empty:     # every part: the mass-0 slab under the dataset roof
+            from zone_buildings import flat_roof
+            hu = e.get("higher_union")
+            for q in _polys(self.poly.difference(hu) if hu is not None and not hu.is_empty else self.poly):
+                if q.area >= LID_MIN_M2:
+                    flat_roof(mesh, shapely.geometry.polygon.orient(q, 1.0), self.eave - SLAB_DROP_M, e["slab"])
         if self.rec.get("_roof_done"):
             return
         self.rec["_roof_done"] = True
-        e = self.rec["ocm"]
         lod = {2: "r2", 3: "r2", 1: "r1", 0: "r0"}.get(self.rec["level"], "r0")
         mesh.extend(e["importer"].mesh(e["rid"], e["lods"][lod], e["dy"]))
+
+
+LID_MIN_M2 = 2.0
+
+
+def roof_cover(e):
+    """Plan coverage of the hybrid record's dataset roof (every r2 triangle projected), cached on the entry."""
+    if "cover" not in e:
+        P = np.asarray(e["lods"]["r2"]["P"], np.float64)
+        tris = shapely.polygons(P[:, :, [0, 2]]) if len(P) else []
+        tris = [t for t in tris if t.is_valid and t.area > 1e-4]
+        e["cover"] = (shapely.union_all(tris).buffer(0.25, quad_segs=1, join_style="mitre").simplify(0.2)
+                      if tris else shapely.Polygon())
+    return e["cover"]
+
+
+def lid(e, poly):
+    """The part of poly the dataset roof leaves open (holes, missing panels): our lid fills only that."""
+    g = poly.difference(roof_cover(e))
+    if g.is_empty:
+        return g
+    return g.buffer(-0.4, join_style="mitre").buffer(0.4, join_style="mitre").simplify(0.3).intersection(poly)
+
+
+def _polys(g):
+    return [g] if g.geom_type == "Polygon" else [q for q in getattr(g, "geoms", []) if q.geom_type == "Polygon"]
 
 
 def roof_factory(rec):
     """-> roof_factory(poly) for build_zone.make_building on a hybrid record (None when it has no roof piece)."""
     e = rec["ocm"]
+    if rec.get("ocm_mass") is not None:
+        col = e.get("slab", np.clip(np.asarray(e["wall"], np.float64) * 0.8, 0, 1))
+        return lambda poly: MassRoof(poly, rec["ocm_mass"], col)
     if not len(e["lods"]["r2"]["P"]):
         return None
+    if "slab" not in e:                 # the lid takes the dataset roof's mean colour
+        r = e["lods"]["r2"]
+        _, a = tri_normals(np.asarray(r["P"], np.float64))
+        C = e["importer"].adjust(e["rid"], np.asarray(r["P"], np.float64), np.asarray(r["C"], np.float64) / 255.0)
+        e["slab"] = np.clip((C * a[:, None]).sum(0) / max(a.sum(), 1e-9) * 0.85, 0, 1)
     rec.pop("_roof_done", None)
-    return lambda poly: HybridRoof(rec)
+    return lambda poly: HybridRoof(rec, poly)
 
 
 def fetch(root=CACHE, jobs=8, log=print):

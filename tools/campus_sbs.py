@@ -136,9 +136,9 @@ def publish(campus, src=SCRATCH, dest=ROOT / "data"):
 GAME_DATA = ROOT / "build" / "campus-fidelity-game-data"
 
 
-def game_data():
-    """A data dir for desktop captures: links to every entry of data/ plus a config.ini forced to daytime (the
-    user's own data/config.ini is never touched)."""
+def game_data(time_of_day="day"):
+    """A data dir for desktop captures: links to every entry of data/ plus a config.ini forced to `time_of_day`
+    (day unless the view sets `game_time: night` / `evening`; the user's own data/config.ini is never touched)."""
     import re as _re
 
     GAME_DATA.mkdir(parents=True, exist_ok=True)
@@ -149,14 +149,16 @@ def game_data():
         link.symlink_to(entry)
     cfg = (ROOT / "data" / "config.ini").read_text() if (ROOT / "data" / "config.ini").is_file() else "[gfx]\n"
     cfg = _re.sub(r"(?m)^time_of_day\s*=.*\n?", "", cfg)
-    cfg = cfg.replace("[gfx]", "[gfx]\ntime_of_day = day", 1) if "[gfx]" in cfg else cfg + "\n[gfx]\ntime_of_day = day\n"
+    tod = f"time_of_day = {time_of_day}"
+    cfg = cfg.replace("[gfx]", f"[gfx]\n{tod}", 1) if "[gfx]" in cfg else cfg + f"\n[gfx]\n{tod}\n"
     cfg += "\n[debug]\nshow_unlisted_campuses = 1\n"   # captures cover campuses not yet listed (docs/UNIVERSITIES.md)
     (GAME_DATA / "config.ini").write_text(cfg)
     return GAME_DATA
 
 
 def game_capture(campus, v, out, zone_id=None):
-    """The real desktop build (build/pspnav-desktop) at the view's lat/lon facing its heading, daytime, muted:
+    """The real desktop build (build/pspnav-desktop) at the view's lat/lon facing its heading, muted, by day (or at the
+    view's `game_time`: night / evening, e.g. to check a campus model's night glow):
     the chase camera stands a few metres behind the player; `game_first: true` captures in first person at `pitch`."""
     import os
     import subprocess
@@ -168,7 +170,7 @@ def game_capture(campus, v, out, zone_id=None):
     x, z = Proj(*zone["origin"]).fwd(v["lat"], v["lon"])
     fwd = float(v.get("game_forward_m", 0))           # a telephoto photo: step the player toward the subject
     x, z = x + fwd * math.sin(math.radians(v["heading"])), z - fwd * math.cos(math.radians(v["heading"]))
-    cmd = [str(ROOT / "build" / "pspnav-desktop"), "--data", str(game_data()), "--gps", "fixed", "--zone", zone_id,
+    cmd = [str(ROOT / "build" / "pspnav-desktop"), "--data", str(game_data(v.get("game_time", "day"))), "--gps", "fixed", "--zone", zone_id,
            "--mode", "campus", "--spawn", f"{float(x):.2f},{float(z):.2f},{float(v['heading']):.1f}", "--frames", "90",
            "--screenshot", str(out), "--hidden"]
     if v.get("game_first"):   # stand where the photographer stood: first person (triangle), tilted up to `pitch`

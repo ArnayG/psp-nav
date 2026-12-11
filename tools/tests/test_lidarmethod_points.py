@@ -64,10 +64,11 @@ def test_fetches_each_whole_cell_and_reads_shared_node_once(tmp_path, monkeypatc
     meta = fetch_lidar.build_points("test", bbox, proj, 10., root=out, area_mode="aligned_blocks")
     assert requests == [(-0.05, 0., 0., 0.05), (0., 0., 0.05, 0.05)]
     assert calls == ["shared"]
-    assert meta["points"] == 4
+    # Whole cells are requested, but only the zone bbox (+0.0008°) is stored.
+    assert meta["points"] == 2
     assert meta["zone_points"] == 2
     xyz, cls = PointTiles(out).query((-6000, -6000, 6000, 6000))
-    assert set(cls) == {2, 5, 6, 17}
+    assert set(cls) == {2, 17}
     assert np.all(xyz[:, 1] == 10.)
     assert fetch_lidar.build_points("test", bbox, proj, 10., root=out, area_mode="aligned_blocks") == meta
     assert calls == ["shared"]

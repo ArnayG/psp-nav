@@ -1,7 +1,10 @@
 """Build closed, outward-oriented building shells with independent metric UV charts."""
 
 import json
+import multiprocessing
+import os
 from collections import defaultdict
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -13,7 +16,8 @@ from shapely.ops import polygonize
 from zone_common import Proj, earcut_polygon
 from zone_style import building_height, parse_len
 
-from .roofs import Roof, SHAPES, axes, fit, polygons
+from .points import TILE_M, PointTiles
+from .roofs import Roof, SHAPES, _merge_slivers, axes, fit, label_roof, polygons, sanitize
 
 VERSION = 1
 WALL_RGB = [187, 181, 170]
@@ -22,7 +26,7 @@ GRID = 0.0001
 
 
 def triangle_budget(area, hero=False):
-    return 1500 if hero else 60 if area < 300 else 400
+    return 1500 if hero else 60 if area < 100 else 150 if area < 300 else 400 if area < 1000 else 800 if area < 4000 else 1500
 
 
 def _ring_edges(poly):
@@ -137,18 +141,34 @@ def _roof_chart(tri, plane, basis, origin):
     return np.stack((offset @ u, offset @ v * grade), axis=-1)
 
 
-def _mesh(poly, patches, ground, bottom):
+def _shell(poly, patches, ground, bottom):
+    """Closed shell for a roof partition; a partition with overlaps, gaps or slivers is retried as a clean
+    1 cm coverage (roofs.sanitize)."""
+    result = _mesh_exact(poly, patches, ground, bottom)
+    if result is None and len(patches) > 1:
+        clean = sanitize(poly, patches)
+        if clean is not None and isinstance(clean[0], Polygon):
+            result = _mesh_exact(*clean, ground, bottom)
+    return result
+
+
+def _mesh_exact(poly, patches, ground, bottom):
     cells = _cells(poly, patches)
     basis = axes(poly)
     origin = np.asarray(poly.exterior.coords).mean(axis=0)
     edges, heights = defaultdict(list), defaultdict(set)
     roof_min = bottom + 0.18
+    def _height(plane, point):
+        # A facet extended to the footprint edge may dip under the eaves: it is held at the lowest roof
+        # height (the shell stays closed; the facet folds flat there).
+        return max(float(plane[:2] @ point + plane[2]), roof_min)
+
     for cell, plane, part in cells:
         for a, b in _ring_edges(cell):
-            # All fitted roofs must have room for a closed lower shell.
-            ya, yb = (_height(plane, p) for p in (a, b))
-            if min(ya, yb) < roof_min:
+            # ...but only a little: a facet far below the eaves is a wrong partition, not a fold.
+            if min(float(plane[:2] @ q + plane[2]) for q in (a, b)) < roof_min - 1.2:
                 return None
+            ya, yb = (_height(plane, p) for p in (a, b))
             for p, y in ((a, ya), (b, yb)):
                 heights[p].update((round(y / GRID) * GRID, bottom))
             edges[tuple(sorted((a, b)))].append((a, b, plane, part))
@@ -170,7 +190,7 @@ def _mesh(poly, patches, ground, bottom):
             continue
         a, b = edge
         p, q = (owner[2] for owner in owners)
-        da, db = (_height(p - q, point) for point in (a, b))
+        da, db = (float((p - q)[:2] @ point + (p - q)[2]) for point in (a, b))
         if da * db < -0.002 ** 2 and min(abs(da), abs(db)) > 0.002:
             c = tuple(np.array(a) + da / (da - db) * (np.array(b) - a))
             heights[c] = [bottom, round(_height(p, c) / GRID) * GRID]
@@ -245,8 +265,11 @@ def _mesh(poly, patches, ground, bottom):
     tris = np.concatenate(chunks).astype(np.float32)
     parts = np.concatenate(labels)
     normals = np.cross(tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0])
-    if (not np.all(np.any(normals != 0, axis=1)) or np.any(normals[parts == 1, 1] <= 0)
-            or np.any(normals[parts == 3, 1] >= 0) or not _welded_closed(tris)):
+    # A sliver where three roof planes nearly meet can come out on edge after height snapping: harmless
+    # while it has no visible area (the shell stays closed), fatal when it does.
+    visible = np.linalg.norm(normals, axis=1) > 0.02
+    if (not np.all(np.any(normals != 0, axis=1)) or np.any((normals[:, 1] <= 0) & visible & (parts == 1))
+            or np.any((normals[:, 1] >= 0) & visible & (parts == 3)) or not _welded_closed(tris)):
         return None
     eave, lengths = np.asarray(sorted(eaves)).T
     edge_height = float(eave[np.searchsorted(np.cumsum(lengths), 0.2 * lengths.sum())])
@@ -326,6 +349,22 @@ def fit_building(footprint, xyz, cls, ground, tags, *, hero=False):
         bottom = ground
     bottom = round(bottom / GRID) * GRID
 
+    def _mesh(poly, patches, ground_y, bottom_y):
+        # A partition that pushes the shell well above every return (a facet extended over a merged
+        # neighbour) is rejected like one that cannot be closed.
+        result = _shell(poly, patches, ground_y, bottom_y)
+        if result is not None and len(data) >= 24:
+            limit = float(np.percentile(data[:, 1], 99.5))
+            mesh = result[0]
+            if float(mesh["verts"][:, 1].max()) > limit + 1.5:
+                # Planes run up into a corner without returns. Lowering vertices keeps the shell closed
+                # and every roof face upward (plan coordinates are unchanged), so cap at the measured top.
+                over = mesh["verts"][:, 1] > limit + 0.3
+                if over.mean() > 0.25:
+                    return None
+                mesh["verts"][over, 1] = limit + 0.3
+        return result
+
     for tolerance in (0.08, 0.28, 0.65, 1.4, 3, 6, 12, 24):
         geom = shapely.set_precision(footprint.simplify(tolerance, preserve_topology=True), GRID)
         components = list(polygons(geom))
@@ -343,6 +382,26 @@ def fit_building(footprint, xyz, cls, ground, tags, *, hero=False):
             roof = fit(p, pts[:, (0, 2)], pts[:, 1], baseline=bottom,
                        fallback_top=fallback_top, tagged=tagged, roof_h=roof_h, total_h=total)
             mesh = _mesh(p, roof.patches, ground, bottom)
+            if mesh is None or len(mesh[0]["faces"]) > budget:
+                # 1. a near-equivalent candidate that fits (a hip template for a clean L-shaped hip);
+                # 2. the measured planes with their smaller facets folded into neighbours.
+                for kind, error, patches in roof.alternatives:
+                    if error > roof.rms + 0.05:
+                        continue
+                    alternative = patches()
+                    trial = _mesh(p, alternative, ground, bottom) if alternative else None
+                    if trial is not None and len(trial[0]["faces"]) <= budget:
+                        roof, mesh = Roof(kind, alternative, error, roof.fallback, roof.alternatives), trial
+                        break
+            if (mesh is None or len(mesh[0]["faces"]) > budget) and roof.kind == "complex" and len(roof.patches) > 2:
+                # Straighter seams first (fewer wall and roof vertices), then fewer facets.
+                for share, seam in ((0.0, 0.25), (0.01, 0.5), (0.04, 0.5), (0.04, 1.0), (0.07, 1.0), (0.1, 0.5), (0.2, 0.8)):
+                    coarse = _merge_slivers(roof.patches, max(0.3, share * p.area), simplify=seam, outline=p)
+                    trial = _mesh(p, coarse, ground, bottom)
+                    if trial is not None and len(trial[0]["faces"]) <= budget:
+                        roof = Roof(roof.kind, coarse, roof.rms, roof.fallback, roof.alternatives)
+                        mesh = trial
+                        break
             if mesh is None or len(mesh[0]["faces"]) > budget:
                 degraded = True
                 for kind, error, patches in roof.alternatives:
@@ -369,7 +428,11 @@ def fit_building(footprint, xyz, cls, ground, tags, *, hero=False):
         mesh["faces"] = np.concatenate([m["faces"] + offset for (m, _), offset in zip(meshes, offsets)]).astype(np.int32)
         eave = min(h for _, h in meshes)
         ridge = float(mesh["verts"][:, 1].max())
-        kind = fitted[0].kind if all(r.kind == fitted[0].kind for r in fitted) else "complex"
+        tris = mesh["verts"][mesh["faces"]]
+        kind = label_roof(tris[np.isin(mesh["part"], (1, 2))])
+        fitted_kind = fitted[0].kind if all(r.kind == fitted[0].kind for r in fitted) else None
+        if (kind, fitted_kind) in (("hip", "mansard"), ("gable", "gambrel")):
+            kind = fitted_kind          # the two-pitch template, which the slope clusters can under-read
         scale = max(0.8, 0.22 * (ridge - ground))
         quality = np.average([_fit_quality(r, pts, scale) for r, pts in zip(fitted, samples)],
                              weights=[p.area for p in components])
@@ -377,8 +440,10 @@ def fit_building(footprint, xyz, cls, ground, tags, *, hero=False):
         return mesh, {"area_m2": area, "ground_y": ground, "eave_h": max(0., eave - ground),
                       "ridge_h": max(0., ridge - ground), "roof_type": kind, "n_planes": len(planes),
                       "pts_per_m2": density, "quality": float(quality),
-                      "fallback": bool(unclassified or degraded or any(r.fallback for r in fitted)),
-                      "tris": len(mesh["faces"])}
+                      # fallback: the roof is not measured (no class-6 returns, too few or a poor fit);
+                      # simplified: a measured roof that had to drop to a simpler candidate for the budget
+                      "fallback": bool(unclassified or any(r.fallback for r in fitted)),
+                      "simplified": bool(degraded), "tris": len(mesh["faces"])}
     raise ValueError("footprint could not be closed within its triangle budget")
 
 
@@ -404,7 +469,25 @@ def median_roof_rgb(mosaic, geom, proj):
     return np.rint(np.median(rgb, axis=0)).astype(int).tolist() if len(rgb) else ROOF_RGB.copy()
 
 
-def build_zone_cache(root, cfg, features, dem, tiles, mosaic=None, log=print):
+_WORKER = {}
+
+
+def _init_worker(points_root):
+    _WORKER["tiles"] = PointTiles(points_root)
+
+
+def _fit_task(task):
+    bid, wkb, ground, tags, hero = task
+    geom = shapely.from_wkb(wkb)
+    xyz, classes = _WORKER["tiles"].query(geom.bounds)
+    try:
+        mesh, entry = fit_building(geom, xyz, classes, ground, tags, hero=hero)
+    except (ValueError, shapely.errors.GEOSException) as error:
+        return bid, None, str(error)
+    return bid, mesh, entry
+
+
+def build_zone_cache(root, cfg, features, dem, tiles, mosaic=None, log=print, jobs=None):
     root = Path(root)
     proj = Proj(*cfg["origin"])
     y_ref = float(dem.sample(proj.lat0, proj.lon0))
@@ -414,11 +497,12 @@ def build_zone_cache(root, cfg, features, dem, tiles, mosaic=None, log=print):
     w, s, e, n = cfg["bbox"]
     extent = box(w, s, e, n)
     heroes = set((cfg.get("lidar_method") or {}).get("hero_buildings") or ())
+    if jobs is None:
+        jobs = max(1, min(12, (os.cpu_count() or 2) - 2))
     manifest = root / "manifest.json"
     with cache_lock(manifest), TemporaryDirectory(dir=root, prefix=".buildings-") as staging:
         pending_dir = Path(staging)
-        entries = []
-        failures = []
+        tasks, extra = [], {}
         for f in sorted(features, key=lambda f: (f["kind"], f["id"])):
             tags = f["tags"]
             building = tags.get("building", tags.get("building:part"))
@@ -433,19 +517,35 @@ def build_zone_cache(root, cfg, features, dem, tiles, mosaic=None, log=print):
             if not geom.area > 0.5:
                 continue
             ground = min_ground(geom, dem, proj, y_ref)
-            xyz, classes = tiles.query(geom.bounds)
-            try:
-                mesh, entry = fit_building(geom, xyz, classes, ground, tags,
-                                           hero=bid in heroes or tags.get("hero") in ("yes", "true", "1"))
-            except (ValueError, shapely.errors.GEOSException) as error:
-                failures.append({"id": bid, "cause": str(error)})
-                continue
-            entry.update(id=bid, osm_id=int(f["id"]), roof_rgb=median_roof_rgb(mosaic, geom, proj),
-                         wall_rgb=WALL_RGB.copy())
-            np.savez_compressed(pending_dir / f"{bid}.npz", **mesh)
-            entries.append(entry)
-            if len(entries) % 250 == 0:
-                log(f"  {len(entries)} building meshes")
+            hero = bid in heroes or tags.get("hero") in ("yes", "true", "1")
+            tasks.append((bid, shapely.to_wkb(geom), ground, tags, hero))
+            extra[bid] = dict(osm_id=int(f["id"]), roof_rgb=median_roof_rgb(mosaic, geom, proj),
+                              wall_rgb=WALL_RGB.copy())
+        # Spatial order keeps each worker on a few cached point tiles.
+        tasks.sort(key=lambda t: tuple(np.floor(np.asarray(shapely.from_wkb(t[1]).centroid.coords[0])
+                                                / TILE_M).astype(int)))
+        entries, failures = [], []
+
+        def collect(results):
+            for bid, mesh, entry in results:
+                if mesh is None:
+                    failures.append({"id": bid, "cause": entry})
+                    continue
+                entry.update(id=bid, **extra[bid])
+                np.savez_compressed(pending_dir / f"{bid}.npz", **mesh)
+                entries.append(entry)
+                if len(entries) % 500 == 0:
+                    log(f"  {len(entries)} building meshes")
+
+        if jobs > 1 and len(tasks) > 64:
+            ctx = multiprocessing.get_context("spawn")
+            with ProcessPoolExecutor(jobs, mp_context=ctx, initializer=_init_worker,
+                                     initargs=(str(tiles.root),)) as pool:
+                collect(pool.map(_fit_task, tasks, chunksize=8))
+        else:
+            _WORKER["tiles"] = tiles
+            collect(map(_fit_task, tasks))
+        entries.sort(key=lambda e: e["id"])
         result = {"version": VERSION, "origin": list(cfg["origin"]), "y_ref_m": y_ref,
                   "bbox": list(cfg["bbox"]), "point_density_m2": tiles.meta["points_per_m2"],
                   "partial_points": bool(tiles.meta.get("partial")),
@@ -463,5 +563,6 @@ def build_zone_cache(root, cfg, features, dem, tiles, mosaic=None, log=print):
             if path.stem not in active:
                 path.unlink()
     log(f"{len(entries)} buildings, {sum(e['tris'] for e in entries):,} triangles, "
-        f"{sum(e['fallback'] for e in entries)} fallbacks, {len(failures)} failed")
+        f"{sum(e['fallback'] for e in entries)} fallbacks, {sum(e['simplified'] for e in entries)} simplified, "
+        f"{len(failures)} failed")
     return result

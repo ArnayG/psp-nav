@@ -6,26 +6,54 @@ style_profile: campus_u_michigan
 centre: {lat: 42.277, lon: -83.7382}
 radius_m: 900
 landmarks:
+  # Campus-fidelity pass (2026-12-10): own low-poly models in tools/models/campus_michigan.py from Google 3D aerials and
+  # Street View (reference only) and public facts. height_m is the flat-roofed body the builder extrudes; the model
+  # adds the rest.
   - name: "Burton Memorial Tower"
     osm_type: way
     osm_id: 193357102
-    type: clock_tower
-    parameters: {height_m: 65, width_m: 13, cap: pyramid, art_deco: true}
+    type: model
+    parameters: {model: michigan.burton_tower, body_windows: false, height_m: 46, top_m: 65, belfry_m: 10.5, width_m: 13,
+                 front_deg: 180, wall_material: limestone_ashlar, wall_colour: "#D6D1C4", stone_colour: "#D6D1C4",
+                 roof_colour: "#8E9E93", far_decoration_max: 120}
+    note: "pale limestone Art Deco shaft (Albert Kahn, 1936), three recessed window strips a face, clock faces under the carillon stage, set-back crown, low copper pyramid to 65 m (Google 3D, Street View)"
   - name: "Law Quadrangle (Hutchins Hall)"
     osm_type: way
     osm_id: 154203693
-    type: collegiate_gothic_quad
-    parameters: {height_m: 20}
+    type: model
+    parameters: {model: michigan.law_hall, body_windows: false, height_m: 15, roof_rise_m: 7, front_deg: 270,
+                 wall_material: gothic_rubble, wall_colour: "#B2A790", stone_colour: "#BDB29C", roof_colour: "#5C6067"}
+    note: "buff-grey stone Collegiate Gothic, steep slate roofs, pointed windows (Google 3D from the south-east, Street View on Monroe St)"
   - name: "Hatcher Graduate Library"
     osm_type: way
     osm_id: 99883675
-    type: classical_portico
-    parameters: {columns: 6, height_m: 30}
+    type: model
+    parameters: {model: michigan.hatcher, body_windows: false, height_m: 21, front_depth_m: 28, stacks_m: 38, roof_rise_m: 5.5,
+                 columns: 9, front_deg: 0, wall_material: brick_red, wall_colour: "#7C4A3A", stone_colour: "#CFC4AD",
+                 roof_colour: "#AE5A48", far_decoration_max: 40}
+    note: "north front on the Diag: dark red brick, a screen of giant limestone columns before two-storey windows, red tile hip; the flat-roofed bookstacks rise behind (Google 3D, Street View)"
+  - name: "Michigan Union"
+    osm_type: way
+    osm_id: 154203582
+    type: model
+    parameters: {model: michigan.union, body_windows: false, height_m: 18, roof_rise_m: 4, tower_m: 27, tower_w_m: 12,
+                 front_deg: 90, wall_material: brick_red, wall_colour: "#94503E", stone_colour: "#D8D0BD",
+                 roof_colour: "#6A6E74", far_decoration_max: 90}
+    note: "red brick Collegiate Gothic with limestone trim and grey slate, centred on a limestone tower bay on State Street (Google 3D from the east)"
   - name: "Hill Auditorium"
     osm_type: way
     osm_id: 154203557
     type: classical_portico
-    parameters: {columns: 4, height_m: 22}
+    parameters: {columns: 4, height_m: 22, wall_material: brick_red, wall_colour: "#8A4C3C", roof_colour: "#A8594A"}
+    note: "dark red brick with a limestone colonnade front under a red tile roof (Google 3D from the west)"
+# the Diag's brick plaza from Hatcher's steps to the block M stays open (Google 3D: trees only line it)
+tree_free:
+  - {name: "Diag brick plaza", ring: [[42.277080, -83.738385], [42.277080, -83.738035], [42.276620, -83.738032],
+                                      [42.276620, -83.738380]]}
+  # Ingalls Mall's south lawns before Hill Auditorium and Burton Tower: open grass and paving with young trees
+  # (Google 3D from the Diag, Street View on N University Ave), so the tower reads from North University
+  - {name: "Ingalls Mall south lawns", ring: [[42.279140, -83.739350], [42.279140, -83.738080], [42.278660, -83.738080],
+                                             [42.278660, -83.739350]]}
 extra_detail_areas:
   - {name: "The Diag", centre: {lat: 42.27726, lon: -83.73816}, radius_m: 110}
 # WorldCraft building pass (tools/worldcraft.py, docs/research/WORLDCRAFT.md 2-4): per-building archetypes,
@@ -33,4 +61,10 @@ extra_detail_areas:
 building_class: true
 naip_roofs: true
 overture_fill: true
+building_overrides:
+  # the rest of the Law Quadrangle: the same buff-grey stone and steep slate as Hutchins (Google 3D from the south-east)
+  - {osm: w/154202681, roof_shape: gabled, roof_height: 8, wall_material: gothic_rubble, wall_colour: "#B4A992",
+     roof_colour: "#5C6067", note: "William W. Cook Legal Research Library: stone Gothic reading room under a steep slate gable"}
+  - {osm: w/154203671, roof_shape: gabled, roof_height: 6, wall_material: gothic_rubble, wall_colour: "#B4A992",
+     roof_colour: "#5C6067", note: "Lawyers Club and the John P. Cook dormitory: stone Gothic, slate gables"}
 budgets: {near_triangles: 3250}   # bench_campus --fit (facades-last trim, NAIP roofs + Overture): 3250

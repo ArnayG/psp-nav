@@ -43,16 +43,25 @@ def bowl_footprint(fp):
     return outer, hole.convex_hull
 
 
-def build(fp, field_y, ground_y=None):
+def hidden_ring(fp):
+    """Where the bowl stands in for the ground: the seating ring between the field and the outer wall."""
+    outer, hole = bowl_footprint(fp)
+    return outer.buffer(-1.0).difference(hole.buffer(1.0))
+
+
+def build(fp, field_y, ground_y=None, *, far=False):
     """fp: stadium polygon (outer ring + one hole = field) in zone xz. field_y: field height.
-    ground_y(x, z): terrain height for draping the field markings. -> (Mesh, rim_y)."""
+    ground_y(x, z): terrain height for draping the field markings. -> (Mesh, rim_y).
+    far: the far stand-in (16 spokes, two seating bands, no portals / towers / markings), so the zone's
+    collider-box stand-in (the collider stands a wall's height over the berm) never shows as a floating slab."""
+    n_spokes, tiers = (16, 2) if far else (N, TIERS)
     outer, hole = bowl_footprint(fp)
     c = hole.centroid
     far = 2 * max(outer.bounds[2] - outer.bounds[0], outer.bounds[3] - outer.bounds[1])
     ol, il = outer.exterior, hole.exterior
     O, I = [], []
-    for k in range(N):
-        a = -2 * math.pi * k / N            # clockwise in xz == CCW seen from above (+y)
+    for k in range(n_spokes):
+        a = -2 * math.pi * k / n_spokes            # clockwise in xz == CCW seen from above (+y)
         o, i = _ray_hit(ol, c, a, far), _ray_hit(il, c, a, far)
         if o is None or i is None:
             continue
@@ -61,39 +70,62 @@ def build(fp, field_y, ground_y=None):
     n = len(O)
     m = Mesh()
     y0, rim = field_y, field_y + RIM_H
-    # stepped bowl: tread + riser per tier
-    prev = I
-    prev_y = y0 + 1.2
+    # The real bowl is dug into an earth berm, and the DEM has it: each spoke's rim sits on the berm
+    # crest along it (between 4 m and RIM_H above the field), so no rim floats over low ground; the
+    # terrain under the seating ring is culled by the zone build (hide_terrain), so the berm no longer
+    # pokes through the seats in jagged stripes (walk QA 2026-12-09).
+    def tg(x, z):
+        return float(ground_y(x, z)) if ground_y is not None else -1e9
+
+    rim_k = np.full(n, rim)
+    if ground_y is not None:
+        for k in range(n):
+            crest = max(tg(*(I[k] + (O[k] - I[k]) * f)) for f in np.linspace(0.3, 1.0, 8))
+            rim_k[k] = min(rim, max(y0 + 4.0, crest + 0.4))
+    rings = [I]
+    heights = [np.full(n, y0 + 1.2)]
+    for t in range(1, tiers + 1):
+        f = t / tiers
+        cur = I + (O - I) * (0.04 + 0.92 * f)
+        plan = y0 + 1.2 + (rim_k - 2.0 - y0 - 1.2) * f
+        rings.append(cur)
+        heights.append(np.maximum(plan, heights[-1] + 0.25))
     # front wall around the field
     for k in range(n):
         a, b = I[k], I[(k + 1) % n]
+        ya, yb = heights[0][k], heights[0][(k + 1) % n]
         out = (c.x - (a[0] + b[0]) / 2, 0, c.y - (a[1] + b[1]) / 2)
-        m.quad((a[0], y0 - 0.3, a[1]), (b[0], y0 - 0.3, b[1]), (b[0], prev_y, b[1]), (a[0], prev_y, a[1]), CONCRETE, out=out)
-    for t in range(1, TIERS + 1):
-        f = t / TIERS
-        cur = I + (O - I) * (0.04 + 0.92 * f)
-        cy = y0 + 1.2 + (RIM_H - 2.0) * f
-        col = SEAT_RED if (t % 3) else SEAT_GREY
+        m.quad((a[0], y0 - 0.3, a[1]), (b[0], y0 - 0.3, b[1]), (b[0], yb, b[1]), (a[0], ya, a[1]), CONCRETE, out=out)
+    for t in range(1, tiers + 1):
+        prev, cur, py, cy = rings[t - 1], rings[t], heights[t - 1], heights[t]
+        col = SEAT_RED if (t % 3 or far) else SEAT_GREY
         for k in range(n):
-            a0, b0 = prev[k], prev[(k + 1) % n]
-            a1, b1 = cur[k], cur[(k + 1) % n]
+            j = (k + 1) % n
+            a0, b0 = prev[k], prev[j]
+            a1, b1 = cur[k], cur[j]
             out_in = (c.x - (a0[0] + b0[0]) / 2, 0, c.y - (a0[1] + b0[1]) / 2)
-            # tread (horizontal) at prev_y from prev ring outwards to cur ring
-            m.quad((a0[0], prev_y, a0[1]), (b0[0], prev_y, b0[1]), (b1[0], prev_y, b1[1]), (a1[0], prev_y, a1[1]),
+            m.quad((a0[0], py[k], a0[1]), (b0[0], py[j], b0[1]), (b1[0], py[j], b1[1]), (a1[0], py[k], a1[1]),
                    CONCRETE_DARK if t == 1 else col * 0.92, out=(0, 1, 0))
-            # riser facing the field
-            m.quad((a1[0], prev_y, a1[1]), (b1[0], prev_y, b1[1]), (b1[0], cy, b1[1]), (a1[0], cy, a1[1]), col, out=out_in)
-        prev, prev_y = cur, cy
-    # rim walkway from the last tier to the outer ring, and the outer wall
+            m.quad((a1[0], py[k], a1[1]), (b1[0], py[j], b1[1]), (b1[0], cy[j], b1[1]), (a1[0], cy[k], a1[1]), col, out=out_in)
+    prev, py = rings[-1], heights[-1]
+    rim_y = np.maximum(rim_k, py + 0.2)
+    # rim walkway from the last tier to the outer ring, and the outer wall down into the berm
     for k in range(n):
-        a0, b0 = prev[k], prev[(k + 1) % n]
-        a1, b1 = O[k], O[(k + 1) % n]
-        m.quad((a0[0], prev_y, a0[1]), (b0[0], prev_y, b0[1]), (b1[0], rim, b1[1]), (a1[0], rim, a1[1]), CONCRETE, out=(0, 1, 0))
+        j = (k + 1) % n
+        a0, b0 = prev[k], prev[j]
+        a1, b1 = O[k], O[j]
+        ra, rb = rim_y[k], rim_y[j]
+        m.quad((a0[0], py[k], a0[1]), (b0[0], py[j], b0[1]), (b1[0], rb, b1[1]), (a1[0], ra, a1[1]), CONCRETE, out=(0, 1, 0))
         out = ((a1[0] + b1[0]) / 2 - c.x, 0, (a1[1] + b1[1]) / 2 - c.y)
-        for (ya, yb, col) in ((y0 - 1.0, rim - 2.2, CONCRETE_DARK), (rim - 2.2, rim - 1.4, CONCRETE * 0.9), (rim - 1.4, rim, CONCRETE)):
-            m.quad((a1[0], ya, a1[1]), (b1[0], ya, b1[1]), (b1[0], yb, b1[1]), (a1[0], yb, a1[1]), col, out=out)
-        if k % 2 == 0:      # portal openings on the outer wall
+        for (da, db, col) in ((None, 2.2, CONCRETE_DARK), (2.2, 1.4, CONCRETE * 0.9), (1.4, 0.0, CONCRETE)):
+            ya0 = y0 - 1.0 if da is None else ra - da
+            yb0 = y0 - 1.0 if da is None else rb - da
+            m.quad((a1[0], ya0, a1[1]), (b1[0], yb0, b1[1]), (b1[0], rb - db, b1[1]), (a1[0], ra - db, a1[1]), col, out=out)
+        if k % 2 == 0 and not far:      # portal openings on the outer wall, where it stands clear of the berm
             mx, mz = (a1[0] + b1[0]) / 2, (a1[1] + b1[1]) / 2
+            gy = max(y0, tg(mx, mz))
+            if gy + 3.2 > min(ra, rb) - 2.2:
+                continue
             ux, uz = b1[0] - a1[0], b1[1] - a1[1]
             L = math.hypot(ux, uz) or 1.0
             ux, uz = ux / L, uz / L
@@ -101,20 +133,24 @@ def build(fp, field_y, ground_y=None):
             nl = math.hypot(nx, nz) or 1.0
             nx, nz = nx / nl * 0.08, nz / nl * 0.08
             w = min(2.0, L * 0.3)
-            m.quad((mx - ux * w + nx, y0, mz - uz * w + nz), (mx + ux * w + nx, y0, mz + uz * w + nz),
-                   (mx + ux * w + nx, y0 + 3.2, mz + uz * w + nz), (mx - ux * w + nx, y0 + 3.2, mz - uz * w + nz),
+            m.quad((mx - ux * w + nx, gy, mz - uz * w + nz), (mx + ux * w + nx, gy, mz + uz * w + nz),
+                   (mx + ux * w + nx, gy + 3.2, mz + uz * w + nz), (mx - ux * w + nx, gy + 3.2, mz - uz * w + nz),
                    hexrgb("#4A443E"), out=out)
     # press box on the west side (min x of the outer ring)
     kw = int(np.argmin(O[:, 0]))
     px, pz = (O[kw][0] + prev[kw][0]) / 2, (O[kw][1] + prev[kw][1]) / 2
     yaw = math.atan2(O[kw][1] - c.y, O[kw][0] - c.x) + math.pi / 2
-    box(m, px, pz, 60.0, 6.0, rim - 2.0, rim + 6.0, CONCRETE, top_col=CONCRETE_DARK, yaw=yaw)
-    box(m, px + math.cos(yaw - math.pi / 2) * 3.05, pz + math.sin(yaw - math.pi / 2) * 3.05, 56.0, 0.1, rim + 1.0, rim + 4.5, GLASS, top=False, yaw=yaw)
+    rw = float(rim_y[kw])
+    box(m, px, pz, 60.0, 6.0, rw - 2.0, rw + 6.0, CONCRETE, top_col=CONCRETE_DARK, yaw=yaw)
+    box(m, px + math.cos(yaw - math.pi / 2) * 3.05, pz + math.sin(yaw - math.pi / 2) * 3.05, 56.0, 0.1, rw + 1.0, rw + 4.5, GLASS, top=False, yaw=yaw)
+    if far:
+        return m, float(rim_y.max())
     # light towers at four quadrants
     for k in (n // 8, 3 * n // 8, 5 * n // 8, 7 * n // 8):
         x, z = O[k]
-        frustum(m, x, z, 0.6, 0.4, rim, rim + 16.0, 4, CONCRETE_DARK)
-        box(m, x, z, 4.0, 1.0, rim + 16.0, rim + 18.5, WHITE, yaw=math.atan2(z - c.y, x - c.x) + math.pi / 2)
+        rk = float(rim_y[k])
+        frustum(m, x, z, 0.6, 0.4, rk, rk + 16.0, 4, CONCRETE_DARK)
+        box(m, x, z, 4.0, 1.0, rk + 16.0, rk + 18.5, WHITE, yaw=math.atan2(z - c.y, x - c.x) + math.pi / 2)
     # field markings (on top of the parent's draped pitch paint)
     mrr = hole.minimum_rotated_rectangle
     cs = list(mrr.exterior.coords)[:4]
@@ -141,4 +177,4 @@ def build(fp, field_y, ground_y=None):
         Q(sgn * 45.7, sgn * 54.8, -half_w, half_w, CARDINAL) if sgn > 0 else Q(-54.8, -45.7, -half_w, half_w, CARDINAL)
     Q(-54.8, 54.8, half_w - 0.2, half_w + 0.2, WHITE)
     Q(-54.8, 54.8, -half_w - 0.2, -half_w + 0.2, WHITE)
-    return m, rim
+    return m, float(rim_y.max())

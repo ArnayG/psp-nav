@@ -424,4 +424,6 @@ def test_sunlit_slate_keeps_campus_slate():
     l = colorsys.rgb_to_hls(*(np.array([int(k["roof_colour"][i:i + 2], 16) for i in (1, 3, 5)]) / 255))[1]
     assert abs(l - colorsys.rgb_to_hls(0x5D / 255, 0x61 / 255, 0x68 / 255)[1]) <= 0.081
     assert BC.naip_roof_knobs(sunlit, {**slate_campus, "roof_material": "clay_tile_roof"})["roof_material"] == "metal_roof"
+    bluish = {"rgb": [208, 215, 219], "colour": naip.calibrate([208, 215, 219])}       # HLS s 0.13, chroma 0.04
+    assert BC.naip_roof_knobs(bluish, slate_campus)["roof_material"] == "slate_roof"
 

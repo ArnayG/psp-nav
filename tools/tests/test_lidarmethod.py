@@ -93,7 +93,7 @@ def test_l_shaped_hip():
     closed_and_outward(mesh)
     assert entry["roof_type"] == "hip"
     assert entry["n_planes"] >= 5
-    assert entry["tris"] <= 60
+    assert entry["tris"] <= triangle_budget(L_SHAPE.area)
 
 
 def test_stepped_tiers_touching_footprint_edge():
@@ -146,7 +146,8 @@ def test_holes_and_triangle_budgets():
     poly = Polygon(circle * 8., [circle * 3.])
     mesh, entry = fit_building(poly, np.empty((0, 3)), np.empty(0, np.uint8), 0, {})
     closed_and_outward(mesh)
-    assert entry["tris"] <= 60
+    assert entry["tris"] <= triangle_budget(poly.area) == 150
+    assert triangle_budget(50) == 60
     assert triangle_budget(300) == 400
     assert triangle_budget(100, hero=True) == 1500
     assert triangle_budget(1000, hero=True) == 1500
@@ -156,7 +157,7 @@ def test_voxel_and_surface_distance():
     xyz, cls = cloud(RECT, lambda x, z: 0 * x)
     mesh, entry = fit_building(RECT, xyz, cls, 0, {})
     tri = closed_and_outward(mesh).astype(float)
-    iou, (eave, ridge, kind) = voxel_metrics(tri, tri, entry["ground_y"])
+    iou, (eave, ridge, kind), (_, _, ours_kind) = voxel_metrics(tri, tri, entry["ground_y"])
     assert iou == 1.
     assert kind == "flat"
     assert ridge == pytest.approx(eave)
@@ -184,7 +185,7 @@ def test_manifest_schema_and_naip(tmp_path):
     assert manifest["failures"] == []
     [entry] = manifest["buildings"]
     assert set(entry) == {"id", "osm_id", "area_m2", "ground_y", "eave_h", "ridge_h", "roof_type",
-                          "n_planes", "pts_per_m2", "quality", "fallback", "tris", "roof_rgb", "wall_rgb"}
+                          "n_planes", "pts_per_m2", "quality", "fallback", "simplified", "tris", "roof_rgb", "wall_rgb"}
     assert entry["id"] == "w42"
     assert entry["osm_id"] == 42
     assert entry["roof_rgb"] == [63, 76, 132]
@@ -195,8 +196,8 @@ def test_manifest_schema_and_naip(tmp_path):
 
 
 def test_large_and_hero_mesh_budgets():
-    theta = np.linspace(0, 2 * np.pi, 161)[:-1]
-    radial = np.tile([30., 29.7], 80)
+    theta = np.linspace(0, 2 * np.pi, 281)[:-1]
+    radial = np.tile([30., 29.7], 140)
     ring = radial[:, None] * np.column_stack((np.cos(theta), np.sin(theta)))
     poly = Polygon(ring)
     args = (poly, np.empty((0, 3)), np.empty(0, np.uint8), 0, {})
@@ -204,7 +205,9 @@ def test_large_and_hero_mesh_budgets():
     hero, higher = fit_building(*args, hero=True)
     closed_and_outward(large)
     closed_and_outward(hero)
-    assert standard["tris"] <= 400 < higher["tris"] <= 1500
+    # A 2,800 m² footprint gets the large-building budget; the hero budget keeps more outline detail.
+    assert triangle_budget(poly.area) == 800
+    assert standard["tris"] <= 800 < higher["tris"] <= 1500
 
 
 def test_tall_compact_roof_on_a_wide_building():

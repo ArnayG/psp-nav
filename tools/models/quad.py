@@ -15,12 +15,15 @@ STONE_SHADE = hexrgb("#C9B18C")
 ROOF = hexrgb("#B4684F")    # weathered terracotta, as zone_style stanford tile_roof
 
 DEPTH = 4.2       # arcade depth (wall to pier line)
-BAY = 5.0         # target bay width
+BAY = 5.4         # target bay width (S1: 5.0 -> 5.4 pays for the round arches; the windows above follow it)
 PIER = 0.9
 SPRING = 3.0      # arch springing height
 CROWN = 4.3       # arch crown / underside of the band
 BAND_TOP = 5.3
 ROOF_BACK = 6.6   # where the lean-to roof meets the wall
+PAVE = hexrgb("#C9B999")   # the walk's sandstone-buff paving
+FLOOR_OUT = 0.25  # the floor's step stands this far out from the pier faces into the court
+FLOOR_LIFT = 0.18  # above the highest ground under the walk (ground paint is drawn 0.15 m up)
 
 
 def courtyard_ring(quad_poly):
@@ -101,7 +104,8 @@ def arcade_runs(segs, ground_y, roof_col=ROOF, stone=STONE, bay=BAY, wall_h=None
     k_h = 1.0 if wall_h is None else float(np.clip((wall_h - 0.4) / ROOF_BACK, 0.62, 1.0))
     spring, crown, band_top, roof_back = SPRING * k_h, CROWN * k_h, BAND_TOP * k_h, ROOF_BACK * k_h
     shade = stone * (STONE_SHADE / STONE)
-    for (ax, az), (bx, bz), (nx, nz), depth in segs:
+    floor_col = stone * (PAVE / STONE)
+    for si, ((ax, az), (bx, bz), (nx, nz), depth) in enumerate(segs):
         L = math.hypot(bx - ax, bz - az)
         if L < 2.5:
             continue
@@ -131,6 +135,15 @@ def arcade_runs(segs, ground_y, roof_col=ROOF, stone=STONE, bay=BAY, wall_h=None
 
                 def P(s, d, y):
                     return (ax + ux * s + nx * d, y0 + y, az + uz * s + nz * d)
+                # round (semicircular) arch over the clear opening between the pier faces, cut in the court
+                # face; the piers rise to the crown so the walk has a flat lintel soffit (the band underside)
+                # and no thin spandrel hangs free (walk QA 2026-12-10: the pointed haunch tris read as
+                # inverted wedges hanging from the ceiling seen from inside the walk). Same triangle count
+                # per bay as the pointed version plus two (PSP budget: the Quad chunks are landmark-bound).
+                xa = min(max(s_a, PIER / 2), L - PIER / 2) + PIER / 2
+                xb = min(max(s_b, PIER / 2), L - PIER / 2) - PIER / 2
+                r = max(0.5, (xb - xa) / 2)
+                spr = max(crown - r, 0.5 * crown)                         # spring (above the group ground)
                 for sp in ([s_a, s_b] if k == n_bays - 1 else [s_a]):
                     sp_c = min(max(sp, PIER / 2), L - PIER / 2)
                     d0, d1 = -PIER, 0.0
@@ -139,25 +152,35 @@ def arcade_runs(segs, ground_y, roof_col=ROOF, stone=STONE, bay=BAY, wall_h=None
                         (s1, e1), (s2, e2) = q[i], q[(i + 1) % 4]
                         mm = ((s1 + s2) / 2 - sp_c, (e1 + e2) / 2 - (d0 + d1) / 2)
                         o = (ux * mm[0] + nx * mm[1], 0, uz * mm[0] + nz * mm[1])
-                        m.quad(P(s1, e1, -0.3), P(s2, e2, -0.3), P(s2, e2, spring + yg - y0), P(s1, e1, spring + yg - y0), stone, out=o)
+                        m.quad(P(s1, e1, -0.3), P(s2, e2, -0.3), P(s2, e2, crown + yg - y0), P(s1, e1, crown + yg - y0), stone, out=o)
                     cq = [(sp_c - 0.55, 0.1), (sp_c + 0.55, 0.1), (sp_c + 0.55, -1.0), (sp_c - 0.55, -1.0)]
                     posts.append([(P(s, e, 0)[0], P(s, e, 0)[2]) for s, e in cq])     # 1.1 m: colliders under 1 m2 are dropped
-                h = (s_b - s_a) * 0.36
-                m.tri(G(s_a, 0.0, spring), G(s_a, 0.0, crown), G(s_a + h, 0.0, crown), shade, out=out)
-                m.tri(G(s_b, 0.0, spring), G(s_b - h, 0.0, crown), G(s_b, 0.0, crown), shade, out=out)
+                xm = (xa + xb) / 2
+                arc = [(xm - r * math.cos(math.pi * i / 4), spr + (crown - spr) * math.sin(math.pi * i / 4)) for i in range(5)]
+                for corner, pts in (((xa, crown), arc[0:3]), ((xb, crown), arc[2:5])):     # spandrels, fanned
+                    for (p1, p2) in zip(pts[:-1], pts[1:]):
+                        m.tri(G(corner[0], 0.0, corner[1]), G(p1[0], 0.0, p1[1]), G(p2[0], 0.0, p2[1]), stone, out=out)
             s_a, s_b, d = ka * bw, kb * bw, 0.0
             m.quad(G(s_a, d, crown), G(s_b, d, crown), G(s_b, d, band_top), G(s_a, d, band_top), stone, out=out)
-            m.quad(G(s_a, d, crown), G(s_b, d, crown), G(s_b, d - PIER, crown), G(s_a, d - PIER, crown), shade, out=(0, -1, 0))
-            # lean-to tile roof from the band up to the set-back wall, and its underside
+            # the walk's paved floor, one step up from the court: it covers the ground paint under the roof
+            # (walk QA 2026-12-10: OSM footway pieces clipped at the pier bases and baked per triangle read as
+            # grey shards on the ground between the piers)
+            yf = max(float(ground_y(*xz)) for xz in ((G(s, e, 0)[0], G(s, e, 0)[2]) for s in (s_a, (s_a + s_b) / 2, s_b)
+                                                     for e in (FLOOR_OUT, back / 2, back))) + FLOOR_LIFT - yg
+            yf += 0.035 * (si % 3)    # back-to-back walks (a pier row on each side) overlap: never coplanar
+            m.quad(G(s_a, FLOOR_OUT, yf), G(s_a, back, yf), G(s_b, back, yf), G(s_b, FLOOR_OUT, yf), floor_col, out=(0, 1, 0))
+            m.quad(G(s_a, FLOOR_OUT, -0.3), G(s_b, FLOOR_OUT, -0.3), G(s_b, FLOOR_OUT, yf), G(s_a, FLOOR_OUT, yf), floor_col * 0.92, out=out)
+            # lean-to tile roof from the band up to the set-back wall, and its underside: the walk's ceiling,
+            # from the arch crowns on the court face back to the wall (it is the lintel soffit over the piers too)
             m.quad(G(s_a, d + 0.5, band_top - 0.2), G(s_b, d + 0.5, band_top - 0.2), G(s_b, back, roof_back), G(s_a, back, roof_back),
                    roof_col, out=(nx * 0.4, 1, nz * 0.4))
-            m.quad(G(s_a, d - PIER, crown + 0.05), G(s_b, d - PIER, crown + 0.05), G(s_b, back, roof_back - 0.35), G(s_a, back, roof_back - 0.35),
+            m.quad(G(s_a, d, crown), G(s_b, d, crown), G(s_b, back, roof_back - 0.35), G(s_a, back, roof_back - 0.35),
                    ROOF_UNDER, out=(nx * 0.3, -1, nz * 0.3))
             # close the wedge between the roof and its underside at the ends of a run and where the
             # next span steps down with the ground (its dark underside showed through the open end)
             for sc, other, sg in ((s_a, gy[gi - 1] if gi else None, -1), (s_b, gy[gi + 1] if gi + 1 < len(groups) else None, 1)):
                 if other is None or yg - other > 0.02:
-                    m.quad(G(sc, d + 0.5, band_top - 0.2), G(sc, back, roof_back), G(sc, back, roof_back - 0.35), G(sc, d - PIER, crown + 0.05),
+                    m.quad(G(sc, d + 0.5, band_top - 0.2), G(sc, back, roof_back), G(sc, back, roof_back - 0.35), G(sc, d, crown),
                            shade, out=(ux * sg, 0, uz * sg))
     return m, posts
 

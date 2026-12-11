@@ -192,7 +192,7 @@ def overlay_files(data, prefix, manifest):
             for field, default in assets:
                 files.add(folder / filename(item.get(field, default)))
             if kind == "zones":
-                for optional in ("lights.bin", "ambient.json", "nav.bin", "water.bin"):  # night lights, ambient life, paths, water
+                for optional in ("lights.bin", "ambient.json", "nav.bin", "water.bin", "skyline.bin"):  # night lights, ambient life, paths, water, hero skyline
                     if (data / folder / optional).is_file():
                         files.add(folder / optional)
                 for vehicle in item.get("vehicles", []):

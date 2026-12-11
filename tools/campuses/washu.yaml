@@ -5,7 +5,7 @@ style_profile: campus_u_washu
 centre: {lat: 38.6478, lon: -90.308}
 radius_m: 800
 # near tri cap from tools/bench_campus.py --fit washu: 3500 -> 23.6 ms worst GE (3750: 27.6 ms)
-budgets: {near_triangles: 3500}
+budgets: {near_triangles: 3250}   # bench_campus --fit (facades-last trim, NAIP roofs + Overture): 3250
 naip_roofs: true
 overture_fill: true
 landmarks:

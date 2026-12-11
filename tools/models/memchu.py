@@ -15,6 +15,7 @@ PIER_D = 1.2        # collider top: midway between the nave eave (14) and ridge 
 STONE_LIGHT = hexrgb("#E6D5B6")
 ROOF = hexrgb("#B4684F")    # weathered terracotta, as zone_style stanford tile_roof
 DARK = hexrgb("#3A322C")
+WOOD = hexrgb("#7A5636")      # the porch's carved oak doors
 GOLD = hexrgb("#D6A93A")
 MOSAIC = [hexrgb(h) for h in ("#2F5DA8", "#B83A2E", "#3E8A4E", "#E3C25A", "#7A4A9A", "#F2E6C8")]
 
@@ -83,25 +84,40 @@ def _facade(m, zf, fac_w, mosaic_tex, peak):
     # facade: the upper wall (mosaic, gable) stands on a porch of three round arches; the portals
     # are recessed PORCH metres behind the arches (not panels on the front plane)
     fz0, fz1 = zf, zf + 3.0 + PORCH
-    spring, crown_y, top_lo = 4.4, 6.6, 7.4
+    crown_y, top_lo = 6.6, 7.4
     box(m, 0, (fz0 + fz1) / 2, fac_w, fz1 - fz0, top_lo, 16.0, STONE, top=True)
     m.quad((-fac_w / 2, top_lo, fz0), (fac_w / 2, top_lo, fz0), (fac_w / 2, top_lo, fz0 + PORCH),
            (-fac_w / 2, top_lo, fz0 + PORCH), STONE * 0.7, out=(0, -1, 0))                  # porch ceiling
-    box(m, 0, fz0 + PORCH + 1.5, fac_w, 3.0, 0, top_lo, STONE * 0.74, top=False)          # portal wall (in shade)
+    zp = fz0 + PORCH                                                                     # portal wall plane
+    box(m, 0, zp + 1.5, fac_w, 3.0, 0, top_lo, STONE * 0.8, top=False)                   # portal wall (in shade)
     pier = 1.5
     span = (fac_w - 4 * pier) / 3
     xs = [-fac_w / 2 + pier / 2 + k * (span + pier) for k in range(4)]
     for k, x in enumerate(xs):
         box(m, x, fz0 + PIER_D / 2, pier, PIER_D, 0, top_lo, STONE_LIGHT, top=False)
-    for k in range(3):                                                                   # arch haunches
+    for k in range(3):
+        # round (Romanesque) arch: springs half a span below the crown; spandrels fanned from the
+        # pier tops, and the intrados runs back through the pier depth
         xa, xb = xs[k] + pier / 2, xs[k + 1] - pier / 2
-        h = span * 0.32
+        xm, r = (xa + xb) / 2, (xb - xa) / 2
+        spring = crown_y - r
+        pts = [(xm - r * math.cos(math.pi * i / 4), spring + r * math.sin(math.pi * i / 4)) for i in range(5)]
         m.quad((xa, crown_y, fz0), (xb, crown_y, fz0), (xb, top_lo, fz0), (xa, top_lo, fz0), STONE_LIGHT, out=(0, 0, -1))
-        m.tri((xa, spring, fz0), (xa, crown_y, fz0), (xa + h, crown_y, fz0), STONE_LIGHT, out=(0, 0, -1))
-        m.tri((xb, spring, fz0), (xb - h, crown_y, fz0), (xb, crown_y, fz0), STONE_LIGHT, out=(0, 0, -1))
-        # recessed portal (dark door with a round head) in the back wall of the porch
-        xm, w = (xa + xb) / 2, (1.9 if k == 1 else 1.5)
-        panel_z(m, xm - w, xm + w, 0.0, 4.6 if k == 1 else 4.0, fz0 + PORCH - 0.06, DARK, arch=w * 0.8)
+        for i in range(2):
+            m.tri((xa, crown_y, fz0), (*pts[i], fz0), (*pts[i + 1], fz0), STONE_LIGHT, out=(0, 0, -1))
+            m.tri((xb, crown_y, fz0), (*pts[2 + i], fz0), (*pts[3 + i], fz0), STONE_LIGHT, out=(0, 0, -1))
+        for (xa_, ya_), (xb_, yb_) in zip(pts[:-1], pts[1:]):
+            mx, my = (xa_ + xb_) / 2 - xm, (ya_ + yb_) / 2 - spring
+            m.quad((xa_, ya_, fz0), (xb_, yb_, fz0), (xb_, yb_, fz0 + PIER_D), (xa_, ya_, fz0 + PIER_D),
+                   STONE * 0.84, out=(-mx, -my, 0))
+        # the portal behind it: a carved-wood double door under a gold mosaic tympanum, framed in
+        # light stone, in the back wall of the porch
+        w, hd = (1.4, 3.6) if k == 1 else (1.0, 3.1)
+        zd = zp - 0.10
+        panel_z(m, xm - w - 0.35, xm + w + 0.35, 0.0, hd, zp - 0.05, STONE_LIGHT)                 # jamb frame
+        panel_z(m, xm - w, xm, 0.0, hd, zd, WOOD)
+        panel_z(m, xm, xm + w, 0.0, hd, zd, WOOD * 0.88)
+        _fan_z(m, xm, hd, w, zd, GOLD * 0.92)
     m.tri((-fac_w / 2, 16, fz0), (fac_w / 2, 16, fz0), (0, peak, fz0), STONE, out=(0, 0, -1))
     m.tri((-fac_w / 2, 16, fz1), (fac_w / 2, 16, fz1), (0, peak, fz1), STONE, out=(0, 0, 1))
     m.quad((-fac_w / 2, 16, fz0), (0, peak, fz0), (0, peak, fz1), (-fac_w / 2, 16, fz1), ROOF, out=(-1, 1, 0))
@@ -119,6 +135,13 @@ def _facade(m, zf, fac_w, mosaic_tex, peak):
         mosaic_facade(m, -fac_w / 2 + 1.0, fac_w / 2 - 1.0, top_lo + 0.7, 15.6, zm, peak - 1.2)
     else:
         _mosaic(m, -fac_w / 2 + 1.0, fac_w / 2 - 1.0, top_lo + 0.7, 15.6, zm, peak - 1.2)
+
+
+def _fan_z(m, xm, y0, r, z, col, segs=4, facing=-1):
+    """Half disc (radius r, centre (xm, y0)) standing on y0 in the plane z, facing +-z."""
+    pts = [(xm - r * math.cos(math.pi * i / segs), y0 + r * math.sin(math.pi * i / segs)) for i in range(segs + 1)]
+    for (xa, ya), (xb, yb) in zip(pts[:-1], pts[1:]):
+        m.tri((xm, y0, z), (xa, ya, z), (xb, yb, z), col, out=(0, 0, facing))
 
 
 def porch_layout(L=62.0, W=40.0):

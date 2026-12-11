@@ -53,7 +53,8 @@ def built():
 
 def test_all_landmarks_present(built):
     lms, _, _, zl = built
-    assert set(lms) == set(zl.LANDMARK_OSM), set(zl.LANDMARK_OSM) - set(lms)
+    want = set(zl.LANDMARK_OSM) | {k for k in zl.MINOR_OSM if k != "sunken_diamond_stadium"}
+    assert set(lms) == want, want ^ set(lms)
 
 
 def test_triangle_budget_and_nonempty(built):
@@ -166,7 +167,11 @@ def test_landmark_triangles_in_built_pak(built):
             off += (20 if tex else 16) * n
         return np.concatenate(out) if out else np.zeros((0, 3))
 
+    import json as _json
+    in_pak = set(_json.load(open(os.path.join(CACHE, "zone_stanford_report.json"))).get("landmarks", {}))
     for key, lm in lms.items():
+        if key not in in_pak:          # added since the last build of the pack under test
+            continue
         x, z = lm["report"]["x"], lm["report"]["z"]
         k0, k1 = int(math.floor(x / cs)), int(math.floor(z / cs))
         C = np.concatenate([landmark_centroids(k0 + i, k1 + j) for i in (-1, 0, 1) for j in (-1, 0, 1)])

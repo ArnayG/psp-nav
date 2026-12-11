@@ -629,3 +629,39 @@ chunk blob: u16 piece_count, 0;
   triangle indices must be below `verts`, and the kinds must be known.
 - **Size.** 1–95 KB for the public zones (Stanford 55 KB, MIT 15 KB). The suburban home zones are larger
   (about 400 KB: hundreds of retention ponds and backyard pools).
+
+## `skyline.bin` (optional, per zone), magic `PNSK` (added 2026-12-10)
+
+This file holds the hero skyline of a zone. It is a few low-poly stand-ins of the tier-1 landmarks (Stanford:
+Hoover Tower, Memorial Church, the Main Quad front blocks and the Dish). The runtime draws them past the chunk
+draw distance, out to 1.6 km, so they stay on the horizon after the fog has hidden the chunks.
+
+- **Writer:** `tools/zone_skyline.py`. `build_zone` calls it at the end of a build. It can also be run alone
+  against a built zone directory. It sizes each proxy from the far-LOD triangles in `chunks.pak` and the
+  `report.json` landmark positions.
+- **Reader:** `src/world3d/skyline.c`, which draws after the sky and hills and before the chunks.
+  - An item is drawn only when its centre is farther than the chunk far distance plus its radius.
+  - It is scaled toward the eye. This keeps its image but puts it inside the far plane.
+  - Each vertex is hazed by its true distance. Haze starts as full fog at hand-over, clears over 120 m, then
+    thickens again toward 1.6 km.
+  - Closed items drop their back faces on the CPU.
+  - All triangles are painter-sorted and drawn with depth off, so any chunk drawn afterwards covers them.
+- **Far canopy band:** where the zone's `ocm_trees` `boost` spots mark woods seen across open ground (the
+  rim of dry Lake Lagunita, 290-400 m from the basin), canopy items (flag 2) carry one tree-line triangle per
+  24-40 m cell of far-LOD tree canopy, grouped per 128 m chunk. The runtime hands each cell over on its own
+  past the chunk far distance, scales it by its own distance, hazes it more lightly out to 450 m, and draws
+  at most the nearest 110 a frame.
+- **Compatibility:** without the file, nothing is drawn. Older readers ignore it.
+
+Little-endian:
+
+```
+struct SkylineHeader { char magic[4]="PNSK"; u16 version=1; u16 item_count;   // 1..48
+                       u32 tri_count;                                       // 1..512 in all
+                       u32 0; }                                             // 16 B
+item_count x { f32 cx, cy, cz, radius;   // bounding sphere, zone metres
+               u16 tris; u16 flags;      // bit 0: closed, outward wound (back faces may be dropped);
+                                         // bit 1: far canopy cells (one triangle each, to 450 m)
+               u32 first_tri; }          // = sum of the previous items' tris              // 24 B
+tri_count x 3 x { u32 abgr; f32 x, y, z; }   // absolute zone coordinates, baked (sun-shaded) colours
+```

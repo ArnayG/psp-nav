@@ -36,6 +36,10 @@ extra_detail_areas:
   - {name: "Main Quad", centre: {lat: 41.7896, lon: -87.6}, radius_m: 120}
 x-gothic-tags: &gothic {"roof:shape": gabled, "building:material": limestone}
 tree_free:
+  # the Midway lawn in front of Harper: the photo across it (view 05) sees Harper's towers over open grass, with
+  # the trees in rows along the walks either side, not in a screen down the middle
+  - name: "Midway before Harper"
+    ring: [[41.787760, -87.600150], [41.787760, -87.598850], [41.787330, -87.598850], [41.787330, -87.600150]]
   # the 57th Street approach to Cobb Gate and its passage (photo: the trees stand beside the walk, not on it)
   - name: "Cobb Gate approach"
     ring: [[41.791407, -87.599798], [41.791407, -87.599558], [41.791155, -87.599558], [41.791155, -87.599798]]
@@ -44,10 +48,18 @@ structures:
   - {name: "Cobb Gate", type: model, at: {lat: 41.791227, lon: -87.599678}, yaw_deg: 0,
      parameters: {model: uchicago.cobb_gate, colour: "#A9A291", roof_colour: "#5F6567", wing_roof_colour: "#A8654F",
                   width_m: 10.3, depth_m: 10.2, wing_l_m: 5.7, wing_d_m: 5.4}}
+# Campus-fidelity refinement (2026-12-10): the Main Quad's L-shaped science halls carried a single steep gable
+# across their whole width (one huge roof from the street, view 11); the photos show 6 m tile roofs over the ranges
+building_overrides:
+  - {osm: w/157655066, height: 19.9, roof_shape: gabled, roof_height: 6, roof_colour: "#A8654F", note: "Eckhart Hall"}
+  - {osm: w/157655074, height: 22, roof_shape: gabled, roof_height: 6, roof_colour: "#A8654F", note: "Ryerson Laboratory"}
+# the near budget strips these facades last (Commons view 11: Eckhart's front on University Avenue)
+keep_facade: [w/157655066, w/157655074]
 osm_edits:
   - {remove: w/1449933351}     # Rockefeller tower building:part: the uchicago.rockefeller model builds the tower
   - {remove: w/285311999}      # Cobb Gate: the structure above
   - {remove_where: {match: {natural: tree}, in: [nodes], ring: [[41.791407, -87.599798], [41.791407, -87.599558], [41.791155, -87.599558], [41.791155, -87.599798]]}}   # mapped trees on the Cobb Gate walk
+  - {remove_where: {match: {natural: tree}, in: [nodes], ring: [[41.787760, -87.600150], [41.787760, -87.598850], [41.787330, -87.598850], [41.787330, -87.600150]]}}   # mapped trees on the Midway lawn before Harper
   # The Main Quad and Hutchinson Court ranges: limestone Collegiate Gothic under steep gables (Google 3D). OSM gives
   # most no roof shape, and the 6-level women's halls read as modern flat blocks without this.
   - {retag: w/156128083, tags: *gothic}

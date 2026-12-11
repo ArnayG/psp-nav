@@ -28,6 +28,7 @@ FLAT_ROOF = hexrgb("#9C9890")
 CONCRETE = hexrgb("#BDB8AE")
 
 PITCH = math.tan(math.radians(27))
+ARCADE_DEPTH = 2.4    # covered walk behind a ground-floor arcade (m)
 
 
 def _edges(ring):
@@ -119,16 +120,57 @@ def _cell_rows(m, a, u, n, L, rows):
         for s0, s1 in spans:
             if s0 > s + 0.01:
                 _wall_quad(m, a, u, n, s, s0, y0, y1, 0.0, wall)
-            if kind == "win":
+            if kind == "win" and win is not None:
                 _wall_quad(m, a, u, n, s0, s1, y0, y1, 0.0, win)
             if kind == "arch":
+                # round head: a half ellipse through (s0, y0), (c, y1), (s1, y0) in ARCH_SEGS steps,
+                # the wall spandrels fanned from the two top corners; win None leaves the head open
                 c = (s0 + s1) / 2
-                _wall_tri(m, a, u, n, (s0, y0), (c, y1), (s0, y1), 0.0, wall)
-                _wall_tri(m, a, u, n, (s0, y0), (s1, y0), (c, y1), 0.0, win)
-                _wall_tri(m, a, u, n, (s1, y0), (s1, y1), (c, y1), 0.0, wall)
+                pts = _arch_pts(s0, s1, y0, y1)
+                h = ARCH_SEGS // 2
+                for i in range(h):
+                    _wall_tri(m, a, u, n, (s0, y1), pts[i], pts[i + 1], 0.0, wall)
+                    _wall_tri(m, a, u, n, (s1, y1), pts[h + i], pts[h + i + 1], 0.0, wall)
+                if win is not None:
+                    for i in range(ARCH_SEGS):
+                        _wall_tri(m, a, u, n, (c, y0), pts[i], pts[i + 1], 0.0, win)
             s = s1
         if L > s + 0.01:
             _wall_quad(m, a, u, n, s, L, y0, y1, 0.0, wall)
+
+
+ARCH_SEGS = 4          # segments of a round arch head (even: the crown is a vertex)
+
+
+def _arch_pts(s0, s1, y0, y1, segs=ARCH_SEGS):
+    """Half ellipse from (s0, y0) over the crown (mid, y1) to (s1, y0), as segs + 1 (s, y) points."""
+    c, r = (s0 + s1) / 2, (s1 - s0) / 2
+    return [(c - r * math.cos(math.pi * i / segs), y0 + (y1 - y0) * math.sin(math.pi * i / segs))
+            for i in range(segs + 1)]
+
+
+def _arcade_recess(m, a, u, n, spans, y_floor, y_spring, y_crown, depth, wall):
+    """The inside of a ground-floor arcade cut through the wall plane: a back wall `depth` metres in,
+    jambs, a round-headed soffit and a paved floor, all in shade, so the openings read as covered
+    walks rather than flat dark panels. Everything sits behind the wall plane, inside the footprint."""
+    def P(s, y, off):
+        return (a[0] + u[0] * s + n[0] * off, y, a[1] + u[1] * s + n[1] * off)
+    back, jamb, soffit, floor = wall * 0.80, wall * 0.90, wall * 0.84, wall * 0.86   # the bake shades them (AO, cover)
+    d = -depth
+    for s0, s1 in spans:
+        c = (s0 + s1) / 2
+        m.quad(P(s0, y_floor, d), P(s1, y_floor, d), P(s1, y_crown, d), P(s0, y_crown, d), back, out=(n[0], 0, n[1]))
+        for s, sg in ((s0, 1.0), (s1, -1.0)):
+            m.quad(P(s, y_floor, 0), P(s, y_floor, d), P(s, y_spring, d), P(s, y_spring, 0), jamb,
+                   out=(u[0] * sg, 0, u[1] * sg))
+        pts = _arch_pts(s0, s1, y_spring, y_crown)
+        for (sa, ya), (sb, yb) in zip(pts[:-1], pts[1:]):
+            ms, my = (sa + sb) / 2 - c, (ya + yb) / 2 - y_spring      # soffit faces the arch centre
+            ln = math.hypot(ms, my) or 1.0
+            m.quad(P(sa, ya, 0), P(sb, yb, 0), P(sb, yb, d), P(sa, ya, d), soffit,
+                   out=(-u[0] * ms / ln, -my / ln, -u[1] * ms / ln))
+        m.quad(P(s0, y_floor + 0.03, 0), P(s1, y_floor + 0.03, 0), P(s1, y_floor + 0.03, d), P(s0, y_floor + 0.03, d),
+               floor, out=(0, 1, 0))
 
 
 def _spans(L, bay, w, margin=0.6):
@@ -176,10 +218,12 @@ def footprint_building(poly, base_y, eave_y, wall=SANDSTONE, roof_col=TILE, roof
             f_start = 0
             if arcade:
                 aspans = _spans(L, bay * 1.25, bay * 0.9, margin=0.8)
-                ya, yb = g0 + arcade_h * 0.70, g0 + arcade_h * 0.95
-                rows += [(base_y, g0, ("solid", plinth)), (g0, ya, ("win", wall, OPENING, aspans)),
-                         (ya, yb, ("arch", wall, OPENING, aspans)), (yb, g0 + arcade_h, ("solid", wall)),
+                yb = g0 + arcade_h * 0.95
+                ya = yb - min(bay * 0.45, arcade_h * 0.35)           # near-semicircular heads
+                rows += [(base_y, g0, ("solid", plinth)), (g0, ya, ("win", wall, None, aspans)),
+                         (ya, yb, ("arch", wall, None, aspans)), (yb, g0 + arcade_h, ("solid", wall)),
                          (g0 + arcade_h, g0 + arcade_h + 0.45, ("solid", trim))]
+                _arcade_recess(m, a, u, n, aspans, g0, ya, yb, ARCADE_DEPTH, wall)
                 y = g0 + arcade_h + 0.45
                 f_start = max(1, int(math.ceil((arcade_h + 0.45) / fh))) if fh > 0 else floors
             else:

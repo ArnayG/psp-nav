@@ -258,8 +258,13 @@ def build_points(zone_id, bbox, proj, y_ref, *, root=None, area_mode="exact", bl
         mask = np.zeros(len(x), bool)
         for w, s, e, n in cells:
             mask |= (w <= lon) & (lon < e) & (s <= lat) & (lat < n)
+        # Aligned blocks only hide the area of interest from the server; keep the zone (+~70 m) on disk.
+        w, s, e, n = keep
+        mask &= (w <= lon) & (lon <= e) & (s <= lat) & (lat <= n)
         return lat[mask], lon[mask], elev[mask], cls[mask]
 
+    pad = 0.0008
+    keep = (bbox[0] - pad, bbox[1] - pad, bbox[2] + pad, bbox[3] + pad)
     log(f"{zone_id}: {len(plan)} EPT nodes for {len(areas)} request cells")
     metadata["datasets"] = sorted(sources)
     items = iter(plan.items())

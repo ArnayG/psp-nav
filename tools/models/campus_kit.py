@@ -10,6 +10,12 @@ Frame: `Frame(poly, params)` centres on the footprint and turns local -z to face
 0 = north, snapped to the nearest footprint axis unless `snap_front: false`); `frame.reach(dir)` is the distance
 from the centre to the footprint edge along a local direction. Build in local metres with y relative to ground,
 then `frame.place(mesh, ground)`.
+
+Night: `night(mesh, glow, lights)` attaches what a model shows after dark to the mesh it returns (a landmark's,
+in zone coordinates, or a structure's, in its local metres): `glow` is a Mesh of emissive triangles drawn additively
+over the night scene (the SUB_EMISSIVE overlay Hoover's floodlights use: lit signs, clock faces, lanterns), and
+`lights` lists extra lights.bin points `(kind, x, y, z)` (kind from zone_lights.KINDS; y relative to the model's
+ground for structures, absolute for landmarks). The builder also puts a "flood" light at the foot of every glow wash.
 """
 import math
 
@@ -26,6 +32,22 @@ GLASS = hexrgb("#3E4A55")
 
 def col(params, key, default):
     return hexrgb(params.get(key, default))
+
+
+def night(mesh, glow=None, lights=()):
+    """Attach night extras to a campus model's mesh (module docstring) and return the mesh."""
+    if glow is not None:
+        mesh.night_glow = glow
+    if lights:
+        mesh.night_lights = [tuple(lt) for lt in lights]
+    return mesh
+
+
+def glow_quad(glow, a, b, c, d, colour, out, lift=0.04):
+    """One emissive quad over a lit surface, lifted `lift` m along `out` so it never z-fights the face below."""
+    on = np.asarray(out, float)
+    on = on / (np.linalg.norm(on) or 1.0) * lift
+    glow.quad(*[tuple(np.asarray(v, float) + on) for v in (a, b, c, d)], colour, out=tuple(out))
 
 
 class Frame:

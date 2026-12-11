@@ -6,7 +6,7 @@ style_profile: campus_u_caltech
 centre: {lat: 34.1375, lon: -118.1250}
 radius_m: 700
 # near tri cap from tools/bench_campus.py --fit caltech: 3250 -> 23.7 ms worst GE (3500: 24.8 ms)
-budgets: {near_triangles: 3250}
+budgets: {near_triangles: 3500}   # bench_campus --fit (facades-last trim, NAIP roofs + Overture): 3500
 landmarks:
   # Own low-poly models in tools/models/campus_caltech.py from Google 3D aerials (reference only, refs 01-02).
   - name: "Beckman Auditorium"
@@ -41,3 +41,7 @@ tree_free:
   # framed by trees at its edges, the Auditorium at its head (ref 01)
   - {name: "Beckman Mall", ring: [[34.139000, -118.125670], [34.139000, -118.125420], [34.137400, -118.125420],
                                   [34.137400, -118.125670]]}
+# WorldCraft (tools/worldcraft.py): NAIP roof colour + material (USGS, public domain); Overture Maps heights
+# and footprints OSM lacks. Archetype walls (building_class) stay off unless the sbs shows them improve.
+naip_roofs: true
+overture_fill: true

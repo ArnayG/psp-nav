@@ -14,6 +14,8 @@ extrusion of the buildings listed in its "remove_ids". Returned dicts:
                  walkway for the stadium, the plinth/slab top for sculptures, the rim for fountains. Polygons may have holes (split them with
                  zone_buildings.collider_rings).
     report       {"x", "z", "lat", "lon", "tris", "osm_id", "top_m"}
+    hide_terrain (optional) polygons whose terrain the model replaces (culled by the zone build)
+    far          (optional) (footprint, Mesh): the far stand-in, instead of a box over the colliders
 Missing OSM features are skipped with a note; this never raises for absent data.
 """
 import math
@@ -21,7 +23,7 @@ import math
 from shapely.geometry import Point, Polygon
 
 from zone_common import Mesh, hexrgb, stable_rand
-from models import cantor, clocktower, facade, fountain, stadium
+from models import cantor, clocktower, facade, fountain, stadium, stanford_minor
 
 # key: (osm id, name used as a fallback lookup)
 LANDMARK_OSM = {
@@ -42,6 +44,14 @@ LANDMARK_OSM = {
     "hewlett": (232841892, "Hewlett Teaching Center"),
     "shriram": (307364465, "Shriram Center for Bioengineering & Chemical Engineering"),
 }
+# smaller Stanford landmarks (models/stanford_minor.py)
+MINOR_OSM = {
+    "sunken_diamond": (26250575, "Sunken Diamond"),
+    "sunken_diamond_stadium": (232715628, "Sunken Diamond Stadium"),
+    "frost_amphitheater": (26250717, "Frost Amphitheatre"),
+    "bing_concert_hall": (205182889, "Bing Concert Hall"),
+    "stanford_mausoleum": (232715721, "Stanford Mausoleum"),
+}
 ENG_QUAD = (9701585, "Science and Engineering Quad")
 WHITE_PLAZA = (9704737, "White Memorial Plaza")
 LOMITA_FALLBACK = (40.0, -610.0)      # a point on Lomita Drive east of the Cantor (zone xz)
@@ -50,7 +60,8 @@ LOMITA_FALLBACK = (40.0, -610.0)      # a point on Lomita Drive east of the Cant
 # eave = wall height above ground (m); arcade = ground-floor arcade on the edge facing the Eng Quad
 TERRACOTTA = hexrgb("#C98F6A")
 BUILDINGS = {
-    "green_library_bing": dict(eave=15.0, floors=3, windows="arch", bay=4.2, win_w=1.7, arcade_to="lasuen", wall=facade.SANDSTONE),
+    "green_library_bing": dict(eave=15.0, floors=3, windows="arch", bay=4.2, win_w=1.7, arcade_to="lasuen", wall=facade.SANDSTONE,
+                               win_col=hexrgb("#6E6C66")),
     "green_library_east": dict(eave=15.0, floors=4, windows="grid", bay=3.6, wall=hexrgb("#D4BE9A")),
     "gates": dict(eave=19.0, floors=5, windows="grid", bay=3.2, arcade_to="engquad", wall=hexrgb("#D6BF98")),
     "huang": dict(eave=16.0, floors=4, windows="grid", bay=3.4, arcade_to="engquad", wall=hexrgb("#DCC6A2")),
@@ -104,7 +115,7 @@ def _footprint_landmark(key, f, T, proj, targets):
     mesh, walk = facade.footprint_building(
         g, base, eave, wall=p["wall"] * jitter, roof_col=p.get("roof_col", facade.TILE * (0.96 + 0.06 * jitter - 0.03)),
         roof=p.get("roof", "hip"), floors=p["floors"], windows=p["windows"], bay=p.get("bay", 3.4),
-        win_w=p.get("win_w", 1.4), arcade_edges=arc, ground_y=T.y_at)
+        win_w=p.get("win_w", 1.4), win_col=p.get("win_col", facade.GLASS), arcade_edges=arc, ground_y=T.y_at)
     c = g.centroid
     return {"key": key, "remove_ids": {f["id"]}, "mesh": mesh, "colliders": [(g, walk)],
             "report": _report(proj, c.x, c.y, mesh, f["id"], walk)}
@@ -137,6 +148,42 @@ def _tresidder(f, T, proj, plaza_xz):
     c = g.centroid
     return {"key": "tresidder", "remove_ids": {f["id"]}, "mesh": mesh, "colliders": [(g, eave)],
             "report": _report(proj, c.x, c.y, mesh, f["id"], eave)}
+
+
+def _minor_landmarks(polys, T, proj):
+    """Sunken Diamond, Frost Amphitheater, Bing Concert Hall and the Mausoleum, when their OSM
+    outlines are in the data (quietly absent elsewhere)."""
+    f = {k: _find(polys, oid, name) for k, (oid, name) in MINOR_OSM.items()}
+    f = {k: v for k, v in f.items() if v is not None and v.get("xz") is not None and not v["xz"].is_empty}
+    out = []
+
+    def add(key, fn, remove, at=None):
+        try:
+            mesh, cols, top = fn()
+        except Exception as ex:      # never break the zone build over one model
+            _log(f"NOTE: {key} failed: {ex}")
+            return
+        ref = f[at or key]
+        c = ref["xz"].centroid
+        out.append({"key": key, "remove_ids": remove, "mesh": mesh, "colliders": cols,
+                    "report": _report(proj, c.x, c.y, mesh, ref["id"], top)})
+    if "sunken_diamond" in f and "sunken_diamond_stadium" in f:
+        st = f["sunken_diamond_stadium"]
+        sg = _main_poly(st["xz"])
+        # the grandstand OSM draws as a building=stadium block behind home plate: our tiers replace it
+        stands = {p["id"] for p in polys if p["tags"].get("building") in ("stadium", "grandstand")
+                  and p.get("xz") is not None and not p["xz"].is_empty and sg.buffer(5.0).contains(p["xz"].centroid)}
+        add("sunken_diamond", lambda: stanford_minor.sunken_diamond(_main_poly(f["sunken_diamond"]["xz"]), sg, T),
+            stands, at="sunken_diamond_stadium")
+    if "frost_amphitheater" in f:
+        add("frost_amphitheater", lambda: stanford_minor.frost(_main_poly(f["frost_amphitheater"]["xz"]), T), set())
+    if "bing_concert_hall" in f:
+        b = f["bing_concert_hall"]
+        add("bing_concert_hall", lambda: stanford_minor.bing_concert(_main_poly(b["xz"]), T), {b["id"]})
+    if "stanford_mausoleum" in f:
+        mz = f["stanford_mausoleum"]
+        add("stanford_mausoleum", lambda: stanford_minor.mausoleum(_main_poly(mz["xz"]), T), {mz["id"]})
+    return out
 
 
 def build_extra_landmarks(polys, T, proj, nodes=None):
@@ -188,6 +235,8 @@ def build_extra_landmarks(polys, T, proj, nodes=None):
         berm = max(float(T.y_at(*edge.interpolate(s).coords[0])) for s in range(0, int(edge.length), 2))
         top = max(rim, berm + 3.0)
         out.append({"key": "stanford_stadium", "remove_ids": {f["id"]}, "mesh": mesh, "colliders": [(ring, top)],
+                    "hide_terrain": [stadium.hidden_ring(g)],
+                    "far": (outer, stadium.build(g, field_y, T.y_at, far=True)[0]),
                     "report": _report(proj, hole.centroid.x, hole.centroid.y, mesh, f["id"], rim)})
     if "cantor_arts_center" in feats:
         f = feats["cantor_arts_center"]
@@ -230,6 +279,7 @@ def build_extra_landmarks(polys, T, proj, nodes=None):
                         "colliders": [(ring, gy + clocktower.HEIGHT - 2.2)],
                         "report": _report(proj, x, z, mesh, nd["id"], gy + clocktower.HEIGHT)})
             break
+    out += _minor_landmarks(polys, T, proj)
     for key, kind in (("the_claw", "claw"), ("tanner_fountain", "tanner"), ("red_hoop_fountain", "red_hoop")):
         if key in feats:
             f = feats[key]

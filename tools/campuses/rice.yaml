@@ -29,7 +29,7 @@ landmarks:
     parameters: {tiers: 3, capacity: 47000}
 extra_detail_areas:
   - {name: "Academic Quad", centre: {lat: 29.7186, lon: -95.3998}, radius_m: 110}
-budgets: {near_triangles: 3250}   # bench_campus --fit (facades-last trim, NAIP roofs + Overture): 3250
+budgets: {near_triangles: 3500}   # bench_campus --fit (facades-last trim, NAIP roofs + Overture): 3500
 # WorldCraft (tools/worldcraft.py): NAIP roof colour + material (USGS, public domain); Overture Maps heights
 # and footprints OSM lacks. Archetype walls (building_class) stay off unless the sbs shows them improve.
 naip_roofs: true

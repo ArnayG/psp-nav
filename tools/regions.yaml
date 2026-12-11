@@ -25,7 +25,11 @@ zones:
       - [37.4130, -122.1650]
       - [37.4180, -122.1850]
     # Area that gets built in 3D (minLon, minLat, maxLon, maxLat); a bit larger than the polygon
-    bbox: [-122.1900, 37.4100, -122.1500, 37.4420]
+    bbox: [-122.1900, 37.4083, -122.1500, 37.4465]
+    # S1: the south row reaches the Dish; the north rows only the Stanford Shopping Center and the Palm Drive gate at
+    # El Camino (downtown Palo Alto beyond them and the Sand Hill side stay unbuilt)
+    bbox_cut: [[-122.2000, 37.4424, -122.1760, 37.4600], [-122.1600, 37.4424, -122.1400, 37.4600]]
+    dish: {at: [37.4086, -122.1786], yaw: 30, elev: 58}   # the Stanford Dish (models/dish.py), on the foothills trail
     terrain_cell_m: 4
     default_spawn: [-5.5, -9.5, 196]   # x, z, yaw_deg: Inner Quad centre, facing Memorial Church
     style: stanford
@@ -54,16 +58,17 @@ zones:
     # building the dataset models is drawn from its decimated mesh; the hero models (Hoover, Main Quad, MemChu) stay
     ocm_buildings:
       enabled: false                            # parked until the four Stanford views bench <= 24 ms with it
-      near_chunk_tris: 2600
-      far_chunk_tris: 380
+      near_chunk_tris: 850                      # dataset roofs per 128 m chunk (shell walls are ours): mean <= 3000
+      far_chunk_tris: 140                       # Quad front / Oval: the far ring's dataset roofs
       # procedural zone_landmarks buildings the dataset models better (the fountains, Claw, Rodin garden stay ours)
       replace_landmarks: [green_library_bing, green_library_east, stanford_stadium, cantor_arts_center, tresidder,
                           gates, huang, packard, spilker, allen, hewlett, shriram]
-      # hero models keep the near view; the dataset gives their far stand-ins (Main Quad, Hoover Tower, MemChu)
-      landmark_far: [r35820]
+      # hero landmarks whose far stand-in is the dataset roof over plain walls (none: the Quad's shreds at far budgets)
+      landmark_far: []
       keep_ours: [w232805688, w836474103]       # Hoover, MemChu: S1's hero models use the dataset body themselves
       force_mesh: [r18564360]                   # the stadium bowl is no extrusion
-      wall_tint: {r35820: "#D4B994"}            # the Quad's dressed stone bakes too grey
+      wall_tint: {r35820: "#D4B994", w232805680: "#D8C6A2", w232805660: "#D9CCB0"}   # the Quad's dressed stone and
+                                                # Green Library's stucco (Bing, East Wing) bake too grey and dark
       saturation: 1.15
       roof_tint: "#B4684F"                      # clay tile roofs match S1's hero terracotta
     # S5 Stanford Open Campus Map trees (tools/stanford_ocm_trees.py; ODbL 1.0, credit in zone.json): its real trees
@@ -85,7 +90,7 @@ zones:
     ocm_ground: true
     # lower near caps where the 90 m view is densest (bench_render: Main Quad inner and front, Hoover top <= 24 ms GE)
     near_cap_areas:
-      - {centre: [37.42821, -122.17020], radius_m: 200, cap: 3200}    # Main Quad, Memorial Court, the Oval end
+      - {centre: [37.42821, -122.17020], radius_m: 200, cap: 3000}    # Main Quad, Memorial Court, the Oval end (S1: round arcade arches)
       - {centre: [37.42760, -122.16692], radius_m: 120, cap: 4000}    # Hoover Tower
       # S1: the Inner Quad chunks are over the cap on the hero landmark alone; `room` keeps its planter palms
       - {centre: [37.42734, -122.17035], radius_m: 45, room: 300}
