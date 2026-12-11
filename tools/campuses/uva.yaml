@@ -22,8 +22,8 @@ landmarks:
     osm_type: way
     osm_id: 339366928
     type: classical_portico
-    parameters: {columns: 6, height_m: 18}
-    note: "closes the south end of the Lawn"
+    parameters: {columns: 6, height_m: 18, stone_colour: "#ECE8DE"}
+    note: "closes the south end of the Lawn; white Corinthian portico facing the Lawn, on the Lawn's ground (y_at)"
   - name: "University Chapel"
     osm_type: way
     osm_id: 44528532

@@ -1,22 +1,28 @@
 # Boston College: campus-specific look from public photos (reference only; facts only).
 # Inherits campus_collegiate_gothic; the `campus` block overrides the builder defaults.
-# Distinctive: grey Weymouth seam-faced granite Collegiate Gothic with limestone trim under slate (some green),
-#   newer halls matching in granite, lawns and oaks on the Heights, brick walks.
+# Distinctive: mottled grey-brown seam-faced puddingstone granite Collegiate Gothic with limestone trim under
+#   green-grey slate, tall mullioned Gothic windows, newer halls matching in granite, lawns and oaks on the Heights,
+#   grey concrete walks.
 id: campus_u_bc
 kind: campus_site
 parent: campus_collegiate_gothic
 campus:
   wall_material: gothic_rubble
-  wall_colour: '#9C9A93'
+  wall_colour: '#8E877C'
   wall_mix:
-  - {material: gothic_rubble, colour: '#9C9A93', weight: 0.6}
-  - {material: gothic_rubble, colour: '#A8A296', weight: 0.15}
-  - {material: brick_red, colour: '#8A4B3B', weight: 0.1}
+  - {material: gothic_rubble, colour: '#8E877C', weight: 0.45}
+  - {material: gothic_rubble, colour: '#9A8F80', weight: 0.2}
+  - {material: gothic_rubble, colour: '#817C74', weight: 0.12}
+  - {material: brick_red, colour: '#8A4B3B', weight: 0.08}
   - {material: limestone_ashlar, colour: '#CFC8BA', weight: 0.15}
+  wall_mottle: {amp: 0.10, warm: 0.07, scale_m: 3.5}       # the puddingstone patchwork (campus_buildings.mottle)
+  facade_params:                                            # tall mullioned Gothic lights, not a sash grid
+    gothic: {win_w: 0.9, win_h: 3.0, win_frac: 0.8, spacing: 3.6, bay: bay_gothic_tracery}
   roof_material: slate_roof
-  roof_colour: '#4F5559'
+  roof_colour: '#56645E'
   roof_shape: gabled
   flat_roof_material: membrane_roof
   flat_roof_colour: '#8F8D88'
-  palette: {lawn: '#5E8A44', park: '#5E8A44', footway: '#9A7766', path: '#9A7766', plaza: '#A8A196', flat_roof: '#8F8D88'}
+  palette: {lawn: '#5E8A44', park: '#5E8A44', footway: '#A3A19B', path: '#A3A19B', plaza: '#A8A39A', flat_roof: '#8F8D88'}
+  ground_materials: {footway: concrete_slab, path: concrete_slab}
   trees: {shade_oak: 0.45, shade_maple: 0.4, tall_spruce: 0.15}

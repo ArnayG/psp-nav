@@ -152,6 +152,16 @@ def test_fitted_roof_recovers_the_dataset_roof_planes(kind, f):
     assert np.allclose(P[:, 1], [f(x, z) for x, _, z in P], atol=0.15)
 
 
+def test_roof_lift_flags_a_roof_floating_over_the_wall_top():
+    fp = shapely.box(0, 0, 20, 10)
+    T = _roof_grid(lambda x, z: 10 + 0.5 * (5 - abs(z - 5)))      # gable, low edges at 10 m
+    top = O.GlbMesh(T, np.full((len(T), 3), 0.7), np.zeros(len(T), np.int32), [])
+    on_walls = O.roof_regions(top, fp, [(fp, 9.5)])                # our walls reach the eave: the roof sits on them
+    assert O.roof_lift(on_walls) < O.ROOF_TOWER_M
+    floating = O.roof_regions(top, fp, [(fp, 2.5)])                # a low terrace read as the eave
+    assert O.roof_lift(floating) == pytest.approx(7.5, abs=0.3)
+
+
 def test_shard_gate_fails_a_shredded_roof_and_passes_a_clean_one():
     fp = shapely.box(0, 0, 20, 10)
     clean = _roof_grid(lambda x, z: 10 + 0.3 * x)
@@ -185,6 +195,63 @@ def test_masses_find_a_tower_over_its_podium():
     assert ms[1][0].symmetric_difference(shapely.box(25, 5, 35, 15)).area < 12.0
 
 
+def test_shell_style_bands_storeys_in_a_darker_wall_tone():
+    from zone_buildings import FacadeStyle, detailed_building
+    st = FacadeStyle(wall=(0.80, 0.72, 0.60), window=(0.10, 0.12, 0.30), trim=(0.9, 0.9, 0.9), ribbon_rows=1)
+    rec = {"st": st, "base_y": 0.0, "top_y": 30.0}
+    O.storey_ribbons(rec)
+    s2 = rec["st"]
+    assert s2 is not st and st.ribbon_rows == 1                 # the house style itself is untouched
+    assert np.allclose(s2.window, np.array((0.80, 0.72, 0.60)) * O.WINDOW_SHADE)
+    assert s2.ribbon_rows >= 8 and s2.ribbon_margin == 0.0
+    m, _, _ = detailed_building(shapely.box(0, 0, 30, 20), 0.0, 30.0, s2, (0.7, 0.3, 0.2), "flat", level=1)
+    P, C, _ = m.arrays()
+    win = np.all(np.abs(C - s2.window).max(axis=-1) < 0.01, axis=-1)
+    assert win.any()
+    hs = P[win][:, :, 1].max(axis=1) - P[win][:, :, 1].min(axis=1)
+    band = float(np.median(hs[hs > 0.1]))
+    assert 0.38 * s2.floor_h <= band <= 0.52 * s2.floor_h     # a band is 40-50 % of a storey, a solid spandrel between
+    rows = np.unique(np.round(P[win][:, :, 1].min(axis=1), 1)).size
+    assert rows >= 6                                           # every storey of the 30 m shell
+
+
+def test_wall_tex_tags_walls_with_the_dataset_tile_and_keeps_windows_plain():
+    from zone_buildings import FacadeStyle, detailed_building
+    from zone_common import material_id
+    st = FacadeStyle(wall=(0.80, 0.72, 0.60), window=(0.1, 0.1, 0.3), trim=(0.9, 0.9, 0.9))
+    rec = {"st": st, "base_y": 0.0, "top_y": 15.0, "ocm": {"wall_tile": "stucco"}}
+    O.storey_ribbons(rec)
+    m, _, _ = detailed_building(shapely.box(0, 0, 20, 12), 0.0, 15.0, rec["st"], (0.7, 0.3, 0.2), "flat", level=1)
+    assert O.wall_tex(m, rec) > 0
+    _, C, _ = m.arrays()
+    M, _ = m.mats()
+    win = np.all(np.abs(C - rec["st"].window).max(axis=-1) < 0.01, axis=-1)
+    assert (M[~win] == material_id("stucco")).any() and not (M[win] > 0).any()
+    assert O.wall_tex(m, {"st": rec["st"], "ocm": {"wall_tile": None}}) == 0
+
+
+def test_window_bays_tile_every_storey_at_level_0_and_1():
+    from zone_buildings import FacadeStyle, detailed_building
+    from zone_common import material_id
+    st = FacadeStyle(wall=(0.80, 0.72, 0.60), window=(0.1, 0.1, 0.3), trim=(0.9, 0.9, 0.9), ribbon_rows=1)
+    rec = {"st": st, "base_y": 0.0, "top_y": 30.0, "ocm": {"wall_tile": None, "bay_tile": "bay_brutalist"}}
+    O.storey_ribbons(rec)
+    assert rec["st"].bay is not None and rec["st"].bay_level0
+    for level in (0, 1):
+        m, _, _ = detailed_building(shapely.box(0, 0, 31, 12.4), 0.0, 30.0, rec["st"], (0.7, 0.3, 0.2), "flat", level=level)
+        assert len(m) < 80                                     # a quad a wall, not a ribbon a storey
+        assert O.wall_tex(m, rec) > 0
+        P, C, UV, M = m.bake_tex()
+        t = M > 0
+        rec["T"] = (P[t], C[t], UV[t], M[t])
+        assert O.bay_uv(rec) > 0
+        bay = rec["T"][3] == material_id("bay_brutalist")
+        span = np.ptp(rec["T"][2][bay], axis=1)
+        assert span[:, 1].max() >= 7                           # ~8 storeys of windows up the 30 m wall
+        assert span[:, 0].max() == pytest.approx(round(31 / rec["st"].spacing))    # a bay per window spacing
+    assert O.storey_ribbons({"st": st, "base_y": 0.0, "top_y": 30.0}) is None and not hasattr(st, "bay_level0")
+
+
 def test_rescale_moves_the_selected_mean_to_the_target():
     C = np.array([[0.5, 0.5, 0.5], [0.6, 0.4, 0.3], [0.1, 0.9, 0.1]])
     sel = np.array([True, True, False])
@@ -211,6 +278,8 @@ def test_regions_yaml_gates_the_importer_to_stanford():
     assert with_ocm == ["stanford"]
     cfg = zones["stanford"]["ocm_buildings"]
     assert set(cfg.get("keep_ours", [])) >= {"w232805688", "w836474103"}     # S1's Hoover and MemChu heroes
+    fb = cfg.get("force_fallback", [])
+    assert len(fb) <= 12 and all(str(v)[0] in "wr" for v in fb)     # one-off gate overrides, not a second gate
 
 
 def test_zone_publish_swaps_the_stage_in_whole(tmp_path):

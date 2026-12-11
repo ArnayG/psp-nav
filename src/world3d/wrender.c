@@ -85,6 +85,11 @@ float wr_far_m(const ZoneInfo *z) {
     ensure(z);
     return FOG_MARGIN + (R.ad.far_m - FOG_MARGIN) * (daylight_state()->fog_end / 260.0f);
 }
+float wr_glow_far_m(const ZoneInfo *z) {
+    if (!z) return 280.0f;
+    ensure(z);
+    return lod_glow_far(wr_far_m(z), R.ad.far_m, daylight_state()->lights_on);
+}
 float wr_near_m(void) { return R.zone ? R.ad.near_m : g_app.cfg.near_dist; }
 
 /* Scale the reference palette's fog against the zone's authored daytime range. */
@@ -107,7 +112,7 @@ void wr_update(ChunkCache *cc, const ZoneInfo *z, float px, float pz, int frame)
         plat_log("gfx: adaptive near %.0f m far %.0f m textures %s (busy %.1f ms)",
                  R.ad.near_m, R.ad.far_m, R.ad.textures ? "on" : "off", prof_busy_ms());
     cc->near_load = R.ad.near_m + NEAR_PREFETCH;
-    cc_update(cc, px, pz, wr_far_m(z) + LOAD_MARGIN, frame);
+    cc_update(cc, px, pz, wr_glow_far_m(z) + LOAD_MARGIN, frame);   /* night: lit cells past the fog */
     for (i = 0; i < WC_SLOTS; i++) n += cc->slot[i].used;
     prof_set(PC_CHUNKS_LOADED, n);
     prof_set(PC_CACHE_KB, (int)(cc->bytes / 1024));
@@ -122,6 +127,7 @@ typedef struct {
     const WCell *cell;
     uint16_t tex_next, tex_end;     /* near-view material runs still to draw */
     int near_view, clip;
+    int glow_only;                  /* past the night fog: only the emissive overlay (lod_cell_pass 2) */
     float side_depth;
     float d;                        /* eye to cell box distance */
 } DrawItem;
@@ -525,13 +531,13 @@ void wr_draw(ChunkCache *cc, const float eye[3], const float planes[6][4], float
     unsigned words;
     uint64_t available = g_app.cfg.textures ? R.materials : 0, visible = 0;
     uint64_t enabled = R.ad.textures ? available : 0;
-    float far_m = wr_far_m(R.zone), near_m = wr_near_m();
+    float far_m = wr_far_m(R.zone), near_m = wr_near_m(), glow_far = wr_glow_far_m(R.zone);
     prof_begin(PROF_CULL);
     for (i = 0; i < WC_SLOTS; i++) {
         WChunk *w = &cc->slot[i];
         float d;
         if (!w->used || !w->vbuf) continue;
-        if (lod_box_dist_xz(eye, w->bmin, w->bmax) > far_m) continue;
+        if (lod_box_dist_xz(eye, w->bmin, w->bmax) > glow_far) continue;
         if (!mat_aabb_visible(planes, w->bmin, w->bmax)) continue;
         d = lod_box_dist(eye, w->bmin, w->bmax);
         w->lod_near = lod_choose(w->lod_near, d, near_m);
@@ -542,7 +548,7 @@ void wr_draw(ChunkCache *cc, const float eye[3], const float planes[6][4], float
     }
     for (i = 0; i < nvis; i++) {
         WChunk *w = g_vis[i].w;
-        int near_view = w->lod_near && w->has_near, order[WC_CELLS], no = 0, start = nitems;
+        int near_view = w->lod_near && w->has_near, order[WC_CELLS], glow[WC_CELLS], no = 0, start = nitems;
         float cd[WC_CELLS];
         w->last_used = frame;
         for (k = 0; k < WC_CELLS; k++) {
@@ -550,16 +556,19 @@ void wr_draw(ChunkCache *cc, const float eye[3], const float planes[6][4], float
             float d;
             int j;
             int emissive = light->lights_on && (c->light_always + (near_view ? c->light_near : c->light_far));
-            int windows = near_view && c->light_win && light->window_share > 0;
+            int windows = near_view && c->light_win && light->window_share > 0, pass;
             if (!wc_count(c, near_view) && !(near_view && c->tex_count) && !emissive && !windows) continue;
-            if (lod_box_dist_xz(eye, c->bmin, c->bmax) > far_m) continue;
+            pass = lod_cell_pass(lod_box_dist_xz(eye, c->bmin, c->bmax), far_m, glow_far, emissive);
+            if (!pass) continue;
             if (!mat_aabb_visible(planes, c->bmin, c->bmax)) continue;
+            if (pass == 2) windows = 0;
             have_lights |= emissive;
             have_windows |= windows;
             d = lod_box_dist(eye, c->bmin, c->bmax);
-            for (j = no; j > 0 && cd[j - 1] > d; j--) { cd[j] = cd[j - 1]; order[j] = order[j - 1]; }
+            for (j = no; j > 0 && cd[j - 1] > d; j--) { cd[j] = cd[j - 1]; order[j] = order[j - 1]; glow[j] = glow[j - 1]; }
             cd[j] = d;
             order[j] = k;
+            glow[j] = pass == 2;
             no++;
         }
         for (k = 0; k < no; k++) {
@@ -568,8 +577,9 @@ void wr_draw(ChunkCache *cc, const float eye[3], const float planes[6][4], float
             it->w = w;
             it->cell = c;
             it->near_view = near_view;
+            it->glow_only = glow[k];
             it->tex_next = c->tex_first;
-            it->tex_end = c->tex_first + (near_view ? c->tex_count : 0);
+            it->tex_end = c->tex_first + (near_view && !glow[k] ? c->tex_count : 0);
             it->side_depth = side_depth(c);
             it->d = cd[k];
             it->clip = cell_needs_clip(planes, c, it->side_depth, near_pad);
@@ -601,6 +611,7 @@ void wr_draw(ChunkCache *cc, const float eye[3], const float planes[6][4], float
         const DrawItem *it = &g_items[i];
         uint32_t first = wc_first(it->cell, it->near_view), count = wc_count(it->cell, it->near_view);
         unsigned run;
+        if (it->glow_only) continue;
         if (it->near_view && it->cell->n_sway && it->w->sway && !g_sway_off && it->d < SWAY_DIST) {
             draw_sway(it);
             first += it->cell->n_sway;
@@ -649,15 +660,19 @@ void wr_draw(ChunkCache *cc, const float eye[3], const float planes[6][4], float
             for (i = 0; i < nitems; i++) {
                 const DrawItem *it = &g_items[i];
                 const WCell *c = it->cell;
-                uint32_t n = it->near_view ? wc_window_verts(c, share) : 0;
+                uint32_t n = it->near_view && !it->glow_only ? wc_window_verts(c, share) : 0;
                 if (n) submit(it, c->start + c->n_near + c->n_always + c->n_far, n, 0, 0);
             }
         }
         if (have_lights) {
             /* Lamps and floodlight washes add onto the lit surface below them (opaque washes showed as hard
-             * wedges at dusk); fog fades them towards black, not towards the fog colour. */
+             * wedges at dusk); fog fades them towards black, not towards the fog colour. At night they keep
+             * full strength to the fog end and fade out past the glow distance (lod_glow_fog), so a lit
+             * tower reads across the quad while the dark world behind it stays in the fog. */
+            float gs = g_fog.start, ge = g_fog.end;
+            if (glow_far > far_m) lod_glow_fog(g_fog.end, glow_far, &gs, &ge);
             r_world_light(UINT32_MAX);
-            if (g_fog.on) r_fog(1, g_fog.start, g_fog.end, UINT32_C(0xff000000));
+            if (g_fog.on) r_fog(1, gs, ge, UINT32_C(0xff000000));
             r_blend_add(1);
             for (i = 0; i < nitems; i++) {
                 const DrawItem *it = &g_items[i];

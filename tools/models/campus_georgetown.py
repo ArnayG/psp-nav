@@ -23,6 +23,8 @@ from models.campus_kit import CLOCK_GLOW, DARK, GLASS, Frame, col, footprint_win
 from models.campus_princeton import _local, hip, lancets
 from zone_common import Mesh
 
+HEALY_DIAL = np.minimum(CLOCK_GLOW * 1.3, 1.0)   # brighter than the stock dial: it has to read from the lawn (~85 m)
+
 
 def _span_z(lp, x):
     """(zmin, zmax) of the local footprint's cut at local x, or None."""
@@ -131,14 +133,15 @@ def healy(poly, ground, body_top, params, stone, roof):
         cy, cr = shaft + lh * 0.5, lw * 0.32                                     # the clock face
         ox, oz = cx + dx * 1.27, cz + dz * 1.27
         ring = [(math.cos(a) * cr, math.sin(a) * cr) for a in np.linspace(0, 2 * math.pi, 11)]
-        gx, gz = ox + dx * 0.05, oz + dz * 0.05                                  # night: the dial lit from behind
-        for (ua, va), (ub, vb) in zip(ring[:-1], ring[1:]):
+        gx, gz = ox + dx * 0.05, oz + dz * 0.05                                  # night: the dial lit from behind,
+        halo = [(u * 1.3, v * 1.3) for (u, v) in ring]                           # its glow a touch wider and brighter
+        for ((ua, va), (ub, vb)), ((ha, ka), (hb, kb)) in zip(zip(ring[:-1], ring[1:]), zip(halo[:-1], halo[1:])):
             if dz:
                 m.tri((ox, cy, oz), (ox + ub, cy + vb, oz), (ox + ua, cy + va, oz), trim * 1.2, out=(0, 0, dz))
-                glow.tri((gx, cy, gz), (gx + ub, cy + vb, gz), (gx + ua, cy + va, gz), CLOCK_GLOW, out=(0, 0, dz))
+                glow.tri((gx, cy, gz), (gx + hb, cy + kb, gz), (gx + ha, cy + ka, gz), HEALY_DIAL, out=(0, 0, dz))
             else:
                 m.tri((ox, cy, oz), (ox, cy + vb, oz + ub), (ox, cy + va, oz + ua), trim * 1.2, out=(dx, 0, 0))
-                glow.tri((gx, cy, gz), (gx, cy + vb, gz + ub), (gx, cy + va, gz + ua), CLOCK_GLOW, out=(dx, 0, 0))
+                glow.tri((gx, cy, gz), (gx, cy + kb, gz + hb), (gx, cy + ka, gz + ha), HEALY_DIAL, out=(dx, 0, 0))
     for sx in (-1, 1):
         for sz in (-1, 1):
             prims.frustum(m, tx + sx * (tw / 2 - 0.2), tz + sz * (tw / 2 - 0.2), 0.75, 0.0, shaft - 0.5, shaft + 7.0,

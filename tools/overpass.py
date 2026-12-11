@@ -33,6 +33,20 @@ def default_endpoints(environ=os.environ):
     return ENDPOINTS
 
 
+# Live Overpass is OFF unless this is set: overpass-api.de banned this machine on 2026-12-11 for our campus-build
+# volume, and moving that volume to another volunteer instance would repeat it. Campus OSM comes from the cache or
+# a local Geofabrik extract (geofabrik.py); anything that still reaches download() without the flag fails loudly.
+LIVE_FLAG = "PN_LIVE_OVERPASS"
+
+
+def live_allowed(environ=os.environ):
+    return environ.get(LIVE_FLAG) == "1"
+
+
+class LiveOverpassDisabled(DownloadError):
+    pass
+
+
 OSM_TYPES = ("node", "way", "relation")
 MIN_TILE_EDGE_M = 250
 
@@ -228,6 +242,12 @@ class Overpass:
 
     def download(self, query, out, *, headers, log, bbox=None, query_for_bbox=None,
                  before_request=None, attempts=3, max_depth=None, json_output=False):
+        if not live_allowed():
+            msg = (f"!!! live Overpass request refused ({LIVE_FLAG} is not 1): {Path(out).name}, bbox {bbox}. "
+                   "Use the cached response or a local Geofabrik extract (tools/geofabrik.py).")
+            log(msg)
+            raise LiveOverpassDisabled(msg)
+        log(f"!!! LIVE OVERPASS request ({LIVE_FLAG}=1): {Path(out).name}")
         def split(bounds, depth):
             if bounds is None or query_for_bbox is None or (max_depth is not None and depth >= max_depth):
                 return ()

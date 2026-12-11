@@ -10,6 +10,7 @@ id: campus_u_yale
 kind: campus_site
 parent: campus_collegiate_gothic
 campus:
+  facade_params: {gothic: {bay: bay_gothic_tracery}}   # tall traceried lancets at mid distance
   wall_material: gothic_rubble
   wall_colour: '#A8977E'
   wall_mix:

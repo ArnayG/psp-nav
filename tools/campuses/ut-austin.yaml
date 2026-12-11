@@ -44,6 +44,8 @@ landmarks:
     osm_id: 38607786
     type: collegiate_gothic_quad
     parameters: {height_m: 18}
+tree_keep_areas:
+  - {name: "South Mall", centre: {lat: 30.28446, lon: -97.73955}, radius_m: 45, keep: 1.0}   # its live oaks
 extra_detail_areas:
   - {name: "Main Mall", centre: {lat: 30.2861, lon: -97.7394}, radius_m: 110}
   - {name: "South Mall", centre: {lat: 30.2848, lon: -97.7394}, radius_m: 100}
@@ -61,6 +63,14 @@ tree_free:
   - {name: "Littlefield Fountain forecourt", ring: [[30.28412, -97.73988], [30.28412, -97.73936], [30.28340, -97.73936],
                                                    [30.28340, -97.73988]]}
 osm_edits:
+  # the South Mall's live oaks (Google 3D 10/11, Street View 07): a closed canopy from the hall faces (Calhoun W,
+  # Mezes E) over the walks to the lawn's edges, the centre lane open on the Littlefield-Tower axis and
+  # Washington's plinth; 7 m spacing, trunks 3 m off the walks (wood_points), none inside the halls. OSM maps
+  # only a few of the oaks. tree_keep_areas below keeps them all through the chunk budget.
+  - {area: {natural: wood, wood_spacing_m: 7}, note: "South Mall live oaks W",
+     ring: [[30.28418, -97.73990], [30.28418, -97.73967], [30.28474, -97.73960], [30.28474, -97.73988]]}
+  - {area: {natural: wood, wood_spacing_m: 7}, note: "South Mall live oaks E",
+     ring: [[30.28418, -97.73951], [30.28418, -97.73922], [30.28474, -97.73921], [30.28474, -97.73944]]}
   # OSM maps most red-tile roofs as maroon #784949; the clay barrel tile reads a muted terracotta in the street photos
   - {retag_where: {match: {"roof:colour": ["#784949", "#872e08"]}, tags: {"roof:colour": "#AD5E48"}}}
   # the Main Mall terrace (Commons photo, view 05): a grey concrete walk on the Main Building's axis (5 deg off
@@ -96,7 +106,7 @@ osm_edits:
 # The Texas Capitol (30.2747, -97.7404) is 1.27 km south of the centre: outside the 900 m zone and its chunk grid
 # (z <= 1024 m), and past the 220 m fog, so it can't be on this zone's skyline; no stand-in is placed.
 # GE budget: the near-triangle cap from bench_campus --fit (the densest chunks stay <= 24 ms)
-budgets: {near_triangles: 3000}   # bench_campus --fit (facades-last trim, NAIP roofs + Overture): 3000
+budgets: {near_triangles: 3250}   # bench_campus --fit (facades-last trim, NAIP roofs + Overture): 3250
 # WorldCraft (tools/worldcraft.py): NAIP roof colour + material (USGS, public domain); Overture Maps heights
 # and footprints OSM lacks. Archetype walls (building_class) stay off unless the sbs shows them improve.
 naip_roofs: true

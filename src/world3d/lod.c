@@ -23,6 +23,22 @@ float lod_box_dist_xz(const float p[3], const float bmin[3], const float bmax[3]
     return sqrtf(dx * dx + dz * dz);
 }
 
+float lod_glow_far(float far_m, float day_far_m, int lights_on) {
+    float g = day_far_m * LOD_GLOW_REACH;
+    return lights_on && g > far_m ? g : far_m;
+}
+
+int lod_cell_pass(float d, float far_m, float glow_far, int emissive) {
+    if (d <= far_m) return 1;
+    return emissive && d <= glow_far ? 2 : 0;
+}
+
+void lod_glow_fog(float fog_end, float glow_far, float *start, float *end) {
+    float e = glow_far + LOD_GLOW_FADE_M;
+    *start = fog_end > glow_far * 0.5f ? fog_end : glow_far * 0.5f;
+    *end = e > fog_end + 1.0f ? e : fog_end + 1.0f;
+}
+
 void adapt_init(Adapt *a, float near_cfg, float far_cfg, float budget_ms) {
     a->near_cfg = near_cfg;
     a->far_cfg = far_cfg;

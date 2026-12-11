@@ -14,9 +14,10 @@ import time
 from pathlib import Path
 
 import osm_common as oc
+import overpass
 import campus_config
 from build_workers import DEFAULT_JOBS, positive_jobs, worker_limit
-from downloads import cache_lock
+from downloads import DownloadError, cache_lock
 from pack import university_ready, write_json
 
 DEFAULT_RADIUS_M = 1000
@@ -68,8 +69,17 @@ class OverpassCache:
                 cached = root / key
                 if cached.is_file():
                     return oc.load_osm(cached, bbox=bbox)
-        if self.offline:
-            raise FileNotFoundError(f"No cached Overpass response for {region_id} matching {bbox}")
+        # no cached Overpass response: the campus's Geofabrik state extract, clipped locally (geofabrik.py)
+        try:
+            import geofabrik
+            return oc.load_osm(geofabrik.campus_extract(region_id, bbox, query, offline=self.offline), bbox=bbox)
+        except (FileNotFoundError, ValueError, DownloadError) as exc:     # offline / outside the US / fetch
+            pbf_error = exc
+        if self.offline or not overpass.live_allowed():
+            raise FileNotFoundError(f"No cached Overpass response for {region_id} matching {bbox}, and no local "
+                                    f"Geofabrik extract ({pbf_error}); live Overpass is off "
+                                    f"({overpass.LIVE_FLAG}=1 enables it)")
+        print(f"!!! LIVE OVERPASS for {region_id}: {overpass.LIVE_FLAG}=1 is set", flush=True)
         with cache_lock(path):
             if not path.is_file():
                 oc._download_overpass(query, path, bbox=bbox,

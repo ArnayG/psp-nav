@@ -100,6 +100,56 @@ def test_memchu_portals_are_wood_doors_under_gold_tympana():
     assert np.any(np.all(np.isclose(rgb, memchu.GOLD * 0.92, atol=1e-3), axis=1))
 
 
+def test_strict_tree_keep_area_pays_with_paint_not_trees(monkeypatch):
+    import build_zone
+    import pnfmt as F
+    tri = np.zeros((1, 3, 3))
+    monkeypatch.setattr(build_zone, "make_building", lambda rec: (np.repeat(tri, 100 * (rec["level"] + 1), 0), None, None))
+    plaza = np.array([[[0, 0, 0], [20, 0, 0], [0, 0, 20]]], float)        # 200 m2 a triangle: never "small" paint
+
+    def chunk(strict):
+        cd = type("CD", (), {})()
+        cd.parts, cd.props, cd.tex, cd.trees = {}, [], [], []
+        cd.trees_proc = [(np.repeat(tri, 10, 0), None) for _ in range(40)]           # 400
+        cd.bld = [{"level": 3, "P": np.repeat(tri, 400, 0)} for _ in range(4)]       # 1600
+        cd.paint = [(F.SUB_GROUND, np.repeat(plaza, 2, 0), None, 1) for _ in range(300)] + \
+                   [(F.SUB_WATER, np.repeat(plaza, 50, 0), None, 1)]                  # 600 ground + 50 water
+        cd.tree_keep, cd.tree_strict, cd.tree_paint_share = 1.0, strict, 1.0
+        cd.tri_count = lambda: build_zone.ChunkData.tri_count(cd)
+        return cd
+    # keep 1.0 alone (Brown's greens): the facades go first, then the trees are halved away
+    cd = chunk(False)
+    build_zone.enforce_budget(cd, 1050, None, simplify_fixed=True, campus=True)
+    assert len(cd.trees_proc) == 0 and len(cd.paint) == 301
+    # strict, lightly over: paint pays what the small-tree thinning would have freed; trees and facades all stay
+    cd = chunk(True)
+    steps = build_zone.enforce_budget(cd, 2500, None, simplify_fixed=True, campus=True)
+    assert steps == ["trees_proc_small_paid"] and len(cd.trees_proc) == 40 and cd.tri_count() <= 2500
+    assert all(r["level"] == 3 for r in cd.bld)
+    # strict (Stanford's White Plaza): every tree stays; the ground paint pays, the water stays
+    cd = chunk(True)
+    steps = build_zone.enforce_budget(cd, 1050, None, simplify_fixed=True, campus=True)
+    assert len(cd.trees_proc) == 40 and cd.tri_count() <= 1050 and "trees_paid" in steps
+    assert cd.paint[-1][0] == F.SUB_WATER
+    # a landmark-bound chunk (over the cap whatever is cut) keeps its trees, and gives up only as much paint as
+    # the trees would have freed (its GE stays where the plain order left it)
+    cd = chunk(True)
+    build_zone.enforce_budget(cd, 300, None, simplify_fixed=True, campus=True)
+    assert len(cd.trees_proc) == 40 and len(cd.paint) == 101 and cd.tri_count() == 1050
+    # paint_share caps what the paint gives up (White Plaza keeps its paving); the rest stays over the cap
+    cd = chunk(True)
+    cd.tree_paint_share = 0.25
+    steps = build_zone.enforce_budget(cd, 1050, None, simplify_fixed=True, campus=True)
+    assert len(cd.trees_proc) == 40 and len(cd.paint) == 226 and steps[-1] == "trees_kept"
+    # lawn paint (on the lawn) pays first, the road (dark grey asphalt) last however small
+    from zone_common import pack_abgr
+    col = lambda rgb, n: np.repeat(pack_abgr(np.array(rgb, float))[None, None], n, 0).repeat(3, 1)
+    road = (F.SUB_GROUND, plaza * 0.1, col((0.3, 0.3, 0.35), 1), 0)
+    lawn = [(F.SUB_GROUND, np.repeat(plaza, 2, 0), col((0.37, 0.52, 0.22), 2), 0) for _ in range(3)]
+    cd.paint = [road] + lawn
+    assert build_zone._paint_pays(cd, 5) == 6 and cd.paint == [road]
+
+
 def test_bbox_cut_drops_only_the_cut_chunks():
     import build_zone
     cfg = {"origin": [37.4274, -122.1702], "chunk_size": 128, "bbox": [-122.19, 37.4083, -122.15, 37.4465]}

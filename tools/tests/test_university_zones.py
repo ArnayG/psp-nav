@@ -110,6 +110,7 @@ def test_build_resume_and_budgets(tmp_path, monkeypatch, campus_osm):
         path.write_bytes(campus_osm)
 
     monkeypatch.setattr(oc, "_download_overpass", download)
+    monkeypatch.setenv("PN_LIVE_OVERPASS", "1")      # the stub stands in for live Overpass
     args = ["--cache-dir", str(tmp_path / "cache")]
     assert U.main(["--only", "sample-campus", *args]) == 0
     assert len(requests_made) == 1
@@ -466,6 +467,7 @@ def test_build_fingerprint_rebuilds_after_inherited_style_change(tmp_path, monke
         return {"pak_bytes": 7, "tris_max": 1, "far_view_max": 1}
 
     monkeypatch.setattr(oc, "_download_overpass", download)
+    monkeypatch.setenv("PN_LIVE_OVERPASS", "1")      # the stub stands in for live Overpass
     monkeypatch.setattr(build_tiles, "build_region", build_region)
     monkeypatch.setattr(build_zone, "build", build)
     args = ["--only", "fp-campus", "--cache-dir", str(tmp_path / "cache"), "--read-cache-dir", str(tmp_path / "none")]

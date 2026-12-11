@@ -211,18 +211,19 @@ static void bench_spot(const char *pak, const Spot *s, SpotStats *stats) {
     ChunkCache all, real;
     int range[4] = {-14, -13, 13, 15}, i, best_i = 0;
     float far_old = g_zone.fog_end + 20, far_new = wr_far_m(&g_zone), near_m = wr_near_m();
+    float far_view = wr_glow_far_m(&g_zone);   /* = far_new by day; at night lit cells draw out to here */
     float gy = hf_sample(&g_hf, s->x, s->z), eye_y = s->yfix > 0 ? s->yfix : gy + 3.2f;
     long worst_old = 0, worst_new = 0;
     int wo_ch = 0, wn_cells = 0, wn_clip = 0, steps = s->sweep ? 16 : 1;
     if (cc_open(&all, pak, 128, range, 1u << 30, err, sizeof(err)) != 0) { printf("%s\n", err); exit(1); }
     all.near_load = 1e9f;   /* every chunk with all its lods: enough to count both renderers */
-    cc_stream(&all, s->x, s->z, far_old > far_new ? far_old + 16 : far_new + 16, 999, 1);
+    cc_stream(&all, s->x, s->z, (far_old > far_view ? far_old : far_view) + 16, 999, 1);
     for (i = 0; i < steps; i++) {
         View v;
         float yaw = s->sweep ? i * 22.5f : s->yaw;
         long o, n;
         int ch, cells, clip;
-        make_view(&v, s->x, eye_y, s->z, yaw, s->pitch, s->fov, far_new);
+        make_view(&v, s->x, eye_y, s->z, yaw, s->pitch, s->fov, far_view);
         o = old_verts(&all, &v, far_old, &ch);
         n = new_verts(&all, &v, &cells, &clip);
         {
@@ -237,7 +238,7 @@ static void bench_spot(const char *pak, const Spot *s, SpotStats *stats) {
         View v;
         stats->name = s->name;
         stats->yaw = s->sweep ? best_i * 22.5f : s->yaw;
-        make_view(&v, s->x, eye_y, s->z, stats->yaw, s->pitch, s->fov, far_new);
+        make_view(&v, s->x, eye_y, s->z, stats->yaw, s->pitch, s->fov, far_view);
         g_profile_slots = all.slot;
         g_spot_stats = stats;
         g_verts = 0;
@@ -654,6 +655,10 @@ int main(int argc, char **argv) {
            wr_far_m(&g_zone), g_zone.fog_end + 20, GE_VPS / 1e6);
     printf("| view (worst yaw)       | old tri | GE ms | chk | new tri | GE ms | cells | clipT | oldMB | newMB | yaw   |\n");
     printf("|---|---|---|---|---|---|---|---|---|---|---|\n");
+    if (getenv("PN_BENCH_NIGHT") && atoi(getenv("PN_BENCH_NIGHT"))) {   /* night: lit windows, glow past the fog */
+        daylight_mode_set(DAYLIGHT_NIGHT);
+        printf("night: far %.0f m, lit landmarks to %.0f m\n", wr_far_m(&g_zone), wr_glow_far_m(&g_zone));
+    }
     if (getenv("PN_BENCH_SPOTS")) {          /* any zone: "x,z;x,z;..." eye level, 16-yaw sweep */
         const char *q = getenv("PN_BENCH_SPOTS");
         static char names[16][32];

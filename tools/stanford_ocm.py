@@ -18,10 +18,12 @@ facade walls with windows to the dataset's measured eave, the dataset mesh above
 sit on the OSM outline (colonnades, the stadium) use the whole decimated mesh. docs/PIPELINE.md has the details.
 """
 import collections
+import copy
 import io
 import json
 import math
 import os
+import re
 import struct
 import sys
 from pathlib import Path
@@ -441,7 +443,7 @@ def osm_key(meta_row):
 
 
 # ------------------------------------------------------------------------------------------------ importer
-VERSION = 14                    # bump to invalidate tools/cache/stanford-ocm/lod/
+VERSION = 17                    # bump to invalidate tools/cache/stanford-ocm/lod/
 LOD_FRACTIONS = {2: 1.0, 1: 0.5, 0: 0.25}       # build_zone facade levels -> share of the piece's near target
 DEFAULTS = {
     "near_chunk_tris": 2600,    # buildings' share of a 128 m chunk at level 2 (cap 6000: terrain, paint, trees, props)
@@ -529,6 +531,16 @@ def _eave_and_walls(tz, colour, mat, fp, base):
     return eave, share, wc
 
 
+def _wall_material(tz, mat, eave):
+    """Index of the dataset material with the most vertical area below the eave (-1: none): its tile, when
+    stanford_ocm_materials maps it to one, textures our shell walls (Importer.wall_tile)."""
+    n, a = tri_normals(tz)
+    wall = (np.abs(n[:, 1]) < 0.3) & (tz.mean(axis=1)[:, 1] < eave - 0.3)
+    if not wall.any():
+        return -1
+    return int(np.bincount(mat[wall], a[wall]).argmax())
+
+
 MASS_GAP_M = 2.0        # roof levels further apart than this are separate masses (a tower over its podium)
 MASS_MIN_M2 = 60.0      # ... when the higher level's roof covers at least this much plan area
 MASS_MIN_SHARE = 0.03   # ... and this share of the footprint (rooftop plant and stair heads stay dataset)
@@ -593,7 +605,7 @@ def _masses(tz, pfp, base, eave):
 SHARD_SLIVER = 0.30     # fail: area share of sliver triangles (quality < 0.2) in the decimated roof
 SHARD_DEV_DEG = 20.0    # fail: area-weighted angle between the decimated roof's up faces and the fitted planes
 SHARD_JAG = 3.2         # fail: the decimated roof outline's length over its fitted regions' outline length
-SHARD_VERT = 0.8        # fail: non-roof (steep) area of the decimated piece per m2 of its roof
+SHARD_VERT = 0.4        # fail: non-roof (steep) area of the decimated piece per m2 of its roof
 ROOF_RMS_M = 1.2        # a region whose best fit is worse than this is a flat lid at its median height
 
 
@@ -746,6 +758,19 @@ def _model_pieces(fit, R):
 
 
 ROOF_TOWER_M = 3.0      # a fitted roof whose lowest point stands this far over its mass is a tower of its own
+
+
+def roof_lift(regions):
+    """Highest low edge of a fitted roof region (>= MASS_MIN_M2) above the mass top under it, m: a roof floating
+    over our wall top (a low terrace read as the eave, a pitched upper storey the flat massing missed) leaves the
+    dataset's own walls between to be drawn as decimated faces, so the shard gate fails it (ROOF_TOWER_M)."""
+    lift = 0.0
+    for r in regions:
+        if r["poly"].area < MASS_MIN_M2:
+            continue
+        pts = np.asarray(r["poly"].exterior.coords)
+        lift = max(lift, float(np.min(_model_z(r, pts[:, 0], pts[:, 1]))) - r["base"])
+    return lift
 
 
 def _roof_masses(regions, masses):
@@ -934,10 +959,11 @@ def _decimate_piece(args):
 
     lods "2" "1" "0" (full mesh, near levels), "far", and for hybrid pieces "r2" "r1" "r0": the part above the
     eave only; "meta" holds mode (0 mesh, 1 hybrid), eave (dataset datum), wall colour."""
-    row, cs, lat0, lon0, targets, fp_wkb, force_mesh = args
+    row, cs, lat0, lon0, targets, fp_wkb, force_mesh, *more = args
+    force_fb = bool(more and more[0])       # `force_fallback`: the shard gate fails it whatever its metrics
     tag = "-".join(f"{ck[0]}_{ck[1]}_" + "_".join(str(int(t)) for t in ts) for ck, ts in sorted(targets.items()))
     import hashlib
-    key = f"{cs}{lat0:.6f}{lon0:.6f}{tag}{force_mesh}{hashlib.sha1(fp_wkb or b'').hexdigest()[:8]}"
+    key = f"{cs}{lat0:.6f}{lon0:.6f}{tag}{force_mesh}{hashlib.sha1(fp_wkb or b'').hexdigest()[:8]}" + ("fb" if force_fb else "")
     path = _cache_path(row, "lod" + hashlib.sha1(key.encode()).hexdigest()[:12])
     if path.is_file():
         d = np.load(path, allow_pickle=False)
@@ -1018,6 +1044,9 @@ def _decimate_piece(args):
                 pfp_ = pfp              # fitted roof planes instead (our clean quads in its colour)
                 regions = roof_regions(top, pfp_, masses or [(pfp_, eave)])
                 gate = shard_metrics(res["r2"]["P"].astype(np.float64), regions)
+                gate["pass"] = gate["pass"] and not force_fb
+                gate["lift"] = roof_lift(regions)
+                gate["pass"] = gate["pass"] and gate["lift"] <= ROOF_TOWER_M
                 if not gate["pass"]:
                     masses = _roof_masses(regions, masses or [(pfp_, eave)])
                     rt, rc = fitted_roof(regions, wc if wc is not None else (0.8, 0.75, 0.68))
@@ -1025,9 +1054,11 @@ def _decimate_piece(args):
                         res[lod] = _lod_arrays(rt, rc, np.full(len(rt), -1, np.int32))
         res["meta"] = {"mode": np.array(mode), "eave": np.array(eave if eave is not None else np.nan),
                        "wall": np.asarray(wc if wc is not None else (0.8, 0.75, 0.68), np.float32)}
+        if mode == 1:
+            res["meta"]["wall_mat"] = np.array(_wall_material(tz, piece.mat, eave), np.int32)
         if gate is not None:
             res["meta"]["gate"] = np.array([float(gate["pass"]), gate["sliver"], gate["dev"], gate["jag"],
-                                            gate["vert"]], np.float64)
+                                            gate["vert"], gate.get("lift", 0.0)], np.float64)
         if masses:
             res["meta"]["mass_h"] = np.array([h for _, h in masses], np.float64)
             res["meta"]["mass_wkb"] = np.frombuffer(shapely.to_wkb(shapely.GeometryCollection(
@@ -1063,6 +1094,8 @@ class Importer:
                 self.rows[key] = row
         self.keep_ours = {str(v) for v in o.get("keep_ours", [])}
         self.force_mesh = {str(v) for v in o.get("force_mesh", [])}
+        # one-off shard offenders the gate's metrics miss: drawn as fitted roof planes and banded masses anyway
+        self.force_fallback = {str(v) for v in o.get("force_fallback", [])}
         self.wall_tint = {str(k): v for k, v in (o.get("wall_tint") or {}).items()}     # ident -> "#RRGGBB"
         self.saturation = float(o.get("saturation", 1.0))
         self.roof_tint = o.get("roof_tint")        # "#RRGGBB": the clay-tile roofs' mean (S1's terracotta)
@@ -1117,7 +1150,8 @@ class Importer:
         import shapely
         by_rid = {r["id"]: ident(*k) for k, r in self.rows.items()}
         args = [(rows[rid], self.cs, lat0, lon0, ts,
-                 shapely.to_wkb(fps[rid]) if rid in fps else None, by_rid.get(rid) in self.force_mesh)
+                 shapely.to_wkb(fps[rid]) if rid in fps else None, by_rid.get(rid) in self.force_mesh,
+                 by_rid.get(rid) in self.force_fallback)
                 for rid, ts in targets.items()]
         args.sort(key=lambda a: -sum(counts[a[0]["id"]].values()))     # biggest first: better packing
         if os.environ.get("OCM_SERIAL"):            # debugging: one at a time, naming each building
@@ -1217,7 +1251,8 @@ class Importer:
             out.append((ck, {"rid": rid, "lods": lods, "dy": dy, "fp": piece_fp, "base_y": ground_y, "hybrid": hybrid,
                              "berm_y": berm,
                              "eave_y": float(meta["eave"]) + dy if hybrid else None,
-                             "wall": self.wall_colour(rid, lods)}))
+                             "wall": self.wall_colour(rid, lods), "wall_tile": self.wall_tile(rid, lods),
+                             "bay_tile": self.bay_tile(rid, lods)}))
         for _, e in out:                # part_walks: a part's roof can come from every chunk piece
             e["siblings"] = [x for _, x in out if x["hybrid"]]
         return out
@@ -1261,6 +1296,36 @@ class Importer:
             else:
                 out[ck] = self.mesh(rid, lods["far"], dy).bake()
         return out
+
+    def wall_tile(self, rid, lods):
+        """The world-set tile (S4's stanford_ocm_materials table) of the piece's main wall material, or None
+        (glass, metal, an unmapped name): our shell walls wear it instead of plain vertex colour."""
+        mi = int(lods["meta"]["wall_mat"]) if "wall_mat" in lods["meta"] else -1
+        names = self.materials.get(rid) or []
+        if not 0 <= mi < len(names):
+            return None
+        try:
+            from stanford_ocm_materials import ocm_material
+        except ImportError:
+            return None
+        name, _ = ocm_material(names[mi], tuple(np.asarray(lods["meta"]["wall"], float)))
+        return name if name in WALL_TILES else None     # a mansard's slate or shingle stays on the roof
+
+    def bay_tile(self, rid, lods):
+        """Window bay tile of a shell (tools/textures/campus_facades, tinted by the wall colour): a round-headed window
+        on masonry, a punched window in concrete for concrete and precast walls (EVGR), else a glazing band over a
+        spandrel."""
+        mi = int(lods["meta"]["wall_mat"]) if "wall_mat" in lods["meta"] else -1
+        names = self.materials.get(rid) or []
+        name = str(names[mi]).lower() if 0 <= mi < len(names) else ""
+        tile = self.wall_tile(rid, lods)
+        meta = lods["meta"]
+        top = max([float(meta["eave"])] + [float(h) for h in np.asarray(meta.get("mass_h", []), float).ravel()])
+        low = top - float(self.rows_by_id[rid]["bounds"][1]) <= CLASSICAL_MAX_M
+        if (tile in MASONRY_TILES and low) or (hasattr(self, "_ident") and self._ident.get(rid) in self.wall_tint):
+            return "bay_classical"      # low sandstone / brick and the tinted landmarks (Green): a round-headed window
+        punched = re.search(r"concrete|precast|brutal|board|evgr", name) or tile in ("concrete", "precast_panel")
+        return "bay_brutalist" if punched else "bay_modern"
 
     def wall_colour(self, rid, lods):
         """The zone's wall_tint for a landmark (the Quad's dressed stone), else the piece's measured wall colour
@@ -1496,7 +1561,9 @@ def mass_records(rec, e_main, make_building):
         # or the podium's volume (inside) show, and two coincident walls would z-fight; ribbon windows (level 1)
         # keep a tower's storeys cheap; cut with its podium (detail_priority 1) when its chunk is over the cap
         y0 = min(e_main["eave_y"], h - 2.5) - 0.5
-        mr = {"parts": parts, "base_y": y0, "floor_y": rec["base_y"], "top_y": h, "st": rec["st"],
+        st = copy.copy(rec["st"])
+        st.ribbon_rows, st.ribbon_margin = 99, 0.0      # a tower bands every storey even over a low podium
+        mr = {"parts": parts, "base_y": y0, "floor_y": rec["base_y"], "top_y": h, "st": st,
               "roof_col": rec["roof_col"], "roof": "flat", "level": min(rec["level"], 1), "id": rec["id"],
               "boxes": False, "passages": [], "canopy": False, "min_h": rec.get("min_h", 0.0), "ocm": e_main,
               "ocm_mass": h, "detail_priority": 1, "night_profile": rec.get("night_profile", "default")}
@@ -1507,14 +1574,80 @@ def mass_records(rec, e_main, make_building):
     return out
 
 
-def storey_ribbons(rec, min_h=10.0):
-    """A hybrid shell taller than min_h: level-1 facades draw a corner-to-corner window ribbon on every storey,
-    not the ground floor only (a 20 m dataset podium with one ribbon reads as a beige box). Its own style copy."""
+WALL_TILES = {"stucco", "concrete", "precast_panel", "siding_lap", "brick_red", "ocm_buff_brick", "ocm_quad_sandstone",
+              "ocm_rockface", "ocm_rubble", "ocm_church_stone", "limestone_ashlar"}     # Importer.wall_tile
+MASONRY_TILES = {"ocm_quad_sandstone", "ocm_buff_brick", "limestone_ashlar", "ocm_rockface", "ocm_rubble",
+                 "ocm_church_stone", "brick_red"}
+CLASSICAL_MAX_M = 22.0  # ... up to this height (the 2019 hospital's stone-named panels stay modern bands)
+BAY_SHADE = 0.985      # the bay quads' vertex colour (the tile is tinted by it): the wall's, told apart exactly
+WINDOW_SHADE = 0.55    # a shell's window bands: the wall colour darkened (glass in the wall's tone, not navy)
+WINDOW_FRAC = 0.45     # ... this share of each storey; the rest is the solid sill / spandrel strip
+
+
+def storey_ribbons(rec, min_h=10.0, textured=True):
+    """Facade style of a hybrid shell (its own copy; call after the wall colour is set): window bands a darker
+    shade of the wall, WINDOW_FRAC of each storey high, so a tall concrete or stucco block reads as punched
+    storeys rather than navy-and-white stripes. Taller than min_h: level-1 facades draw a band on every storey,
+    corner to corner, not the ground floor only (a 20 m dataset podium with one ribbon reads as a beige box)."""
     import copy
+    st = rec["st"] = copy.copy(rec["st"])
+    st.window = np.clip(np.asarray(st.wall, float) * WINDOW_SHADE, 0, 1)
+    st.win_frac, st.win_h = WINDOW_FRAC, 99.0
+    if textured and (rec.get("ocm") or {}).get("bay_tile"):
+        # level 1: one bay-tiled quad a wall from plinth to cornice (u = bays, v = storeys; wall_tex / bay_uv), so a
+        # tower keeps its storeys of windows for 2 triangles a wall where per-storey ribbons cost 4 a storey
+        st.bay = np.clip(np.asarray(st.wall, float) * BAY_SHADE, 0, 1)
+        st.bay_level0 = True    # the bay quad costs what a plain wall does: a budget cut to level 0 keeps the windows
     if rec["top_y"] - rec["base_y"] > min_h:
-        rec["st"] = copy.copy(rec["st"])
-        rec["st"].ribbon_rows = 99
-        rec["st"].ribbon_margin = 0.0       # one quad a storey a wall: a tower's ribbons fit its chunk's budget
+        st.ribbon_rows = 99
+        st.ribbon_margin = 0.0       # one quad a storey a wall: a tower's ribbons fit its chunk's budget
+
+
+def wall_tex(m, rec):
+    """Tag a hybrid shell's wall faces (wall colour and its shades; not the window bands) with the piece's wall
+    tile (Importer.wall_tile), so the walls read as the dataset's own brick, stucco or concrete."""
+    from models import texmap
+    from zone_buildings import WALL_FOOT_DARK
+    from zone_common import material_id
+    e, st, n = rec.get("ocm") or {}, rec["st"], 0
+    bay = getattr(st, "bay", None)
+    if bay is not None and e.get("bay_tile") and len(m):
+        _, C, _ = m.arrays()
+        M, _ = m.mats()
+        refs = np.stack([bay, bay * WALL_FOOT_DARK])
+        hit = (np.abs(C[:, :, None, :] - refs[None, None]).max(axis=-1) < 2e-4).any(axis=-1).all(axis=-1) & (M <= 0)
+        M[hit] = material_id(e["bay_tile"])
+        n += int(hit.sum())
+    tile = e.get("wall_tile")
+    if tile:
+        n += texmap.assign(m, [(st.window, ""), (st.wall, tile)])
+    return n
+
+
+def bay_uv(rec, max_repeats=120):
+    """After split_tex: the bay-tiled wall quads (wall_tex) get u = bays (st.spacing) and v = storeys (st.floor_h)
+    over each quad, as campus_buildings.texture_arrays lays the campus bay tiles (bake_tex's per-quad UVs span 0..1)."""
+    from zone_common import material_id
+    T, tile = rec.get("T"), (rec.get("ocm") or {}).get("bay_tile")
+    if not T or not tile:
+        return 0
+    P, _, UV, M = T
+    sel = np.flatnonzero(M == material_id(tile))
+    if not len(sel):
+        return 0
+    p = np.asarray(P[sel], np.float64)
+    nrm = np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0])
+    hz = np.linalg.norm(nrm[:, [0, 2]], axis=1)
+    tang = np.column_stack([-nrm[:, 2], nrm[:, 0]]) / np.maximum(hz[:, None], 1e-8)
+    uv = np.stack([np.einsum("nvi,ni->nv", p[..., [0, 2]], tang), -p[..., 1]], axis=-1)
+    lo, hi = uv.min(axis=1, keepdims=True), uv.max(axis=1, keepdims=True)
+    size = (hi - lo)[:, 0]
+    uv = (uv - lo) / np.maximum(hi - lo, 1e-8)
+    st = rec["st"]
+    uv[..., 0] *= np.clip(np.rint(size[:, 0] / st.spacing), 1, max_repeats)[:, None]
+    uv[..., 1] *= np.clip(np.rint(size[:, 1] / st.floor_h), 1, max_repeats)[:, None]
+    UV[sel] = uv
+    return len(sel)
 
 
 def collider_parts(rec, polys):

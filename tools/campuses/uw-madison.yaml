@@ -15,7 +15,7 @@ landmarks:
     type: model
     parameters: {model: uw-madison.bascom, body_windows: false, height_m: 18, pavilion_m: 3.2, roof_rise_m: 5, front_deg: 90,
                  columns: 4, portico_w_m: 13, portico_d_m: 6.5, wall_material: limestone_ashlar, wall_colour: "#D8C6A6",
-                 stone_colour: "#E7E3D8", roof_colour: "#9A958C", banner_colour: "#B02A30", far_decoration_max: 80}
+                 stone_colour: "#E7E3D8", roof_colour: "#9A958C", banner_colour: "#B02A30", far_decoration_max: 160}
     note: "buff sandstone wings behind a white balustrade, a centre pavilion under a grey hip, the white four-column portico on an arcaded base facing down Bascom Hill with red banners (Google 3D from the east). The 1859 dome burned in 1916 and was not rebuilt."
   - name: "Memorial Union"
     osm_type: relation

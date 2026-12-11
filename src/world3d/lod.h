@@ -17,6 +17,19 @@ int   lod_choose(int cur_near, float dist, float near_m);  /* 1 = near (lod 0+1)
 float lod_box_dist(const float p[3], const float bmin[3], const float bmax[3]);
 float lod_box_dist_xz(const float p[3], const float bmin[3], const float bmax[3]);
 
+/* Night glow (wrender.c): the night palette's fog is short, so past the night far distance a cell still draws
+ * its emissive overlay (lit dials, floodlit washes, signs; additive, fading to black, never to the fog
+ * colour) out to LOD_GLOW_REACH x the day draw distance, and lit landmarks read across a quad at 150-300 m.
+ * Only far-LOD chunks are added (the cache's byte budget evicts the farthest first). */
+#define LOD_GLOW_REACH 1.4f                                        /* x the day draw distance (240 -> 336 m) */
+#define LOD_GLOW_FADE_M 60.0f                                      /* glow is gone this far past glow_far */
+float lod_glow_far(float far_m, float day_far_m, int lights_on);   /* = far_m by day */
+/* A cell at distance d: 0 = skip, 1 = draw everything, 2 = only its emissive overlay (past far_m). */
+int   lod_cell_pass(float d, float far_m, float glow_far, int emissive);
+/* Fog range of the additive glow pass: full strength to the world's fog end (or half the glow distance,
+ * the farther), black at glow_far + fade. */
+void  lod_glow_fog(float fog_end, float glow_far, float *start, float *end);
+
 #define ADAPT_OVER_FRAMES 6
 #define ADAPT_UNDER_FRAMES 90
 #define ADAPT_COOLDOWN 20

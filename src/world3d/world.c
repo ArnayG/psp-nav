@@ -1077,6 +1077,12 @@ int world_update(const Input *in, double dt, int overlay_open) {
     return WORLD_NONE;
 }
 
+/* The far plane: the draw distance, or at night the glow distance (lit landmarks past the fog, wrender.c). */
+static float proj_far(void) {
+    float g = W.zone ? wr_glow_far_m(W.zone) : W.far_m;
+    return g > W.far_m ? g : W.far_m;
+}
+
 static void setup_camera(void) {
     float a, p, up[3] = {0, 1, 0}, near = ZNEAR;
     float fx, fz, dt = (float)g_app.dt, hs, want_fov, want_extra;
@@ -1091,7 +1097,7 @@ static void setup_camera(void) {
         W.cam_fov += (60.0f - W.cam_fov) * (1.0f - expf(-3.0f * dt));
         W.cam_yaw = wrap360(atan2f(W.at[0] - W.eye[0], -(W.at[2] - W.eye[2])) / DEG2RAD);
         W.cam_init = 0;
-        mat_perspective(W.proj, W.cam_fov, (float)SCR_W / SCR_H, ZNEAR, W.far_m);
+        mat_perspective(W.proj, W.cam_fov, (float)SCR_W / SCR_H, ZNEAR, proj_far());
         mat_look_at(W.view, W.eye, W.at, up);
         mat_mul(W.clip, W.proj, W.view);
         mat_frustum_planes(W.clip, W.planes);
@@ -1169,7 +1175,7 @@ static void setup_camera(void) {
         /* Preserve the orbit's view direction, including when the boom collapses to zero. */
         for (i = 0; i < 3; i++) W.at[i] = W.eye[i] + (W.cam_at[i] - desired[i]);
     }
-    mat_perspective(W.proj, W.cam_fov, (float)SCR_W / SCR_H, near, W.far_m);
+    mat_perspective(W.proj, W.cam_fov, (float)SCR_W / SCR_H, near, proj_far());
     mat_look_at(W.view, W.eye, W.at, up);
     mat_mul(W.clip, W.proj, W.view);
     mat_frustum_planes(W.clip, W.planes);

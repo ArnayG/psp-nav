@@ -355,7 +355,24 @@ def finish(tags, style, landmark=None, *, key=0, height=None, area=None):
         "across": tags.get("roof:orientation") == "across", "direction": parse_len(tags.get("roof:direction")),
         "trim_colour": style.get("_arch_trim"),      # None unless an archetype set it
         "gable_end": tags.get("roof:gable_end"),     # "stepped": crow-stepped end parapets (campus osm_edits)
+        "facade_params": style.get("facade_params"),  # campus window proportions per facade class (campus_facade)
+        "mottle": style.get("wall_mottle"),            # campus wall mottling (finish_mesh): {amp, warm, scale_m}
     }
+
+
+def mottle(points, colours, params):
+    """Vertex-colour mottling of a stone wall (Boston College's grey-brown puddingstone granite): smooth noise in
+    world position varies each vertex's lightness by +-amp and shifts it warm (brown) or cool (grey) by +-warm,
+    so neighbouring wall quads and storeys differ the way a patchwork of stones does. Deterministic, no triangles.
+    points, colours: (n, 3, 3) -> colours (n, 3, 3)"""
+    amp, warm = float(params.get("amp", 0.08)), float(params.get("warm", 0.05))
+    k = 2 * math.pi / max(0.5, float(params.get("scale_m", 4.0)))
+    x, y, z = points[..., 0] * k, points[..., 1] * k, points[..., 2] * k
+    light = (np.sin(x * 1.00 + y * 1.71 + 0.3) + np.sin(z * 1.31 - y * 0.93 + 1.1) + np.sin((x + z) * 0.67 + y * 0.57 + 2.3)) / 3
+    tone = (np.sin(x * 0.53 - z * 0.81 + y * 1.13 + 0.7) + np.sin(z * 0.61 + x * 0.29 - y * 0.77 + 2.9)) / 2
+    out = colours * (1 + amp * light)[..., None]
+    out = out + (warm * tone)[..., None] * np.array([1.0, 0.25, -1.25]) * colours.mean(axis=-1, keepdims=True)
+    return np.clip(out, 0, 1)
 
 
 def axes(poly):
@@ -545,7 +562,10 @@ def finish_mesh(mesh, spec, window_colour, roof_faces, *, window_spacing=None, t
             continue
         ids = np.flatnonzero(mask)
         material = spec[key]
-        fits, colours_baked, uv = texture_arrays(points[ids], colours[ids], two[ids], material,
+        cols = colours[ids]
+        if spec.get("mottle") and key in ("wall", "bay"):    # tinted stone: the patchwork rides on the tint
+            cols = mottle(points[ids], cols, spec["mottle"])
+        fits, colours_baked, uv = texture_arrays(points[ids], cols, two[ids], material,
                                                   roof=key == "roof", quads=material["per_quad"],
                                                   tint=spec.get(f"{key}_tint", key in ("trim", "base", "bay")),
                                                   window_spacing=bay_spacing if key == "bay" else

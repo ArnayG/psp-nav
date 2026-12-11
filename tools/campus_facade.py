@@ -121,8 +121,16 @@ def bay_colour(wall):
     return c
 
 
-def apply_style(st, cls):
-    for key, value in PARAMS.get(cls, {}).items():
+FACADE_PARAM_KEYS = {"win_w", "win_h", "spacing", "win_frac", "cornice"}
+
+
+def apply_style(st, cls, overrides=None):
+    """Restyle st for its facade class; a campus style's `facade_params: {<class>: {win_w, win_h, spacing,
+    win_frac, cornice, bay}}` adjusts the class's window proportions (Boston College's tall Gothic lights); `bay`
+    (the level-1 bay tile) is picked in prepare."""
+    params = dict(PARAMS.get(cls, {}))
+    params.update({k: float(v) for k, v in ((overrides or {}).get(cls) or {}).items() if k in FACADE_PARAM_KEYS})
+    for key, value in params.items():
         setattr(st, key, value)
     if cls == "georgian":
         st.trim = WHITE_TRIM.copy() if st.trim.mean() > 0.6 else st.trim
@@ -135,13 +143,15 @@ def prepare(st, cls, finish, tags, footprint, height, roof_col, landmark, entran
     for build_zone.make_building (None for landmarks, which carry their own parametric detail)."""
     import campus_buildings
     mats = campus_buildings.materials()
-    apply_style(st, cls)
+    apply_style(st, cls, finish.get("facade_params"))
     if cls == "modern":
         st.ribbon = True
         finish["window"] = mats["window_ribbon"]
     finish["trim"] = mats[TRIM_MATERIAL[cls]]
     finish["base"] = mats["rusticated_stone"] if cls == "beaux_arts" else None
-    bay = BAY_MATERIAL.get(cls)
+    # a campus can pick its own bay tile for a class (facade_params.gothic.bay: bay_gothic_tracery, the tall
+    # traceried lancet of Boston College, Yale and Princeton); the rest keep the class's default tile
+    bay = ((finish.get("facade_params") or {}).get(cls) or {}).get("bay") or BAY_MATERIAL.get(cls)
     if bay in mats:         # level 1 (mid distance): one bay-tiled quad per wall (zone_buildings._edge_quads)
         finish["bay"] = mats[bay]
         st.bay = bay_colour(st.wall)

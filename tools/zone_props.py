@@ -68,8 +68,16 @@ def _add(chunks, Z, x, z, P, C, prio, lamp=False):
     return False
 
 
+def is_statue(t):
+    """An OSM statue node: a figure on a plinth (props 'statue'), not an abstract sculpture or a plaque."""
+    return (t.get("tourism") == "artwork" and t.get("artwork_type") == "statue") or \
+        (t.get("historic") == "memorial" and t.get("memorial") == "statue")
+
+
 def place_all(chunks, Z, T, ways, polys, nodes, free, campus_xy, hard_u, road_free, bld_u, buildings, univ_u, *, procedural=True,
-              bike_occupancy=None):
+              bike_occupancy=None, structure_xz=()):
+    """structure_xz: [(x, z)] of the campus yaml structures (statues, memorials); an OSM statue within 15 m of one
+    is the same monument and is left to the structure."""
     cnt = collections.Counter()
     proj = Z.proj
     rng = np.random.default_rng(4242)
@@ -144,14 +152,23 @@ def place_all(chunks, Z, T, ways, polys, nodes, free, campus_xy, hard_u, road_fr
             P, C = props.instance("flagpole", x, y, z, 0.0)
             if _add(chunks, Z, x, z, P, C, 0):
                 cnt["flagpole"] += 1
-        elif t.get("tourism") == "artwork":
+        elif t.get("tourism") == "artwork" or is_statue(t):
             if rodin_u is not None and rodin_u.contains(Point(x, z)):
                 continue
             if t.get("name") == "The Burghers of Calais":
                 continue                                       # a landmark model (zone_landmarks)
-            P, C = props.instance("artwork", x, y, z, 360 * r)
+            if any(math.hypot(x - sx, z - sz) < 15.0 for sx, sz in structure_xz):
+                continue                                       # modelled as a campus structure
+            if is_statue(t):
+                yaw = math.degrees(math.atan2(near[2] - x, -(near[3] - z))) if near and near[4] > 0.3 else 360 * r
+                stone = str(t.get("material", "")).lower() in props.STONE_MATERIALS
+                P, C = props.instance("statue", x, y, z, yaw, variant=int(stone))
+                kind = "statue"
+            else:
+                P, C = props.instance("artwork", x, y, z, 360 * r)
+                kind = "artwork"
             if _add(chunks, Z, x, z, P, C, 0):
-                cnt["artwork"] += 1
+                cnt[kind] += 1
 
     # bicycle parking areas: rows of racks along the area's long axis
     for f in polys:

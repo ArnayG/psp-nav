@@ -24,6 +24,21 @@ import zone_osm
 
 
 MIRRORS = overpass.ENDPOINTS
+
+
+@pytest.fixture(autouse=True)
+def _live_overpass(monkeypatch):
+    """These tests drive the Overpass client itself against fake sessions, so it must be allowed to 'download'."""
+    monkeypatch.setenv(overpass.LIVE_FLAG, "1")
+
+
+def test_live_overpass_is_off_by_default(monkeypatch, tmp_path):
+    monkeypatch.delenv(overpass.LIVE_FLAG)
+    calls = []
+    monkeypatch.setattr(requests, "post", lambda *a, **k: calls.append(a))
+    with pytest.raises(overpass.LiveOverpassDisabled, match="live Overpass request refused"):
+        overpass.CLIENT.download("query", tmp_path / "x.osm", headers={}, log=lambda _: None)
+    assert not calls and not overpass.live_allowed({}) and overpass.live_allowed({overpass.LIVE_FLAG: "1"})
 EMPTY_XML = b'<osm version="0.6"/>'
 BBOX = (0, 0, 4, 2)
 

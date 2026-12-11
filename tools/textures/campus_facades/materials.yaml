@@ -69,3 +69,14 @@ materials:
   mean_rgb: [0.84, 0.84, 0.84]
   note: 'Deep-set window in board-marked concrete: dark reveal shadow on the head and one side. (uv: bays x storeys over the
     wall quad)'
+- id: 59
+  name: bay_gothic_tracery
+  file: bay_gothic_tracery.png
+  size: [32, 32]
+  palette: 16
+  tile_m: 3.0
+  per_quad: true
+  tint: true
+  mean_rgb: [0.84, 0.84, 0.84]
+  note: 'Tall pointed lancet, a stone mullion forking into Y-tracery under the arch, a transom, in a dressed-stone (uv: bays
+    x storeys over the wall quad)'

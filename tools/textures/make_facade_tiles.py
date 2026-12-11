@@ -56,6 +56,35 @@ def bay_gothic(rng):
     return img
 
 
+def bay_gothic_tracery(rng):
+    """Tall pointed lancet, a stone mullion forking into Y-tracery under the arch, a transom, in a dressed-stone
+    surround with a sill (Collegiate Gothic: Boston College, Yale, Princeton)."""
+    img = _wall(rng, 8)
+
+    def pointed(r, top, spring, half):              # half-width of an equilateral (two-centred) arch at row r
+        if r >= spring:
+            return half
+        t = (r - top + 0.5) / (spring - top)        # 0 at the apex .. 1 at the springing line
+        y = (1 - t) * 3 ** 0.5                      # height above the springing, in units of the half-width
+        return half * max(0.0, (4 - y * y) ** 0.5 - 1)
+    for r in range(1, 28):                          # the dressed-stone surround, 14 texels wide
+        h = pointed(r, 1, 10, 7.0)
+        img[r, int(round(16 - h)):int(round(16 + h))] = FRAME
+    for r in range(4, 27):                          # the glazed light inside it, 10 texels wide
+        h = pointed(r, 4, 12, 5.0)
+        a, b = int(round(16 - h)), int(round(16 + h))
+        if b > a:
+            _glass(img, a, b, r, r + 1)
+    img[12:27, 15:17] = FRAME                       # the mullion
+    for k in range(1, 5):                           # Y-tracery: it forks up to the arch
+        img[12 - k, 15 - k] = FRAME
+        img[12 - k, 16 + k] = FRAME
+    img[19, 11:21] = FRAME                          # the transom
+    img[27, 8:24] = SILL                            # the sill
+    img[28, 8:24] = SILL * 0.9
+    return img
+
+
 def bay_georgian(rng):
     """12-over-12 sash, white frame and glazing bars, stone lintel and sill (Flemish-bond courses)."""
     img = _wall(rng, 10)

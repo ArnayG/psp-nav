@@ -57,16 +57,17 @@ zones:
     # Stanford Open Campus Map building meshes (tools/stanford_ocm.py; ODbL 1.0, credit in zone.json): every OSM
     # building the dataset models is drawn from its decimated mesh; the hero models (Hoover, Main Quad, MemChu) stay
     ocm_buildings:
-      enabled: false                            # parked until the four Stanford views bench <= 24 ms with it
+      enabled: true                             # S2 2026-12-11: bench <= 24 ms on the hero views, colliders 0 unexplained
       near_chunk_tris: 850                      # dataset roofs per 128 m chunk (shell walls are ours): mean <= 3000
       far_chunk_tris: 140                       # Quad front / Oval: the far ring's dataset roofs
       # procedural zone_landmarks buildings the dataset models better (the fountains, Claw, Rodin garden stay ours)
-      replace_landmarks: [green_library_bing, green_library_east, stanford_stadium, cantor_arts_center, tresidder,
+      replace_landmarks: [green_library_bing, green_library_east, stanford_stadium, tresidder,
                           gates, huang, packard, spilker, allen, hewlett, shriram]
       # hero landmarks whose far stand-in is the dataset roof over plain walls (none: the Quad's shreds at far budgets)
       landmark_far: []
       keep_ours: [w232805688, w836474103]       # Hoover, MemChu: S1's hero models use the dataset body themselves
       force_mesh: [r18564360]                   # the stadium bowl is no extrusion
+      force_fallback: [w232841956]              # Green Earth Sciences: tower walls left in its roof as big facets
       wall_tint: {r35820: "#D4B994", w232805680: "#D8C6A2", w232805660: "#D9CCB0"}   # the Quad's dressed stone and
                                                 # Green Library's stucco (Bing, East Wing) bake too grey and dark
       saturation: 1.15
@@ -94,6 +95,28 @@ zones:
     tri_cap: 3250
     campus_trim: true
     paint_hides_terrain: true
+    # tree_keep_areas (S1 2026-12-11): campus_trim and the dataset-tree thinning never cut a tree here (strict); the
+    # chunk's ground paint pays instead, the paint most like the terrain under it first, up to paint_share of it
+    # (the Quad's courts: all; White Plaza: a quarter, keeping its paving), else the chunk stays over its cap (GE swept)
+    tree_keep_areas:
+      - {name: "White Plaza", centre: [37.42469, -122.16986], radius_m: 70, keep: 1.0, strict: true, paint_share: 0.25}    # 30,300
+      - {name: "the Oval", centre: [37.43005, -122.16945], radius_m: 110, keep: 1.0, strict: true}    # 66,-293
+      - {name: "Main Quad inner courtyard", centre: [37.42754, -122.17020], radius_m: 50, keep: 1.0, strict: true, paint_share: 1.0}    # 0,-15
+      - {name: "Memorial Court", centre: [37.42826, -122.17003], radius_m: 45, keep: 1.0, strict: true, paint_share: 1.0}    # 15,-95
+      - {name: "Main Quad front lawn", centre: [37.42894, -122.17020], radius_m: 80, keep: 1.0, strict: true, paint_share: 1.0}    # 0,-170
+      - {name: "Lake Lag rim walk, east", centre: [37.42324, -122.17439], radius_m: 100, keep: 1.0, strict: true, paint_share: 0.5}    # -370,460
+      - {name: "Lake Lag rim walk, north", centre: [37.42437, -122.17653], radius_m: 80, keep: 1.0, strict: true, paint_share: 0.5}    # -560,335
+      - {name: "Palm Drive median 1/11", centre: [37.43142, -122.16890], radius_m: 45, keep: 1.0, strict: true}    # 115,-444
+      - {name: "Palm Drive median 2/11", centre: [37.43249, -122.16853], radius_m: 45, keep: 1.0, strict: true}    # 148,-563
+      - {name: "Palm Drive median 3/11", centre: [37.43356, -122.16816], radius_m: 45, keep: 1.0, strict: true}    # 180,-682
+      - {name: "Palm Drive median 4/11", centre: [37.43464, -122.16779], radius_m: 45, keep: 1.0, strict: true}    # 213,-800
+      - {name: "Palm Drive median 5/11", centre: [37.43571, -122.16742], radius_m: 45, keep: 1.0, strict: true}    # 245,-919
+      - {name: "Palm Drive median 6/11", centre: [37.43679, -122.16706], radius_m: 45, keep: 1.0, strict: true}    # 278,-1038
+      - {name: "Palm Drive median 7/11", centre: [37.43786, -122.16669], radius_m: 45, keep: 1.0, strict: true}    # 311,-1157
+      - {name: "Palm Drive median 8/11", centre: [37.43894, -122.16632], radius_m: 45, keep: 1.0, strict: true}    # 343,-1276
+      - {name: "Palm Drive median 9/11", centre: [37.44001, -122.16595], radius_m: 45, keep: 1.0, strict: true}    # 376,-1394
+      - {name: "Palm Drive median 10/11", centre: [37.44108, -122.16558], radius_m: 45, keep: 1.0, strict: true}    # 408,-1513
+      - {name: "Palm Drive median 11/11", centre: [37.44216, -122.16521], radius_m: 45, keep: 1.0, strict: true}    # 441,-1632
     # lower near caps where the 90 m view is densest (bench_render: Main Quad inner and front, Hoover top <= 24 ms GE)
     near_cap_areas:
       - {centre: [37.42821, -122.17020], radius_m: 200, cap: 3000}    # Main Quad, Memorial Court, the Oval end (S1: round arcade arches)
@@ -102,7 +125,7 @@ zones:
       - {centre: [37.42734, -122.17035], radius_m: 45, room: 300}
       # S1 full-zone GE sweep (.orchestrator/ref/stanford/S1/ge_sweep.md): 100 m disks around the spots that benched
       # over 24 ms at tri_cap 3250 (x, z in the comment)
-      - {centre: [37.43608, -122.18251], radius_m: 100, cap: 3000}    # -1088,-960
+      - {centre: [37.43608, -122.18251], radius_m: 100, cap: 2800}    # -1088,-960
       - {centre: [37.43724, -122.18106], radius_m: 100, cap: 3200}    # -960,-1088
       - {centre: [37.43290, -122.18070], radius_m: 100, cap: 3150}    # -928,-608
       - {centre: [37.43029, -122.17527], radius_m: 100, cap: 2950}    # -448,-320
@@ -134,14 +157,52 @@ zones:
       - {centre: [37.42798, -122.16803], radius_m: 100, cap: 2550}    # 192,-64
       - {centre: [37.42682, -122.16803], radius_m: 100, cap: 2950}    # 192,64
       - {centre: [37.42566, -122.16803], radius_m: 100, cap: 2350}    # 192,192
-      - {centre: [37.42335, -122.16803], radius_m: 100, cap: 3150}    # 192,448
-      - {centre: [37.42103, -122.16803], radius_m: 100, cap: 3200}    # 192,704
+      - {centre: [37.42335, -122.16803], radius_m: 100, cap: 2900}    # 192,448
+      - {centre: [37.42103, -122.16803], radius_m: 100, cap: 2650}    # 192,704
       - {centre: [37.42653, -122.16694], radius_m: 100, cap: 3200}    # 288,96
       - {centre: [37.42798, -122.16658], radius_m: 100, cap: 3150}    # 320,-64
       - {centre: [37.42682, -122.16658], radius_m: 100, cap: 2600}    # 320,64
       - {centre: [37.42566, -122.16658], radius_m: 100, cap: 2800}    # 320,192
-      - {centre: [37.43290, -122.15391], radius_m: 100, cap: 3100}    # 1440,-608
+      - {centre: [37.43290, -122.15391], radius_m: 100, cap: 3050}    # 1440,-608
       - {centre: [37.43608, -122.15210], radius_m: 100, cap: 3100}    # 1600,-960
+      # S1 sweep with the dataset buildings on (e469696) and tree_keep_areas (2026-12-11)
+      - {centre: [37.41988, -122.16658], radius_m: 100, cap: 2550}    # 320,832
+      - {centre: [37.43348, -122.17853], radius_m: 100, cap: 2450}    # -736,-672
+      - {centre: [37.42219, -122.16803], radius_m: 100, cap: 2650}    # 192,576
+      - {centre: [37.41959, -122.16549], radius_m: 100, cap: 2600}    # 416,864
+      - {centre: [37.43290, -122.17491], radius_m: 100, cap: 2850}    # -416,-608
+      - {centre: [37.43492, -122.18106], radius_m: 100, cap: 2900}    # -960,-832
+      - {centre: [37.43377, -122.17527], radius_m: 100, cap: 2950}    # -448,-704
+      - {centre: [37.42219, -122.16513], radius_m: 100, cap: 3000}    # 448,576
+      - {centre: [37.42451, -122.16079], radius_m: 100, cap: 3000}    # 832,320
+      - {centre: [37.43377, -122.18106], radius_m: 100, cap: 2900}    # -960,-704
+      - {centre: [37.42219, -122.16658], radius_m: 100, cap: 3000}    # 320,576
+      - {centre: [37.41988, -122.16513], radius_m: 100, cap: 3000}    # 448,832
+      - {centre: [37.42566, -122.16224], radius_m: 100, cap: 3000}    # 704,192
+      - {centre: [37.43463, -122.18142], radius_m: 100, cap: 3000}    # -992,-800
+      - {centre: [37.43608, -122.17816], radius_m: 100, cap: 2850}    # -704,-960
+      - {centre: [37.42103, -122.16513], radius_m: 100, cap: 3050}    # 448,704
+      - {centre: [37.43377, -122.17816], radius_m: 100, cap: 2650}    # -704,-704
+      - {centre: [37.43463, -122.18070], radius_m: 100, cap: 2950}    # -928,-800
+      - {centre: [37.41988, -122.16803], radius_m: 100, cap: 3100}    # 192,832
+      - {centre: [37.42335, -122.16513], radius_m: 100, cap: 3100}    # 448,448
+      - {centre: [37.42335, -122.16224], radius_m: 100, cap: 3100}    # 704,448
+      - {centre: [37.43608, -122.18106], radius_m: 100, cap: 3150}    # -960,-960
+      - {centre: [37.42682, -122.17672], radius_m: 100, cap: 3150}    # -576,64
+      - {centre: [37.42219, -122.16948], radius_m: 100, cap: 3150}    # 64,576
+      - {centre: [37.42798, -122.16513], radius_m: 100, cap: 3050}    # 448,-64
+      - {centre: [37.42451, -122.16224], radius_m: 100, cap: 3150}    # 704,320
+      - {centre: [37.43463, -122.17997], radius_m: 100, cap: 3150}    # -864,-800
+      - {centre: [37.43608, -122.17527], radius_m: 100, cap: 3150}    # -448,-960
+      - {centre: [37.43406, -122.18142], radius_m: 100, cap: 3150}    # -992,-736
+      - {centre: [37.42364, -122.16767], radius_m: 100, cap: 3050}    # 224,416
+      - {centre: [37.42335, -122.17346], radius_m: 100, cap: 3100}    # -288,448
+      - {centre: [37.43492, -122.17816], radius_m: 100, cap: 3150}    # -704,-832
+      - {centre: [37.43261, -122.17527], radius_m: 100, cap: 3200}    # -448,-576
+      - {centre: [37.44187, -122.16948], radius_m: 100, cap: 3200}    # 64,-1600
+      - {centre: [37.42451, -122.16658], radius_m: 100, cap: 3200}    # 320,320
+      # S1 sweep round 2 (dataset buildings on, tree_keep_areas)
+      - {centre: [37.44216, -122.15536], radius_m: 100, cap: 3200}    # 1312,-1632
 
   stanford_lidar:
     name: Stanford (LiDAR method)

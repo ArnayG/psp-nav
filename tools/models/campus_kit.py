@@ -85,8 +85,8 @@ def wash(glow, a, b, y0, y1, out, kind="warm", lift=0.09, flood=True):
     for tri_, cols in (((A, M0, M1), (rim, hot, base)), ((A, M1, D), (rim, base, edge)),
                        ((M0, B, M1), (hot, rim, base)), ((B, C, M1), (rim, edge, base))):
         p = np.asarray(tri_, float)
-        if np.dot(np.cross(p[1] - p[0], p[2] - p[0]), nrm) < 0:   # wind it ourselves: Mesh.tri's flip keeps
-            p, cols = p[[0, 2, 1]], (cols[0], cols[2], cols[1])   # the colours in the old vertex order
+        if np.dot(np.cross(p[1] - p[0], p[2] - p[0]), nrm) < 0:   # wound outward here (Mesh.tri's own flip
+            p, cols = p[[0, 2, 1]], (cols[0], cols[2], cols[1])   # now carries the colours too)
         glow.tri(*p, np.array(cols))
 
 

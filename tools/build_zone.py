@@ -337,7 +337,10 @@ def make_building(rec, roof_parts=None):
             bay_spacing=rec["st"].spacing, bay_floor=rec["st"].floor_h)
         rec["textured"], rec["textured_mask"] = textured, used
     elif ocm is not None:
+        if TEXTURED:
+            stanford_ocm.wall_tex(m, rec)      # the shell walls wear the dataset wall material's tile and window bays
         P, C, rec["T"] = split_tex(m)          # the dataset roof keeps its tiles (stanford_ocm_materials)
+        stanford_ocm.bay_uv(rec)
         walks = stanford_ocm.part_walks(rec, walks)
     else:
         P, C = m.bake()
@@ -618,10 +621,20 @@ def campus_budget(cd, cap, repaint=None, *, simplify_fixed=True):
         cd.paint = repaint()
         steps.append("decals")
     keep_share = getattr(cd, "tree_keep", TREE_KEEP)      # campus yaml `tree_keep_areas`: greens keep more trees
+    strict = getattr(cd, "tree_strict", False)            # ... `strict: true`: no tree is ever cut there
+    paint_share = getattr(cd, "tree_paint_share", 0.0)    # ... and up to this share of its ground paint pays instead
+    paid, floor = 0, None
     for attr in ("trees_proc", "trees"):
         if over() and len(getattr(cd, attr)) > 1:
-            kept, freed = _thin_smallest(getattr(cd, attr), height, excess(), keep_share)
-            if freed:
+            kept, freed = _thin_smallest(getattr(cd, attr), height, excess(), min(keep_share, TREE_KEEP) if strict
+                                         else keep_share)
+            if freed and strict:          # the ground paint pays what the plain order's thinning would have freed
+                floor = _paint_floor(cd, paint_share) if floor is None else floor
+                got = _paint_pays(cd, freed, floor)
+                if got:
+                    paid += got
+                    steps.append(f"{attr}_small_paid")
+            elif freed:
                 setattr(cd, attr, kept)
                 steps.append(f"{attr}_small")
     if over() and len(cd.props) > 1:
@@ -629,7 +642,7 @@ def campus_budget(cd, cap, repaint=None, *, simplify_fixed=True):
         steps.append("props_half")
     if over():
         small = [i for i, e in enumerate(cd.paint) if _paint_area(e) < SMALL_PAINT_M2]
-        small.sort(key=lambda i: _paint_area(cd.paint[i]))
+        small.sort(key=_paint_key(cd) if strict else (lambda i: _paint_area(cd.paint[i])))   # strict: roads last
         gone, freed, need = set(), 0, excess()
         for i in small:
             if freed >= need:
@@ -659,16 +672,73 @@ def campus_budget(cd, cap, repaint=None, *, simplify_fixed=True):
             steps.append(f"facade_{target}" + ("_kept" if kept else ""))
     if orig and not over():
         reraise(cd, cap, orig, steps)
-    while over() and cd.trees_proc:
+    if strict and over():       # the trees stay: paint pays up to what halving them away would have freed
+        floor = _paint_floor(cd, paint_share) if floor is None else floor
+        if _paint_pays(cd, min(excess(), sum(len(t[0]) for t in cd.trees_proc + cd.trees) - paid), floor):
+            steps.append("trees_paid")
+        if over():
+            steps.append("trees_kept")      # over the cap by trees the paint did not pay for (GE checked by sweep)
+    while over() and cd.trees_proc and not strict:
         cd.trees_proc = cd.trees_proc[::2] if len(cd.trees_proc) > 1 else []
         steps.append("trees_proc")
-    while over() and cd.trees:
+    while over() and cd.trees and not strict:
         cd.trees = cd.trees[::2] if len(cd.trees) > 1 else []
         steps.append("trees")
     while over() and cd.props:
         cd.props = cd.props[::2] if len(cd.props) > 1 else []
         steps.append("props")
     return steps
+
+
+def _paint_floor(cd, share):
+    """tree_keep_areas `strict`: ground paint triangles that must stay (all but `paint_share` of them)."""
+    return (1.0 - min(1.0, max(0.0, share))) * sum(len(e[1]) for e in cd.paint if e[0] == F.SUB_GROUND)
+
+
+def _mean_rgb(C, mat=0):
+    """Packed abgr colours -> mean rgb 0..1 (times the material's mean texel when textured)."""
+    c = np.asarray(C, np.uint32).reshape(-1)
+    rgb = np.array([((c >> s_) & 255).mean() for s_ in (0, 8, 16)]) / 255.0 if len(c) else np.zeros(3)
+    return rgb * materials()[mat]["mean_rgb"] if mat else rgb
+
+
+def _paint_key(cd):
+    """tree_keep_areas `strict`: cd.paint index -> sort key. Lawn paint (over the lawn terrain: hardly seen to go)
+    first, then paving and paths, the roads and lots (asphalt, or a dark neutral grey) last; smallest first."""
+    def key(i):
+        e = cd.paint[i]
+        mid = e[3] // PAINT_TEX_LOD
+        mat = materials()[mid]["name"] if mid else None
+        rank = 1
+        if mat == "grass":
+            rank = 0
+        elif mat == "asphalt":
+            rank = 2
+        elif mat is None and e[2] is not None and len(e[2]):
+            r, g, b = _mean_rgb(e[2])
+            if g > r + 0.03 and g > b + 0.03:
+                rank = 0
+            elif max(r, g, b) - min(r, g, b) < 0.08 and (r + g + b) / 3 < 0.45:
+                rank = 2
+        return (rank, _paint_area(e))
+    return key
+
+
+def _paint_pays(cd, need, floor=0.0):
+    """tree_keep_areas `strict`: drop ground paint (water stays; by _paint_key) until `need` triangles are freed or
+    only `floor` ground triangles are left. -> triangles freed."""
+    order = sorted((i for i, e in enumerate(cd.paint) if e[0] == F.SUB_GROUND), key=_paint_key(cd))
+    gone, freed = set(), 0
+    left = sum(len(cd.paint[i][1]) for i in order)
+    for i in order:
+        if freed >= need or left - len(cd.paint[i][1]) < floor:
+            break
+        left -= len(cd.paint[i][1])
+        gone.add(i)
+        freed += len(cd.paint[i][1])
+    if gone:
+        cd.paint = [e for i, e in enumerate(cd.paint) if i not in gone]
+    return freed
 
 
 _RERAISE_KEYS = ("level", "P", "C", "eaves", "night", "textured", "textured_mask")
@@ -1689,6 +1759,8 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
         for ck, cd in chunks.items():
             if Z.chunk_box(*ck).intersects(disk):
                 cd.tree_keep = max(getattr(cd, "tree_keep", TREE_KEEP), min(1.0, float(area.get("keep", 1.0))))
+                cd.tree_strict = getattr(cd, "tree_strict", False) or bool(area.get("strict", False))
+                cd.tree_paint_share = max(getattr(cd, "tree_paint_share", 0.0), float(area.get("paint_share", 0.0)))
 
     # ------------------------------------------------------------ landmarks (first: they remove OSM buildings)
     removed_ids, footprint_cut, paint_suppress = set(), [], set()
@@ -1986,9 +2058,11 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
         report["landmarks"][lm["key"]] = lm["report"]
         if lm["key"] in ("the_claw", "tanner_fountain", "red_hoop_fountain"):
             paint_suppress.add(lm["report"]["osm_id"])       # the model has its own water
+    structure_xz = []           # yaml statues and memorials: the OSM statue node at the same spot is left out
     if university and Z.cfg.get("structures"):   # gates, seating, fountains OSM has no building for
         import campus_structures
         for lm in campus_structures.build(Z.cfg["structures"], T, Z.proj, log):
+            structure_xz.append((lm["report"]["x"], lm["report"]["z"]))
             landmark_mesh.extend(lm["mesh"])
             landmark_cols += list(lm["colliders"])
             report["landmarks"][lm["key"]] = lm["report"]
@@ -2357,11 +2431,17 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
                 finish["wall_col"], finish["wall_tint"] = campus_buildings.colour(lp["wall_colour"], "#A05040"), True
             if lp.get("roof_colour"):
                 finish["roof_col"], finish["roof_tint"] = campus_buildings.colour(lp["roof_colour"], "#8A9096"), True
+            if lp.get("roof_shape") in campus_buildings.ROOF_SHAPES:     # a landmark's own roof: shape and rise
+                finish["shape"] = lp["roof_shape"]                       # (the eave sits roof_height_m below height_m)
+                if lp.get("roof_height_m") is not None:
+                    finish["roof_height"] = float(lp["roof_height_m"])
             st = zone_detail.facade_style("campus", finish["wall_col"], f["id"], levels)
             trim = finish.get("trim_colour") or campus_style.get("trim_colour")   # archetype trim (building_class)
             if trim:                                     # campus trim stone (not Stanford's sandstone)
                 st.trim = campus_buildings.colour(trim, "#C9C1AF")
             st.floor_h = 3.2
+            if lp.get("windows") == "sparse":    # an auditorium / hall: a few tall windows in a mostly blank wall
+                st.spacing, st.floor_h = st.spacing * 6.0, st.floor_h * 2.5
             roof, roof_col = finish["shape"], finish["roof_col"]
             fcls = campus_facade.building_class(FACADE_CLASS, finish, tg, campus_style)
             facade = campus_facade.prepare(st, fcls, finish, tg, g, total_h, roof_col, spec, ENTRANCES, T.y_at)
@@ -2481,8 +2561,11 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
                 level = 3           # level 3: facade extras, doors, porticos (the budget strips them first)
             if g.area < 24 or finish["wall"]["name"] == "glass_curtain":
                 level = 0
-            if spec and ((spec.get("parameters") or {}).get("body_windows") is False):
-                level = 0   # the model draws the body's windows (footprint_windows)
+            sp_par = (spec.get("parameters") or {}) if spec else {}
+            if spec and (sp_par.get("body_windows") is False or sp_par.get("windows") == "none"):
+                level = 0   # the model draws the body's windows (footprint_windows), or a blank-walled landmark
+            elif spec and sp_par.get("windows") == "sparse":
+                level = min(level, 2)    # plain sparse windows, none of the facade extras' window grid
         elif btype in ("garage", "garages", "carport", "shed", "hut", "roof") or g.area < 25:
             level = 0
         elif not S.campus and locals().get("suburb_plain"):
@@ -2507,7 +2590,8 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
                     rec["base_outline"] = f["base_outline"]     # a pinned building:part: its building's courts
                 major = max(parts, key=lambda p: p.area)
                 if spec["type"] != "stadium_bowl":
-                    deco = campus_landmarks.detail(major, ground_y, top_y, crown_top, spec, st.wall, roof_col)
+                    deco = campus_landmarks.detail(major, ground_y, top_y, crown_top, spec, st.wall, roof_col,
+                                                   y_at=T.y_at)     # a portico stands on the ground at its front
                     rec["decoration"] = deco.bake()
                     campus_night(getattr(deco, "night_glow", None),
                                  [(k, x, y, z, ground_y) for k, x, y, z in getattr(deco, "night_lights", ())])
@@ -2541,7 +2625,7 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
                         rec["top_y"] = max(base_y + 2.5, e["eave_y"])
                         rec["roof"], rec["boxes"] = "flat", False
                         rec["st"].wall = np.clip(e["wall"], 0, 1)
-                        stanford_ocm.storey_ribbons(rec)      # a tall shell's level-1 ribbons run up every storey
+                        stanford_ocm.storey_ribbons(rec, textured=TEXTURED)   # wall-toned window bays on every storey
                         for mr, mw in stanford_ocm.mass_records(rec, e, make_building):   # towers over a podium
                             rec["detail_priority"] = max(rec.get("detail_priority", 0), 1)   # podium keeps windows
                             chunks[(cxk, czk)].bld.append(mr)
@@ -2886,7 +2970,10 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
         tree_pts = [p for p, d in zip(tree_pts, drop) if not (d and p[5])]
     if Z.cfg.get("ocm_trees"):      # Stanford Open Campus Map: its real trees replace ours inside its cover
         import stanford_ocm_trees
-        tree_pts = stanford_ocm_trees.replace(tree_pts, Z, report, log, cap=lambda ck: min(cap, chunk_cap.get(ck, cap)),
+        # a strict tree_keep_areas chunk is not thinned to the cap's headroom (White Plaza fell to MIN_ROOM there):
+        # only to the dataset's own chunk / hot-view budgets, as under the old 6000 cap; its paint pays (campus_budget)
+        tree_cap = lambda ck: 10 ** 6 if getattr(chunks.get(ck), "tree_strict", False) else min(cap, chunk_cap.get(ck, cap))
+        tree_pts = stanford_ocm_trees.replace(tree_pts, Z, report, log, cap=tree_cap,
                                               used=lambda ck: chunks[ck].tri_count() if ck in chunks else 0,
                                               exact_room=chunk_room.get, blocked=bld_u)
     # drop trees that stand inside buildings
@@ -2952,7 +3039,8 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
                           and not (sub is not None and f["id"] in sub.osm_house_ids)]
     nprops = zone_props.place_all(chunks, Z, T, ways, polys, nodes, free, campus_xy, hard_u,
                                  road_free, bld_u, prop_buildings, univ_u, procedural=not university,
-                                 bike_occupancy=(lambda ck: BIKES_HOT if ck in chunk_cap else 0.75) if chunk_cap else None)
+                                 bike_occupancy=(lambda ck: BIKES_HOT if ck in chunk_cap else 0.75) if chunk_cap else None,
+                                 structure_xz=structure_xz)
     log(f"props: {dict(nprops)}  ({time.time() - t0:.0f}s)")
     if university:      # street level: campus-style lamps, hedges along the busy walks, raised kerbs (campus_ground)
         roads_ = [p_ for k in ("road", "road_minor") if k in paint_trees for p_ in paint_trees[k][0]]
@@ -3264,8 +3352,8 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
             head = P_.reshape(-1, 3).mean(axis=0)
             NIGHT_POINTS.append(zone_lights.light_point("street", head[0], head[1], head[2],
                                                         float(T.y_at(head[0], head[2])) + PAINT_LIFT))
-        if (cx, cz) in floodlights:
-            subs.append((F.SUB_EMISSIVE, *floodlights[(cx, cz)], lm_lod))
+        if (cx, cz) in floodlights:   # lod 0: lit dials and washes read past near_m (a campus tower's are lod 1
+            subs.append((F.SUB_EMISSIVE, *floodlights[(cx, cz)], 0))   # otherwise: gone beyond ~90 m)
         counts[(cx, cz)] = near_count
         far_counts[(cx, cz)] = sum(len(sm[1]) for sm in subs if sm[3] == 2) - ground_far_counts[(cx, cz)]
         if university or lidar_buildings:

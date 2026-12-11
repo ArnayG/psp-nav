@@ -23,6 +23,9 @@ uint32_t wr_fog_color(const ZoneInfo *z);
 /* Night horizon glow toward the nearest town (degrees clockwise from north, < 0 = all round; 0..1). */
 void wr_sky_city_glow(float azimuth, float strength);
 float wr_far_m(const ZoneInfo *z);          /* current view/far-plane distance */
+/* At night (lights on) the day draw distance: lit cells draw their emissive overlay past the night fog out to
+ * here (lod_glow_far); by day = wr_far_m. Chunks load and the projection reaches this far. */
+float wr_glow_far_m(const ZoneInfo *z);
 float wr_near_m(void);                      /* current near-detail distance */
 float wr_fog_start(const ZoneInfo *z);
 float wr_fog_end(const ZoneInfo *z);

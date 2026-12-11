@@ -455,8 +455,29 @@ static void test_cache_robust(const char *dir) {
     remove(path);
 }
 
+/* Night glow: lit landmarks (emissive overlay only) draw past the short night fog, out to the day distance,
+ * fading to black there; by day nothing changes. */
+static void test_glow_far(void) {
+    float s, e, g = 240 * LOD_GLOW_REACH;
+    TCHECK(lod_glow_far(147, 240, 0) == 147, "by day the glow distance is the draw distance");
+    TCHECK(lod_glow_far(147, 240, 1) == g && g > 300, "at night it reaches past the day draw distance");
+    TCHECK(lod_glow_far(400, 240, 1) == 400, "never shorter than the draw distance");
+    TCHECK(lod_cell_pass(100, 147, g, 0) == 1 && lod_cell_pass(100, 147, g, 1) == 1, "inside: everything");
+    TCHECK(lod_cell_pass(250, 147, g, 1) == 2, "past the night fog: the lit overlay only");
+    TCHECK(lod_cell_pass(250, 147, g, 0) == 0, "past the night fog: unlit cells are skipped");
+    TCHECK(lod_cell_pass(g + 1, 147, g, 1) == 0, "past the glow distance: skipped");
+    TCHECK(lod_cell_pass(200, 147, 147, 1) == 0, "by day: nothing past the draw distance");
+    lod_glow_fog(127, g, &s, &e);
+    TCHECK(s == g * 0.5f && e == g + LOD_GLOW_FADE_M, "glow fog: full to half the glow distance, black past it");
+    TCHECK(1 - (263 - s) / (e - s) > 0.5f, "UT Tower from Littlefield Fountain (263 m) keeps half its glow");
+    TCHECK(1 - (g - s) / (e - s) > 0.2f, "a dial at the glow distance keeps a fifth of its light");
+    lod_glow_fog(300, 50, &s, &e);
+    TCHECK(e > s, "a degenerate range stays ordered");
+}
+
 void test_lod_all(const char *tmpdir) {
     test_lod_choose();
+    test_glow_far();
     test_adapt();
     test_mesh_codec();
     test_texture_codec();

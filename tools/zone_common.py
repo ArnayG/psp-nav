@@ -172,11 +172,14 @@ class Mesh:
 
     def tri(self, a, b, c, col, out=None, two_sided=False, _group=None):
         p = np.array([a, b, c], dtype=np.float64)[None]
-        if out is not None:
-            orient(p, out)
         col = np.asarray(col, dtype=np.float64)
         if col.ndim == 1:
             col = np.broadcast_to(col, (3, 3))
+        if out is not None:
+            before = p[0, 1].copy()
+            orient(p, out)
+            if not np.array_equal(before, p[0, 1]):   # re-wound: per-vertex colours follow their vertices
+                col = col[[0, 2, 1]]
         self._P.append(p)
         self._C.append(col[None])
         self._two.append(np.array([two_sided]))

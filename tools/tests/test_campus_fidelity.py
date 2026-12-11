@@ -340,7 +340,51 @@ def test_procedural_landmark_stone_colour_dresses_its_trim():
     def column_colour(params):
         m = L.detail(rect, 0, 20, 26, {"type": "classical_portico", "parameters": params}, brick, roof)
         P, C, _ = m.arrays()
-        low = P[:, :, 1].max(axis=1) < 7.1          # the column shafts (7 m), below the entablature
+        low = P[:, :, 1].max(axis=1) < 0.65 * 20 + 0.01      # the column shafts, below the entablature
         return C[low].reshape(-1, 3).mean(axis=0)
     assert np.allclose(column_colour({"columns": 4}), brick)
     assert np.allclose(column_colour({"columns": 4, "stone_colour": "#D8D0BD"}), hexrgb("#D8D0BD"))
+
+
+def test_portico_order_scales_with_the_eave():
+    """classical_portico columns rise ~0.65 of the eave height (a `roof_height_m` roof sits above the eave), capped
+    at PORTICO_MAX_M, with the entablature and pediment above them in the trim stone (Hill read as a porch)."""
+    stone, roof = np.array([.85, .83, .78]), np.array([.6, .3, .3])
+    rect = box(-20, -30, 20, 30)
+
+    def order(top, params):
+        m = L.detail(rect, 0, top, top + 4, {"type": "classical_portico", "parameters": {"columns": 6, **params}},
+                     stone, roof)
+        P, C, _ = m.arrays()
+        cols = P[np.isclose(C, stone).all(axis=(1, 2))]
+        return cols[..., 1].max(), P[..., 1].max()
+    shaft, top = order(24.3, {"roof_height_m": 6})
+    assert top > 0.65 * 18.3 + 1.0                     # entablature + pediment above the 11.9 m order
+    assert order(10, {})[1] < 10                       # a small hall: a small portico, under its own eaves
+    tall = L.detail(rect, 0, 60, 64, {"type": "classical_portico", "parameters": {"columns": 6}}, stone, roof)
+    shafts = [t for t in tall.arrays()[0] if t[:, 1].min() == 0]
+    assert max(t[:, 1].max() for t in shafts) == pytest.approx(L.PORTICO_MAX_M)
+
+
+def test_osm_statues_stand_a_cheap_figure_on_the_plinth():
+    import campus_structures
+    import zone_props
+    from models import props
+    assert zone_props.is_statue({"tourism": "artwork", "artwork_type": "statue"})
+    assert zone_props.is_statue({"historic": "memorial", "memorial": "statue", "material": "bronze"})
+    assert not zone_props.is_statue({"tourism": "artwork", "artwork_type": "sculpture"})
+    assert not zone_props.is_statue({"historic": "memorial", "memorial": "plaque"})
+    fig = Mesh()
+    props.standing_figure(fig, 0.0, 1.9, props.STATUE_BRONZE)
+    P, _, _ = fig.arrays()
+    assert 30 <= len(P) <= 60                                    # cheap enough for every statue on a campus
+    assert P[..., 1].max() == pytest.approx(1.9) and np.ptp(P[..., 0]) > 0.5   # arms give it shoulders
+    bronze, _, _ = props.template("statue", 0)
+    stone, _, _ = props.template("statue", 1)
+    assert len(bronze) <= 60 and bronze[..., 1].max() > 2.5   # figure stands above the 1.1 m plinth
+    Pb, Cb = props.instance("statue", 0, 0, 0, variant=0)
+    Ps, Cs = props.instance("statue", 0, 0, 0, variant=1)
+    assert not np.array_equal(Cb, Cs)                            # bronze and stone read differently
+    m, _ = campus_structures.statue({"seated": False, "plinth_m": 2.6, "figure_m": 3.0})
+    Pm, _, _ = m.arrays()
+    assert Pm[..., 1].max() == pytest.approx(5.6) and len(Pm) <= 70

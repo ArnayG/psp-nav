@@ -13,6 +13,8 @@ IVORY = hexrgb("#F2E5C9")
 METAL = hexrgb("#8F713D")
 
 # Fraction of mapped height reserved above the facade for a landmark's crown.
+PORTICO_MAX_M = 14.0      # classical_portico: the tallest column order (a tall block keeps a sane portico)
+
 BODY_FRACTION = {
     "clock_tower": 0.74, "bell_tower": 0.75, "gothic_tower": 0.83,
     "dome": 0.58, "chapel": 0.56, "pagoda": 0.47,
@@ -103,8 +105,10 @@ def stadium_roof(mesh, poly, eave, top, colour, tiers):
         walls(mesh, orient(outer), eave, top, colour * 0.85)
 
 
-def detail(poly, ground, body_top, top, spec, stone, roof):
-    """Return the elements above and around the facade. The shared shell owns walkable openings."""
+def detail(poly, ground, body_top, top, spec, stone, roof, y_at=None):
+    """Return the elements above and around the facade. The shared shell owns walkable openings.
+    y_at: the rendered terrain height (x, z) -> y, when known: a classical_portico stands on the ground at its own
+    front, not on the footprint's lowest ground (UVA Old Cabell's colonnade faces the higher Lawn)."""
     kind, params = spec["type"], spec.get("parameters", {})
     if kind == "model":
         # fn(poly, ground, body_top, params, stone, roof) -> Mesh in zone coordinates (everything above or
@@ -169,23 +173,35 @@ def detail(poly, ground, body_top, top, spec, stone, roof):
             prims.box(m, 0, 0, w * u * 0.75, d * u * 0.75, lower, mid, stone)
             prims.gable(m, -w * u / 2, w * u / 2, -d * u / 2, d * u / 2, mid, upper, roof, roof)
     elif kind == "classical_portico":
-        col_h = min(7, (y - ground) * 0.72)
+        # classical proportions: the order rises ~0.65 of the eave height (a `roof_height_m` pitched roof sits above
+        # the eave), capped so a tall block doesn't get a giant order; a shaft is ~1/10 of its height across
+        eave = y - float(params.get("roof_height_m") or 0)
         half = w * 0.38
-        col_r = min(0.62, max(0.18, half / 9))
         # the anchor is the footprint's representative point, off centre on an irregular outline: stand the
         # colonnade past the footprint's furthest reach on its front side (Hill Auditorium's sat 2 m inside)
         t = math.radians(yaw)
         xy = np.asarray(poly.exterior.coords)
         reach = float(((xy[:, 0] - p.x) * math.sin(t) - (xy[:, 1] - p.y) * math.cos(t)).max())
-        front = -max(d * 0.52, reach + col_r + 0.1)
         columns = min(12, max(2, int(params.get("columns", 6))))
+        xs = np.linspace(-half, half, columns)
+        base = 0.0             # the colonnade's footing above `ground`: the terrain at its own front on a slope
+        if y_at is not None:
+            fz = -max(d * 0.52, reach + 0.6)
+            gx, gz = xs * math.cos(t) - fz * math.sin(t) + p.x, xs * math.sin(t) + fz * math.cos(t) + p.y
+            base = float(np.clip(np.min(y_at(gx, gz)) - ground, -3.0, max(0.0, eave - ground - 3.0)))
+        col_h = min(PORTICO_MAX_M, max(1.0, (eave - ground - base) * 0.65))
+        col_r = min(0.9, max(0.18, col_h / 20))
+        front = -max(d * 0.52, reach + col_r + 0.1)
         # A roof and pediment above the entrance without a ground-level cross wall.
-        for x in np.linspace(-half, half, columns):
-            prims.frustum(m, x, front, col_r, col_r * 0.76, 0, col_h, 8, stone, cap=False)
+        for x in xs:
+            prims.frustum(m, x, front, col_r, col_r * 0.8, base, base + col_h, 8, stone, cap=False)
         span = max(1.5, min(6, d * 0.2))
-        prims.box(m, 0, front + span * 0.22, 2 * half + 1, span, col_h, col_h + 0.38, stone * 1.06)
+        ent_h = max(0.45, col_h * 0.14)        # the entablature band (architrave, frieze, cornice) across the portico
+        top_c = base + col_h
+        prims.box(m, 0, front + span * 0.22, 2 * half + 1, span, top_c, top_c + ent_h, stone * 1.06)
+        ped_h = max(1.1, min((2 * half + 1) * 0.11, col_h * 0.3))   # a low classical pediment, <= ~12 degrees
         prims.gable(m, -half - 0.5, half + 0.5, front - span * 0.28, front + span * 0.72,
-                    col_h + 0.38, col_h + 1.5, stone, roof)
+                    top_c + ent_h, top_c + ent_h + ped_h, stone, roof)
         return m.transformed(yaw_deg=yaw, tx=p.x, ty=ground, tz=p.y)
     elif kind == "collegiate_gothic_quad":
         # Crenellated parapets follow the range and keep the courtyard open.

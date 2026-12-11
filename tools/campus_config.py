@@ -92,7 +92,10 @@ NUMBER_FIELDS = {                   # field: (minimum, maximum)
     "tree_density_per_ha": (0, 2000), "tree_cap": (0, 100_000),
 }
 MAPPING_FIELDS = ("building_heights_m", "palette", "ground_materials", "trees", "wall_aliases", "roof_aliases",
-                  "material_colours", "historic_roof_shapes")
+                  "material_colours", "historic_roof_shapes", "wall_mottle", "facade_params")
+MOTTLE_KEYS = {"amp": (0, 0.5), "warm": (0, 0.5), "scale_m": (0.5, 100)}     # campus_buildings.mottle
+FACADE_CLASSES = ("gothic", "georgian", "beaux_arts", "modern", "brutalist", "curtain", "plain")   # campus_facade
+FACADE_PARAMS = {"win_w": (0.2, 10), "win_h": (0.2, 20), "spacing": (0.5, 30), "win_frac": (0.1, 1), "cornice": (0, 5)}
 GROUND_KEYS = {"terrain", "lawn", "gravel", "brick", "footway", "path", "plaza", "pavers", "sidewalk", "campus_concrete"}
 STYLE_FIELDS = {*STYLE, *MATERIAL_FIELDS, *COLOUR_FIELDS, *NUMBER_FIELDS, *MAPPING_FIELDS, "roof_shape", "wall_mix"}
 
@@ -183,6 +186,24 @@ def validate_style(style, where="campus style"):
         if shape not in ROOF_SHAPES:
             fail(f"historic_roof_shapes.{shape}", f"unknown roof shape (one of {sorted(ROOF_SHAPES)})")
         number(f"historic_roof_shapes.{shape}", value, 0, 1000)
+    for key, value in (style.get("wall_mottle") or {}).items():
+        if key not in MOTTLE_KEYS:
+            fail(f"wall_mottle.{key}", f"unknown field (one of {sorted(MOTTLE_KEYS)})")
+        number(f"wall_mottle.{key}", value, *MOTTLE_KEYS[key])
+    for cls, params in (style.get("facade_params") or {}).items():
+        if cls not in FACADE_CLASSES:
+            fail(f"facade_params.{cls}", f"unknown facade class (one of {list(FACADE_CLASSES)})")
+        if not isinstance(params, dict):
+            fail(f"facade_params.{cls}", f"expected a mapping, got {type(params).__name__}")
+        for key, value in params.items():
+            if key == "bay":                 # the class's level-1 bay tile (tools/textures/make_facade_tiles.py)
+                if not isinstance(value, str) or not value.startswith("bay_"):
+                    fail(f"facade_params.{cls}.bay", f"expected a bay_* facade tile, got {value!r}")
+                material(f"facade_params.{cls}.bay", value)
+                continue
+            if key not in FACADE_PARAMS:
+                fail(f"facade_params.{cls}.{key}", f"unknown field (one of {sorted([*FACADE_PARAMS, 'bay'])})")
+            number(f"facade_params.{cls}.{key}", value, *FACADE_PARAMS[key])
     mix = style.get("wall_mix")
     if mix is not None and not isinstance(mix, list):
         fail("wall_mix", f"expected a list, got {type(mix).__name__}")

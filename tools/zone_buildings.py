@@ -184,7 +184,8 @@ def _edge_quads(a, b, ground, y0, eave, st, level, Q, Cq):
     top_free = eave - st.cornice
     cur = plinth_top
     bay = getattr(st, "bay", None)
-    if level == 1 and bay is not None and L >= 0.8 * st.spacing and top_free - plinth_top >= 0.8 * st.floor_h:
+    if (level == 1 or level == 0 and getattr(st, "bay_level0", False)) and bay is not None \
+            and L >= 0.8 * st.spacing and top_free - plinth_top >= 0.8 * st.floor_h:     # bay_level0: S2 dataset shells
         # campus bay tiles (tools/textures/make_facade_tiles.py): one textured quad from the plinth to the cornice,
         # a storey-high window bay per tile repeat (campus_buildings.finish_mesh 'bay': u = bays, v = storeys)
         bands.append((plinth_top, top_free, [(0.0, L, bay)]))

@@ -35,6 +35,15 @@ less furniture coverage. It can also extend edge elevations from a matching
 legacy 3DEP terrain cache. Unavailable OSM is reported per campus and the run
 continues. No DEM coverage falls back to flat terrain.
 
+**OSM source order (no live Overpass):** a cached Overpass response for the campus
+query, else the campus's Geofabrik US extract clipped locally (`tools/geofabrik.py`:
+state extracts in `tools/cache/geofabrik/`, reused for 30 days; a bbox on a state
+line merges both states; clips cached per campus in `tools/cache/geofabrik/clips/`
+with exactly the campus query's selectors). Live Overpass is off unless
+`PN_LIVE_OVERPASS=1` is set, and every live request logs `!!!`. overpass-api.de
+banned this machine on 2026-12-11 for our build volume; don't route around it
+with another public instance. `--offline` uses an extract already on disk.
+
 ## Listing a campus
 
 A campus stays hidden from players until the user declares it perfected. Each row of

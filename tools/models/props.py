@@ -3,7 +3,7 @@
 Each template is a zone_common.Mesh in local metres, base at y=0, "front" facing local -z.
 instance() rotates by an arbitrary compass yaw, translates and bakes lighting, so props can face
 the path they stand beside. Triangle counts (see tests): lamp 12, bench 10, picnic table 12,
-bike rack 4, bike 11, bin 10, bollard 6, bush 8, flagpole 6, artwork 10.
+bike rack 4, bike 11, bin 10, bollard 6, bush 8, flagpole 6, artwork 10, statue 50.
 """
 import math
 
@@ -22,6 +22,9 @@ BUSH = hexrgb("#4E7A38")
 BUSH2 = hexrgb("#5E8A3E")
 HEDGE = hexrgb("#47703A")
 BRONZE = hexrgb("#6E5233")
+STATUE_BRONZE = hexrgb("#4F4A3A")   # weathered statue bronze
+STATUE_STONE = hexrgb("#D4CEC2")
+STONE_MATERIALS = {"stone", "marble", "granite", "limestone", "sandstone", "concrete"}
 BIKE_FRAMES = [hexrgb(h) for h in ("#B8322A", "#2A5DA8", "#2E2E2E", "#DADADA", "#3E8A4E", "#D9A83A", "#7A4A9A", "#5A6A78")]
 TIRE = hexrgb("#262626")
 
@@ -132,6 +135,25 @@ def artwork():
     return m
 
 
+def standing_figure(m, y0, h, col, x=0.0, z=0.0):
+    """A generic standing figure (coat or robe, torso, arms at the sides, head) of height h on y0, facing -z:
+    40 tris. Shared by the OSM statue prop and campus_structures.statue."""
+    frustum(m, x, z, 0.12 * h, 0.095 * h, y0, y0 + 0.50 * h, 4, col, cap=False)              # legs under a long coat
+    frustum(m, x, z, 0.095 * h, 0.125 * h, y0 + 0.50 * h, y0 + 0.82 * h, 4, col * 1.04)      # torso, square shoulders
+    for side in (-1, 1):
+        frustum(m, x + side * 0.16 * h, z, 0.035 * h, 0.042 * h, y0 + 0.46 * h, y0 + 0.81 * h, 3, col * 0.96,
+                phase=0.0, cap=False)                                                     # arms
+    frustum(m, x, z, 0.055 * h, 0.048 * h, y0 + 0.83 * h, y0 + h, 4, col * 1.08)          # head
+
+
+def statue(col):
+    """tourism=artwork artwork_type=statue / historic=memorial memorial=statue: plinth (10) + figure (40) = 50 tris."""
+    m = Mesh()
+    box(m, 0, 0, 0.9, 0.9, 0.0, 1.1, hexrgb("#BDB4A6"))
+    standing_figure(m, 1.1, 1.9, col)
+    return m
+
+
 _T = {}
 
 
@@ -142,6 +164,8 @@ def template(kind, variant=0):
             mesh = bike(BIKE_FRAMES[variant % len(BIKE_FRAMES)])
         elif kind == "bush":
             mesh = bush(BUSH if variant % 2 else BUSH2)
+        elif kind == "statue":
+            mesh = statue(STATUE_STONE if variant % 2 else STATUE_BRONZE)
         else:
             mesh = {"lamp": lamp, "bench": bench, "picnic": picnic_table, "rack": bike_rack, "bin": bin_,
                     "bollard": bollard, "flagpole": flagpole, "artwork": artwork}[kind]()

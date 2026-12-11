@@ -10,7 +10,7 @@ landmarks:
     osm_id: 29630478
     type: model
     parameters: {model: bc.tower_hall, height_m: 13, roof_rise_m: 6, tower_at_m: [0, -2.3], tower_w_m: 12.6, tower_m: 46,
-                 pinnacle_m: 4.5, wall_material: gothic_rubble, wall_colour: "#9C9A93", roof_colour: "#4F5559",
+                 pinnacle_m: 4.5, wall_material: gothic_rubble, wall_colour: "#8E877C", roof_colour: "#56645E",
                  trim_colour: "#C4C0B4", far_decoration_max: 260}
     note: "Maginnis & Walsh (1913): granite Collegiate Gothic under slate, the central tower to 50 m with pinnacles (3DEP LiDAR)"
   - name: "Burns-Bapst Library"
@@ -18,7 +18,7 @@ landmarks:
     osm_id: 29812427
     type: model
     parameters: {model: bc.tower_hall, height_m: 15, roof_rise_m: 6, tower_at_m: [5.6, 21.7], tower_w_m: 11.5, tower_m: 33,
-                 pinnacle_m: 3.4, wall_material: gothic_rubble, wall_colour: "#9C9A93", roof_colour: "#4F5559",
+                 pinnacle_m: 3.4, wall_material: gothic_rubble, wall_colour: "#8E877C", roof_colour: "#56645E",
                  trim_colour: "#C4C0B4", far_decoration_max: 200}
     note: "Bapst Library (1928): granite Gothic, its tower at the north end (3DEP LiDAR 36 m)"
   - name: "Devlin Hall"
@@ -26,7 +26,7 @@ landmarks:
     osm_id: 29890053
     type: model
     parameters: {model: bc.tower_hall, height_m: 15, roof_rise_m: 5, tower_at_m: [-13.4, 9.2], tower_w_m: 3.6, tower_m: 32.5,
-                 spire_m: 11, pinnacle_m: 1.5, wall_material: gothic_rubble, wall_colour: "#A09D95", roof_colour: "#5B7A6A",
+                 spire_m: 11, pinnacle_m: 1.5, wall_material: gothic_rubble, wall_colour: "#948C80", roof_colour: "#5B7A6A",
                  trim_colour: "#C4C0B4", far_decoration_max: 200}
     note: "1924 Gothic hall under green-patina slate with a slender fleche (3DEP LiDAR 32.5 m; Commons photo)"
 extra_detail_areas:

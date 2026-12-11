@@ -16,7 +16,7 @@ import numpy as np
 from shapely.geometry import Point, box as sbox
 from shapely import affinity
 
-from models import prims
+from models import prims, props
 from zone_common import Mesh, hexrgb
 
 TYPES = {"gate", "amphitheatre", "hill_letter", "fountain", "memorial", "statue", "model"}
@@ -159,8 +159,10 @@ def statue(p):
         prims.box(m, 0, 0.1, pw * 0.7, pw * 0.75, ph, ph + fh * 0.45, bronze)                 # throne + lap
         prims.frustum(m, 0, 0.2, pw * 0.26, pw * 0.18, ph + fh * 0.45, ph + fh * 0.85, 6, bronze)
     else:
-        prims.frustum(m, 0, 0, pw * 0.22, pw * 0.16, ph, ph + fh * 0.85, 6, bronze)
-    prims.frustum(m, 0, 0.2 if p.get("seated", True) else 0, pw * 0.11, pw * 0.08, ph + fh * 0.85, ph + fh, 6, bronze)
+        props.standing_figure(m, ph, fh, bronze)
+        cols.append((sbox(-pw * 0.75, -pw * 0.75, pw * 0.75, pw * 0.75), ph))
+        return m, cols
+    prims.frustum(m, 0, 0.2, pw * 0.11, pw * 0.08, ph + fh * 0.85, ph + fh, 6, bronze)
     cols.append((sbox(-pw * 0.75, -pw * 0.75, pw * 0.75, pw * 0.75), ph))
     return m, cols
 
