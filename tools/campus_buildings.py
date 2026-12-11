@@ -37,7 +37,7 @@ COLOURS = {
     # campus style tiles (tools/textures/make_campus_tiles.py)
     "limestone_ashlar": "#D6CFBF", "gothic_rubble": "#9E9383", "brick_flemish": "#9A5440",
     "concrete_board": "#B3AFA6", "precast_panel": "#C9C5BC", "rusticated_stone": "#C8C0B0",
-    "copper_roof": "#6E9C88", "membrane_roof": "#A9A7A2",
+    "copper_roof": "#6E9C88", "membrane_roof": "#A9A7A2", "marble_panel": "#E2D2C8",
 }
 ROOF_SHAPES = campus_config.ROOF_SHAPES
 NON_HEIGHT_TAGS = ("building:material", "building:colour", "roof:material", "roof:colour", "roof:shape")

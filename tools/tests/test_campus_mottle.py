@@ -98,3 +98,12 @@ def test_campus_picks_the_gothic_tracery_bay_tile():
     style = dict(campus_config.load_style("campus_u_bc"))
     with pytest.raises(ValueError, match="facade_params.gothic.bay"):
         campus_config.validate_style({**style, "facade_params": {"gothic": {"bay": "brick_red"}}})
+
+
+def test_marble_panel_tile_is_a_tinted_stone_wall():
+    """marble_panel (id 60, Emory's Georgia marble slabs) is a tinted wall tile that the facade code treats as
+    stone, so Emory's Quadrangle halls keep their stone class and trim."""
+    import campus_facade
+    mats = B.materials()
+    assert mats["marble_panel"]["id"] == 60 and not mats["marble_panel"]["per_quad"]
+    assert "marble_panel" in campus_facade.STONE and "marble_panel" in B.COLOURS

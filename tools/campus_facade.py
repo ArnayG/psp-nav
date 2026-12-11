@@ -43,7 +43,7 @@ FAMILY_CLASS = {
     "campus_chinese_campus": "plain",
 }
 BRICK = {"brick_red", "brick_buff", "brick_flemish"}
-STONE = {"limestone_ashlar", "sandstone_ashlar", "rusticated_stone"}
+STONE = {"limestone_ashlar", "sandstone_ashlar", "rusticated_stone", "marble_panel"}
 CONCRETE = {"concrete", "concrete_board", "precast_panel"}
 MODERN_TYPES = {"parking", "garage", "garages", "industrial", "warehouse", "hospital", "sports_hall",
                 "sports_centre", "retail", "commercial", "office", "greenhouse", "service", "transportation"}

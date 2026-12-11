@@ -877,3 +877,18 @@ materials:
   - 0.84
   note: 'Tall pointed lancet, a stone mullion forking into Y-tracery under the arch, a transom, in a dressed-stone
     (uv: bays x storeys over the wall quad)'
+- id: 60
+  name: marble_panel
+  file: marble_panel.png
+  size:
+  - 64
+  - 64
+  palette: 16
+  tile_m: 3.0
+  per_quad: false
+  tint: true
+  mean_rgb:
+  - 0.8
+  - 0.8
+  - 0.8
+  note: 'Georgia marble slab facing: pink, white and grey ~1 m panels (Emory)'

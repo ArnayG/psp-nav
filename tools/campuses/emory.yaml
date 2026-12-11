@@ -15,14 +15,14 @@ landmarks:
     type: model
     parameters: {model: emory.marble_hall, height_m: 13, front_deg: 90, storeys: 2, arches: 5, roof_rise_m: 3.5,
                  window_w_m: 1.8, window_h_m: 3.2,
-                 wall_material: limestone_ashlar, wall_colour: "#D9CFC4", roof_colour: "#A85A44", body_windows: false,
+                 wall_material: marble_panel, wall_colour: "#E0D0C6", roof_colour: "#A85A44", body_windows: false,
                  far_decoration_max: 120}
   - name: "Michael C. Carlos Museum"
     osm_type: way
     osm_id: 51284602
     type: model
     parameters: {model: emory.marble_hall, height_m: 13, front_deg: 270, storeys: 3, arches: 3, roof_rise_m: 3.5,
-                 wall_material: limestone_ashlar, wall_colour: "#D6C8BC", roof_colour: "#A85A44", body_windows: false,
+                 wall_material: marble_panel, wall_colour: "#DCCAC0", roof_colour: "#A85A44", body_windows: false,
                  far_decoration_max: 120}
   - name: "Glenn Memorial"
     osm_type: way

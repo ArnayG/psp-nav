@@ -5,7 +5,7 @@ following the same rules (seamless, <= 16 colours, 3-4+ texel features, 1-texel 
     tools/.venv/bin/python tools/textures/make_campus_tiles.py   # -> tools/textures/campus_styles/
     tools/.venv/bin/python tools/textures/make_world_set.py && tools/.venv/bin/python tools/build_textures.py world
 
-Ids 23-40 are global like make_tiles.IDS. Campus profiles pick them by name (`wall_material`,
+Ids 23-40 and 60 are global like make_tiles.IDS. Campus profiles pick them by name (`wall_material`,
 `roof_material`, `window_material`, `wall_aliases`, `ground_materials`).
 """
 import os
@@ -23,7 +23,7 @@ IDS = {
     "precast_panel": 27, "rusticated_stone": 28, "copper_roof": 29, "membrane_roof": 30,
     "window_gothic": 31, "window_ribbon": 32, "window_arched": 33, "grass_lush": 34, "grass_dry": 35,
     "grass_tropical": 36, "brick_paving": 37, "bluestone_flags": 38, "concrete_slab": 39,
-    "decomposed_granite": 40,
+    "decomposed_granite": 40, "marble_panel": 60,
 }
 assert all(T.IDS[k] == v for k, v in IDS.items())   # registered in make_tiles.IDS
 JOINT = hexc("#BDB6A6")
@@ -283,6 +283,28 @@ def decomposed_granite(rng, size=64):
     return img
 
 
+def marble_panel(rng, size=64):
+    """Georgia marble panel facing (Emory's Quadrangle): ~1 m rectangular slabs in ashlar courses, a patchwork
+    of pink, white and grey stones with faint drifting veins, light hairline joints. 16-texel courses (0.75 m at
+    tile_m 3.0) of 18-28 texel slabs, each picks one of four marble tones."""
+    tones = [hexc("#E9CDC3"), hexc("#F0ECE6"), hexc("#CFCBC6"), hexc("#E3D3CA")]
+    weights = np.array([0.34, 0.26, 0.18, 0.22])
+    vein = fbm(size, rng, ((4, 0.4), (8, 0.35), (16, 0.25)))
+    img = solid(size, size, hexc("#D9D3CA"))
+    for r in range(size // 16):
+        off = (9 * (r % 2) + int(rng.integers(0, 5))) % size
+        parts = partition(size, 18, 28, rng)
+        for x0, L in zip(np.cumsum([0] + parts)[:-1], parts):
+            t = jitter(rng, tones[int(rng.choice(4, p=weights))], 0.035, 2.0)
+            for x in range(int(L) - 1):
+                xx = (off + int(x0) + x) % size
+                col = img[r * 16:r * 16 + 15, xx]
+                col[:] = t
+                band = np.abs(vein[r * 16:r * 16 + 15, xx] - 0.5) < 0.012     # hairline drifting veins
+                col[band] = t * 0.95
+    return img
+
+
 GEN = {n: globals()[n] for n in IDS}
 META = {   # tile_m, tint, per_quad, note
     "limestone_ashlar": (2.4, True, False, "smooth dressed limestone / Portland stone ashlar (neoclassical, Beaux-Arts)"),
@@ -303,6 +325,7 @@ META = {   # tile_m, tint, per_quad, note
     "bluestone_flags": (2.4, True, False, "irregular rectangular bluestone / flagstone paving"),
     "concrete_slab": (3.0, True, False, "1.5 m sidewalk slabs with tooled joints"),
     "decomposed_granite": (2.0, True, False, "decomposed granite / fine gravel walk"),
+    "marble_panel": (3.0, True, False, "Georgia marble slab facing: pink, white and grey ~1 m panels (Emory)"),
 }
 SET = "campus_styles"
 

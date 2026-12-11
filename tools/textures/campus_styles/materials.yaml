@@ -197,3 +197,13 @@ materials:
   tint: true
   mean_rgb: [0.8, 0.8, 0.8]
   note: decomposed granite / fine gravel walk
+- id: 60
+  name: marble_panel
+  file: marble_panel.png
+  size: [64, 64]
+  palette: 16
+  tile_m: 3.0
+  per_quad: false
+  tint: true
+  mean_rgb: [0.8, 0.8, 0.802]
+  note: 'Georgia marble slab facing: pink, white and grey ~1 m panels (Emory)'

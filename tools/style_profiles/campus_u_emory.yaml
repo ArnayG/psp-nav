@@ -6,14 +6,15 @@ id: campus_u_emory
 kind: campus_site
 parent: campus_neoclassical_limestone
 campus:
-  wall_material: limestone_ashlar
-  wall_colour: '#D9CFC4'
+  wall_material: marble_panel
+  wall_colour: '#E0D0C6'
   wall_mix:
-  - {material: limestone_ashlar, colour: '#D9CFC4', weight: 0.55}
-  - {material: limestone_ashlar, colour: '#CDBFB4', weight: 0.15}
+  # Georgia marble slab facing (marble_panel, id 60: ~1 m pink / white / grey panels in courses, ref 02)
+  - {material: marble_panel, colour: '#E0D0C6', weight: 0.55}
+  - {material: marble_panel, colour: '#D4C4BA', weight: 0.15}
   - {material: concrete, colour: '#D8D5CC', weight: 0.15}
   - {material: glass_curtain, colour: '#8FA2AA', weight: 0.15}
-  wall_mottle: {amp: 0.10, warm: 0.10, scale_m: 2.5}   # the pink / white / grey Georgia-marble patchwork (ref 02)
+  wall_mottle: {amp: 0.05, warm: 0.08, scale_m: 2.5}   # gentle per-bay drift; the panel patchwork is in the tile
   roof_material: clay_tile_roof
   roof_colour: '#A85A44'
   roof_shape: hipped

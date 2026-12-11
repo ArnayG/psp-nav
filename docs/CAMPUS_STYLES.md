@@ -247,10 +247,15 @@ Facade levels: 3 = individual windows + extras, 2 = individual windows, 1 = one 
 Bay tiles (`tools/textures/make_facade_tiles.py`, set `campus_facades`, ids 41-45: `bay_gothic`, `bay_georgian`,
 `bay_classical`, `bay_modern`, `bay_brutalist`; id 59 `bay_gothic_tracery`, a tall pointed lancet with a mullion and
 Y-tracery, which a campus opts into with `facade_params: {gothic: {bay: bay_gothic_tracery}}`: Boston College, Yale,
-Princeton). Swapping a bay tile costs no triangles, and zones that don't reference an id never load it. At level 1 a wall is plinth + one textured quad + cornice. The quad's
+Princeton, Duke, UChicago, Cornell, Georgetown, Penn, WashU, Notre Dame). Swapping a bay tile costs no triangles, and zones that don't reference an id never load it. At level 1 a wall is plinth + one textured quad + cornice. The quad's
 uv repeats once per window bay (spacing) and once per storey, so a wall of many windows costs 2 triangles. The tiles
 are tinted greyscale with `mean_rgb` set to the masonry grey, so the masonry matches the plain wall tile. At night the
 lit panes sit where the tile draws its windows.
+
+Wall tile id 60 `marble_panel` (`tools/textures/make_campus_tiles.py`, set `campus_styles`): Georgia marble slab facing
+for Emory's Quadrangle, ~1 m slabs in 0.75 m courses, a patchwork of pink, white and grey stones at tile_m 3.0. It is a
+tinted stone wall (`campus_facade.STONE`), picked as `wall_material: marble_panel`. It reads on near walls and
+landmark bodies; level-1 bay quads keep their bay tile.
 
 Stanford tiles (`tools/textures/make_ocm_tiles.py`, set `stanford_ocm`, ids 46-58 with 48, 49 and 55 free). They're cut
 from the Stanford Open Campus Map's own building textures (DbCL 1.0, credit in `tools/textures/stanford_ocm/ATTRIBUTION.txt`):
