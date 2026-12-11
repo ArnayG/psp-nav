@@ -132,3 +132,12 @@ osm_edits:
   # downtown streets around the campus: sidewalks to the building line
   - {sidewalks: {width_m: 4.0, surface: concrete, within_m: 720, roads: [primary, secondary, tertiary]}}
 budgets: {near_triangles: 3250}   # GE headroom: densest chunk / street view <= 24 ms (tools/bench_campus.py, worst of 16 yaws)
+# near_cap_areas: GE hot-spot disks from the full-zone sweep (tools/bench_campus.py uoft --sweep, 2026-12-11): S1's method,
+# 100 m disks at the chunk centres over 24 ms, cap x (23.8/ms)^1.5 (docs/UNIVERSITIES.md)
+near_cap_areas:
+  - {centre: [43.665394, -79.402653], radius_m: 100, cap: 2850}   # spot -576,-320, 25.9 ms
+  - {centre: [43.666552, -79.399474], radius_m: 100, cap: 2900}   # spot -320,-448, 25.5 ms
+  - {centre: [43.664236, -79.402653], radius_m: 100, cap: 2650}   # spot -576,-192, 24.7 ms
+  - {centre: [43.661921, -79.394705], radius_m: 100, cap: 3050}   # spot 64,64, 24.6 ms
+  - {centre: [43.668867, -79.399474], radius_m: 100, cap: 3150}   # spot -320,-704, 24.3 ms
+  - {centre: [43.668867, -79.397884], radius_m: 100, cap: 3050}   # spot -192,-704, 24.2 ms

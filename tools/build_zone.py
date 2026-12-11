@@ -55,8 +55,8 @@ import zone_suburb                                  # noqa: E402
 import zone_lidar_trees
 import zone_far                                     # noqa: E402
 from zone_style import get_style                    # noqa: E402
-from zone_buildings import (PathIndex, building_mesh, collider_rings, detailed_building, plan_openings,   # noqa: E402
-                            solid_minus_passages)
+from zone_buildings import (PASSAGE_OPEN_H, PathIndex, building_mesh, collider_rings, detailed_building,   # noqa: E402
+                            plan_openings, solid_minus_passages)
 from zone_common import ROOT, Mesh, Proj, load_zone_cfg, pack_abgr, shade, stable_rand   # noqa: E402
 from zone_common import material_id, materials   # noqa: E402
 import zone_common   # noqa: E402
@@ -292,11 +292,12 @@ def make_building(rec, roof_parts=None):
         rec["st"].door_gaps = campus_facade.door_spans(p, doors, fac["cls"]) if near or entrances else None
         rec["st"].hidden = hidden
         rec["st"].hidden_y = (rec.get("hidden_y") or {}).get(pi)
+        rec["st"].passage_open = rec.get("passage_open")
         bm, walk, eave = detailed_building(p, rec["base_y"], rec["top_y"], rec["st"], rec["roof_col"], rec["roof"],
                                            level=rec["level"], rooftop_box=rec["boxes"], passages=rec.get("passages"), night=night,
                                            roof_factory=roof_factory, roof_triangles=roof_triangles,
                                            ground_y=rec.get("floor_y"))
-        rec["st"].hidden = rec["st"].hidden_y = None
+        rec["st"].hidden = rec["st"].hidden_y = rec["st"].passage_open = None
         eaves.append(eave)
         if finish is not None and finish.get("gable_end") == "stepped" and finish.get("shape") == "gabled" \
                 and rec["level"] >= 1 and eave is not None and rec["top_y"] - eave > 0.5:
@@ -304,6 +305,15 @@ def make_building(rec, roof_parts=None):
             from models.campus_kit import stepped_gables
             bm.extend(stepped_gables(p, eave, rec["top_y"], rec["st"].wall, across=finish.get("across", False),
                                      steps=4 if rec["level"] >= 2 else 2, skip=blocked))
+        if finish is not None and finish.get("dormers") and finish.get("shape") in ("gabled", "hipped") \
+                and rec["level"] >= 3 and eave is not None \
+                and rec["top_y"] - eave >= float(finish["dormers"].get("min_rise_m", 3.0)) and not rec.get("landmark"):
+            # campus roof_dormers (Harvard's Georgian dorms): a row of dormers in the slate, near detail only
+            from models.campus_kit import dormers
+            dm = finish["dormers"]
+            bm.extend(dormers(p, eave, rec["top_y"], finish["shape"], rec["roof_col"], rec["st"].trim, rec["st"].window,
+                              spacing=float(dm.get("spacing_m", 5.5)), width=float(dm.get("width_m", 1.6)),
+                              across=finish.get("across", False), skip=blocked))
         if fac is not None:
             campus_facade.emit_flat_sink(bm, rec["st"])
         if near:
@@ -426,6 +436,21 @@ def cut_courts(P, C, courts, y_min):
             outP.append(Q)
             outC.append(np.repeat(C[i][None], len(Q), axis=0))
     return np.concatenate(outP), np.concatenate(outC).astype(C.dtype)
+
+
+def passage_soffits(T, footprint, passages, ways, heights):
+    """[(passage polygon, soffit y)]: each passage's soffit PASSAGE_OPEN_H (or the campus yaml passage_heights entry
+    for its path's way) over the highest ground of the walk inside the footprint, so a passage up a slope keeps
+    its headroom at the top end (zone_buildings._passage_walls)."""
+    out = []
+    for pp, way in zip(passages, ways):
+        inside = pp.intersection(footprint)
+        if inside.is_empty:
+            continue
+        xz = shapely.get_coordinates(shapely.segmentize(inside.boundary, 2.0))
+        floor = max(float(T.y_at(float(x), float(z))) for x, z in xz)
+        out.append((pp, floor + float(heights.get(way, PASSAGE_OPEN_H))))
+    return out
 
 
 def clean_footprint(g, w=0.02):
@@ -845,13 +870,16 @@ def night_bytes(ck, cd, cap, extra_windows=None, extra_lights=None):
 
 
 def fit_campus_chunks(chunks, hot_chunks, cap, pak_limit, far_sizes, extra_windows=None, extra_lights=None,
-                      repaint=None):
+                      repaint=None, chunk_cap=None):
     """Fit every campus chunk to its share of the pack allowance. The first pass allocates at a conservative 60
     bytes per near triangle and trims by rebuilding whole buildings, so it lands well under the allowance; a second
     pass hands the measured slack to the chunks that were trimmed and refits them from their untrimmed state.
     repaint: chunk -> its near paint without decals (campus_budget drops decals before any facade detail).
+    chunk_cap: {chunk: cap} from the campus yaml's near_cap_areas (hot-spot disks a full-zone GE sweep found): the
+    chunk's cap never goes above it, slack hand-back included.
     -> ({chunk: (actions, dropped)}, {chunk: near cap})"""
     memo = {}
+    chunk_cap = chunk_cap or {}
 
     def plain(ck):
         if repaint is None:
@@ -863,9 +891,38 @@ def fit_campus_chunks(chunks, hot_chunks, cap, pak_limit, far_sizes, extra_windo
         return again
 
     caps = campus_near_caps(chunks, hot_chunks, cap, pak_limit, far_sizes)
-    snaps = {ck: _fit_snapshot(cd) for ck, cd in chunks.items()} if pak_limit is not None else {}
+    zone_caps = dict(caps)
+    for ck, c_ in chunk_cap.items():
+        if ck in caps:
+            caps[ck] = min(caps[ck], c_)
+    snaps = {ck: _fit_snapshot(cd) for ck, cd in chunks.items()} if pak_limit is not None or chunk_cap else {}
     demand = {ck: cd.tri_count() for ck, cd in chunks.items()}
-    result = {ck: fit_campus_near(cd, caps[ck], plain(ck)) for ck, cd in chunks.items()}
+
+    def fit_one(ck, cd):
+        if caps[ck] >= zone_caps[ck]:
+            return fit_campus_near(cd, caps[ck], plain(ck))
+        # a near_cap_areas disk only trims detail: where its cap would drop whole buildings (or cannot hold the
+        # terrain and pinned landmarks), the chunk takes the lowest cap (50-triangle steps) that keeps them
+
+        def holds(c_):
+            try:
+                res_ = fit_campus_near(cd, c_, plain(ck))
+            except ValueError:
+                return False, None
+            return not res_[1], res_
+        ok, res = holds(caps[ck])
+        if ok:
+            return res
+        _fit_restore(cd, snaps[ck])
+        lo, hi = caps[ck], zone_caps[ck]
+        while hi - lo > 50:
+            mid = (lo + hi) // 2
+            ok, _ = holds(mid)
+            _fit_restore(cd, snaps[ck])
+            lo, hi = (lo, mid) if ok else (mid, hi)
+        caps[ck] = hi
+        return fit_campus_near(cd, hi, plain(ck))
+    result = {ck: fit_one(ck, cd) for ck, cd in chunks.items()}
     if pak_limit is None:
         return result, caps
     budget = campus_near_caps.available_bytes
@@ -876,7 +933,7 @@ def fit_campus_chunks(chunks, hot_chunks, cap, pak_limit, far_sizes, extra_windo
                    for ck, cd in chunks.items())
         slack = budget - used - margin
         trimmed = {ck: demand[ck] - chunks[ck].tri_count() for ck in chunks
-                   if demand[ck] > chunks[ck].tri_count() and caps[ck] < cap}
+                   if demand[ck] > chunks[ck].tri_count() and caps[ck] < min(cap, chunk_cap.get(ck, cap))}
         if slack < 0.01 * pak_limit or not trimmed:
             break
         per_tri = used / max(1, sum(cd.tri_count() for cd in chunks.values()))
@@ -884,7 +941,7 @@ def fit_campus_chunks(chunks, hot_chunks, cap, pak_limit, far_sizes, extra_windo
         for ck, short in trimmed.items():
             cd = chunks[ck]
             _fit_restore(cd, snaps[ck])
-            caps[ck] = min(cap, caps[ck] + max(1, int(short * k)))
+            caps[ck] = min(cap, chunk_cap.get(ck, cap), caps[ck] + max(1, int(short * k)))
             result[ck] = fit_campus_near(cd, caps[ck], plain(ck))
     return result, caps
 
@@ -1645,6 +1702,7 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
         PAL = {**PAL, "lawn_paint": PAL["lawn"]}
     campus_style, lidar = None, None
     CAMPUS_PAINT_MAT, CAMPUS_LAWN, CAMPUS_TREES = None, None, {}
+    CANOPY_TINT = None
     # A university zone built by the LiDAR method keeps the campus ground: OSM `surface` paving and the campus
     # paving / lawn tiles (its buildings and trees stay the LiDAR shells and crowns).
     campus_paint = university or (lidar_buildings and Z.cfg.get("category") == "university")
@@ -1670,6 +1728,10 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
         from campus_lidar import ProjectedSurface
         lidar = ProjectedSurface(height_surface, Z.proj) if height_surface is not None else None
         CAMPUS_TREES = dict(campus_style.get("trees") or {})
+        # campus style `canopy_tint: [r, g, b]`: a multiplier on every tree colour, near meshes and far blobs (UNC's
+        # deep oak green from the air; the species templates are shared with every other zone)
+        CANOPY_TINT = campus_style.get("canopy_tint")
+        from stanford_ocm_trees import tint_abgr as canopy_tint_abgr
         FACADE_CLASS = campus_facade.campus_class(Z.cfg.get("style_profile"), campus_style)
     zone_detail.set_hotspots(zone_detail.STANFORD_HOTSPOTS if S.campus else [])
     cap = int(Z.cfg.get("tri_cap", S.tri_cap))
@@ -1817,7 +1879,12 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
             tower = hoover.build().transformed(yaw_deg=yaw, tx=c.x, ty=gy - 0.3, tz=c.y)
             campus_tex(tower, hoover.STONE, hoover.DOME, walls=(hoover.STONE_LIGHT,), hero="hoover")
         landmark_mesh.extend(tower)
-        landmark_lights.extend(hoover.floodlights().transformed(yaw_deg=yaw, tx=c.x, ty=gy - 0.3, tz=c.y))
+        fit = hoover.shaft_fit(tower.arrays()[0], c.x, c.y, gy) if ds_hoover else None
+        if fit is not None:     # the dataset shaft is offset from the OSM centroid and slimmer: wash its own faces
+            fx, fz, fyaw, half, y0 = fit
+            landmark_lights.extend(hoover.floodlights(half, y0, 57.0).transformed(yaw_deg=fyaw, tx=fx, ty=gy, tz=fz))
+        else:
+            landmark_lights.extend(hoover.floodlights().transformed(yaw_deg=yaw, tx=c.x, ty=gy - 0.3, tz=c.y))
         removed_ids.add(hv["id"])
         # shaft collider: the 17 m square, top = the cornice ledge at the shaft top
         th = math.radians(yaw)
@@ -2065,6 +2132,8 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
         import campus_structures
         for lm in campus_structures.build(Z.cfg["structures"], T, Z.proj, log):
             structure_xz.append((lm["report"]["x"], lm["report"]["z"]))
+            if lm.get("far") is not None:      # its silhouette far mesh (campus_structures), not boxes over colliders
+                HERO_FAR.append(lm["far"])
             landmark_mesh.extend(lm["mesh"])
             landmark_cols += list(lm["colliders"])
             report["landmarks"][lm["key"]] = lm["report"]
@@ -2355,6 +2424,7 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
             log(f"landmark models: {len(merged_parts)} building:parts of their buildings dropped")
     landmark_owners = campus_buildings.landmark_owners(building_features, pins) if university else {}
     keep_facade = campus_config.keep_facade_keys(Z.cfg) if university else set()
+    passage_heights = campus_config.passage_heights(Z.cfg) if university else {}
     if university:      # surveyed / sim heights, roofs, colours; LiDAR roof fits (tools/campus_sources.py)
         import campus_sources
         building_features, report["building_sources"] = campus_sources.apply(Z.cfg, building_features, Z.proj, log,
@@ -2519,7 +2589,7 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
         cxk, czk = Z.chunk_of(c.x, c.y)
         if (cxk, czk) not in chunks:
             continue
-        parts, passages, arc_segs = [], [], []
+        parts, passages, arc_segs, passage_ways = [], [], [], []
         for p0 in (q for g0 in zone_osm.iter_polygons(g) for q in clean_footprint(g0)):
             if p0.area < 6.0:
                 continue
@@ -2528,6 +2598,7 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
                 plan = plan_openings(p0, building_paths, arcades=not house and not lidar_buildings, connect_passages=university)
             parts += [q for q0 in plan["solid"] for q in clean_footprint(q0) if q.area >= (6.0 if not plan["strips"] else 20.0)]
             passages += plan["passages"]
+            passage_ways += plan.get("passage_ways", [-1] * len(plan["passages"]))
             arc_segs += plan["arcade_segs"]
         if not parts:
             continue
@@ -2587,7 +2658,7 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
         rec = {"parts": parts, "base_y": base_y, "top_y": top_y, "st": st, "roof_col": roof_col, "roof": roof,
                "boxes": roof == "flat" and campus and not university, "level": level, "id": f["id"], "passages": passages,
                "canopy": btype in ("roof", "carport"), "night_profile": night_profile(tg, house), "min_h": minimum,
-               "floor_y": floor_y}
+               "floor_y": floor_y, "passage_open": passage_soffits(T, g, passages, passage_ways, passage_heights)}
         if university:
             pinned = spec is not None and "osm_id" in spec
             rec.update(finish=finish, landmark=spec, fixed=pinned, collider_refs=[], crown_top=crown_top, facade=facade,
@@ -2640,8 +2711,10 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
                             rec["detail_priority"] = max(rec.get("detail_priority", 0), 1)   # podium keeps windows
                             chunks[(cxk, czk)].bld.append(mr)
                             for q, wk in zip(mr["parts"], mw):
-                                for q_, t_ in stanford_ocm.ring_colliders(mr, q, wk):
-                                    colliders_for(chunks, Z, q_, t_, owner=(cxk, czk))
+                                # a mapped path through the building stays open under its towers too (walkability)
+                                for q0 in (solid_minus_passages(q, passages) if minimum < 2.6 else [q]):
+                                    for q_, t_ in stanford_ocm.ring_colliders(mr, q0, wk):
+                                        colliders_for(chunks, Z, q_, t_, owner=(cxk, czk))
                         rec["far"] = OCM.hybrid_far(e, rec["parts"], base_y)
                     continue
                 if ck_ not in chunks:
@@ -3031,6 +3104,8 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
         P, C = trees.instance(k, x, y, z, h, width, key)
         if ex.get("tint"):
             C = stanford_ocm_trees.tint_abgr(C, ex["tint"])
+        if CANOPY_TINT:
+            C = canopy_tint_abgr(C, CANOPY_TINT)
         (chunks[ck].trees_proc if procedural else chunks[ck].trees).append((P, C))
         chunks[ck].tree_pts.append((x, y, z, h, ex.get("blob_w", width), k))
         trunk = prop_colliders.rect(x, z, prop_colliders.TRUNK, prop_colliders.TRUNK, 0)
@@ -3126,6 +3201,44 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
 
     lm_polys = [(p if p.geom_type == "Polygon" else p, t) for poly, t in landmark_cols for p in zone_osm.iter_polygons(poly)]
     lm_tree = shapely.STRtree([p for p, _ in lm_polys]) if lm_polys else None
+    # Glow bodies: past the night fog the runtime draws only the glow, so a lit landmark's far body rides along in
+    # the emissive overlay as alpha-0 triangles (additively invisible; drawn opaque and night-shaded in the
+    # glow-only cells, docs/FORMATS.md). Lit = a landmark or building footprint within 3 m of a glow triangle;
+    # glow off every footprint (hero towers built from a dataset) lights the 8 m around it.
+    glow_region = None
+    glow_P = zone_lights.unlit(landmark_lights)[0]
+    if len(glow_P):
+        gpts = shapely.points(glow_P.mean(axis=1)[:, [0, 2]])
+        fps_ = [p_ for p_, _ in lm_polys] + [shapely.union_all(rec["parts"]) for cd_ in chunks.values()
+                                              for rec in cd_.bld if rec.get("parts")]
+        fps_ = [f_ for f_ in fps_ if f_ is not None and not f_.is_empty]
+        parts_, covered_ = [], np.zeros(len(gpts), bool)
+        if fps_:
+            pi_, fi_ = shapely.STRtree(fps_).query(gpts, predicate="dwithin", distance=3.0)
+            parts_ = [fps_[int(i)].buffer(1.0) for i in np.unique(fi_)]
+            covered_[pi_] = True
+        if (~covered_).any():
+            parts_.append(shapely.union_all(shapely.buffer(gpts[~covered_], 8.0)))
+        glow_region = shapely.union_all(parts_)
+        shapely.prepare(glow_region)
+
+    def glow_body(lmP, lmC, lm_lod, fixed, bfar=()):
+        """(P, C alpha 0) of the chunk's far landmark / building geometry under a lit landmark, or None (campus
+        models are building records: their far body is in bfar)."""
+        if glow_region is None:
+            return None
+        src = [(p_.reshape(-1, 3, 3), c_.reshape(-1, 3)) for p_, c_ in list(fixed) + list(bfar) if len(p_)]
+        if lm_lod == 0 and len(lmP):
+            src.append((lmP, lmC))
+        if not src:
+            return None
+        P_ = np.concatenate([p_ for p_, _ in src])
+        C_ = np.concatenate([c_ for _, c_ in src])
+        cen_ = P_.mean(axis=1)
+        sel_ = shapely.contains_xy(glow_region, cen_[:, 0], cen_[:, 2])
+        if not sel_.any():
+            return None
+        return P_[sel_], (C_[sel_] & np.uint32(0x00FFFFFF)).astype(np.uint32)
     log(f"prop colliders: {report.setdefault('prop_colliders', {})}")
     hero_far, hero_far_fps = {}, None
     for fp_, fm_ in HERO_FAR:             # split each hero far mesh by triangle centroid into its chunks
@@ -3172,7 +3285,7 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
                                            min_cell=max(float(Z.cfg.get("far_tree_cell_m") or 0.0),
                                                         getattr(cd, "far_tree_cell", 0.0)),
                                            max_cell=64.0 if university else None,
-                                           max_palms=getattr(cd, "far_palm_max", None))
+                                           max_palms=getattr(cd, "far_palm_max", None), canopy_tint=CANOPY_TINT)
         count = ground_count + len(tfar[0]) + sum(len(p) for p, _ in bfar + fixed + cd.far_extra)
         return (lmP, lmC, lm_lod, fixed, gfar, ground_count, bfar, tfar, fst, count)
 
@@ -3207,10 +3320,16 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
     campus_fits, near_caps = {}, {}
     if university:
         far_sizes = {ck: geom[-1] for ck, geom in campus_far.items()}
+        always_lights = dict(floodlights)      # the glow bodies are always-kept overlay bytes too
+        for ck_, geom_ in campus_far.items():
+            gb_ = glow_body(geom_[0], geom_[1], geom_[2], geom_[3], geom_[6])
+            if gb_ is not None:
+                prev_ = always_lights.get(ck_, (np.zeros((0, 3, 3)),))[0]
+                always_lights[ck_] = (np.concatenate([prev_.reshape(-1, 3, 3), gb_[0]]),)
         campus_fits, near_caps = fit_campus_chunks(
-            chunks, hot_chunks, cap, pak_limit, far_sizes, extra_windows=campus_windows, extra_lights=floodlights,
+            chunks, hot_chunks, cap, pak_limit, far_sizes, extra_windows=campus_windows, extra_lights=always_lights,
             repaint=lambda ck: painter.near(ck[0], ck[1], tex_here((ck[0] + 0.5) * Z.cs, (ck[1] + 0.5) * Z.cs), {},
-                                            with_decals=False)[0])
+                                            with_decals=False)[0], chunk_cap=chunk_cap)
     for (cx, cz), cd in chunks.items():
         if university:
             actions, dropped = campus_fits[(cx, cz)]
@@ -3371,6 +3490,10 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
                                                         float(T.y_at(head[0], head[2])) + PAINT_LIFT))
         if (cx, cz) in floodlights:   # lod 0: lit dials and washes read past near_m (a campus tower's are lod 1
             subs.append((F.SUB_EMISSIVE, *floodlights[(cx, cz)], 0))   # otherwise: gone beyond ~90 m)
+        gbody = glow_body(lmP, lmC, lm_lod, fixed, bfar)
+        if gbody is not None:
+            subs.append((F.SUB_EMISSIVE, *gbody, 0))
+            report["glow_body_tris"] = report.get("glow_body_tris", 0) + len(gbody[0])
         counts[(cx, cz)] = near_count
         far_counts[(cx, cz)] = sum(len(sm[1]) for sm in subs if sm[3] == 2) - ground_far_counts[(cx, cz)]
         if university or lidar_buildings:

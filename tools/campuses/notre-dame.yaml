@@ -33,3 +33,33 @@ landmarks:
 extra_detail_areas:
   - {name: "Main Quad", centre: {lat: 41.7015, lon: -86.2390}, radius_m: 110}
   - {name: "God Quad", centre: {lat: 41.7029, lon: -86.2385}, radius_m: 80}
+osm_edits:
+  # Notre Dame's historic halls are cream brick under steep blue-grey slate (Google 3D 01/05/06): the Second Empire
+  # halls under mansards read as slate hips from the air, the Collegiate Gothic dorms under steep gables. The 3DEP
+  # roof fit reads the mansards' wide flat tops as flat (131 core roofs were flat); OSM's mapped shape wins.
+  - {retag_where: {match: {building: dormitory}, in: [areas], tags: {"roof:shape": gabled, "roof:colour": "#4F5862"},
+                   ring: [[41.7068, -86.2440], [41.7068, -86.2350], [41.6985, -86.2350], [41.6985, -86.2440]]},
+     note: "the core's residence halls: Collegiate Gothic slate gables (the Second Empire ones re-hipped below)"}
+  - {retag_where: {match: {name: ["Saint Edward's Hall", "Sorin Hall", "Walsh Hall", "Badin Hall", "Lewis Hall", "Washington Hall",
+                                   "LaFortune Student Center", "Crowley Hall of Music", "Saint Liam Hall", "Hurley Hall",
+                                   "Riley Hall of Art and Design", "Columba Hall", "Haggar Hall"]},
+                   tags: {"roof:shape": hipped, "roof:colour": "#4F5862"}}, note: "Second Empire slate (mansard) hips"}
+  - {retag_where: {match: {name: ["Alumni Hall", "Dillon Hall", "Howard Hall", "Law School", "South Dining Hall",
+                                   "Coleman Morse Center", "Remick Family Hall", "Cushing Hall of Engineering",
+                                   "Log Chapel"]},
+                   tags: {"roof:shape": gabled, "roof:colour": "#4F5862"}}, note: "Collegiate Gothic slate gables"}
+  # God Quad (ref 03): rows of trees close either side of the walk from the Sorin statue up to the Main Building
+  # steps, and on the lawns south of the statue; OSM maps 3 trees there. Trunks keep 3 m off the walks.
+  - {area: {natural: wood, wood_spacing_m: 9}, note: "God Quad N, west of the walk",
+     ring: [[41.70260, -86.23926], [41.70260, -86.23905], [41.70190, -86.23905], [41.70190, -86.23926]]}
+  - {area: {natural: wood, wood_spacing_m: 9}, note: "God Quad N, east of the walk",
+     ring: [[41.70260, -86.23875], [41.70260, -86.23854], [41.70190, -86.23854], [41.70190, -86.23875]]}
+  - {area: {natural: wood, wood_spacing_m: 10}, note: "God Quad S, west of the walk",
+     ring: [[41.70160, -86.23926], [41.70160, -86.23905], [41.70080, -86.23905], [41.70080, -86.23926]]}
+  - {area: {natural: wood, wood_spacing_m: 10}, note: "God Quad S, east of the walk",
+     ring: [[41.70160, -86.23875], [41.70160, -86.23854], [41.70080, -86.23854], [41.70080, -86.23875]]}
+# God Quad keeps every near tree it can before any facade is cut (rather than a higher cap)
+tree_keep_areas:
+  # (non-strict: a strict disk pins every tree of each 128 m chunk it touches, and these chunks' campus canopy
+  # alone exceeds the 3250 cap even with paint_share 0.5 paying: the build refuses it)
+  - {name: "God Quad", centre: {lat: 41.7017, lon: -86.2389}, radius_m: 60, keep: 1.0}

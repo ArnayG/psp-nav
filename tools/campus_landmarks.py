@@ -56,14 +56,19 @@ def stadium_outline(poly):
 class StadiumRoof:
     def __init__(self, polygon, base, top, parameters):
         self.polygon, self.top = polygon, top
-        self.eave = base + 0.58 * (top - base)
+        # rake_start: where the seating starts, as a share of the height (the field wall); the default 0.58 is a
+        # raised deck. A low rake (Ohio Stadium 0.12) runs the stands down to the field
+        self.eave = base + float(parameters.get("rake_start", 0.58)) * (top - base)
         self.tiers = max(2, min(10, int(parameters.get("tiers", 6))))
+        self.rim_wall = bool(parameters.get("rim_wall", False))
 
     def add(self, mesh, roof_colour, wall_colour):
-        stadium_roof(mesh, self.polygon, self.eave, self.top, roof_colour, self.tiers)
+        stadium_roof(mesh, self.polygon, self.eave, self.top, roof_colour, self.tiers,
+                     rim_colour=wall_colour if self.rim_wall else None)
 
-def stadium_roof(mesh, poly, eave, top, colour, tiers):
-    """Stepped terraces fitted between the field and outer wall."""
+def stadium_roof(mesh, poly, eave, top, colour, tiers, rim_colour=None):
+    """Stepped terraces fitted between the field and outer wall. rim_colour: the outer wall above the eave in the
+    facade colour (default: the seating colour, darkened)."""
     from zone_buildings import flat_roof, walls
     from zone_osm import iter_polygons
 
@@ -102,7 +107,7 @@ def stadium_roof(mesh, poly, eave, top, colour, tiers):
         # A narrow upper rim closes the outer silhouette.
         from shapely.geometry.polygon import orient
         outer = Polygon(piece.exterior)
-        walls(mesh, orient(outer), eave, top, colour * 0.85)
+        walls(mesh, orient(outer), eave, top, rim_colour if rim_colour is not None else colour * 0.85)
 
 
 def detail(poly, ground, body_top, top, spec, stone, roof, y_at=None):
@@ -112,8 +117,10 @@ def detail(poly, ground, body_top, top, spec, stone, roof, y_at=None):
     kind, params = spec["type"], spec.get("parameters", {})
     if kind == "model":
         # fn(poly, ground, body_top, params, stone, roof) -> Mesh in zone coordinates (everything above or
-        # around the flat-roofed body the builder extrudes to height_m)
-        return campus_model(params["model"])(poly, ground, body_top, params, stone, roof)
+        # around the flat-roofed body the builder extrudes to height_m); `_y_at` hands a model the terrain (a gate
+        # passage's floor where the walk runs through it, Blair Arch)
+        return campus_model(params["model"])(poly, ground, body_top, {**params, "_y_at": y_at} if y_at else params,
+                                             stone, roof)
     if params.get("stone_colour"):      # trim stone apart from the walls (Hill Auditorium's limestone colonnade on brick)
         stone = hexrgb(params["stone_colour"])
     p, w, d, yaw = dimensions(poly, params)
@@ -177,6 +184,8 @@ def detail(poly, ground, body_top, top, spec, stone, roof, y_at=None):
         # the eave), capped so a tall block doesn't get a giant order; a shaft is ~1/10 of its height across
         eave = y - float(params.get("roof_height_m") or 0)
         half = w * 0.38
+        if params.get("portico_w_m"):          # a centred portico narrower than the front (Tufts' Eaton Hall)
+            half = min(half, max(1.0, float(params["portico_w_m"]) / 2 - 0.5))
         # the anchor is the footprint's representative point, off centre on an irregular outline: stand the
         # colonnade past the footprint's furthest reach on its front side (Hill Auditorium's sat 2 m inside)
         t = math.radians(yaw)

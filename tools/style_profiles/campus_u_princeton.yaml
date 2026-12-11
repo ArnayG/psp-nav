@@ -13,6 +13,7 @@ campus:
   facade_params: {gothic: {bay: bay_gothic_tracery}}   # tall traceried lancets at mid distance
   wall_material: gothic_rubble
   wall_colour: '#8F8475'
+  wall_mottle: {amp: 0.10, warm: 0.05, scale_m: 3.0}      # the grey / tan fieldstone patchwork of the Gothic ranges (refs 09, 13, 14)
   wall_mix:
   - {material: gothic_rubble, colour: '#8F8475', weight: 0.5}
   - {material: sandstone_ashlar, colour: '#8A6F55', weight: 0.1}

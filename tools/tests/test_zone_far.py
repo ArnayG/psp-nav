@@ -44,3 +44,17 @@ def test_enough_budget_draws_every_mass():
     _, (P, _), steps = zone_far.fit_far([], [], pts, 10_000)
     assert "blobs_cut" not in steps
     assert len(P) == len(zone_far.tree_blobs(pts, zone_far.BLOB_CELLS[0])[0])
+
+
+def test_l_shaped_pitched_range_keeps_its_roof_far():
+    """An L-shaped slate range (not boxy, so _pitched gives up) gets inset hips up to its ridge, not a flat lid."""
+    from shapely.geometry import Polygon
+    L = Polygon([(0, 0), (60, 0), (60, 14), (14, 14), (14, 50), (0, 50)])
+    m = zone_far._hipped_any(L, 0.0, 20.0, (0.6, 0.55, 0.5), (0.4, 0.4, 0.42))
+    P, _, _ = m.arrays()
+    n = np.cross(P[:, 1] - P[:, 0], P[:, 2] - P[:, 0])
+    roof = n[:, 1] > 1e-6
+    assert P[..., 1].max() == 20.0 and P[roof][..., 1].min() < 15.0        # slopes from the eave to the ridge
+    sloped = roof & (np.abs(n[:, 1]) < 0.99 * np.linalg.norm(n, axis=1))
+    assert sloped.sum() >= 8
+    assert zone_far._hipped_any(Polygon([(0, 0), (60, 0), (60, 2), (0, 2)]), 0.0, 20.0, (1, 1, 1), (1, 1, 1)) is None

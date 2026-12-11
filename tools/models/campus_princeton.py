@@ -11,8 +11,8 @@ landmark's far crown (`far_decoration_max`) keeps its roofs and towers and drops
                 a tall clerestory under a steep grey slate gable, the transept gables, the west front's great
                 window between pinnacled octagonal turrets, buttress pinnacles along the aisles.
   blair         Blair Hall (1897): the long collegiate Gothic range under steep slate hips, with Blair Arch, the
-                square gate tower at its east end (the great pointed arch, belfry lancets, a battlemented top
-                with octagonal corner turrets).
+                square gate tower at its east end over the mapped passage (the great pointed arch open right
+                through it, belfry lancets, the clock, a battlemented top with octagonal corner turrets).
   holder        Holder Hall (1910): courtyard ranges in grey-brown rubble under steep slate hips with brick
                 chimneys, and Holder Tower at the north-east corner (buttressed, lancets, pinnacled parapet).
   east_pyne     East Pyne (1897): the brownstone Gothic quad round its courtyard, slate hips, a square corner
@@ -31,6 +31,24 @@ from zone_common import Mesh
 
 
 # --- shared helpers ---------------------------------------------------------------------------------------------
+
+MOTTLE = {"amp": 0.10, "warm": 0.05, "scale_m": 3.0}     # the campus style's wall_mottle (fieldstone patchwork)
+
+
+def mottle_stone(m, stones, params):
+    """The campus wall mottling (campus_buildings.mottle) on a model's own stone faces, the triangles in one of
+    the `stones` colours, so a tower reads as the same fieldstone as the range walls the builder mottles."""
+    from campus_buildings import mottle
+    P, C, _ = m.arrays()
+    if not len(P):
+        return m
+    mask = np.zeros(len(P), bool)
+    for s in stones:
+        mask |= np.all(np.abs(C - np.asarray(s, float)) < 1e-6, axis=(1, 2))
+    if mask.any():
+        C[mask] = mottle(P[mask], C[mask], params.get("mottle", MOTTLE))
+    return m
+
 
 def _local(f, poly):
     """The footprint in the Frame's local coordinates (x right, z back; front = -z)."""
@@ -130,13 +148,130 @@ def lancets(m, a, b, y0, y1, out, n, w, colour=GLASS):
         m.tri((l[0], y1, l[1]), (r[0], y1, r[1]), (cx, y1 + w * 0.85, cz), colour, out=nrm)
 
 
+def open_gate(t, w, d, y0, top, aw, ah, ay, stone, trim):
+    """The tower body with a see-through pointed gate arch along local z (Blair Arch): two piers either side of
+    the passage, the pointed vault over it (its soffit faces in and down), the spandrels round the arch head on
+    both faces, a stone plinth under the passage floor when the arch stands above the model ground, the stone
+    jambs and the arch-head moulding. Nothing closes the passage: the builder cuts the colliders along the mapped
+    path through it. Returns the height where the solid tower above the gate starts."""
+    ys, apex = ay + ah, ay + ah + aw * 0.55
+    yl = apex + 1.0
+    for sx in (-1, 1):                                  # the piers
+        pw = (w - aw) / 2
+        prims.box(t, sx * (aw / 2 + pw / 2), 0, pw, d, y0, yl, stone, top=False)
+    if ay > y0 + 0.05:                                  # the passage floor on its plinth
+        prims.box(t, 0, 0, aw, d + 0.2, y0, ay, stone * 0.9)
+    for sx in (-1, 1):                                  # the pointed vault, faces into the passage
+        a0, a1 = (sx * aw / 2, ys, -d / 2), (sx * aw / 2, ys, d / 2)
+        b0, b1 = (0.0, apex, -d / 2), (0.0, apex, d / 2)
+        t.quad(a0, a1, b1, b0, stone * 0.62, out=(-sx, -0.6, 0))
+    for sz in (-1, 1):
+        z = sz * d / 2
+        for sx in (-1, 1):                              # spandrels: the face above the springing, beside the head
+            t.quad((sx * aw / 2, ys, z), (0.0, apex, z), (0.0, yl, z), (sx * aw / 2, yl, z), stone, out=(0, 0, sz))
+            zt = sz * (d / 2 + 0.06)                    # jambs and the moulding round the head
+            xa, xb = sx * aw / 2, sx * (aw / 2 + 0.55)
+            t.quad((xa, ay, zt), (xb, ay, zt), (xb, ys, zt), (xa, ys, zt), trim, out=(0, 0, sz))
+            t.quad((xa, ys, zt), (xb, ys, zt), (0.0, apex + 0.6, zt), (0.0, apex, zt), trim, out=(0, 0, sz))
+    return yl
+
+
+def banded_turret(t, tx, tz, r, y0, y1, stone, trim, face=(0, -1), band_m=6.0, patches=None, plain=False):
+    """Blair Arch's tall octagonal stair turret: the fieldstone shaft in bands (so the campus mottle has
+    vertices to vary over), limestone quoins up its eight arrises, two limestone string courses, slit windows
+    on its outward faces, a corbelled crown with a battlemented parapet of four merlons. `plain`: the courtyard
+    pair, seen far less, has a two-band shaft and no slits."""
+    ph = math.pi / 8
+    ring = [(tx + math.cos(ph + k * math.pi / 4) * r, tz + math.sin(ph + k * math.pi / 4) * r) for k in range(8)]
+    nb = 2 if plain else max(2, round((y1 - y0) / band_m))
+    ys = [y0 + (y1 - y0) * i / nb for i in range(nb + 1)]
+    for k in range(8):
+        (ax, az), (bx, bz) = ring[k], ring[(k + 1) % 8]
+        out = ((ax + bx) / 2 - tx, 0.0, (az + bz) / 2 - tz)
+        for j, (ya, yb) in enumerate(zip(ys[:-1], ys[1:])):    # patchy fieldstone: each panel one of `patches`
+            c = patches[(k * 5 + j * 3 + (k * j) % 3) % len(patches)] if patches else stone
+            t.quad((ax, ya, az), (bx, ya, bz), (bx, yb, bz), (ax, yb, az), c, out=out)
+    for k in range(8):                                  # limestone quoins on the arrises
+        ax, az = ring[k]
+        rx, rz = (ax - tx) / r, (az - tz) / r
+        px, pz = -rz * 0.2, rx * 0.2
+        ox, oz = ax + rx * 0.04, az + rz * 0.04
+        t.quad((ox - px, y0, oz - pz), (ox + px, y0, oz + pz), (ox + px, y1, oz + pz), (ox - px, y1, oz - pz), trim,
+               out=(rx, 0.0, rz))
+    for f in (0.36, 0.72):                              # string courses
+        yc = y0 + (y1 - y0) * f
+        prims.frustum(t, tx, tz, r * 1.06, r * 1.06, yc, yc + 0.35, 8, trim, cap=False, phase=ph)
+    fx, fz = face                                       # slit windows on the three faces looking out of the corner
+    for k in range(8):
+        a = ph + (k + 0.5) * math.pi / 4
+        dx, dz = math.cos(a), math.sin(a)
+        if plain or dx * fx + dz * fz < 0.35:
+            continue
+        (ax, az), (bx, bz) = ring[k], ring[(k + 1) % 8]
+        mx, mz = (ax + bx) / 2 + dx * 0.05, (az + bz) / 2 + dz * 0.05
+        ux, uz = (bx - ax) * 0.18, (bz - az) * 0.18
+        for f in (0.24, 0.52, 0.84):
+            yw = y0 + (y1 - y0) * f
+            t.quad((mx - ux, yw, mz - uz), (mx + ux, yw, mz + uz), (mx + ux, yw + 1.3, mz + uz),
+                   (mx - ux, yw + 1.3, mz - uz), DARK, out=(dx, 0.0, dz))
+    prims.frustum(t, tx, tz, r, r * 1.14, y1 - 0.8, y1, 8, stone, cap=False, phase=ph)     # corbelled crown
+    prims.frustum(t, tx, tz, r * 1.14, r * 1.14, y1, y1 + 1.0, 8, trim, cap=True, phase=ph)
+    for k in range(0, 8, 2):                            # merlons on alternate faces, the crenels between
+        a = ph + (k + 0.5) * math.pi / 4
+        prims.box(t, tx + math.cos(a) * r * 1.06, tz + math.sin(a) * r * 1.06, 1.1, 1.1, y1 + 1.0, y1 + 2.0, trim,
+                  yaw=a)
+
+
+def gate_front(t, w, d, sz, y_gate, top, fr, trim, clock=True):
+    """Blair Arch's gate front between its turrets (face z = sz * d / 2): limestone ashlar from the arch head to
+    the parapet, the great mullioned window (two tiers of four lights) over the arch, a string course, the clock
+    (campus_kit.dial) between paired lights under the parapet."""
+    from models.campus_kit import dial
+    z = sz * (d / 2 + 0.03)
+    x0, x1 = -(w / 2 - fr * 0.9), w / 2 - fr * 0.9
+    out = (0.0, 0.0, float(sz))
+    t.quad((x0, y_gate - 1.0, z), (x1, y_gate - 1.0, z), (x1, top - 0.5, z), (x0, top - 0.5, z), trim, out=out)
+    zw = sz * (d / 2 + 0.07)
+    wy0 = y_gate + 1.4
+    wy1 = min(wy0 + 5.2, top - 9.0)
+    hw = min(2.6, (x1 - x0) * 0.34)
+    t.quad((-hw - 0.3, wy0 - 0.3, zw - sz * 0.02), (hw + 0.3, wy0 - 0.3, zw - sz * 0.02),
+           (hw + 0.3, wy1 + 0.5, zw - sz * 0.02), (-hw - 0.3, wy1 + 0.5, zw - sz * 0.02), trim * 1.08, out=out)
+    mid = (wy0 + wy1) / 2
+    for ya, yb in ((wy0, mid - 0.15), (mid + 0.15, wy1)):
+        for k in range(4):
+            xa = -hw + 2 * hw * k / 4 + 0.12
+            xb = -hw + 2 * hw * (k + 1) / 4 - 0.12
+            t.quad((xa, ya, zw), (xb, ya, zw), (xb, yb, zw), (xa, yb, zw), GLASS, out=out)
+    ys = wy1 + 1.2
+    t.quad((x0, ys, zw), (x1, ys, zw), (x1, ys + 0.35, zw), (x0, ys + 0.35, zw), trim * 1.12, out=out)
+    if clock:
+        cy = top - 4.6
+        dial(t, 0.0, cy, zw, 1.25, trim * 1.25, sz, rim_col=DARK * 1.4)
+        for sx in (-1, 1):
+            for k in (0, 1):
+                xa = sx * (2.0 + k * 0.9)
+                xb = xa + sx * 0.7
+                lo, hi = (xa, xb) if sx > 0 else (xb, xa)
+                t.quad((lo, cy - 1.1, zw), (hi, cy - 1.1, zw), (hi, cy + 0.9, zw), (lo, cy + 0.9, zw), GLASS, out=out)
+
+
 def gothic_tower(m, cx, cz, w, d, y0, top, stone, trim, yaw=0.0, turret_h=4.0, lancet_rows=2, arch=None,
-                 buttress=True, arch_y0=None, front_turrets=0.0, clock=False):
+                 buttress=True, arch_y0=None, front_turrets=0.0, clock=False, open_arch=False, turret_stones=None):
     """Square collegiate Gothic tower (local coords around (cx, cz), turned by yaw): belfry lancets on each
     face, a battlemented parapet and octagonal corner turrets with pinnacles. `arch` = (width, height) cuts a
-    dark gate arch through the front and back faces."""
+    dark gate arch through the front and back faces; with `open_arch` the gate is a real see-through passage
+    (open_gate)."""
     t = Mesh()
-    prims.box(t, 0, 0, w, d, y0, top, stone)
+    gate_top = None
+    if arch and open_arch:
+        body_y0 = gate_top = open_gate(t, w, d, y0, top, arch[0], arch[1], arch_y0 if arch_y0 is not None else y0, stone, trim)
+        prims.box(t, 0, 0, w, d, body_y0, top, stone)
+        t.quad((-w / 2, body_y0, -d / 2), (-w / 2, body_y0, d / 2), (w / 2, body_y0, d / 2), (w / 2, body_y0, -d / 2),
+               stone * 0.6, out=(0, -1, 0))             # the ceiling over the vault (seen only from inside)
+        arch = None
+    else:
+        prims.box(t, 0, 0, w, d, y0, top, stone)
     if buttress:
         for sx in (-1, 1):
             for sz in (-1, 1):
@@ -144,6 +279,8 @@ def gothic_tower(m, cx, cz, w, d, y0, top, stone, trim, yaw=0.0, turret_h=4.0, l
     for (a, b, o) in (((-w / 2, -d / 2), (w / 2, -d / 2), (0, -1)), ((w / 2, d / 2), (-w / 2, d / 2), (0, 1)),
                       ((-w / 2, d / 2), (-w / 2, -d / 2), (-1, 0)), ((w / 2, -d / 2), (w / 2, d / 2), (1, 0))):
         span = math.hypot(b[0] - a[0], b[1] - a[1])
+        if front_turrets and o[0] == 0:
+            continue                                    # the gate fronts get gate_front's limestone face
         lancets(t, a, b, top - 9.5, top - 3.5, o, 2, min(1.6, span / 5), DARK)
         if lancet_rows > 1:
             lancets(t, a, b, top - 17.0, top - 13.0, o, 1, min(1.4, span / 6))
@@ -162,21 +299,18 @@ def gothic_tower(m, cx, cz, w, d, y0, top, stone, trim, yaw=0.0, turret_h=4.0, l
             t.quad((xo[0], ytop, z2), (xo[1], ytop, z2), (xo[1], y0 + ah, z2), (xo[0], y0 + ah, z2), trim,
                    out=(0, 0, sz))
         y0 = ytop
-    if clock:                                           # a pale clock face on the front above the arch
+    if front_turrets:                                   # Blair Arch: the limestone gate fronts between the turrets
+        fr = front_turrets
+        for sz in (-1, 1):
+            gate_front(t, w, d, sz, gate_top if gate_top is not None else y0 + 9.0, top, fr, trim, clock=clock)
+        for sx, sz in ((-1, -1), (1, -1), (-1, 1), (1, 1)):
+            banded_turret(t, sx * (w / 2 - fr * 0.2), sz * (d / 2 + fr * 0.25), fr, y0, top + 5.5, stone * 0.97, trim,
+                          face=(sx, sz), patches=turret_stones, plain=sz > 0)
+    elif clock:                                         # a pale clock face on the front above the arch
         cy = top - 12.0
         ring = [(math.cos(a) * 1.4, cy + math.sin(a) * 1.4) for a in np.linspace(0, 2 * math.pi, 11)]
         for (xa, ya), (xb, yb) in zip(ring[:-1], ring[1:]):
             t.tri((0, cy, -d / 2 - 0.1), (xb, yb, -d / 2 - 0.1), (xa, ya, -d / 2 - 0.1), trim * 1.15, out=(0, 0, -1))
-    if front_turrets:                                   # the two tall octagonal stair turrets on the front corners
-        fr = front_turrets
-        for sx, sz in ((-1, -1), (1, -1), (-1, 1), (1, 1)):
-            tx, tz = sx * (w / 2 - fr * 0.2), sz * (d / 2 + fr * 0.25)
-            prims.frustum(t, tx, tz, fr, fr, y0, top + 5.5, 8, stone * 1.03, cap=False, phase=math.pi / 8)
-            prims.frustum(t, tx, tz, fr * 1.12, fr * 1.12, top + 5.5, top + 6.4, 8, trim, phase=math.pi / 8)
-            for k in range(0, 8, 2):                    # merlons round the turret top
-                a = math.pi / 8 + k * math.pi / 4
-                prims.box(t, tx + math.cos(a) * fr * 0.95, tz + math.sin(a) * fr * 0.95, 0.9, 0.9, top + 6.4,
-                          top + 7.3, trim)
     # battlemented parapet and corner turrets
     prims.box(t, 0, 0, w + 0.5, d + 0.5, top - 0.5, top + 0.6, trim)
     n = max(3, int(w / 2.0)) | 1
@@ -441,10 +575,28 @@ def tower_spot(poly, params, bearing, reach, yaw):
     cx, cz = corner(poly, float(params.get("tower_bearing_deg", bearing)), float(params.get("tower_reach_m", reach)))
     yaw = float(params.get("tower_yaw_deg", yaw))
     fwd = float(params.get("tower_fwd_m", 0.0))
-    return cx + fwd * math.sin(math.radians(yaw)), cz - fwd * math.cos(math.radians(yaw)), yaw
+    right = float(params.get("tower_right_m", 0.0))     # and across it (onto a mapped passage through the arch)
+    th = math.radians(yaw)
+    return (cx + fwd * math.sin(th) + right * math.cos(th), cz - fwd * math.cos(th) + right * math.sin(th), yaw)
 
 
 # --- Blair Hall and Blair Arch -----------------------------------------------------------------------------------
+
+def outside_tower(m, cx, cz, yaw, w, d):
+    """The triangles of m whose centre lies outside the tower's w x d plan (centred on (cx, cz), turned by yaw):
+    windows on range walls inside the tower would show in its open gate passage."""
+    P, C, _ = m.arrays()
+    out = Mesh()
+    if not len(P):
+        return out
+    th = math.radians(yaw)
+    c = P.mean(axis=1)
+    dx, dz = c[:, 0] - cx, c[:, 2] - cz
+    lx, lz = dx * math.cos(th) + dz * math.sin(th), -dx * math.sin(th) + dz * math.cos(th)
+    keep = (np.abs(lx) > w / 2 + 0.3) | (np.abs(lz) > d / 2 + 0.3)
+    out.add_arrays(P[keep], C[keep])
+    return out
+
 
 def blair(poly, ground, body_top, params, stone, roof):
     rubble = col(params, "wall_colour", "#85796A")
@@ -456,19 +608,26 @@ def blair(poly, ground, body_top, params, stone, roof):
     out = Mesh()
     range_roof(out, poly, body_top, rise, slate, rubble)
     chimneys(out, poly, body_top, rise, brick, spacing=float(params.get("chimney_spacing_m", 18.0)))
-    range_windows(out, poly, ground + float(params.get("window_base_m", 0.0)), body_top, trim,
-                  rows=int(params.get("storeys", 3)))
     # the gate tower at the range's east end
     tw, td = float(params.get("tower_w_m", 12.0)), float(params.get("tower_d_m", 11.0))
     axis, _ = axes(poly)
     cx, cz, yaw = tower_spot(poly, params, 70.0, 12.0, math.degrees(math.atan2(axis[0], -axis[1])) + 90.0)
+    win = Mesh()
+    range_windows(win, poly, ground + float(params.get("window_base_m", 0.0)), body_top, trim,
+                  rows=int(params.get("storeys", 3)))
+    out.extend(outside_tower(win, cx, cz, yaw, tw, td))   # none on walls the tower swallows (the passage side)
+    arch_y0 = float(params.get("tower_ground_m", 0.0))
+    if params.get("open_arch") and params.get("_y_at"):      # the passage floor on the walk through it
+        arch_y0 = max(0.0, float(params["_y_at"](cx, cz)) - ground)
     t = Mesh()
     gothic_tower(t, 0, 0, tw, td, 0, float(params.get("tower_m", 30.0)), rubble * 1.08, trim, yaw=0.0, turret_h=4.5,
                  arch=(float(params.get("arch_w_m", 4.6)), float(params.get("arch_h_m", 6.5))),
-                 arch_y0=float(params.get("tower_ground_m", 0.0)), front_turrets=float(params.get("turret_r_m", 2.2)),
-                 clock=True)
+                 arch_y0=arch_y0, front_turrets=float(params.get("turret_r_m", 2.2)),
+                 clock=True, open_arch=bool(params.get("open_arch", False)),
+                 turret_stones=(rubble, rubble * 1.08 * 0.97, rubble * 0.92, rubble * 1.08))
     out.extend(t.transformed(yaw_deg=yaw, tx=cx, ty=ground, tz=cz))
-    return out
+    return mottle_stone(out, (rubble, rubble * 1.08, rubble * 1.08 * 1.03, rubble * 1.08 * 0.97, rubble * 0.92),
+                        params)
 
 
 # --- Holder Hall and Holder Tower -------------------------------------------------------------------------------
@@ -490,7 +649,7 @@ def holder(poly, ground, body_top, params, stone, roof):
     t = Mesh()
     gothic_tower(t, 0, 0, tw, tw, 0, float(params.get("tower_m", 40.0)), rubble, trim, turret_h=4.0, lancet_rows=2)
     out.extend(t.transformed(yaw_deg=yaw, tx=cx, ty=ground, tz=cz))
-    return out
+    return mottle_stone(out, (rubble, rubble * 0.97, rubble * 1.02), params)
 
 
 # --- East Pyne ---------------------------------------------------------------------------------------------------
@@ -512,7 +671,7 @@ def east_pyne(poly, ground, body_top, params, stone, roof):
         gothic_tower(t, 0, 0, tw, float(params.get("tower_d_m", tw)), 0, float(params.get("tower_m", 26.0)), brown,
                      trim, turret_h=2.5, lancet_rows=1, buttress=False, arch=arch)
         out.extend(t.transformed(yaw_deg=yaw, tx=cx, ty=ground, tz=cz))
-    return out
+    return mottle_stone(out, (brown, brown * 0.97, brown * 1.02), params)
 
 
 MODELS = {"nassau_hall": nassau_hall, "chapel": chapel, "blair": blair, "holder": holder, "east_pyne": east_pyne}

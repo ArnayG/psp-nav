@@ -70,6 +70,20 @@ def keep_facade_keys(row):
     return keys
 
 
+def passage_heights(row):
+    """tools/campuses/<id>.yaml `passage_heights: {w/123: 9.0}`: the open height (m over the walk) of the passages
+    cut along that OSM path way, where it isn't the usual storey (Blair Arch's vault). -> {way id: metres}."""
+    out = {}
+    for ref, value in (row.get("passage_heights") or {}).items():
+        kind, _, num = str(ref).rpartition("/")
+        if kind not in ("", "w", "way") or not num.isdigit() or int(num) <= 0:
+            raise ValueError(f"passage_heights: bad OSM way reference {ref!r}")
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not 2.5 <= value <= 25:
+            raise ValueError(f"passage_heights: {ref} height {value!r} is outside 2.5-25 m")
+        out[int(num)] = float(value)
+    return out
+
+
 def budgets(row, pack_bytes):
     caps = merge({"pack_bytes": pack_bytes, "near_triangles": 5000, "far_triangles": 700}, row.get("budgets", {}))
     limits = {"pack_bytes": (1, None), "near_triangles": (1, 6000), "far_triangles": (64, 700)}
@@ -92,12 +106,14 @@ NUMBER_FIELDS = {                   # field: (minimum, maximum)
     "tree_density_per_ha": (0, 2000), "tree_cap": (0, 100_000),
 }
 MAPPING_FIELDS = ("building_heights_m", "palette", "ground_materials", "trees", "wall_aliases", "roof_aliases",
-                  "material_colours", "historic_roof_shapes", "wall_mottle", "facade_params")
+                  "material_colours", "historic_roof_shapes", "wall_mottle", "facade_params", "roof_dormers")
 MOTTLE_KEYS = {"amp": (0, 0.5), "warm": (0, 0.5), "scale_m": (0.5, 100)}     # campus_buildings.mottle
+DORMER_KEYS = {"spacing_m": (2.5, 30), "width_m": (0.6, 4), "min_rise_m": (1, 12)}    # campus_kit.dormers
 FACADE_CLASSES = ("gothic", "georgian", "beaux_arts", "modern", "brutalist", "curtain", "plain")   # campus_facade
 FACADE_PARAMS = {"win_w": (0.2, 10), "win_h": (0.2, 20), "spacing": (0.5, 30), "win_frac": (0.1, 1), "cornice": (0, 5)}
 GROUND_KEYS = {"terrain", "lawn", "gravel", "brick", "footway", "path", "plaza", "pavers", "sidewalk", "campus_concrete"}
-STYLE_FIELDS = {*STYLE, *MATERIAL_FIELDS, *COLOUR_FIELDS, *NUMBER_FIELDS, *MAPPING_FIELDS, "roof_shape", "wall_mix"}
+STYLE_FIELDS = {*STYLE, *MATERIAL_FIELDS, *COLOUR_FIELDS, *NUMBER_FIELDS, *MAPPING_FIELDS, "roof_shape", "wall_mix",
+                "canopy_tint"}
 
 
 @lru_cache(maxsize=1)
@@ -186,10 +202,20 @@ def validate_style(style, where="campus style"):
         if shape not in ROOF_SHAPES:
             fail(f"historic_roof_shapes.{shape}", f"unknown roof shape (one of {sorted(ROOF_SHAPES)})")
         number(f"historic_roof_shapes.{shape}", value, 0, 1000)
+    if style.get("canopy_tint") is not None:       # build_zone: rgb multiplier on every tree colour
+        tint = style["canopy_tint"]
+        if not isinstance(tint, (list, tuple)) or len(tint) != 3:
+            fail("canopy_tint", f"expected [r, g, b] multipliers, got {tint!r}")
+        for i, value in enumerate(tint):
+            number(f"canopy_tint[{i}]", value, 0.3, 1.5)
     for key, value in (style.get("wall_mottle") or {}).items():
         if key not in MOTTLE_KEYS:
             fail(f"wall_mottle.{key}", f"unknown field (one of {sorted(MOTTLE_KEYS)})")
         number(f"wall_mottle.{key}", value, *MOTTLE_KEYS[key])
+    for key, value in (style.get("roof_dormers") or {}).items():
+        if key not in DORMER_KEYS:
+            fail(f"roof_dormers.{key}", f"unknown field (one of {sorted(DORMER_KEYS)})")
+        number(f"roof_dormers.{key}", value, *DORMER_KEYS[key])
     for cls, params in (style.get("facade_params") or {}).items():
         if cls not in FACADE_CLASSES:
             fail(f"facade_params.{cls}", f"unknown facade class (one of {list(FACADE_CLASSES)})")

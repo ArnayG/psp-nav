@@ -119,6 +119,7 @@ def university_configs(row, paloalto):
         atmosphere = dict(sky_rgb=[140, 196, 242], fog_rgb=[206, 224, 240], fog_start=110, fog_end=220)
     caps = campus_config.budgets(row, PAK_BUDGET)
     campus_config.keep_facade_keys(row)          # validate the references before a build starts
+    campus_config.passage_heights(row)
     zone = dict(name=row["name"], where=row["where"], category="university", region=f"u_{row['id']}",
                 origin=[lat, lon], bbox=bbox(radius), polygon=polygon, chunk_size=128, radius_m=radius,
                 terrain_cell_m=4, terrain_mesh_m=16, terrain_mesh_hilly_m=8, style="campus", atmosphere=atmosphere,
@@ -126,7 +127,7 @@ def university_configs(row, paloalto):
     zone.update({key: row[key] for key in ("airport", "airport_ll", "style_profile", "landmarks", "extra_detail_areas",
                                          "sources", "credits", "building_overrides", "keep_facade", "structures", "tree_free",
                                          "tree_keep_areas", "country", "building_class", "naip_roofs", "overture_fill",
-                                         "baked_lighting") if key in row})
+                                         "baked_lighting", "passage_heights", "near_cap_areas") if key in row})
     # Include the heightfield's rectangular chunk grid and a small interpolation margin.
     dem_bbox = bbox(math.ceil(radius / zone["chunk_size"]) * zone["chunk_size"] + 2)
     return region, zone, dem_bbox

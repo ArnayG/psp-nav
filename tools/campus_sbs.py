@@ -167,11 +167,14 @@ def game_capture(campus, v, out, zone_id=None):
 
     zone_id = zone_id or f"u_{campus}"
     zone = _json.loads((ROOT / "data" / "zones" / zone_id / "zone.json").read_text())
-    x, z = Proj(*zone["origin"]).fwd(v["lat"], v["lon"])
+    # `game_lat` / `game_lon` / `game_heading`: where the player stands when the photographer's own spot is not
+    # walkable in the game (on a roof terrace, inside a footprint), aimed back at the same subject
+    heading = float(v.get("game_heading", v["heading"]))
+    x, z = Proj(*zone["origin"]).fwd(v.get("game_lat", v["lat"]), v.get("game_lon", v["lon"]))
     fwd = float(v.get("game_forward_m", 0))           # a telephoto photo: step the player toward the subject
-    x, z = x + fwd * math.sin(math.radians(v["heading"])), z - fwd * math.cos(math.radians(v["heading"]))
+    x, z = x + fwd * math.sin(math.radians(heading)), z - fwd * math.cos(math.radians(heading))
     cmd = [str(ROOT / "build" / "pspnav-desktop"), "--data", str(game_data(v.get("game_time", "day"))), "--gps", "fixed", "--zone", zone_id,
-           "--mode", "campus", "--spawn", f"{float(x):.2f},{float(z):.2f},{float(v['heading']):.1f}", "--frames", "90",
+           "--mode", "campus", "--spawn", f"{float(x):.2f},{float(z):.2f},{heading:.1f}", "--frames", "90",
            "--screenshot", str(out), "--hidden"]
     if v.get("game_first"):   # stand where the photographer stood: first person (triangle), tilted up to `pitch`
         # with d-pad up held (the view starts 16 deg down and tilts 45 deg/s; captures step 1/60 s per frame)

@@ -1,0 +1,20 @@
+{
+  "id": "u_bu",
+  "name": "Boston University",
+  "format": 1,
+  "bbox": [
+    -71.12931021890842,
+    42.33221256534085,
+    -71.08068978109159,
+    42.36838743465914
+  ],
+  "data_zooms": [
+    12,
+    14,
+    16
+  ],
+  "min_view_zoom": 11,
+  "max_view_zoom": 19,
+  "pak": "tiles.pak",
+  "attribution": "© OpenStreetMap contributors"
+}

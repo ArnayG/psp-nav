@@ -38,7 +38,27 @@ landmarks:
 extra_detail_areas:
   - {name: "McCorkle Place", centre: {lat: 35.9130, lon: -79.0510}, radius_m: 110}
   - {name: "Polk Place", centre: {lat: 35.9105, lon: -79.0500}, radius_m: 100}
+tree_keep_areas:
+  # Polk and McCorkle Places are oak-canopied lawns (Google 3D 01/03): keep every near tree there
+  - {name: "Polk Place", centre: {lat: 35.9107, lon: -79.0500}, radius_m: 110, keep: 1.0}
+  - {name: "McCorkle Place", centre: {lat: 35.9131, lon: -79.0519}, radius_m: 110, keep: 1.0}
 osm_edits:
+  # the walks of Polk and McCorkle Places are red brick pavers (Google 3D 01/03); OSM tags them paving_stones,
+  # which paints grey concrete pavers
+  - {retag_where: {match: {highway: [footway, path, pedestrian], surface: [paving_stones, bricks]}, in: [lines],
+                   tags: {surface: brick},
+                   ring: [[35.9150, -79.0535], [35.9150, -79.0475], [35.9085, -79.0475], [35.9085, -79.0535]]},
+     note: "core quad brick walks"}
+  # the quads' oak canopy (Google 3D 01/03): Polk Place's big oaks along both sides and scattered over its lawn, and
+  # McCorkle Place's closed canopy north of the Old Well (its forecourt stays open). Trunks keep 3 m off the walks.
+  - {area: {natural: wood, wood_spacing_m: 9}, note: "Polk Place oaks W",
+     ring: [[35.91160, -79.05120], [35.91160, -79.05045], [35.90980, -79.05045], [35.90980, -79.05120]]}
+  - {area: {natural: wood, wood_spacing_m: 9}, note: "Polk Place oaks E",
+     ring: [[35.91160, -79.04965], [35.91160, -79.04895], [35.90980, -79.04895], [35.90980, -79.04965]]}
+  - {area: {natural: wood, wood_spacing_m: 15}, note: "Polk Place lawn oaks (sparser, scattered big trees)",
+     ring: [[35.91140, -79.05045], [35.91140, -79.04965], [35.91000, -79.04965], [35.91000, -79.05045]]}
+  - {area: {natural: wood, wood_spacing_m: 11}, note: "McCorkle Place canopy",
+     ring: [[35.91440, -79.05290], [35.91440, -79.05090], [35.91250, -79.05090], [35.91250, -79.05290]]}
   # the Old Well is mapped building=roof, which the builder makes a carport slab with no landmark crown: a plain
   # building keeps its rotunda model (columns, dome) on the 0.5 m platform
   - {retag: w/44342795, tags: {building: "yes"}}
@@ -46,3 +66,11 @@ building_overrides:
   # Old East (1793) and Old West: four-storey stuccoed dormitories, ochre with white trim, under grey hips (ref 02)
   - {osm: w/44342593, height: 15, roof_shape: hipped, wall_material: stucco, wall_colour: "#D2B47C", roof_colour: "#5A5F63"}
   - {osm: w/44342744, height: 15, roof_shape: hipped, wall_material: stucco, wall_colour: "#D2B47C", roof_colour: "#5A5F63"}
+# near_cap_areas: GE hot-spot disks from the full-zone sweep (tools/bench_campus.py unc --sweep, 2026-12-11): S1's method,
+# 100 m disks at the chunk centres over 24 ms, cap x (23.8/ms)^1.5 (docs/UNIVERSITIES.md)
+near_cap_areas:
+  - {centre: [35.905291, -79.049290], radius_m: 100, cap: 2300}   # spot 64,576, 29.8 ms
+  - {centre: [35.905291, -79.047870], radius_m: 100, cap: 2000}   # spot 192,576, 27.8 ms
+  - {centre: [35.905291, -79.046451], radius_m: 100, cap: 2000}   # spot 320,576, 27.1 ms
+  - {centre: [35.906448, -79.047870], radius_m: 100, cap: 2000}   # spot 192,448, 24.4 ms
+  - {centre: [35.906448, -79.046451], radius_m: 100, cap: 2000}   # spot 320,448, 24.3 ms

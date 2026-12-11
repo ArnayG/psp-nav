@@ -23,4 +23,6 @@ campus:
   ground_materials: {footway: brick_paving, path: brick_paving}
   trees: {shade_oak: 0.5, shade_maple: 0.2, slash_pine: 0.1, shade_lean: 0.2, tall_spruce: 0.0}
   tree_density_per_ha: 55
+  # deep oak green from the air (Google 3D 01/03): the shared shade-oak / maple templates read a light yellow-green
+  canopy_tint: [0.80, 0.78, 0.88]
   pitched_max_area_m2: 4500

@@ -448,15 +448,25 @@ def _emit_quads(m, Q, Cq):
     m.add_arrays(P, C)
 
 
+def _no_slivers(g, w=0.02):
+    """g without the hair-thin spikes a passage cut can leave along an edge it shares with the footprint (a cut
+    ending on a corner, Blair Arch): they drew full-height walls across the passage's open ends."""
+    g = g.buffer(0)
+    return g.buffer(-w, join_style="mitre", mitre_limit=10.0).buffer(w, join_style="mitre", mitre_limit=10.0)
+
+
 def _passage_walls(m, poly, passages, y0, ground, eave, st, level, edge_level=None, night=None):
     """Walls of poly with passages cut through the ground floor: the facade runs on the cut outline
     (plain walls inside the passages), and above each opening a wall from the soffit to the eave
     (windows kept) with arch haunches, plus the soffit itself. Returns the cut polygon."""
     from shapely.geometry import Point
     cut = unary_union(passages).intersection(poly)
-    rest = poly.difference(cut).buffer(0)
+    rest = _no_slivers(poly.difference(cut))
     bnd = poly.boundary
-    y_open = min(ground + PASSAGE_OPEN_H, eave - 1.2)
+    y_default = min(ground + PASSAGE_OPEN_H, eave - 1.2)
+    # st.passage_open: [(passage polygon, soffit y)] from the builder, the soffit over the walk's own floor (a
+    # passage up a slope) or a mapped height (Blair Arch's vault, campus yaml passage_heights)
+    opens = getattr(st, "passage_open", None) or []
 
     def lvl(ri, a, b):
         if bnd.distance(Point((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)) >= 0.1:
@@ -468,6 +478,8 @@ def _passage_walls(m, poly, passages, y0, ground, eave, st, level, edge_level=No
     soffit = st.trim * 0.62
     Q, Cq = [], []
     for pp in _poly_parts(cut):
+        given = [y for g_, y in opens if g_.intersection(pp).area > 0.5]
+        y_open = min(max(given), eave - 1.2) if given else y_default
         flat_roof(m, pp, y_open, soffit)           # faces up; flipped below
         P_, C_, T_ = m.arrays()
         n_ = len(earcut_polygon(pp))
@@ -552,7 +564,7 @@ def detailed_building(poly, base_y, top_y, st, roof_col, roof="flat", level=2, r
     passages = [pp for pp in (passages or []) if pp.intersects(poly)]
     if passages and min(ground + PASSAGE_OPEN_H, eave - 1.2) < ground + 2.6:
         # too low to bridge: the passage is open to the sky, build the pieces on either side
-        rest = poly.difference(unary_union(passages)).buffer(0)
+        rest = _no_slivers(poly.difference(unary_union(passages)))
         walks = []
         for q in _poly_parts(rest):
             if q.area > 1.0:
@@ -752,11 +764,11 @@ def plan_openings(poly, paths, arcades=True, max_len=None, *, connect_passages=F
     """Passages and arcades for one footprint polygon from the walkable OSM paths (PathIndex).
     -> dict(solid=[Polygon] remaining building parts, strips=[(Polygon, depth)], arcade_segs=[(a, b,
     n, depth)] edge pieces of the arcades with n the unit normal towards the open side,
-    passages=[Polygon] cut rectangles (may reach outside solid), n_paths)."""
+    passages=[Polygon] cut rectangles (may reach outside solid), passage_ways=[way id per passage], n_paths)."""
     out = {"solid": [poly], "strips": [], "arcade_segs": [], "passages": []}
     if paths is None or not paths.lines:
         return out
-    idx = paths.near(poly)
+    idx = paths.near(shapely.box(*poly.buffer(PARTY_SNAP, join_style="mitre").bounds))
     if not idx:
         return out
     shapely.prepare(poly)
@@ -766,6 +778,16 @@ def plan_openings(poly, paths, arcades=True, max_len=None, *, connect_passages=F
         if not poly.intersects(ls):
             continue
         comps.append((i, ls))
+    # a mapped tunnel walk along a party wall (Blair Arch: the walk on the shared edge of two ranges) can end up a
+    # hair outside both cleaned footprints: it runs through each one it lies within PARTY_SNAP of
+    fat = None
+    for i in idx:
+        ls = paths.lines[i]
+        if paths.tags[i].get("tunnel") not in ("yes", "building_passage") or ls.length < 2.0:
+            continue
+        fat = fat or poly.buffer(PARTY_SNAP, join_style="mitre", mitre_limit=2.0)
+        if fat.covers(ls) and ls.intersection(poly).length < 0.9 * ls.length:
+            comps = [c for c in comps if c[0] != i] + [(i, _snap_inside(ls, poly))]
     if not comps:
         return out
     strips = []
@@ -802,7 +824,7 @@ def plan_openings(poly, paths, arcades=True, max_len=None, *, connect_passages=F
                             nx, nz = -nx, -nz
                         out["arcade_segs"].append((a, b, (nx, nz), dep))
     # passages: crossings of what's left of the solid
-    passages = []
+    passages, ways = [], []
     connectors = []
     solid_parts = [g for g in _poly_parts(solid.buffer(0)) if g.area > 1.0]
     for part in solid_parts:
@@ -820,24 +842,40 @@ def plan_openings(poly, paths, arcades=True, max_len=None, *, connect_passages=F
                                  if bnd.distance(c) > 0.6 and any(c.distance(e) < 0.05 for e in ends)]
                 if not internal_ends:
                     passages.append(_passage_rect(comp))
+                    ways.append(paths.ids[i])
                 elif connect_passages and paths.tags[i].get("tunnel") == "building_passage":
-                    connectors.append((internal_ends, comp))
+                    connectors.append((internal_ends, comp, paths.ids[i]))
     # A mapped link between two open corridors can end at junctions inside the building.
     while connectors and passages:
         open_area = unary_union(passages)
         remaining = []
-        for endpoints, comp in connectors:
+        for endpoints, comp, way in connectors:
             if all(open_area.covers(p) for p in endpoints):
                 passages.append(_passage_rect(comp))
+                ways.append(way)
             else:
-                remaining.append((endpoints, comp))
+                remaining.append((endpoints, comp, way))
         if len(remaining) == len(connectors):
             break
         connectors = remaining
     if passages:
         out["passages"] = passages
+        out["passage_ways"] = ways            # the OSM way id of each passage's path (-1: a virtual path)
     out["solid"] = solid_parts if solid_parts else []
     return out
+
+
+PARTY_SNAP = 0.3        # m: a tunnel walk this close outside a footprint runs through it (on a party wall)
+
+
+def _snap_inside(ls, poly):
+    """ls shifted sideways just inside poly (it lies outside by < PARTY_SNAP, along an edge)."""
+    out = max(poly.distance(shapely.Point(c)) for c in ls.coords) + 0.05
+    for d in (out, -out):
+        moved = ls.offset_curve(d)
+        if moved.geom_type == "LineString" and moved.intersection(poly).length > 0.9 * moved.length:
+            return moved
+    return ls
 
 
 def _passage_rect(comp, w=PASSAGE_W, ext=1.5):

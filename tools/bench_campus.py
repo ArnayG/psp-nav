@@ -13,6 +13,13 @@ campus's reference sets (.orchestrator/ref/{campus-fidelity,hillclimb,worldcraft
 exist), then the zone's default spawn; at most 16 (bench_render's limit). Each spot is a 16-yaw sweep at eye
 level; the budget is GE_LIMIT (24 ms) at the worst one.
 
+Pinned spots: tools/bench_spots/<campus>.json holds the campus's measured worst spots (a full-zone --sweep, or
+--pin on a normal bench, writes them). Every bench adds them to the set, so a hot spot the densest-6 choice drops
+after a rebuild (Ohio State's -64,-448: 23.8 ms in a pack whose bench said 22.4) is still measured.
+
+--sweep benches every chunk centre of the pack (16 spots per bench_render run, --jobs runs at once) and pins the
+worst PIN_MAX: S1's full-zone method (.orchestrator/ref/stanford/S1/ge_sweep.md).
+
 --fit searches the campus's `budgets: {near_triangles: N}` (tools/campuses/<id>.yaml) for the largest cap, in
 FIT_STEP steps, whose scratch build (hillclimb.build: build/perf-sweep/<id>/c<N>/, never data/) passes. It only
 prints the result; the yaml edit and the data/ rebuild (build_universities_zones.py --only <id>) stay manual.
@@ -37,6 +44,8 @@ MAX_SPOTS = 16
 DEFAULT_NEAR_TRIANGLES = 5000   # campus_config.budgets' default
 FIT_LO, FIT_STEP = 2500, 250
 SWEEP = ROOT / "build" / "perf-sweep"
+PINS = TOOLS / "bench_spots"     # tracked: <campus>.json {"spots": [{"x", "z", "ms", "source"}]}
+PIN_MAX = 6
 
 
 def campus_id(name):
@@ -68,6 +77,49 @@ def campus_spots(campus, zone_dir, ref_root=ROOT / ".orchestrator" / "ref"):
     return spots[:MAX_SPOTS]
 
 
+def pinned_spots(campus, pins=None):
+    """[(x, z)] of the campus's pinned worst spots (tools/bench_spots/<campus>.json), worst first."""
+    path = Path(pins or PINS) / f"{campus}.json"
+    if not path.is_file():
+        return []
+    rows = sorted(json.loads(path.read_text()).get("spots") or [], key=lambda r: -float(r.get("ms", 0)))
+    return [(float(r["x"]), float(r["z"])) for r in rows]
+
+
+def pin(campus, rows, source, pins=None, keep=PIN_MAX):
+    """Merge {spot name: (tris, ms)} into the pin file: a spot's newest number replaces its old one, the worst
+    `keep` stay. -> the pinned list."""
+    path = Path(pins or PINS) / f"{campus}.json"
+    old = json.loads(path.read_text()).get("spots", []) if path.is_file() else []
+    merged = {(round(float(r["x"])), round(float(r["z"]))): r for r in old}
+    for name, (_, ms) in rows.items():
+        x, z = (float(v) for v in name.split(" ", 1)[1].split(","))
+        merged[(round(x), round(z))] = {"x": x, "z": z, "ms": float(ms), "source": source}
+    best = sorted(merged.values(), key=lambda r: -float(r["ms"]))[:keep]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"spots": best}, indent=1) + "\n")
+    return best
+
+
+def bench_set(campus, zone_dir, ref_root=ROOT / ".orchestrator" / "ref", pins=None):
+    """campus_spots plus the pinned worst spots (no duplicate within 8 m); may exceed MAX_SPOTS (bench_zone
+    batches)."""
+    spots = list(campus_spots(campus, zone_dir, ref_root))
+    for p in pinned_spots(campus, pins):
+        if all((p[0] - x) ** 2 + (p[1] - z) ** 2 > 64.0 for x, z in spots):
+            spots.append(p)
+    return spots
+
+
+def chunk_centres(zone_dir):
+    """Every chunk centre (x, z) of the pack: the full-zone sweep's spots."""
+    import pnfmt as F
+    import preview_zone as pz
+    _, zone, blobs = pz.load_zone(None, str(zone_dir))
+    cs = zone["chunk_size"]
+    return sorted(((cx + 0.5) * cs, (cz + 0.5) * cs) for cx, cz in (F._chunk_subs(b)[0] for b in blobs.values()))
+
+
 def parse_rows(out):
     """{spot name: (new-path triangles, GE ms)} from bench_render's table (the columns hillclimb.parse_bench reads)."""
     rows = {}
@@ -85,19 +137,27 @@ def near_cap(campus, campuses_dir=TOOLS / "campuses"):
     return int(((row or {}).get("budgets") or {}).get("near_triangles", DEFAULT_NEAR_TRIANGLES))
 
 
-def bench_zone(zone_dir, spots):
-    """Raw bench_render stdout over the spots (hillclimb.bench's command, all rows kept)."""
+def bench_zone(zone_dir, spots, jobs=1):
+    """Raw bench_render stdout over the spots (hillclimb.bench's command, all rows kept), in runs of MAX_SPOTS
+    (bench_render's limit), `jobs` runs at once."""
     import os
-    env = {**os.environ, "PN_BENCH_SPOTS": ";".join(f"{x:.1f},{z:.1f}" for x, z in spots)}
-    return subprocess.run([str(ROOT / "build" / "bench_render"), str(zone_dir)], cwd=ROOT, env=env,
-                          capture_output=True, text=True, timeout=900, check=True).stdout
+
+    def run(batch):
+        env = {**os.environ, "PN_BENCH_SPOTS": ";".join(f"{x:.1f},{z:.1f}" for x, z in batch)}
+        return subprocess.run([str(ROOT / "build" / "bench_render"), str(zone_dir)], cwd=ROOT, env=env,
+                              capture_output=True, text=True, timeout=900, check=True).stdout
+    batches = [spots[i:i + MAX_SPOTS] for i in range(0, len(spots), MAX_SPOTS)] or [[]]
+    if jobs <= 1 or len(batches) == 1:
+        return "".join(run(b) for b in batches)
+    with ThreadPoolExecutor(jobs) as pool:
+        return "".join(pool.map(run, batches))
 
 
 def measure(zone_dir):
     """{zone, ms, spot, tris, cap, spots, rows} for one campus pack."""
     zone_dir = Path(zone_dir)
     campus = campus_id(zone_dir.name)
-    spots = campus_spots(campus, zone_dir)
+    spots = bench_set(campus, zone_dir)
     rows = parse_rows(bench_zone(zone_dir, spots))
     if not rows:
         raise RuntimeError(f"{zone_dir}: bench_render printed no spot rows")
@@ -206,6 +266,24 @@ def fit(campus, live_ms=None, window=None):
     return {"campus": campus, "cap": cap, "trials": trials, "top": cap == hi}
 
 
+def sweep(zone_dir, jobs=4, limit=hc.GE_LIMIT):
+    """Full-zone sweep: every chunk centre plus the pinned spots. -> {zone, ms, spot, tris, spots, over: [(name,
+    tris, ms)] over the limit worst first, rows}."""
+    zone_dir = Path(zone_dir)
+    campus = campus_id(zone_dir.name)
+    spots = chunk_centres(zone_dir)
+    for p in pinned_spots(campus):
+        if all((p[0] - x) ** 2 + (p[1] - z) ** 2 > 64.0 for x, z in spots):
+            spots.append(p)
+    rows = parse_rows(bench_zone(zone_dir, spots, jobs))
+    if not rows:
+        raise RuntimeError(f"{zone_dir}: bench_render printed no spot rows")
+    worst = max(rows, key=lambda k: rows[k][1])
+    over = sorted(((k, *v) for k, v in rows.items() if v[1] > limit), key=lambda r: -r[2])
+    return {"zone": zone_dir.name, "ms": rows[worst][1], "spot": worst, "tris": rows[worst][0], "spots": len(spots),
+            "over": over, "rows": {k: list(v) for k, v in rows.items()}}
+
+
 def markdown(results, limit=hc.GE_LIMIT):
     lines = [f"| zone | worst ms | spot | tris | near_triangles | spots (views) | ≤ {limit:.0f} ms |",
              "|---|---|---|---|---|---|---|"]
@@ -229,6 +307,9 @@ def main(argv=None):
                     "(multiples of 250), rebuilding the current cap too (use after a builder change)")
     ap.add_argument("--fit", action="store_true", help="search each named campus's largest passing near_triangles "
                     "on scratch builds (build/perf-sweep/; the live pack's number stands in for its current cap)")
+    ap.add_argument("--sweep", action="store_true", help="bench every chunk centre (full zone) and pin its worst "
+                    f"{PIN_MAX} spots in tools/bench_spots/")
+    ap.add_argument("--pin", action="store_true", help="also pin this bench's worst spots (data/ packs only)")
     a = ap.parse_args(argv)
     data = Path(a.data)
     if a.all:
@@ -249,8 +330,28 @@ def main(argv=None):
         if a.json:
             Path(a.json).write_text(json.dumps(fits, indent=1))
         return 0 if all(f["cap"] for f in fits) else 1
+    live = data.resolve() == (ROOT / "data" / "zones").resolve()     # scratch builds never pin
+    if a.sweep:
+        import datetime
+        results = []
+        for d in dirs:
+            r = sweep(d, max(1, a.jobs))
+            results.append(r)
+            print(f"{r['zone']}: sweep worst {r['ms']:.1f} ms at {r['spot']} ({r['tris']} tris), {r['spots']} spots, "
+                  f"{len(r['over'])} over {hc.GE_LIMIT:.0f} ms", flush=True)
+            for name, tris, ms in r["over"]:
+                print(f"  {name}: {ms:.1f} ms ({tris} tris)")
+            if live:
+                pin(campus_id(d.name), r["rows"], f"sweep {datetime.date.today().isoformat()}")
+        if a.json:
+            Path(a.json).write_text(json.dumps(results, indent=1))
+        return 1 if any(r["over"] for r in results) else 0
     with ThreadPoolExecutor(max(1, a.jobs)) as pool:
         results = list(pool.map(measure, dirs))
+    if a.pin and live:
+        import datetime
+        for r in results:
+            pin(campus_id(r["zone"]), r["rows"], f"bench {datetime.date.today().isoformat()}")
     for r in results:
         print(f"{r['zone']}: {r['ms']:.1f} ms at {r['spot']} ({r['tris']} tris, near_triangles {r['cap']})", flush=True)
     table = markdown(results)

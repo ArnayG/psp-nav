@@ -28,6 +28,9 @@ BLOB_CELLS = (36.0, 48.0, 64.0)      # no coarser: a 128 m cell drew one flat ca
 BLOB_TRIS = 13
 LANDMARK_LOD0_MAX = 400       # a chunk's landmark pieces up to this many tris are simply drawn always
 FAR_DECORATION_MAX = 360      # a campus landmark's crown (dome, towers, portico) joins its far stand-in, its largest faces up to this many tris
+# fit_far: when a chunk's far set is still over its cap with only landmarks left, their crowns step down through
+# these caps (largest faces kept) before any landmark is dropped: a trimmed tower beats no tower past the fog
+FAR_DECORATION_STEPS = (240, 160, 100, 60, 30, 12)
 
 
 def _abgr_to_rgb(C):
@@ -87,6 +90,41 @@ def _pitched(poly, y0, top, wall, roof, shape):
     return m
 
 
+def _hipped_any(poly, y0, top, wall, roof):
+    """Far stand-in for a pitched roof on a footprint that is not boxy (an L, U or courtyard range, which
+    _pitched leaves flat): walls to the eave, then slopes rising from every eave to the footprint's inset by
+    half its wing width and a flat cap there, like zone_buildings.hip_roof but with the record's own rise, so
+    Princeton's and Yale's Gothic ranges keep their slate from the air. None when it is too thin or too low."""
+    thick = 2.0 * poly.area / max(poly.length, 1e-6)       # ~ the narrow width of a wing
+    run = min(7.0, 0.48 * thick)
+    rise = min(run * 1.2, 6.0, 0.45 * (top - y0))
+    if run < 1.5 or rise < 1.0:
+        return None
+    inner = poly.buffer(-run, join_style="mitre", mitre_limit=2.5)
+    band = poly.difference(inner) if not inner.is_empty else poly
+    eave = top - rise
+    m = Mesh()
+    wall, roof = np.asarray(wall, float), np.asarray(roof, float)
+    walls(m, shapely.geometry.polygon.orient(poly, 1.0), y0, eave, wall)
+    bound = poly.boundary
+    for p in getattr(band, "geoms", [band]):
+        if p.geom_type != "Polygon" or p.area < 0.05:
+            continue
+        T = earcut_polygon(p)
+        if not len(T):
+            continue
+        d = shapely.distance(bound, shapely.points(T.reshape(-1, 2))).reshape(T.shape[:2])
+        P = np.stack([T[..., 0], eave + rise * np.clip(d / run, 0, 1), T[..., 1]], -1)
+        n = np.cross(P[:, 1] - P[:, 0], P[:, 2] - P[:, 0])
+        bad = n[:, 1] < 0
+        P[bad] = P[bad][:, [0, 2, 1]]
+        m.add_arrays(P, roof)
+    for p in getattr(inner, "geoms", [inner]):
+        if p.geom_type == "Polygon" and not p.is_empty:
+            flat_roof(m, shapely.geometry.polygon.orient(p, 1.0), top, roof * 0.97)
+    return m
+
+
 def _simplify(p, tol, box_it):
     if box_it:
         q = p.minimum_rotated_rectangle
@@ -99,8 +137,9 @@ def _simplify(p, tol, box_it):
     return q if q.geom_type == "Polygon" else None
 
 
-def far_building(rec, tol=1.5, box_it=False):
-    """-> (P, C) far stand-in for a build_zone building record."""
+def far_building(rec, tol=1.5, box_it=False, deco_cap=None):
+    """-> (P, C) far stand-in for a build_zone building record. deco_cap: a landmark's crown faces kept, in place of
+    its `far_decoration_max` (fit_far, a chunk over its far cap)."""
     if rec.get("far") is not None:
         return rec["far"]
     st = rec["st"]
@@ -109,6 +148,8 @@ def far_building(rec, tol=1.5, box_it=False):
     m = Mesh()
     decoration = rec.get("decoration") if rec.get("landmark") else None
     far_cap = int(((rec.get("landmark") or {}).get("parameters") or {}).get("far_decoration_max", FAR_DECORATION_MAX))
+    if deco_cap is not None:
+        far_cap = min(far_cap, int(deco_cap))
     if decoration is not None and not len(decoration[0]):
         decoration = None
     elif decoration is not None and len(decoration[0]) > far_cap:
@@ -124,9 +165,11 @@ def far_building(rec, tol=1.5, box_it=False):
         if q is None:
             continue
         y1 = max(top if decoration is not None else rec.get("crown_top", top), rec["base_y"] + 2.5)
-        pm = _pitched(q, rec["base_y"], y1, wall, rec["roof_col"], rec.get("roof")) \
-            if rec.get("finish") is not None and rec.get("roof") in PITCHED and not rec.get("landmark") else None
+        pitched = rec.get("finish") is not None and rec.get("roof") in PITCHED and not rec.get("landmark")
+        pm = _pitched(q, rec["base_y"], y1, wall, rec["roof_col"], rec.get("roof")) if pitched else None
         shell = q if pm is None else q.minimum_rotated_rectangle
+        if pm is None and pitched and rec.get("roof") in ("gabled", "hipped") and not box_it:
+            pm = _hipped_any(q, rec["base_y"], y1, wall, rec["roof_col"])
         pm = pm if pm is not None else _extrude(q, rec["base_y"], y1, wall, rec["roof_col"])
         if hidden.get(pi) is not None:          # party walls (build_zone.party_walls)
             P0, C0, T0 = pm.arrays()
@@ -225,8 +268,9 @@ def _blob(x, y, z, r, h0, h1, rgb, phase=0.0):
     return P, pack_abgr(np.clip(Cc * s[:, None, None], 0, 1))
 
 
-def tree_blobs(pts, cell):
-    """pts: [(x, y, z, height, width, kind)] -> (P, C) one blob per occupied grid cell."""
+def tree_blobs(pts, cell, tint=None):
+    """pts: [(x, y, z, height, width, kind)] -> (P, C) one blob per occupied grid cell. tint: rgb multiplier on
+    every canopy colour (campus style `canopy_tint`, as on its near trees)."""
     if not pts:
         return np.zeros((0, 3, 3)), np.zeros((0, 3), np.uint32)
     A = np.array([(p[0], p[1], p[2], p[3], p[4]) for p in pts], float)
@@ -247,13 +291,15 @@ def tree_blobs(pts, cell):
         y = a[:, 1].min()
         h = a[:, 3].mean()
         rgb = np.mean([kind_rgb(kinds[i]) for i in sel], axis=0)
+        if tint is not None:
+            rgb = rgb * np.asarray(tint, float)
         # a cluster spread over a big cell reads as a wide, not a tall, mass
         P, C = _blob(x, y - 0.3, z, r, y - 0.3, y + h * 0.88, rgb, phase=(k % 7) * 0.2)
         Ps.append(P); Cs.append(C)
     return np.concatenate(Ps), np.concatenate(Cs)
 
 
-def fit_far(recs, fixed, tree_pts, cap, min_cell=0.0, max_cell=None, max_palms=None):
+def fit_far(recs, fixed, tree_pts, cap, min_cell=0.0, max_cell=None, max_palms=None, canopy_tint=None):
     """Choose stand-ins for one chunk under `cap` triangles. min_cell: smallest tree-blob cell (m)
     to try (zone `far_tree_cell_m`, a pak-size lever). max_palms: most palm silhouettes (the rest join the blobs;
     the GE-critical bench views keep their far tree triangles down).
@@ -285,7 +331,29 @@ def fit_far(recs, fixed, tree_pts, cap, min_cell=0.0, max_cell=None, max_palms=N
         for i in order:
             if n <= cap:
                 break
-            if parts[i][0].get("home"):
+            if parts[i][0].get("home") or parts[i][0].get("landmark"):
+                continue
+            keep.discard(i)
+            n -= len(parts[i][1][0])
+        # only landmarks left: trim their crowns together (largest faces kept) before dropping any of them. One
+        # crown at the default far_decoration_max (360) plus its body can be the whole chunk's far budget, and the
+        # landmark then vanished past the near range (Ohio State's Thompson Library, Columbia's St. Paul's)
+        crowned = [i for i in sorted(keep) if parts[i][0].get("landmark") and parts[i][0].get("far") is None
+                   and parts[i][0].get("decoration") is not None and len(parts[i][0]["decoration"][0])]
+        for k in FAR_DECORATION_STEPS if n > cap and crowned else ():
+            for i in crowned:
+                rec, (P, _) = parts[i]
+                P2, C2 = far_building(rec, tol, box_it, deco_cap=k)
+                if len(P2) < len(P):
+                    parts[i] = (rec, (P2, C2))
+                    n += len(P2) - len(P)
+            steps.append(f"crown{k}")
+            if n <= cap:
+                break
+        for i in order:
+            if n <= cap:
+                break
+            if parts[i][0].get("home") or i not in keep:
                 continue
             keep.discard(i)
             n -= len(parts[i][1][0])
@@ -311,7 +379,7 @@ def fit_far(recs, fixed, tree_pts, cap, min_cell=0.0, max_cell=None, max_palms=N
     if tree_pts and budget >= BLOB_TRIS:
         cells = [c for c in BLOB_CELLS if c >= min_cell and (max_cell is None or c <= max_cell)]
         for cell in cells or BLOB_CELLS[-1:]:
-            tp = tree_blobs(tree_pts, cell)
+            tp = tree_blobs(tree_pts, cell, canopy_tint)
             if len(tp[0]) <= budget:
                 break
         if len(tp[0]) > budget:

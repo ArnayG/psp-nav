@@ -13,6 +13,7 @@ campus:
   - {material: limestone_ashlar, colour: '#CDBFB4', weight: 0.15}
   - {material: concrete, colour: '#D8D5CC', weight: 0.15}
   - {material: glass_curtain, colour: '#8FA2AA', weight: 0.15}
+  wall_mottle: {amp: 0.10, warm: 0.10, scale_m: 2.5}   # the pink / white / grey Georgia-marble patchwork (ref 02)
   roof_material: clay_tile_roof
   roof_colour: '#A85A44'
   roof_shape: hipped
@@ -23,4 +24,6 @@ campus:
   ground_materials: {footway: concrete_slab, path: concrete_slab}
   trees: {shade_oak: 0.45, slash_pine: 0.2, shade_maple: 0.15, shade_lean: 0.2, tall_spruce: 0.0}
   tree_density_per_ha: 45
+  # Druid Hills' deep hardwood canopy from the air (Google 3D 01/03): darker than the shared templates' light green
+  canopy_tint: [0.82, 0.80, 0.88]
   pitched_max_area_m2: 6000

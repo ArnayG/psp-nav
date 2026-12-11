@@ -171,7 +171,7 @@ static void quad(Vertex *v, float x0, float z0, float sz, float y, uint32_t c) {
 #define N0 (16 * 16 * 6)
 #define N1 (64 * 6)
 #define N2 (4 * 6)
-#define LIGHT_VERTS (4 * 6)   /* three emissive LODs and one lit-window run */
+#define LIGHT_VERTS (5 * 6)   /* three emissive LODs, one lit-window run and one glow body */
 static size_t g_win_at;       /* offset of the lit-window SubMesh in the last chunk_blob() */
 static size_t chunk_blob(uint8_t *out, int cx, int textured) {
     static Vertex v0[N0], v1[N1], v2[N2];
@@ -185,8 +185,8 @@ static size_t chunk_blob(uint8_t *out, int cx, int textured) {
     for (i = 0; i < 4; i++) quad(&v2[i * 6], ox + (i % 2) * 64 + 8, (i / 2) * 64 + 8, 48, 2, 0xffff0000u);
     memset(&h, 0, sizeof(h));
     memcpy(h.magic, "PNCK", 4);
-    h.version = textured ? PNCK_VERSION : 1; h.submesh_count = 7; h.cx = (int16_t)cx; h.cz = 0; h.collider_count = 1;
-    h.bmin[0] = ox; h.bmin[1] = 0; h.bmin[2] = 0; h.bmax[0] = ox + 128; h.bmax[1] = 7; h.bmax[2] = 128;
+    h.version = textured ? PNCK_VERSION : 1; h.submesh_count = 8; h.cx = (int16_t)cx; h.cz = 0; h.collider_count = 1;
+    h.bmin[0] = ox; h.bmin[1] = 0; h.bmin[2] = 0; h.bmax[0] = ox + 128; h.bmax[1] = 8; h.bmax[2] = 128;
     memcpy(out + o, &h, sizeof(h)); o += sizeof(h);
     s.kind = 1; s.prim = 3; s.lod = 0; s.vertex_count = N0; memcpy(out + o, &s, 8); o += 8; memcpy(out + o, v0, sizeof(v0)); o += sizeof(v0);
     s.kind = 7; s.prim = textured ? PNCK_TEX_TRI : PNCK_TRI; s.lod = textured ? 64 : 1; s.vertex_count = N1;
@@ -207,6 +207,13 @@ static size_t chunk_blob(uint8_t *out, int cx, int textured) {
         s = (SubMesh){SUB_EMISSIVE, PNCK_TRI, (uint16_t)i, 6};
         memcpy(out + o, &s, sizeof(s)); o += sizeof(s);
         memcpy(out + o, lamp, sizeof(lamp)); o += sizeof(lamp);
+    }
+    {   /* a lit landmark's far body: lod 0 emissive with alpha 0, bucketed after the emissive ranges */
+        Vertex body[6];
+        quad(body, ox + 8, 8, 4, 8, 0x00203040u);
+        s = (SubMesh){SUB_EMISSIVE, PNCK_TRI, 0, 6};
+        memcpy(out + o, &s, sizeof(s)); o += sizeof(s);
+        memcpy(out + o, body, sizeof(body)); o += sizeof(body);
     }
     {   /* lit windows: near only, between the ordinary and the emissive ranges. The pane straddles the
          * x = 32 m cell edge: its two triangles' centroids fall in different cells (review 4 #21). */
@@ -291,7 +298,9 @@ static int check_layout(const WChunk *w) {
         if (c->light_always && fabsf(dec[i].y - 4) > .01f) return 0;
         i += c->light_always;
         if (c->light_far && fabsf(dec[i].y - 6) > .01f) return 0;
-        next += n + c->light_win + c->light_near + c->light_always + c->light_far;
+        i += c->light_far;
+        if (i != wc_body_first(c) || (c->glow_body && fabsf(dec[i].y - 8) > .01f)) return 0;   /* the buffer drops alpha (565) */
+        next += n + c->light_win + c->light_near + c->light_always + c->light_far + c->glow_body;
         if (c->tex_first != next_run) return 0;
         for (i = 0; i < c->tex_count; i++, next_run++) {
             TVertex t;
@@ -332,6 +341,8 @@ static void test_cache_lod(const char *dir, int fmt) {
            b->vbytes == (uint32_t)(N0 + N2 + LIGHT_VERTS - 12) * mesh_vsize(fmt) && !b->runs,
            "memory: only what is needed is kept (%u / %u bytes)", a->vbytes, b->vbytes);
     TCHECK(check_layout(a) && check_layout(b), "cell layout and lod order");
+    TCHECK(a->cell[0].light_always == 6 && a->cell[0].glow_body == 6 && b->cell[0].glow_body == 6,
+           "alpha-0 emissive triangles are glow bodies, not lights (%u %u)", a->cell[0].light_always, a->cell[0].glow_body);
     {   /* packs built before whole-pane windows can hold half a pane (3 vertices): they must still load */
         static uint8_t blob[N0 * 16 + N1 * 20 + N2 * 16 + 640];
         size_t sz = chunk_blob(blob, 0, 0), cut = g_win_at + sizeof(SubMesh) + 3 * sizeof(Vertex);
@@ -370,7 +381,8 @@ static void test_cache_lod(const char *dir, int fmt) {
     b = cc_get(&c, 2, 0);
     TCHECK(b && b->has_near && b->runs && view_verts(b, 1) == N0 + N1 && check_layout(b), "upgrade brought lod 1 in");
     TCHECK(a && !a->has_near && !a->runs && view_verts(a, 0) == N0 + N2 && !a->cell[0].light_near && !a->cell[0].light_win &&
-           a->cell[0].light_always == 6 && a->cell[0].light_far == 6 && check_layout(a), "moving away stripped lod 1");
+           a->cell[0].light_always == 6 && a->cell[0].light_far == 6 && a->cell[0].glow_body == 6 && check_layout(a),
+           "moving away stripped lod 1 (the glow body stays)");
     TCHECK(c.upgrades >= 1 && c.downgrades >= 1, "upgrade/strip counters (%d %d)", c.upgrades, c.downgrades);
     {   /* resident byte count matches the slots */
         uint32_t sum = 0;
@@ -475,6 +487,44 @@ static void test_glow_far(void) {
     TCHECK(e > s, "a degenerate range stays ordered");
 }
 
+/* The night glow ring (past core_r) loads after the core, only into free memory, and never evicts. */
+static void test_glow_ring(const char *dir) {
+    char path[512], err[128];
+    ChunkCache c;
+    int range[4] = {0, 0, 2, 0}, f;
+    uint32_t core_bytes, ring_bytes;
+    WChunk *a, *b, *r;
+    snprintf(path, sizeof(path), "%s/lodtest.pak", dir);
+    if (write_pak(path) != 0 || cc_open(&c, path, 128, range, 8u << 20, err, sizeof(err)) != 0) {
+        TCHECK(0, "open %s", path);
+        return;
+    }
+    c.fmt = MESH_S16;
+    c.near_load = 60;
+    c.core_r = 100;                       /* standing at x 10: chunks 0 and 1 are core, chunk 2 (>= 246 m) is ring */
+    TCHECK(cc_stream(&c, 10, 64, 400, 1, 1) == 1 && cc_get(&c, 0, 0), "the core loads first");
+    TCHECK(cc_stream(&c, 10, 64, 400, 1, 2) == 1 && cc_get(&c, 1, 0) && !cc_get(&c, 2, 0), "then the rest of the core");
+    TCHECK(cc_stream(&c, 10, 64, 400, 1, 3) == 1 && cc_get(&c, 2, 0), "the ring last, with room to spare");
+    a = cc_get(&c, 0, 0);
+    b = cc_get(&c, 1, 0);
+    r = cc_get(&c, 2, 0);
+    core_bytes = a && b ? a->size + b->size : 0;
+    ring_bytes = r ? r->size : 0;
+    cc_close(&c);
+    /* a cache that holds the core and a little more: the ring never gets in and nothing is evicted for it */
+    if (cc_open(&c, path, 128, range, core_bytes + ring_bytes - 1, err, sizeof(err)) != 0) { TCHECK(0, "reopen: %s", err); return; }
+    c.fmt = MESH_S16;
+    c.near_load = 60;
+    c.core_r = 100;
+    f = cc_stream(&c, 10, 64, 400, 4, 1);
+    TCHECK(cc_get(&c, 0, 0) && cc_get(&c, 1, 0) && !cc_get(&c, 2, 0), "the core fits, the ring does not (%d loads, %u + %u / %u)",
+           f, core_bytes, ring_bytes, c.budget);
+    for (f = 2; f < 40; f++) cc_update(&c, 10, 64, 400, f);
+    TCHECK(cc_get(&c, 0, 0) && cc_get(&c, 1, 0) && !cc_get(&c, 2, 0) && c.unloads == 0,
+           "a full cache keeps its core: the ring waits (unloads %d)", c.unloads);
+    cc_close(&c);
+}
+
 void test_lod_all(const char *tmpdir) {
     test_lod_choose();
     test_glow_far();
@@ -485,4 +535,5 @@ void test_lod_all(const char *tmpdir) {
     test_cache_lod(tmpdir, MESH_F32);
     test_cache_lod(tmpdir, MESH_S16);
     test_cache_robust(tmpdir);
+    test_glow_ring(tmpdir);
 }

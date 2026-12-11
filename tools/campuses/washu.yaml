@@ -13,8 +13,8 @@ landmarks:
     osm_type: way
     osm_id: 44076778
     type: model
-    parameters: {model: washu.brookings, height_m: 16, front_deg: 90, roof_rise_m: 8, gate_w_m: 16, tower_m: 30,
-                 wall_material: gothic_rubble, wall_colour: "#9C7F6C", trim_colour: "#C9BFA8", roof_colour: "#4F5559",
+    parameters: {model: washu.brookings, height_m: 16, front_deg: 90, roof_rise_m: 8, gate_w_m: 16, tower_m: 30, turret_r_m: 2.6,
+                 wall_material: gothic_rubble, wall_colour: "#B09583", trim_colour: "#D2C8B4", roof_colour: "#5A6168",
                  body_windows: false, far_decoration_max: 200}
     note: "pink-red granite Collegiate Gothic range, steep slate, central gatehouse with two octagonal turrets (ref 01)"
   - name: "Graham Chapel"
@@ -22,5 +22,11 @@ landmarks:
     osm_id: 185357811
     type: chapel
     parameters: {height_m: 16}
+osm_edits:
+  # Brookings Quadrangle's red-brick Union Jack (Google 3D 03-05): the border walk and the cross and diagonal walks
+  # are ~4 m brick bands; OSM maps them as surface=brick footways without a width, which paint 2 m strands
+  - {retag_where: {match: {highway: footway, surface: brick}, in: [lines], tags: {width: 4},
+                   ring: [[38.64860, -90.30625], [38.64860, -90.30505], [38.64750, -90.30505], [38.64750, -90.30625]]},
+     note: "Brookings Quadrangle brick walks"}
 extra_detail_areas:
   - {name: "Brookings Quadrangle", centre: {lat: 38.6481, lon: -90.3062}, radius_m: 90}

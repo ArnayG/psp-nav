@@ -1,0 +1,48 @@
+# Boston University (Massachusetts). Public; schema in docs/UNIVERSITIES.md, style profiles in tools/style_profiles/
+# (docs/CAMPUS_STYLES.md). Facts only: OSM ids from Overpass, heights from public descriptions and 3DEP LiDAR.
+# Charles River Campus: brownstone and brick along Commonwealth Avenue; Marsh Chapel's Gothic tower and the BU Beach.
+style_profile: campus_u_bu
+centre: {lat: 42.3503, lon: -71.105}
+radius_m: 800
+landmarks:
+  - name: "Marsh Chapel"
+    osm_type: way
+    osm_id: 1007090937
+    type: model
+    parameters: {model: bc.tower_hall, height_m: 14, roof_rise_m: 6, tower_at_m: [-1, -16], tower_w_m: 3.2, tower_m: 18,
+                 spire_m: 3, pinnacle_m: 2.5, wall_material: limestone_ashlar, wall_colour: "#D2C8B4",
+                 roof_colour: "#5A5E62", trim_colour: "#E2DACA", far_decoration_max: 160}
+    note: "1950 Gothic chapel in Indiana limestone closing Marsh Plaza, its pinnacled gable to the south (3DEP LiDAR 21 m)"
+  - name: "College of Arts and Sciences"
+    osm_type: way
+    osm_id: 1007090939
+    type: model
+    parameters: {model: bc.tower_hall, height_m: 26, roof_rise_m: 0.6, tower_at_m: [3, 2], tower_w_m: 9, tower_m: 43.5,
+                 pinnacle_m: 2.0, wall_material: limestone_ashlar, wall_colour: "#CEC4AF", roof_colour: "#8C8A85",
+                 trim_colour: "#E2DACA", far_decoration_max: 260}
+    note: "Collegiate Gothic in limestone along Commonwealth Avenue, its central tower (3DEP LiDAR 43.6 m)"
+  - name: "School of Theology"
+    osm_type: way
+    osm_id: 1007090933
+    type: model
+    parameters: {model: bc.tower_hall, height_m: 24, roof_rise_m: 0.6, tower_at_m: [37, -6], tower_w_m: 8, tower_m: 35,
+                 spire_m: 8, pinnacle_m: 2.5, wall_material: limestone_ashlar, wall_colour: "#CEC4AF",
+                 roof_colour: "#8C8A85", trim_colour: "#E2DACA", far_decoration_max: 260}
+    note: "limestone Gothic beside Marsh Plaza, its tower and short spire at the plaza end (3DEP LiDAR 43.2 m; Commons photo)"
+  - name: "Center for Computing & Data Sciences"
+    osm_type: way
+    osm_id: 277434241
+    type: model
+    parameters: {model: bu.cds, height_m: 0.5, tower_m: 93, block_scale: 0.5, wall_colour: "#8E4E3E",
+                 glass_colour: "#8FA6B2", trim_colour: "#E4E7E6", terracotta_colour: "#9C5A44", far_decoration_max: 800}
+    note: "KPMB 2022: 19 storeys, 93 m, offset glass blocks in pale fins, one in terracotta (public description;
+      3DEP LiDAR predates it)"
+building_overrides:
+  # Sert's 1960s Law/Education tower behind Marsh Chapel: board-formed concrete, not the dorms' red brick (ref 01)
+  - {osm: w/485223499, roof_shape: flat, wall_material: concrete, wall_colour: "#B2ACA0", note: "Education School Tower"}
+osm_edits:
+  # Marsh Plaza is granite paving round the Free at Last sculpture (ref 01); as outdoor_seating it drew as lawn
+  - {retag: w/328056586, tags: {leisure: null, "area:highway": pedestrian}}
+extra_detail_areas:
+  - {name: "Marsh Plaza", centre: {lat: 42.3505, lon: -71.1062}, radius_m: 120}
+budgets: {near_triangles: 3000}

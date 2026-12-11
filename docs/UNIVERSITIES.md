@@ -8,7 +8,7 @@ tools/.venv/bin/python tools/build_universities_zones.py --all --force
 tools/.venv/bin/python tools/build_textures.py campus --include-set suburb
 ```
 
-The public catalogue has 65 campuses. Stanford links to the full Stanford zone and
+The public catalogue has 67 campuses. Stanford links to the full Stanford zone and
 Palo Alto map, which use their existing builders. The university builder generates
 the other 50 campus zones and their 4 km × 4 km map regions at Palo Alto's tile
 zooms. The default 3D radius is 1000 m. The spawn and `home` use the nearest
@@ -110,6 +110,8 @@ budgets:
   pack_bytes: 30000000
   near_triangles: 5000
   far_triangles: 700
+near_cap_areas:
+  - {centre: [42.3601, -71.0942], radius_m: 100, cap: 2800}
 ```
 
 All keys are optional. `centre` overrides the catalogue origin. A landmark
@@ -121,6 +123,9 @@ and `pagoda`. Parameters include `height_m`, `width_m`, `depth_m`,
 come from the mapped footprint and building height. Extra detail areas mark
 areas for greater detail retention and can supply named reference viewpoints.
 The absolute near and far limits are 6000 and 700 triangles per chunk.
+`near_cap_areas` disks lower the near cap only in the chunks they touch: a hot
+spot that a full-zone sweep (`tools/bench_campus.py <id> --sweep`) finds over
+24 ms is fixed there instead of lowering `near_triangles` everywhere.
 The campus radius may be up to 2000 m. A larger radius can require a larger pack
 budget. For an OSM building relation with parts that cover the entire outline, a
 pin on the outline or relation decorates the largest part. A pin on a particular

@@ -13,6 +13,7 @@
 
 #define V1_MAX_PSUBS 64
 #define UNLOAD_MARGIN 96.0f     /* unload chunks this far beyond the streaming radius */
+#define RING_PENALTY 100000.0f /* pick_job: glow-ring chunks (past core_r) only once the core is complete */
 #define STRIP_MARGIN 60.0f      /* drop lod 1 from chunks this far beyond near_load */
 #define UPGRADE_PENALTY 30.0f   /* a missing chunk at d beats an upgrade at d - 30 m */
 /* Chunks this close to the streaming centre (the player) are never freed: world.c keeps pointers to
@@ -411,6 +412,11 @@ static int make_room(ChunkCache *c, uint32_t need, int frame, const WChunk *keep
 }
 
 static int lod_class(int lod) { return lod == LOD_NEAR ? 0 : lod == LOD_FAR ? 2 : 1; }
+static int ring_chunk(const ChunkCache *c, float d) { return c->core_r > 0 && d > c->core_r; }
+static uint32_t free_bytes(const ChunkCache *c) {
+    uint32_t used = c->bytes + c->grave_bytes;
+    return used < c->budget ? c->budget - used : 0;
+}
 
 static const Vertex *sub_triangle(const PSub *sub, uint32_t i, TVertex tv[3], Vertex xyz[3]) {
     int j;
@@ -473,10 +479,11 @@ static void grow_bounds(WCell *ce, const Vertex *v, float bmin[3], float bmax[3]
 }
 
 /* Plain classes 0 swaying near trees, 1-3 [near, always, far], 4 lit windows, 5-7 emissive [near, always,
- * far], 8+ materials. Class 0 is the head of the cell's lod 1 range (n_near counts it). */
+ * far], 8 glow bodies, 9+ materials. Class 0 is the head of the cell's lod 1 range (n_near counts it). */
 #define CLS_SWAY 0
 #define CLS_WIN 4
-#define CLS_PLAIN 8
+#define CLS_BODY 8
+#define CLS_PLAIN 9
 static int is_sway(const PSub *sub) { return sub->kind == SUB_TREE && sub->lod == LOD_NEAR && !sub->material; }
 static int bucket(const PSub *sub, int sway) {
     return sub->material ? CLS_PLAIN - 1 + sub->material
@@ -484,6 +491,9 @@ static int bucket(const PSub *sub, int sway) {
          : sway && is_sway(sub) ? CLS_SWAY
          : 1 + lod_class(sub->lod) + (sub->kind == SUB_EMISSIVE ? 4 : 0);
 }
+/* An emissive triangle with alpha 0 adds nothing (blending is by source alpha): the pipeline uses such
+ * triangles for a lit landmark's far body (docs/FORMATS.md), kept in their own class. */
+static int tri_class(int cls, const Vertex *v) { return cls >= 5 && cls <= 7 && !(v[0].abgr >> 24) ? CLS_BODY : cls; }
 
 /* Wind sway segmentation of the near tree submeshes (load time only; grows, never shrinks). build_vbuf
  * runs inside the single in-flight loader job (or synchronously when there is no loader), so this scratch
@@ -574,7 +584,7 @@ static int build_vbuf(const ChunkCache *c, WChunk *w, const PSubs *ps, int keep_
             TVertex tv[3];
             Vertex xyz[3];
             const Vertex *v = sub_triangle(sub, i, tv, xyz);
-            int ci;
+            int ci, tc = tri_class(cls, v);
             if (cls == CLS_SWAY) {          /* whole tree in its trunk's cell; bounds cover both extremes */
                 const SwayTree *t = sway_tree(s, i);
                 Vertex c = {0, t->cx, 0, t->cz}, ct[3] = {c, c, c}, lo[3], hi[3];
@@ -588,7 +598,7 @@ static int build_vbuf(const ChunkCache *c, WChunk *w, const PSubs *ps, int keep_
                 grow_bounds(&cells[ci], lo, bmin, bmax);
                 grow_bounds(&cells[ci], hi, bmin, bmax);
             } else ci = sub_cell(sub, i, v, ox, oz, cell);
-            cursor[ci][cls] += 3;
+            cursor[ci][tc] += 3;
             grow_bounds(&cells[ci], v, bmin, bmax);
             if (mat && tex_fmt == MESH_T16 && !mesh_uv_fits(tv)) tex_fmt = MESH_TWIDE;
         }
@@ -665,6 +675,7 @@ static int build_vbuf(const ChunkCache *c, WChunk *w, const PSubs *ps, int keep_
         ce->light_near = cursor[k][5];
         ce->light_always = cursor[k][6];
         ce->light_far = cursor[k][7];
+        ce->glow_body = cursor[k][CLS_BODY];
         for (m = 0; m < CLS_PLAIN; m++) {
             uint32_t count = cursor[k][m];
             cursor[k][m] = plain;
@@ -709,7 +720,7 @@ static int build_vbuf(const ChunkCache *c, WChunk *w, const PSubs *ps, int keep_
             Vertex xyz[3];
             const Vertex *v = sub_triangle(sub, i, tv, xyz);
             const SwayTree *tree = NULL;
-            int ci;
+            int ci, tc = tri_class(cls, v);
             uint32_t at;
             if (cls == CLS_SWAY) {
                 Vertex c;
@@ -720,7 +731,7 @@ static int build_vbuf(const ChunkCache *c, WChunk *w, const PSubs *ps, int keep_
                     ci = triangle_cell(ct, ox, oz, cell);
                 }
             } else ci = sub_cell(sub, i, v, ox, oz, cell);
-            at = cursor[ci][cls];
+            at = cursor[ci][tc];
             Vertex g[3];   /* graded copy (docs/ART.md 2.2): once per load, never per frame */
             int j;
             for (j = 0; j < 3; j++) {
@@ -738,7 +749,7 @@ static int build_vbuf(const ChunkCache *c, WChunk *w, const PSubs *ps, int keep_
                     mesh_encode(c->fmt, pair + (size_t)j * 2 * vs, pr, 2, w->mo, w->ms);
                 }
             }
-            cursor[ci][cls] = at + 3;
+            cursor[ci][tc] = at + 3;
         }
     }
     return 0;
@@ -753,7 +764,7 @@ static void strip_near(ChunkCache *c) {
     char *buf;
     for (k = 0; k < WC_CELLS; k++) {
         const WCell *ce = &src->cell[k];
-        total += ce->n_always + ce->n_far + ce->light_always + ce->light_far;
+        total += ce->n_always + ce->n_far + ce->light_always + ce->light_far + ce->glow_body;
     }
     buf = total ? plat_alloc_aligned((size_t)total * vs) : NULL;
     if (total && !buf) { c->pend_result = CHUNK_ALLOC; return; }
@@ -765,7 +776,7 @@ static void strip_near(ChunkCache *c) {
     for (k = 0; k < WC_CELLS; k++) {
         WCell *ce = &w->cell[k];
         uint32_t n = ce->n_always + ce->n_far;
-        uint32_t light = ce->light_always + ce->light_far;
+        uint32_t light = ce->light_always + ce->light_far + ce->glow_body;   /* the bodies follow light_far */
         const char *cell = (const char *)src->vbuf;
         if (n) memcpy(buf + (size_t)o * vs, cell + (size_t)(ce->start + ce->n_near) * vs, (size_t)n * vs);
         if (light) {
@@ -1024,6 +1035,8 @@ static int submit_chunk(ChunkCache *c, const PakEntry *e, int cx, int cz, int ne
     c->pend_upgrade = replace != NULL;
     c->pend_strip = strip;
     c->pend_budget = job_budget(c, replace, frame);
+    if (!strip && !replace && ring_chunk(c, chunk_dist(c, cx, cz, c->cx_, c->cz_)) && c->pend_budget > free_bytes(c))
+        c->pend_budget = free_bytes(c);   /* a glow-ring chunk takes free memory only */
     c->pend_result = 0;
     c->pend_roof_fallback = 0;
     c->pend_roof_bytes = 0;
@@ -1142,6 +1155,7 @@ static int publish_chunk(ChunkCache *c, float radius, int frame) {
         return 1;
     }
     if (w) return 0;
+    if (ring_chunk(c, dist) && built->size > free_bytes(c)) { retry_later(c, c->pend_e); return 0; }
     w = free_slot_for(c, frame);
     if (!w || make_room(c, built->size, frame, NULL) != 0) {
         retry_later(c, c->pend_e);
@@ -1189,6 +1203,14 @@ static int pick_job(ChunkCache *c, float x, float z, float radius, int *bx, int 
             if (w) {
                 if (w->has_near || !w->file_near_verts || d >= c->near_load) continue;
                 score = d + UPGRADE_PENALTY;
+                if (score >= best) continue;
+            } else if (ring_chunk(c, d)) {
+                /* the glow ring comes after every core load and lod 1 upgrade, and only into the room a typical
+                 * resident chunk needs: night streaming never delays the near detail or churns the cache */
+                int used = 0;
+                for (int i = 0; i < WC_SLOTS; i++) used += c->slot[i].used;
+                if (!used || free_bytes(c) < c->bytes / (uint32_t)used) continue;
+                score = d + RING_PENALTY;
                 if (score >= best) continue;
             } else score = d;
             e = pak_find(&c->pak, (uint32_t)(ix + 32768), (uint32_t)(iz + 32768), 0);

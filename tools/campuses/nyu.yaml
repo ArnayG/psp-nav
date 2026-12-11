@@ -8,19 +8,12 @@ radius_m: 550
 # near tri cap from tools/bench_campus.py --fit nyu: 2750 -> 20.6 ms worst GE (3000: 24.5 ms)
 budgets: {near_triangles: 2750}
 landmarks:
-  - name: "Washington Square Arch"
-    osm_type: way
-    osm_id: 248166269
-    type: model
-    parameters: {model: nyu.arch, height_m: 0.5, front_deg: 0, tower_m: 23.5, opening_m: 9.1, opening_high_m: 14.3,
-                 wall_material: limestone_ashlar, wall_colour: "#E6E2D8", body_windows: false, far_decoration_max: 160}
-    note: "Stanford White's marble arch (1892), 77 ft, one 30 x 47 ft opening on the Fifth Avenue axis; statues of Washington on the north piers"
   - name: "Elmer Holmes Bobst Library"
     osm_type: way
     osm_id: 248166208
     type: model
     parameters: {model: nyu.bobst, height_m: 46, storeys: 12, bay_m: 4.6, wall_material: glass_curtain,
-                 wall_colour: "#3E4A52", trim_colour: "#94584A", body_windows: false, far_decoration_max: 200}
+                 wall_colour: "#4A3430", trim_colour: "#94584A", body_windows: false, far_decoration_max: 200}
     note: "Philip Johnson and Richard Foster (1972): 12 storeys, 150 ft, red sandstone piers over recessed glass"
   - name: "Judson Memorial Church"
     osm_type: way
@@ -28,6 +21,13 @@ landmarks:
     type: chapel
     parameters: {height_m: 20.5}
 structures:
+  # Washington Square Arch (Stanford White, 1892): white marble, one 30 x 47 ft opening on the Fifth Avenue axis,
+  # statues of Washington before the north piers. A structure, not the OSM building (w/248166269, removed below),
+  # so the opening is a walk-through: colliders on the piers and pedestals only. 3DEP LiDAR: attic top 22.3 m
+  # over OSM's 19.1 x 7.0 m footprint, long axis on the street grid (122 deg): the faces look up Fifth Avenue (32)
+  - {name: "Washington Square Arch", type: model, at: {lat: 40.731235, lon: -73.997102}, yaw_deg: 32,
+     parameters: {model: nyu.arch, width_m: 19.1, depth_m: 7.0, tower_m: 22.3, opening_m: 9.1, opening_high_m: 14.3,
+                  wall_colour: "#E6E2D8"}}
   # Judson's campanile rises out of Judson Hall (the King Juan Carlos I Center, w/248166257, mapped as one block):
   # 3DEP LiDAR puts a ~7.5 m square at 43.7 m on its Washington Square South corner, on the street grid (29 deg)
   - {name: "Judson Memorial Church campanile", type: model, at: {lat: 40.730377, lon: -73.998524}, yaw_deg: 29,
@@ -37,13 +37,32 @@ structures:
      parameters: {radius_m: 10, tiers: 1, colour: "#CFC9BD"}}
 # Washington Square Park's London planes and elms: the near budget otherwise thins the park bare before facades
 tree_keep_areas:
-  - {name: "Washington Square Park", centre: {lat: 40.7308, lon: -73.9973}, radius_m: 120, keep: 0.85}
+  # Google 3D 04/05: a closed London-plane canopy round the fountain plaza (keep 0.85 left the park half bare): every
+  # near tree over the park (strict pinned more than the 2750 near cap holds)
+  - {name: "Washington Square Park", centre: {lat: 40.7309, lon: -73.9976}, radius_m: 150, keep: 1.0}
 extra_detail_areas:
   - {name: "Washington Square Park", centre: {lat: 40.7308, lon: -73.9973}, radius_m: 140}
 building_overrides:
   # Judson Memorial Church (McKim, Mead & White, 1892): yellow Roman brick with terracotta trim
   - {osm: w/248166298, wall_material: brick_buff, wall_colour: "#C9A266"}
+  # the towers up Fifth Avenue behind the Arch are pre-war brick, not glass (Google 3D 04/05)
+  - {osm: w/247858046, wall_material: brick_buff, wall_colour: "#BFA584", note: "One Fifth Avenue (Art Deco, tan brick)"}
+  - {osm: w/248166292, wall_material: brick_buff, wall_colour: "#D6CFC2", note: "2 Fifth Avenue (pale brick, balconies)"}
+  - {osm: w/248754493, wall_material: brick_buff, wall_colour: "#B79C7C", note: "20 Fifth Avenue"}
 # WorldCraft (tools/worldcraft.py): NAIP roof colour + material (USGS, public domain); Overture Maps heights
 # and footprints OSM lacks. Archetype walls (building_class) stay off unless the sbs shows them improve.
 naip_roofs: true
 overture_fill: true
+osm_edits:
+  - {remove: w/248166269}      # Washington Square Arch: the structure above (OSM's solid block would close the opening)
+  # the park's 394 mapped benches (plus bins and picnic tables) spent its near budget, so campus_budget halved the 357
+  # mapped trees down to ~50 (Google 3D 04/05: a closed canopy, benches hidden under it): the trees get the room
+  - {remove_where: {match: {amenity: [bench, waste_basket]}, in: [nodes],
+                    ring: [[40.73215, -73.99952], [40.73215, -73.99567], [40.72963, -73.99567], [40.72963, -73.99952]]}}
+  - {remove_where: {match: {leisure: picnic_table}, in: [nodes],
+                    ring: [[40.73215, -73.99952], [40.73215, -73.99567], [40.72963, -73.99567], [40.72963, -73.99952]]}}
+  # the park's London planes and elms stand ~20 m (they top the 22 m Arch's attic in Google 3D 04/05); untagged mapped
+  # trees build at ~9 m. Taller crowns close the canopy at no triangle cost
+  - {retag_where: {match: {natural: tree}, in: [nodes], tags: {height: "19"},
+                   ring: [[40.73215, -73.99952], [40.73215, -73.99567], [40.72963, -73.99567], [40.72963, -73.99952]]},
+     note: "Washington Square Park planes"}

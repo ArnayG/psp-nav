@@ -12,10 +12,11 @@ landmarks:
     osm_id: 180508492
     type: model
     parameters: {model: jhu.gilman, height_m: 16, front_deg: 180, roof_rise_m: 5, tower_w_m: 8, tower_m: 40,
-                 tower_from_front_m: 5, window_simplify_m: 1.2, wall_material: brick_red, wall_colour: "#A86E5C",
-                 roof_colour: "#4F555B",
+                 tower_from_front_m: 5, window_simplify_m: 1.2, wall_material: brick_buff, wall_colour: "#DCA690",
+                 roof_colour: "#7A7F84", window_frame_colour: "#EEEBE3", window_colour: "#6F7C84",
+                 arched_top_only: true, quoins: true, cornice: true,
                  trim_colour: "#EAE7DE", body_windows: false, far_decoration_max: 200}
-    note: "Georgian brick range, slate roof, brick tower turning into a white clock stage, belfry and lantern (ref 01)"
+    note: "Georgian salmon-brick range with white-framed sash windows under a light grey slate hip, brick tower turning into a white clock stage, belfry and lantern (refs 01, 02)"
   - name: "Milton S. Eisenhower Library"
     osm_type: way
     osm_id: 180508454

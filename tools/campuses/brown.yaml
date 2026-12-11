@@ -7,6 +7,12 @@ centre: {lat: 41.8262, lon: -71.4030}
 radius_m: 800
 # near tri cap from tools/bench_campus.py --fit brown: 3250 -> 22.5 ms worst GE (3500: 24.6 ms)
 budgets: {near_triangles: 3250}
+# aa7caa52's full-zone sweep: two chunk centres over 24 ms in the live pack (64,832: 24.4 ms; -576,-64: 24.1 ms);
+# a lower near cap round each, cap ~ 3250 x (23.8 / ms)^1.5 (honoured by fit_campus_chunks since b67e614); at 64,832
+# the view's chunks already sat at ~3000-3050 (3125 left it at 24.3 ms), so that disk caps at 2850
+near_cap_areas:
+  - {centre: [41.81868, -71.40223], radius_m: 100, cap: 2850}
+  - {centre: [41.82678, -71.40994], radius_m: 100, cap: 3190}
 landmarks:
   # Own low-poly models in tools/models/campus_brown.py from Google 3D aerials (reference only, refs 01-03).
   - name: "University Hall"
@@ -14,8 +20,9 @@ landmarks:
     osm_id: 166668947
     type: model
     parameters: {model: brown.university_hall, height_m: 15, front_deg: 270, storeys: 4, roof_rise_m: 4.5,
-                 cupola_w_m: 4.2, wall_material: brick_red, wall_colour: "#8A4B3B", roof_colour: "#4F545A",
-                 trim_colour: "#E6E2D6", body_windows: false, far_decoration_max: 140}
+                 cupola_w_m: 4.2, wall_material: brick_red, wall_colour: "#74483B", roof_colour: "#4F545A",
+                 trim_colour: "#E6E2D6", window_frame_colour: "#ECE9E1", window_colour: "#55606A", body_windows: false,
+                 far_decoration_max: 140}
     note: "four storeys of red brick, hipped grey slate, pedimented central pavilions, white wood belfry cupola"
   - name: "Manning Hall"
     osm_type: way
@@ -42,6 +49,12 @@ structures:
 lidar_canopy: {min_m: 4.0, spacing_m: 6.0}
 osm_edits:
   - {remove: w/1422757084}     # the gate's OSM barrier way: the Van Wickle Gates structure stands there
+  # the Front and Main Greens' elms and oaks are 18-22 m and close over the lawns (Google 3D 01/06); untagged mapped
+  # trees build at ~9 m with crowns to match, so the greens read open. Taller trees cost no extra triangles
+  # (the near budget, not the tree count, kept the greens' trees to ~16 each)
+  - {retag_where: {match: {natural: tree}, in: [nodes], tags: {height: "19"},
+                   ring: [[41.82720, -71.40500], [41.82720, -71.40150], [41.82560, -71.40150], [41.82560, -71.40500]]},
+     note: "Front / Main Green elms"}
   # College Hill round the campus: 19th-century clapboard houses painted white, grey, cream and pale yellow under
   # dark gables (refs 01-03), not brick
   - {retag_buildings: {outside: "amenity=university", types: ["yes", house, detached, residential, apartments, semidetached_house],

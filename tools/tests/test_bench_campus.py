@@ -90,3 +90,37 @@ def test_fit_cap_climbs_over_infeasible_caps():
     cap, seen = bc.fit_cap(trial, hi=5000, lo=2500, step=250, limit=24.0, known={5000: 29.4})
     assert cap == 3750
     assert bc.fit_cap(lambda c: None if c < 4000 else 30.0, hi=5000, known={5000: 30.0})[0] is None
+
+
+def test_pinned_spots_join_every_bench(tmp_path, monkeypatch):
+    """A measured worst spot stays in the bench set even when the densest-6 choice moves (Ohio State -64,-448)."""
+    zd = _zone(tmp_path)
+    monkeypatch.setattr(hc, "densest_spots", lambda zone_dir, n=6: [(64.0, 64.0), (192.0, 64.0)])
+    monkeypatch.setattr(bc, "street_views", lambda campus, ref_root=None: [])
+    pins = tmp_path / "pins"
+    assert bc.pinned_spots("demo", pins) == []
+    bc.pin("demo", {"spot -64,-448": (11905, 23.8), "spot 64,64": (9000, 18.0)}, "sweep", pins)
+    spots = bc.bench_set("demo", zd, pins=pins)
+    assert (-64.0, -448.0) in spots
+    assert spots.count((64.0, 64.0)) == 1                         # a pinned densest chunk is not benched twice
+    # the newest number replaces a spot's old one; only the worst PIN_MAX stay
+    rows = {f"spot {x},0": (1, 10.0 + x / 100) for x in range(0, 1000, 100)}
+    kept = bc.pin("demo", {**rows, "spot -64,-448": (11000, 22.0)}, "bench", pins)
+    assert len(kept) == bc.PIN_MAX
+    assert [r["ms"] for r in kept] == sorted((r["ms"] for r in kept), reverse=True)
+    assert next(r for r in kept if (r["x"], r["z"]) == (-64.0, -448.0))["ms"] == 22.0
+
+
+def test_bench_zone_batches_past_the_bench_render_limit(monkeypatch):
+    calls = []
+
+    class R:
+        def __init__(self, n):
+            self.stdout = f"run {n}\n"
+
+    def fake_run(cmd, cwd, env, capture_output, text, timeout, check):
+        calls.append(env["PN_BENCH_SPOTS"].count(";") + 1)
+        return R(len(calls))
+    monkeypatch.setattr(bc.subprocess, "run", fake_run)
+    out = bc.bench_zone(Path("."), [(float(i), 0.0) for i in range(40)])
+    assert calls == [16, 16, 8] and out.count("run") == 3

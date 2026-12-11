@@ -118,6 +118,12 @@ repeat collider_count:           // building footprints for free-roam collision
   daylight multiplier and still receives depth testing and fog. Keep the original daytime surfaces
   and offset the emissive faces slightly outward to avoid depth fighting. Existing chunks need no
   conversion. A reader that predates kind 8 may draw it as ordinary geometry.
+  Kind 8 triangles whose first vertex has alpha 0 are a lit landmark's far body (glow bodies:
+  `tools/build_zone.py`, LOD 0, the landmark's far stand-in under its washes and dials). They are
+  not lights: past the night fog, where only emissive geometry is drawn, the runtime draws them
+  opaque with the daylight multiplier and the glow's long fog ramp, so the glow sits on a dark
+  tower. Elsewhere they are not drawn. A reader that predates them blends them additively (no
+  light with 8888 vertex colours; 565 drops the alpha and shows a dim ghost).
 - Kind 9 is lit window panes: plain triangles, LOD 1 only, drawn like kind 8 but from about sunset
   (sun below +4°) and slightly dimmer at dusk. The writer sorts them by how late each pane stays lit
   (`tools/zone_lights.py` ranks: dorms and homes late, academic buildings and offices early), so

@@ -1,0 +1,33 @@
+# Tufts University (Massachusetts). Public; schema in docs/UNIVERSITIES.md, style profiles in tools/style_profiles/
+# (docs/CAMPUS_STYLES.md). Facts only: OSM ids from Overpass, heights from public descriptions and 3DEP LiDAR.
+# Medford/Somerville: brick and stone halls on the Hill; Ballou Hall, Goddard Chapel's tower, the Tisch Library.
+style_profile: campus_u_tufts
+centre: {lat: 42.407, lon: -71.119}
+radius_m: 650
+landmarks:
+  - name: "Ballou Hall"
+    osm_type: way
+    osm_id: 29940199
+    type: model
+    parameters: {model: brown.university_hall, height_m: 14, storeys: 3, roof_rise_m: 4.5, front_deg: 270,
+                 pavilion_w_m: 10, cupola_w_m: 4.0, wall_colour: "#8C4636", roof_colour: "#4A4D52",
+                 trim_colour: "#F1EFE8", far_decoration_max: 220}
+    note: "1852 brick hall on the Hill under a hipped slate roof, its white cupola at the crown (3DEP LiDAR 28.9 m)"
+  - name: "Goddard Chapel"
+    osm_type: way
+    osm_id: 29796935
+    type: model
+    parameters: {model: bc.tower_hall, height_m: 8, roof_rise_m: 5, tower_at_m: [-15, -5], tower_w_m: 5.0, tower_m: 22,
+                 spire_m: 4, pinnacle_m: 0.8, wall_material: gothic_rubble, wall_colour: "#6E6A63",
+                 roof_colour: "#4A4D52", trim_colour: "#B8B1A3", far_decoration_max: 160}
+    note: "1883 Romanesque chapel in dark slate-stone, its campanile at the west end (3DEP LiDAR 25.8 m)"
+  - name: "Eaton Hall"
+    osm_type: way
+    osm_id: 29641929
+    type: classical_portico
+    parameters: {columns: 4, height_m: 12, portico_w_m: 13, rotation_deg: 126, wall_material: brick_red, wall_colour: "#8C4636",
+                 stone_colour: "#ECE8DE"}
+    note: "1908 Carnegie library: red brick, a white marble Ionic portico over the Green (Commons photo)"
+extra_detail_areas:
+  - {name: "The Hill", centre: {lat: 42.4072, lon: -71.1196}, radius_m: 130}
+budgets: {near_triangles: 3000}

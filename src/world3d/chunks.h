@@ -42,6 +42,8 @@ typedef struct {
                                           * from pair sway_first in WChunk.sway (docs/ART.md 5, sway.h) */
     uint32_t light_win;                  /* lit window panes (near only), right after the ordinary ranges */
     uint32_t light_near, light_always, light_far; /* emissive [lod 1][lod 0][lod 2] after the windows */
+    uint32_t glow_body;                  /* alpha-0 emissive triangles, right after them: the far body of a lit
+                                          * landmark, drawn opaque only past the night fog (wrender glow cells) */
     uint16_t tex_first, tex_count;      /* material runs in the near view */
     float max_ext;                       /* largest triangle bbox extent in the cell, metres (clip test) */
 } WCell;
@@ -93,6 +95,8 @@ typedef struct {
     int chunk_size;
     int fmt;                 /* vertex format for new buffers (r_mesh_format() at open) */
     float near_load;         /* chunks whose bbox is within this of the streaming centre keep lod 1 */
+    float core_r;            /* 0, or the streaming core: chunks past it (the night glow ring) load only into free
+                              * memory, nearest first, and never evict anything to get in */
     int loads, failures, upgrades, downgrades, unloads;   /* stats */
     uint8_t *bad;            /* per pack entry: 1 = oversized or corrupt, never tried again */
     int nbad;
@@ -141,6 +145,9 @@ int  cc_update(ChunkCache *c, float x, float z, float radius, int frame);
 static inline uint32_t wc_first(const WCell *k, int near_view) { return k->start + (near_view ? 0 : k->n_near); }
 static inline uint32_t wc_count(const WCell *k, int near_view) { return k->n_always + (near_view ? k->n_near : k->n_far); }
 /* Lit-window vertices to draw for a 0..1 share: whole panes (6 vertices) only. */
+static inline uint32_t wc_body_first(const WCell *k) {
+    return k->start + k->n_near + k->n_always + k->n_far + k->light_win + k->light_near + k->light_always + k->light_far;
+}
 static inline uint32_t wc_window_verts(const WCell *k, float share) {
     share = share < 0 ? 0 : share > 1 ? 1 : share;
     return (uint32_t)((float)(k->light_win / 6) * share + .5f) * 6;

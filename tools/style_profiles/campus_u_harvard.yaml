@@ -25,6 +25,7 @@ campus:
   flat_roof_colour: '#C0CED1'
   roof_material: slate_roof
   roof_colour: '#5E6572'
+  roof_dormers: {spacing_m: 6.0, width_m: 1.6, min_rise_m: 3.0}   # the white-fronted dormer rows in the Georgian dorms' slate (Street View 05)
   palette: {footway: '#8F5848', path: '#8F5848', flat_roof: '#C0CED1'}
   ground_materials: {footway: brick_paving, path: asphalt}
   trees: {shade_maple: 0.211, shade_oak: 0.296, tall_spruce: 0.0, arborvitae: 0.0, shade_lean: 0.493}

@@ -112,6 +112,7 @@ void wr_update(ChunkCache *cc, const ZoneInfo *z, float px, float pz, int frame)
         plat_log("gfx: adaptive near %.0f m far %.0f m textures %s (busy %.1f ms)",
                  R.ad.near_m, R.ad.far_m, R.ad.textures ? "on" : "off", prof_busy_ms());
     cc->near_load = R.ad.near_m + NEAR_PREFETCH;
+    cc->core_r = wr_far_m(z) + LOAD_MARGIN;    /* the glow ring past it streams into spare memory only */
     cc_update(cc, px, pz, wr_glow_far_m(z) + LOAD_MARGIN, frame);   /* night: lit cells past the fog */
     for (i = 0; i < WC_SLOTS; i++) n += cc->slot[i].used;
     prof_set(PC_CHUNKS_LOADED, n);
@@ -527,7 +528,7 @@ static void draw_material(unsigned id, unsigned words, int sampled) {
 
 void wr_draw(ChunkCache *cc, const float eye[3], const float planes[6][4], float near_pad, int frame) {
     const DaylightState *light = daylight_state();
-    int i, k, nvis = 0, nitems = 0, nnear = 0, have_lights = 0, have_windows = 0;
+    int i, k, nvis = 0, nitems = 0, nnear = 0, have_lights = 0, have_windows = 0, have_bodies = 0;
     unsigned words;
     uint64_t available = g_app.cfg.textures ? R.materials : 0, visible = 0;
     uint64_t enabled = R.ad.textures ? available : 0;
@@ -557,11 +558,14 @@ void wr_draw(ChunkCache *cc, const float eye[3], const float planes[6][4], float
             int j;
             int emissive = light->lights_on && (c->light_always + (near_view ? c->light_near : c->light_far));
             int windows = near_view && c->light_win && light->window_share > 0, pass;
-            if (!wc_count(c, near_view) && !(near_view && c->tex_count) && !emissive && !windows) continue;
-            pass = lod_cell_pass(lod_box_dist_xz(eye, c->bmin, c->bmax), far_m, glow_far, emissive);
+            int body = light->lights_on && c->glow_body;   /* a lit landmark's far body: glow cells only */
+            if (!wc_count(c, near_view) && !(near_view && c->tex_count) && !emissive && !windows && !body) continue;
+            pass = lod_cell_pass(lod_box_dist_xz(eye, c->bmin, c->bmax), far_m, glow_far, emissive || body);
             if (!pass) continue;
             if (!mat_aabb_visible(planes, c->bmin, c->bmax)) continue;
             if (pass == 2) windows = 0;
+            else body = 0;
+            have_bodies |= body;
             have_lights |= emissive;
             have_windows |= windows;
             d = lod_box_dist(eye, c->bmin, c->bmax);
@@ -648,6 +652,23 @@ void wr_draw(ChunkCache *cc, const float eye[3], const float planes[6][4], float
         }
         if (bound) r_material_bind(0);
         if (current_light != light->world_light) r_world_light(light->world_light);
+    }
+    if (have_bodies && glow_far > far_m) {
+        /* Past the night fog a lit landmark keeps its far body under the glow: night-shaded like the rest of
+         * the world (world_light), fogged over the same long ramp as the glow, so washes and dials sit on a
+         * dark tower silhouette, not in the empty sky. Nothing else is drawn in these cells. The body is a far
+         * stand-in (a footprint box can be wider than the lit model), so it writes no depth: nearer geometry
+         * still hides it, but it never hides its own washes. */
+        float gs, ge;
+        lod_glow_fog(g_fog.end, glow_far, &gs, &ge);
+        if (g_fog.on) r_fog(1, gs, ge, g_fog.colour);
+        r_depth_write(0);
+        for (i = 0; i < nitems; i++) {
+            const DrawItem *it = &g_items[i];
+            if (it->glow_only && it->cell->glow_body) submit(it, wc_body_first(it->cell), it->cell->glow_body, 0, 0);
+        }
+        r_depth_write(1);
+        if (g_fog.on) r_fog(1, g_fog.start, g_fog.end, g_fog.colour);
     }
     if (have_lights || have_windows) {
         /* Night pass. Lit windows come first in each cell, sorted by the pipeline so that a prefix is a

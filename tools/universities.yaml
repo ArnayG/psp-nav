@@ -545,3 +545,19 @@ universities:
     lat: 42.3355
     lon: -71.1685
     colors: ["#8A100B", "#BC9B6A"]
+  - id: tufts
+    listed: false
+    name: "Tufts University"
+    where: "Massachusetts"
+    abbr: ""
+    lat: 42.407
+    lon: -71.119
+    colors: ["#3E8EDE", "#512C1D"]
+  - id: bu
+    listed: false
+    name: "Boston University"
+    where: "Massachusetts"
+    abbr: "BU"
+    lat: 42.3503
+    lon: -71.105
+    colors: ["#CC0000", "#FFFFFF"]

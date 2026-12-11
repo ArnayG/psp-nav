@@ -262,9 +262,10 @@ def steps(m, width, z0, depth, rise, n, colour):
 
 
 def wall_windows(m, a, b, y0, y1, out, bay=3.6, storey=4.0, w=1.3, h=2.2, colour=GLASS, margin=1.0,
-                 arch=0.0, rows=None, max_rows=8, round_arch=False):
+                 arch=0.0, rows=None, max_rows=8, round_arch=False, proud=0.05):
     """A grid of dark window panes on the wall from a to b (local or zone (x, z) points), between heights
-    y0..y1, set 5 cm proud of the wall toward `out` (an outward (x, z) direction). One pane per bay x storey;
+    y0..y1, set `proud` (5 cm) off the wall toward `out` (an outward (x, z) direction; a larger, less proud pane
+    of the same grid behind it reads as a painted frame). One pane per bay x storey;
     `arch` > 0 adds a pointed head of that height (one more triangle), or with `round_arch` a semicircular head
     (Romanesque / Italianate; three triangles). Returns the pane count."""
     ax, az = a
@@ -277,7 +278,7 @@ def wall_windows(m, a, b, y0, y1, out, bay=3.6, storey=4.0, w=1.3, h=2.2, colour
     rows = rows or max(1, min(max_rows, int((y1 - y0) // storey)))
     ux, uz = (bx - ax) / L, (bz - az) / L
     on = math.hypot(*out) or 1.0
-    ox, oz = out[0] / on * 0.05, out[1] / on * 0.05
+    ox, oz = out[0] / on * proud, out[1] / on * proud
     nrm = (out[0] / on, 0.0, out[1] / on)
     hw, hh = w / 2, min(h, (y1 - y0) / rows * 0.7) / 2
     for i in range(n):
@@ -327,6 +328,99 @@ def footprint_windows(m, poly, y0, y1, min_edge=5.0, skip=None, **kw):
                 continue
             total += wall_windows(m, (ax, az), (bx, bz), y0, y1, out, **kw)
     return total
+
+
+def dial(m, x, y, z, r, face_col, facing, rim_col=None, hand_col=DARK, n=12, hands=(10.2, 1.0)):
+    """A round clock face in the plane z = const (local or zone coords) facing +z (facing 1) or -z (-1): an n-gon
+    face, a rim ring in `rim_col` round it and the two hands (`hands` = (hour, minute) on a 12-hour dial).
+    2n + 2n + 2 triangles."""
+    pts = [(math.cos(2 * math.pi * k / n) * r, math.sin(2 * math.pi * k / n) * r) for k in range(n)]
+    out = (0.0, 0.0, float(facing))
+    zf, zr, zh = z + 0.02 * facing, z + 0.01 * facing, z + 0.05 * facing
+
+    def tri(p0, p1, p2, c, zz):         # wound to face `facing`
+        a, b, c_ = (x + p0[0], y + p0[1], zz), (x + p1[0], y + p1[1], zz), (x + p2[0], y + p2[1], zz)
+        m.tri(*((a, b, c_) if facing < 0 else (a, c_, b)), c, out=out)
+    for p0, p1 in zip(pts, pts[1:] + pts[:1]):
+        tri((0.0, 0.0), p0, p1, face_col, zf)
+        if rim_col is not None:
+            q0, q1 = (p0[0] * 1.18, p0[1] * 1.18), (p1[0] * 1.18, p1[1] * 1.18)
+            tri(p0, q0, q1, rim_col, zr)
+            tri(p0, q1, p1, rim_col, zr)
+    for hour, length in ((hands[0] / 12, 0.55), (hands[1] / 12, 0.85)):
+        a = math.pi / 2 - 2 * math.pi * hour
+        ux, uy = math.cos(a), math.sin(a)
+        wx, wy = -uy * r * 0.06, ux * r * 0.06
+        tri((wx, wy), (ux * r * length, uy * r * length), (-wx, -wy), hand_col, zh)
+
+
+def dormers(poly, eave, ridge, shape, roof_col, front_col, glass, spacing=5.5, width=1.6, across=False, skip=()):
+    """Gabled dormers along the long eaves of a gabled or hipped roof over a boxy footprint (Harvard's Georgian
+    dorms: a row of white-fronted dormers in the slate), laid out like campus_buildings.Roof (ridge along the long
+    axis, or across it with across=True). Each dormer stands on the slope a quarter of the way up: a front wall
+    in `front_col` with a sash (a `front_col` frame round a `glass` pane), slate cheeks and a little gable roof
+    in `roof_col` running back into the slope (13 triangles). None on a footprint that is not boxy, on a short
+    roof, or along an eave whose mid-point lies in one of `skip` (party walls). Returns a Mesh."""
+    import shapely
+    from zone_common import Mesh as _Mesh
+    m = _Mesh()
+    rect = poly.minimum_rotated_rectangle
+    rise = ridge - eave
+    if rect.geom_type != "Polygon" or poly.area < 0.85 * rect.area or rise < 1.2:
+        return m
+    axis, cross = axes(poly)
+    if across:
+        axis, cross = cross, -axis
+    pts = np.asarray(poly.exterior.coords)
+    along, acr = pts @ axis, pts @ cross
+    a0, a1 = float(along.min()), float(along.max())
+    low, high = float(acr.min()), float(acr.max())
+    half = (high - low) / 2
+    run = half if shape == "gabled" else min(half, 2 * poly.area / poly.length * 0.48)
+    if half < 3.0 or run < 2.0:
+        return m
+    end_in = 2.2 + (run if shape == "hipped" else 0.0)          # clear of the hips and the gable ends
+    n = int((a1 - a0 - 2 * end_in) // spacing)
+    if n < 1:
+        return m
+    slope = rise / run
+    hf = min(1.7, rise * 0.45)                                   # the front wall's height
+    peak = min(0.75, width * 0.45)
+
+    def P(a, c, y):
+        x, z = axis * a + cross * c
+        return (float(x), float(y), float(z))
+
+    for side in (-1.0, 1.0):
+        edge = high if side > 0 else low
+        mid_a = (a0 + a1) / 2
+        ex, ez = axis * mid_a + cross * edge
+        if any(g is not None and shapely.intersects_xy(g.buffer(0.3), float(ex), float(ez)) for g in skip):
+            continue
+        out = (float(cross[0] * side), 0.0, float(cross[1] * side))
+        cf = edge - side * run * 0.25                            # the front face, a quarter up the slope
+        y0 = eave + rise * 0.25
+        cb = cf - side * hf / slope                              # where the cheeks meet the slope
+        cr = cf - side * (hf + peak) / slope                     # where the dormer ridge meets the slope
+        span = (a1 - a0 - 2 * end_in) / n
+        for k in range(n):
+            a = a0 + end_in + (k + 0.5) * span
+            l, r = (a - width / 2, a + width / 2) if side > 0 else (a + width / 2, a - width / 2)
+            m.quad(P(l, cf, y0), P(r, cf, y0), P(r, cf, y0 + hf), P(l, cf, y0 + hf), front_col, out=out)
+            m.tri(P(a, cf, y0 + hf + peak), P(l, cf, y0 + hf), P(r, cf, y0 + hf), front_col, out=out)
+            for e in (l, r):                                     # slate cheeks
+                o = (float(axis[0] * (e - a)), 0.0, float(axis[1] * (e - a)))
+                m.tri(P(e, cf, y0), P(e, cf, y0 + hf), P(e, cb, y0 + hf), roof_col, out=o)
+            for e in (l, r):                                     # the gable roof back into the slope
+                o = (float(axis[0] * (e - a)), 1.0, float(axis[1] * (e - a)))
+                m.quad(P(e, cf + side * 0.15, y0 + hf - 0.08), P(e, cb, y0 + hf - 0.08), P(a, cr, y0 + hf + peak),
+                       P(a, cf + side * 0.15, y0 + hf + peak), roof_col, out=o)
+            fo = cf + side * 0.05                                # the sash: frame and pane
+            for w_, h_, c_, d_ in ((width * 0.62, hf * 0.78, front_col * 1.04, fo), (width * 0.46, hf * 0.62, glass, fo + side * 0.03)):
+                yl = y0 + (hf - h_) / 2 + 0.05
+                ll, rr = (a - w_ / 2, a + w_ / 2) if side > 0 else (a + w_ / 2, a - w_ / 2)
+                m.quad(P(ll, d_, yl), P(rr, d_, yl), P(rr, d_, yl + h_), P(ll, d_, yl + h_), c_, out=out)
+    return m
 
 
 def stepped_gables(poly, eave, ridge, colour, steps=4, above=0.8, thick=0.5, across=False, cap_colour=None,

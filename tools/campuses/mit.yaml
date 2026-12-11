@@ -32,10 +32,11 @@ landmarks:
     osm_type: way
     osm_id: 27078002
     type: model
-    parameters: {model: mit.stata, height_m: 9, wall_material: brick_buff, wall_colour: "#B48572",
-                 body_windows: false, far_decoration_max: 260}
-    note: "Gehry cluster: brick-orange and brushed-metal towers leaning off plumb, the yellow drum, curved metal
-      pavilions over a low podium (Commons photos, Google 3D)"
+    parameters: {model: mit.stata, height_m: 9, wall_material: brick_buff, wall_colour: "#C98D66",
+                 roof_colour: "#B07457", body_windows: false, far_decoration_max: 340}
+    note: "Gehry cluster massed from the cached 3DEP LiDAR roof heights: the West (Gates) and East (Dreyfoos)
+      complexes in orange brick with white-framed sashes, crumpled steel towers, the yellow and grey drums, the
+      brick box cluster; terracotta podium terraces (Commons photos, Google 3D)"
   - name: "Green Building (54)"
     osm_type: way
     osm_id: 24493983

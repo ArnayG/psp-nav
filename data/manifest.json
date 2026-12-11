@@ -64,7 +64,9 @@
     "u_nyu",
     "u_ucdavis",
     "u_uci",
-    "u_bc"
+    "u_bc",
+    "u_tufts",
+    "u_bu"
   ],
   "zones": [
     "stanford",
@@ -131,6 +133,8 @@
     "u_nyu",
     "u_ucdavis",
     "u_uci",
-    "u_bc"
+    "u_bc",
+    "u_tufts",
+    "u_bu"
   ]
 }

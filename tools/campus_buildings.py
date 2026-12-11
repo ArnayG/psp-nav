@@ -357,6 +357,7 @@ def finish(tags, style, landmark=None, *, key=0, height=None, area=None):
         "gable_end": tags.get("roof:gable_end"),     # "stepped": crow-stepped end parapets (campus osm_edits)
         "facade_params": style.get("facade_params"),  # campus window proportions per facade class (campus_facade)
         "mottle": style.get("wall_mottle"),            # campus wall mottling (finish_mesh): {amp, warm, scale_m}
+        "dormers": style.get("roof_dormers"),          # campus dormers on pitched roofs (campus_kit.dormers)
     }
 
 

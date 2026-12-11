@@ -22,11 +22,13 @@ landmarks:
     osm_type: way
     osm_id: 40719672
     type: model
-    parameters: {model: princeton.blair, height_m: 13, roof_rise_m: 7, window_base_m: 2.5, tower_ground_m: 3.0, tower_m: 30, tower_w_m: 12, tower_d_m: 13, tower_fwd_m: 1.5,
+    parameters: {model: princeton.blair, height_m: 13, roof_rise_m: 7, window_base_m: 2.5, tower_ground_m: 3.0, tower_m: 30, tower_w_m: 12, tower_d_m: 14.6,
+                 tower_fwd_m: -1.43, tower_right_m: 4.48, open_arch: true, turret_r_m: 2.5,
                  tower_bearing_deg: 70, tower_reach_m: 12, tower_yaw_deg: 24, wall_material: gothic_rubble, wall_colour: "#9D978B",
                  roof_colour: "#8A9196", trim_colour: "#CFC6B0", storeys: 3, body_windows: false, far_decoration_max: 260}
     note: "grey-brown rubble collegiate Gothic range under steep slate with brick chimneys; Blair Arch gate tower at
-      its east end over the great pointed arch, battlemented with octagonal corner turrets (Google 3D, Commons)"
+      its east end centred on the mapped passage (w/428106197, the walk through the arch) with the great pointed
+      arch open right through it, battlemented with octagonal corner turrets (Google 3D, Commons)"
   - name: "Princeton University Chapel"
     osm_type: way
     osm_id: 27341319
@@ -79,24 +81,24 @@ building_overrides:
   # in every photo). Collegiate Gothic ranges: dark grey-brown rubble with limestone trim under steep grey slate,
   # one hip ridge per wing (roof_height ~ the range's half depth x tan 55); Victorian brownstone (Dod, Brown,
   # Alexander, Murray); stuccoed Georgian (Stanhope, West College); Whig and Clio, the white marble temples.
-  - {osm: w/40719660, height: 18, roof_shape: hipped, roof_height: 5.5, wall_material: gothic_rubble, wall_colour: "#85796A", roof_colour: "#6E6F6E", note: "Buyers Hall"}
-  - {osm: w/40719650, height: 19.3, roof_shape: hipped, roof_height: 6.5, wall_material: gothic_rubble, wall_colour: "#85796A", roof_colour: "#6E6F6E", note: "Little Hall"}
-  - {osm: w/141297739, height: 17.4, roof_shape: hipped, roof_height: 5.9, wall_material: gothic_rubble, wall_colour: "#85796A", roof_colour: "#6E6F6E", note: "Hamilton Hall"}
-  - {osm: w/141297740, height: 23.3, roof_shape: hipped, roof_height: 8.2, wall_material: gothic_rubble, wall_colour: "#85796A", roof_colour: "#6E6F6E", note: "Madison Hall"}
-  - {osm: w/40719683, height: 17.2, roof_shape: hipped, roof_height: 5.7, wall_material: gothic_rubble, wall_colour: "#85796A", roof_colour: "#6E6F6E", note: "Campbell Hall"}
-  - {osm: w/40719679, height: 17.6, roof_shape: hipped, roof_height: 6.1, wall_material: gothic_rubble, wall_colour: "#85796A", roof_colour: "#6E6F6E", note: "Joline Hall"}
-  - {osm: w/40719733, height: 17.6, roof_shape: hipped, roof_height: 6.1, wall_material: gothic_rubble, wall_colour: "#85796A", roof_colour: "#6E6F6E", note: "Laughlin/1901 Hall"}
-  - {osm: w/40719708, height: 17.4, roof_shape: hipped, roof_height: 5.9, wall_material: gothic_rubble, wall_colour: "#85796A", roof_colour: "#6E6F6E", note: "Lockhart Hall"}
-  - {osm: w/40719729, height: 17.2, roof_shape: hipped, roof_height: 5.7, wall_material: gothic_rubble, wall_colour: "#85796A", roof_colour: "#6E6F6E", note: "Foulke Hall"}
-  - {osm: w/40719730, height: 17.1, roof_shape: hipped, roof_height: 5.6, wall_material: gothic_rubble, wall_colour: "#85796A", roof_colour: "#6E6F6E", note: "Henry Hall"}
-  - {osm: w/40719737, height: 17.9, roof_shape: hipped, roof_height: 6.4, wall_material: gothic_rubble, wall_colour: "#85796A", roof_colour: "#6E6F6E", note: "Pyne Hall"}
-  - {osm: w/141447893, height: 17.4, roof_shape: hipped, roof_height: 5.9, wall_material: gothic_rubble, wall_colour: "#85796A", roof_colour: "#6E6F6E", note: "1903 Hall"}
-  - {osm: w/40718042, height: 19.9, roof_shape: hipped, roof_height: 5.6, wall_material: gothic_rubble, wall_colour: "#85796A", roof_colour: "#6E6F6E", note: "McCosh Hall"}
-  - {osm: w/40718052, height: 16.8, roof_shape: hipped, roof_height: 5.3, wall_material: gothic_rubble, wall_colour: "#85796A", roof_colour: "#6E6F6E", note: "Dickinson Hall"}
+  - {osm: w/40719660, height: 18, roof_shape: hipped, roof_height: 5.5, wall_material: gothic_rubble, wall_colour: "#938B7D", roof_colour: "#6A7076", note: "Buyers Hall"}
+  - {osm: w/40719650, height: 19.3, roof_shape: hipped, roof_height: 6.5, wall_material: gothic_rubble, wall_colour: "#938B7D", roof_colour: "#6A7076", note: "Little Hall"}
+  - {osm: w/141297739, height: 17.4, roof_shape: hipped, roof_height: 5.9, wall_material: gothic_rubble, wall_colour: "#938B7D", roof_colour: "#6A7076", note: "Hamilton Hall"}
+  - {osm: w/141297740, height: 23.3, roof_shape: hipped, roof_height: 8.2, wall_material: gothic_rubble, wall_colour: "#938B7D", roof_colour: "#6A7076", note: "Madison Hall"}
+  - {osm: w/40719683, height: 17.2, roof_shape: hipped, roof_height: 5.7, wall_material: gothic_rubble, wall_colour: "#938B7D", roof_colour: "#6A7076", note: "Campbell Hall"}
+  - {osm: w/40719679, height: 17.6, roof_shape: hipped, roof_height: 6.1, wall_material: gothic_rubble, wall_colour: "#938B7D", roof_colour: "#6A7076", note: "Joline Hall"}
+  - {osm: w/40719733, height: 17.6, roof_shape: hipped, roof_height: 6.1, wall_material: gothic_rubble, wall_colour: "#938B7D", roof_colour: "#6A7076", note: "Laughlin/1901 Hall"}
+  - {osm: w/40719708, height: 17.4, roof_shape: hipped, roof_height: 5.9, wall_material: gothic_rubble, wall_colour: "#938B7D", roof_colour: "#6A7076", note: "Lockhart Hall"}
+  - {osm: w/40719729, height: 17.2, roof_shape: hipped, roof_height: 5.7, wall_material: gothic_rubble, wall_colour: "#938B7D", roof_colour: "#6A7076", note: "Foulke Hall"}
+  - {osm: w/40719730, height: 17.1, roof_shape: hipped, roof_height: 5.6, wall_material: gothic_rubble, wall_colour: "#938B7D", roof_colour: "#6A7076", note: "Henry Hall"}
+  - {osm: w/40719737, height: 17.9, roof_shape: hipped, roof_height: 6.4, wall_material: gothic_rubble, wall_colour: "#938B7D", roof_colour: "#6A7076", note: "Pyne Hall"}
+  - {osm: w/141447893, height: 17.4, roof_shape: hipped, roof_height: 5.9, wall_material: gothic_rubble, wall_colour: "#938B7D", roof_colour: "#6A7076", note: "1903 Hall"}
+  - {osm: w/40718042, height: 19.9, roof_shape: hipped, roof_height: 5.6, wall_material: gothic_rubble, wall_colour: "#938B7D", roof_colour: "#6A7076", note: "McCosh Hall"}
+  - {osm: w/40718052, height: 16.8, roof_shape: hipped, roof_height: 5.3, wall_material: gothic_rubble, wall_colour: "#938B7D", roof_colour: "#6A7076", note: "Dickinson Hall"}
   - {osm: w/40719652, height: 21.6, roof_shape: hipped, roof_height: 6.5, wall_material: gothic_rubble, wall_colour: "#8E877A", roof_colour: "#62666A", note: "Witherspoon Hall"}
   - {osm: w/40719644, height: 19.4, roof_shape: hipped, roof_height: 5.3, wall_material: gothic_rubble, wall_colour: "#8E877A", roof_colour: "#62666A", note: "Edwards Hall"}
   - {osm: w/40719586, height: 8.1, roof_shape: gabled, roof_height: 3.6, wall_material: sandstone_ashlar, wall_colour: "#7A5646", roof_colour: "#5E6266", note: "Murray Theater"}
-  - {osm: w/40719576, height: 10.9, roof_shape: gabled, roof_height: 4.9, wall_material: gothic_rubble, wall_colour: "#85796A", roof_colour: "#6E6F6E", note: "Dodge Hall"}
+  - {osm: w/40719576, height: 10.9, roof_shape: gabled, roof_height: 4.9, wall_material: gothic_rubble, wall_colour: "#938B7D", roof_colour: "#6A7076", note: "Dodge Hall"}
   - {osm: w/40719645, height: 19.9, roof_shape: hipped, roof_height: 4.6, wall_material: sandstone_ashlar, wall_colour: "#7A5646", roof_colour: "#5E6266", note: "Dod Hall"}
   - {osm: r/1915740, height: 16.4, roof_shape: hipped, roof_height: 2.5, wall_material: sandstone_ashlar, wall_colour: "#7A5646", roof_colour: "#5E6266", note: "Brown Hall"}
   - {osm: w/40719692, height: 21.62, roof_shape: hipped, roof_height: 5.8, wall_material: sandstone_ashlar, wall_colour: "#7A5646", roof_colour: "#5E6266", note: "Alexander Hall"}
@@ -139,6 +141,9 @@ tree_free:
            [40.348050, -74.660350]]
 # Blair Hall / Buyers Hall range (Commons views 13, 14): its facades are cut only after every other building in the chunk
 keep_facade: [w/40719672, w/40719660]
+# Blair Arch: the walk through the arch (w/428106197, on the Blair / Buyers party wall) opens to the gate tower's
+# vault (princeton.blair open_arch), not a storey-high soffit
+passage_heights: {w/428106197: 9.5}
 # WorldCraft (tools/worldcraft.py): NAIP roof colour + material (USGS, public domain); Overture Maps heights
 # and footprints OSM lacks. Archetype walls (building_class) stay off unless the sbs shows them improve.
 naip_roofs: true

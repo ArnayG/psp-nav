@@ -52,8 +52,11 @@ def university_hall(poly, ground, body_top, params, stone, roof):
     zm = Mesh()
     body_roof(zm, poly, body_top, rise, slate, brick, shape="hipped")
     storeys = int(params.get("storeys", 4))
+    if params.get("window_frame_colour"):          # white-painted sash frames round the glass (ref 04)
+        footprint_windows(zm, poly, ground + 1.0, body_top - 0.6, min_edge=6.0, bay=3.3, storey=(h - 1.6) / storeys,
+                          w=1.45, h=2.4, rows=storeys, colour=col(params, "window_frame_colour", WHITE), proud=0.03)
     footprint_windows(zm, poly, ground + 1.0, body_top - 0.6, min_edge=6.0, bay=3.3, storey=(h - 1.6) / storeys,
-                      w=1.1, h=2.0, rows=storeys, colour=GLASS)
+                      w=1.1, h=2.0, rows=storeys, colour=col(params, "window_colour", "#000000") if params.get("window_colour") else GLASS)
     m = Mesh()
     half = min(f.reach(1, 0), f.reach(-1, 0))
     front, back = f.reach(0, -1), f.reach(0, 1)

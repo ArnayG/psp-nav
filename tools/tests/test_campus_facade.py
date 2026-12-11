@@ -351,3 +351,26 @@ def test_stepped_gables_only_on_tagged_ranges_and_free_ends():
     tall = lambda P, x0, x1: [t for t in P if t[:, 1].max() > 16.05 and x0 <= t[:, 0].min() and t[:, 0].max() <= x1]
     assert tall(P2, -0.1, 0.6) and not tall(P2, 29.4, 30.1)
     assert tall(P1, -0.1, 0.6) and tall(P1, 29.4, 30.1)
+
+
+def test_roof_dormers_opt_in_near_detail_on_the_long_eaves():
+    """campus roof_dormers: rows of dormers in a gabled roof's long slopes at near detail (level 3) only, on the
+    slope between eave and ridge, none on a party-wall side; without the key the mesh is unchanged."""
+    from models.campus_kit import dormers
+    rec = _gabled_rec({})
+    plain, _, _ = build_zone.make_building({**rec, "level": 3})
+    rec3 = {**rec, "level": 3, "finish": {**rec["finish"], "dormers": {"spacing_m": 5.0, "width_m": 1.6}}}
+    with_d, _, _ = build_zone.make_building(rec3)
+    assert len(np.asarray(with_d).reshape(-1, 3, 3)) > len(np.asarray(plain).reshape(-1, 3, 3))
+    low, _, _ = build_zone.make_building({**rec3, "level": 2})
+    assert len(np.asarray(low).reshape(-1, 3, 3)) == len(np.asarray(build_zone.make_building(rec)[0]).reshape(-1, 3, 3))
+    fp = box(0, 0, 30, 10)
+    m = dormers(fp, 11.0, 16.0, "gabled", np.array([.4, .4, .45]), np.array([.9, .9, .9]), np.array([.2, .2, .25]))
+    P, _, _ = m.arrays()
+    assert len(P) == 2 * 4 * 13                                     # (30 - 2 * 2.2) // 5.5 a side, 13 tris each
+    assert P[..., 1].min() >= 11.0 and P[..., 1].max() <= 16.0      # between the eave and the ridge
+    assert P[..., 2].min() > 0.5 and P[..., 2].max() < 9.5          # inside the footprint, on the slopes
+    one = dormers(fp, 11.0, 16.0, "gabled", np.ones(3), np.ones(3), np.ones(3), skip=(box(0, 10, 30, 20),))
+    assert len(one.arrays()[0]) == 4 * 13 and one.arrays()[0][..., 2].max() < 5.0
+    L = Polygon([(0, 0), (30, 0), (30, 10), (10, 10), (10, 30), (0, 30)])
+    assert len(dormers(L, 11.0, 16.0, "gabled", np.ones(3), np.ones(3), np.ones(3)).arrays()[0]) == 0

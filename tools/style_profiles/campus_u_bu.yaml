@@ -1,0 +1,25 @@
+# Boston University: campus-specific look from public photos (reference only; facts only).
+# Inherits campus_urban_modern; the `campus` block overrides the builder defaults.
+# Distinctive: a pale Indiana-limestone Collegiate Gothic core on Commonwealth Avenue (CAS, Marsh Chapel, the
+#   School of Theology) among Back Bay brownstone and red-brick dorms, 1960s concrete towers (Sert's Law and
+#   Education towers), the glass-and-fin CDS stack; granite-paved plazas, brick and concrete sidewalks, street trees.
+id: campus_u_bu
+kind: campus_site
+parent: campus_urban_modern
+campus:
+  wall_material: limestone_ashlar
+  wall_colour: '#CEC4AF'
+  wall_mix:
+  - {material: limestone_ashlar, colour: '#CEC4AF', weight: 0.30}
+  - {material: brick_red, colour: '#8A4A3A', weight: 0.25}
+  - {material: brick_red, colour: '#6E4A3E', weight: 0.12}
+  - {material: concrete, colour: '#A9A59C', weight: 0.20}
+  - {material: glass_curtain, colour: '#8FA2AA', weight: 0.13}
+  roof_material: slate_roof
+  roof_colour: '#4F5357'
+  flat_roof_material: membrane_roof
+  flat_roof_colour: '#8C8A85'
+  trim_colour: '#E2DACA'
+  palette: {lawn: '#5F8A45', park: '#5F8A45', footway: '#A8A49C', path: '#A8A49C', plaza: '#B3ACA0', flat_roof: '#8C8A85'}
+  ground_materials: {footway: concrete_slab, path: concrete_slab, plaza: bluestone_flags}
+  trees: {shade_oak: 0.35, shade_maple: 0.45, tall_spruce: 0.2}

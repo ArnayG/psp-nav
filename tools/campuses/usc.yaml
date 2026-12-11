@@ -13,7 +13,10 @@ landmarks:
     osm_type: way
     osm_id: 406923885
     type: model
-    parameters: {model: usc.bovard, height_m: 18, front_deg: 270, roof_rise_m: 4, tower_w_m: 10, tower_m: 49,
+    # LiDAR (3DEP): the tower tops out at 34.8 m (OSM height 34.1) over a ~12 m square on the footprint's east bump
+    # (Trousdale side, ref 02); the hall's tile hip measures p50 16.8 / p90 19 m. front_deg 90 snaps to the long axis
+    # (~118 deg) so the tower stands on the Trousdale front, not the back
+    parameters: {model: usc.bovard, height_m: 15, front_deg: 90, roof_rise_m: 4.5, tower_w_m: 11, tower_m: 35,
                  wall_material: brick_red, wall_colour: "#9A4E3A", trim_colour: "#D9CBB0", roof_colour: "#A85A44",
                  body_windows: false, far_decoration_max: 200}
     note: "Romanesque brick hall, red tile hip, square tower on Trousdale with arched belfry and tile pyramid (ref 01)"
@@ -33,3 +36,14 @@ landmarks:
                  body_windows: false, far_decoration_max: 140}
 extra_detail_areas:
   - {name: "Trousdale Parkway", centre: {lat: 34.0205, lon: -118.2850}, radius_m: 110}
+osm_edits:
+  # Hahn Plaza and Trousdale Parkway are red brick pavers laid in a grid (Google 3D 01/03); OSM's
+  # paving_stones / concrete / paved paint them grey
+  - {retag: w/442277347, tags: {surface: brick}, note: "Hahn Plaza"}
+  - {retag: w/727170374, tags: {surface: brick}, note: "Trousdale Parkway"}
+  - {retag: w/1060835808, tags: {surface: brick}}
+  - {retag: w/1060835809, tags: {surface: brick}}
+  - {retag: w/1062795613, tags: {surface: brick}}
+  - {retag: w/1062795614, tags: {surface: brick}}
+  # Tommy Trojan is a bronze standing warrior on a plinth (the shared statue figure, not the abstract artwork)
+  - {retag: n/2305853438, tags: {artwork_type: statue}, note: "Tommy Trojan"}

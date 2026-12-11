@@ -39,6 +39,7 @@ void plat_fclose(PlatFile *f) { fclose(f->f); free(f); }
 #include <time.h>
 void r_world_light(uint32_t abgr) { (void)abgr; }
 __attribute__((weak)) void r_blend_add(int on) { (void)on; }   /* weak: some tests define their own */
+__attribute__((weak)) void r_depth_write(int on) { (void)on; }
 __attribute__((weak)) void r_fog(int on, float start, float end, uint32_t abgr) { (void)on; (void)start; (void)end; (void)abgr; }
 double plat_time(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec + t.tv_nsec * 1e-9; }
 int plat_frame_index(void) { return 0; }

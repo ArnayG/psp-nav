@@ -478,6 +478,13 @@ def johnston_gate(p):
     m.quad((-gw / 2, ph - 0.9, 0), (gw / 2, ph - 0.9, 0), (gw / 2, ph - 0.6, 0), (-gw / 2, ph - 0.6, 0), iron,
            two_sided=True)
     prims.box(m, 0, 0, 0.5, 0.5, ph + 1.0, ph + 1.7, hexrgb("#E8DDB0"))                      # the lantern
+    # far stand-in (campus_structures): the four piers to their finials, the wall stubs and the overthrow arch
+    from campus_structures import posts_lintel_far
+    x1, x2 = gw / 2 + 0.8, gw / 2 + 1.6 + 1.6 + 0.5
+    wl = float(p.get("wall_m", 6.0))
+    m.far = posts_lintel_far([(-x1, 1.6, 1.6, ph + 1.5), (x1, 1.6, 1.6, ph + 1.5), (-x2, 1.0, 1.0, 3.7),
+                              (x2, 1.0, 1.0, 3.7), (-(x2 + 0.5 + wl / 2), wl, 0.6, 2.5), (x2 + 0.5 + wl / 2, wl, 0.6, 2.5)],
+                             arch=(-gw / 2, gw / 2, ph - 0.9, ph + 1.0, 0.5), stone=brick, metal=iron)
     return m, cols
 
 

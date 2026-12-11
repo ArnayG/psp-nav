@@ -42,7 +42,8 @@ def mission(poly, ground, body_top, params, stone, roof):
     body_roof(zm, poly, body_top, float(params.get("roof_rise_m", 3.5)), tile, wall, shape="hipped")
     storeys = int(params.get("storeys", 3))
     footprint_windows(zm, poly, ground + 1.0, body_top - 0.6, min_edge=6.0, bay=3.6, storey=(h - 1.6) / storeys,
-                      w=1.2, h=1.9, rows=storeys, colour=GLASS)
+                      w=float(params.get("window_w_m", 1.2)), h=float(params.get("window_h_m", 1.9)), rows=storeys,
+                      colour=GLASS)
     m = Mesh()
     front = f.reach(0, -1)
     half = min(f.reach(1, 0), f.reach(-1, 0))

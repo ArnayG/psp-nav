@@ -8,6 +8,8 @@ parent: campus_collegiate_gothic
 campus:
   wall_material: brick_buff
   wall_colour: '#CDB98F'
+  facade_params: {gothic: {bay: bay_gothic_tracery}}   # traceried Gothic lights on the cream-brick halls (aff0de3 tile)
+  wall_mottle: {amp: 0.07, warm: 0.08, scale_m: 2.5}   # the hand-made 'Notre Dame brick': cream to straw-yellow patches
   wall_mix:
   - {material: brick_buff, colour: '#CDB98F', weight: 0.7}
   - {material: limestone_ashlar, colour: '#C8BFA8', weight: 0.12}

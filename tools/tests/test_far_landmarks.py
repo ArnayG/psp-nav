@@ -1,0 +1,63 @@
+"""Landmark far stand-ins (tools/zone_far.py fit_far): a chunk over its far cap trims landmark crowns before it
+drops a landmark, so a tower never vanishes past the near range (Ohio State's Thompson Library, 2026-12-11)."""
+from pathlib import Path
+from types import SimpleNamespace
+import sys
+
+import numpy as np
+from shapely.geometry import box
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import zone_far  # noqa: E402
+
+
+def _rec(x0=0.0, landmark=True, crown=600, top=20.0, area=40.0):
+    rng = np.random.default_rng(int(x0) + crown)
+    P = np.stack([np.column_stack([x0 + rng.uniform(0, area, 3), top + rng.uniform(0, 30, 3), rng.uniform(0, area, 3)])
+                  for _ in range(crown)]) if crown else np.zeros((0, 3, 3))
+    C = np.full((len(P), 3), 0xFF808080, np.uint32)
+    st = SimpleNamespace(wall=np.array([0.7, 0.68, 0.62]), window=np.array([0.2, 0.22, 0.25]))
+    return {"st": st, "level": 1, "parts": [box(x0, 0, x0 + area, area)], "base_y": 0.0, "top_y": top,
+            "roof_col": np.array([0.4, 0.4, 0.42]), "landmark": {"type": "model"} if landmark else None,
+            "decoration": (P, C) if landmark else None}
+
+
+def _body(rec):
+    return len(zone_far.far_building({**rec, "decoration": None, "landmark": None})[0])
+
+
+def test_roomy_chunk_keeps_the_full_crown():
+    rec = _rec()
+    bld, _, steps = zone_far.fit_far([rec], [], [], 10_000)
+    assert len(bld) == 1 and len(bld[0][0]) == _body(rec) + zone_far.FAR_DECORATION_MAX
+    assert not any(s.startswith("crown") for s in steps)
+
+
+def test_tight_chunk_trims_the_crown_instead_of_dropping_the_landmark():
+    rec = _rec()
+    cap = _body(rec) + 150                       # the default 360-face crown cannot fit, a trimmed one can
+    bld, _, steps = zone_far.fit_far([rec], [], [], cap)
+    assert len(bld) == 1, steps                  # the landmark stays in the far set
+    n = len(bld[0][0])
+    assert n <= cap and n > _body(rec)           # body plus as much crown as fits
+    assert P_top(bld[0][0]) > rec["top_y"]       # its crown still rises over the body
+    assert any(s.startswith("crown") for s in steps)
+
+
+def test_plain_buildings_go_before_any_crown_is_trimmed():
+    lm, shed = _rec(), _rec(x0=200.0, landmark=False, area=12.0)
+    cap = _body(lm) + zone_far.FAR_DECORATION_MAX            # room for the landmark, not the shed as well
+    bld, _, steps = zone_far.fit_far([lm, shed], [], [], cap)
+    assert len(bld) == 1 and len(bld[0][0]) == cap
+    assert not any(s.startswith("crown") for s in steps)
+
+
+def test_a_chunk_too_small_for_any_body_still_drops():
+    rec = _rec()
+    bld, _, _ = zone_far.fit_far([rec], [], [], 4)
+    assert bld == []
+
+
+def P_top(P):
+    return float(np.asarray(P)[..., 1].max())

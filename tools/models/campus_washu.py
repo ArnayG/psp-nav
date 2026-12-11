@@ -5,6 +5,8 @@ Our own low-poly geometry from public facts and Google 3D aerials (visual refere
              with limestone trim under steep slate, and at its centre the gatehouse over the archway to the
              Quadrangle: a broad tower block flanked by two tall octagonal turrets with battlements.
 """
+import math
+
 from models import prims
 from models.campus_kit import GLASS, Frame, body_roof, col, footprint_windows
 from models.campus_duke import _turret_top
@@ -29,10 +31,18 @@ def brookings(poly, ground, body_top, params, stone, roof):
     prims.box(m, 0, (back - front) / 2, gw, gd + 1.0, 0, top - 2.0, wall)
     _turret_top(m, 0, (back - front) / 2, gw, gd + 1.0, top - 2.0, wall, parapet=1.6, turret_r=1.0, turret_h=1.5,
                 pin_h=1.5, merlons=True, sides=6)
+    tr = float(params.get("turret_r_m", 2.2))
     for sx in (-1, 1):                            # the two octagonal turrets either side of the arch
         for facing, z in ((-1, -front - 1.2), (1, back + 1.2)):
-            prims.frustum(m, sx * (gw / 2 - 1.6), z, 2.2, 2.2, 0, top + 3.5, 8, wall * 1.02, cap=False)
-            prims.box(m, sx * (gw / 2 - 1.6), z, 4.4, 4.4, top + 3.5, top + 4.8, wall * 1.04)
+            x = sx * (gw / 2 - 1.6)
+            prims.frustum(m, x, z, tr, tr, 0, top + 2.6, 8, wall * 1.02, cap=False)
+            # corbelled, battlemented cap in the limestone trim, wider than the shaft (ref 02)
+            prims.frustum(m, x, z, tr, tr * 1.25, top + 2.6, top + 3.4, 8, lime, cap=False)
+            prims.frustum(m, x, z, tr * 1.25, tr * 1.25, top + 3.4, top + 4.8, 8, wall * 1.04, cap_col=lime)
+            for k in range(4):                    # four merlons round the cap
+                a = k * 1.5708 + 0.3927
+                prims.box(m, x + tr * 1.05 * math.cos(a), z + tr * 1.05 * math.sin(a), 0.9, 0.9, top + 4.8, top + 5.7,
+                          lime)
     for facing, z in ((-1, -front - 0.55), (1, back + 0.55)):
         prims.panel_z(m, -3.0, 3.0, 0.0, 5.0, z, hexrgb("#2A2826"), facing=facing, arch=2.6)      # the archway
         prims.panel_z(m, -3.8, 3.8, 0.0, 5.8, z - facing * 0.03, lime, facing=facing, arch=3.2)

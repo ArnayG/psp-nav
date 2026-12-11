@@ -117,6 +117,18 @@ def test_city_survey_flat_pitched_and_tower(loaders):
     assert t[4]["height"] == "33" and "_src" not in t[4]   # OSM's mapped height stays
 
 
+def test_survey_steep_roof_mapped_pitched_in_osm_stays_pitched(loaders):
+    # Straus Hall: a 7.9 m slate rise over a 12 m deep dorm is too steep for an unmapped roof (a penthouse), but OSM
+    # maps it gabled, so it keeps its roof; an untagged footprint with the same survey is still a tower over a box
+    loaders["survey"] = [record(box(0, 0, 60, 12), height=17.7, eave=9.8), record(box(100, 0, 160, 12), height=17.7, eave=9.8)]
+    feats = [feature(1, box(0, 0, 60, 12), {"building": "yes", "roof:shape": "gabled"}),
+             feature(2, box(100, 0, 160, 12))]
+    out, _ = S.apply({"sources": ["survey"]}, feats, PROJ, log=lambda *_: None)
+    t = {f["id"]: f["tags"] for f in out}
+    assert t[1]["roof:shape"] == "gabled" and float(t[1]["roof:height"]) == pytest.approx(7.9)
+    assert t[2]["roof:shape"] == "flat" and float(t[2]["height"]) == pytest.approx(9.8 + 0.4 * 7.9)
+
+
 def test_survey_disagreeing_with_osm_levels_is_ignored(loaders):
     loaders["survey"] = [record(box(0, 0, 30, 30), height=63.0, eave=56.0)]
     feats = [feature(1, box(0, 0, 30, 30), {"building": "yes", "building:levels": "4"}),

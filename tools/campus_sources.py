@@ -36,6 +36,7 @@ FT = 0.3048
 GIS_TYPES = {"BLDG", "OUTBLDG", "MOBILE", "GAS-STATION"}
 KEEP_OSM_SHAPES = {"dome", "pyramidal", "skillion", "onion", "round", "mansard", "gambrel", "half-hipped"}
 IOU_MIN = 0.5
+OSM_PITCHED = {"gabled", "hipped", "gambrel", "mansard", "half-hipped", "saltbox"}
 
 
 def cambridge_gis(*, offline=False):
@@ -164,7 +165,10 @@ def _survey(f, g, recs, polys, tree):
     rec = {"height": top, "min_height": None, "roof_shape": None, "roof_height": None}
     if rise < 1.2 or f["tags"].get("roof:shape") == "flat":
         rec.update(height=top if rise < 1.2 else eave + 0.6, roof_shape="flat")
-    elif rise <= min(half * 1.2 + 0.5, 10.0):        # a pitched roof (<= ~50 degrees) over the whole footprint
+    elif rise <= min(half * 1.2 + 0.5, 10.0) or (f["tags"].get("roof:shape") in OSM_PITCHED
+                                                  and rise <= min(half * 1.75 + 0.5, 12.0)):
+        # a pitched roof (<= ~50 degrees) over the whole footprint; up to ~60 degrees where OSM maps it pitched
+        # (Harvard's Georgian dorms: Straus Hall's steep slate with dormers read as a penthouse on a flat box)
         rec.update(roof_shape=f["tags"].get("roof:shape") or ("hipped" if g.area > 900 else "gabled"), roof_height=rise)
     else:                                            # a tower, cupola or penthouse over part of the roof
         rec.update(height=eave + min(0.4 * rise, 6.0), roof_shape="flat")   # part of the mass is taller

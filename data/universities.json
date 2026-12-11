@@ -1298,6 +1298,46 @@
       ],
       "region": "u_bc",
       "zone": "u_bc"
+    },
+    {
+      "id": "tufts",
+      "name": "Tufts University",
+      "where": "Massachusetts",
+      "abbr": "",
+      "lat": 42.407,
+      "lon": -71.119,
+      "colors": [
+        "#3E8EDE",
+        "#512C1D"
+      ],
+      "listed": false,
+      "airport": "BOS",
+      "airport_ll": [
+        42.3656,
+        -71.0096
+      ],
+      "region": "u_tufts",
+      "zone": "u_tufts"
+    },
+    {
+      "id": "bu",
+      "name": "Boston University",
+      "where": "Massachusetts",
+      "abbr": "BU",
+      "lat": 42.3503,
+      "lon": -71.105,
+      "colors": [
+        "#CC0000",
+        "#FFFFFF"
+      ],
+      "listed": false,
+      "airport": "BOS",
+      "airport_ll": [
+        42.3656,
+        -71.0096
+      ],
+      "region": "u_bu",
+      "zone": "u_bu"
     }
   ]
 }

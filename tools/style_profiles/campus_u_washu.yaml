@@ -6,15 +6,19 @@ id: campus_u_washu
 kind: campus_site
 parent: campus_collegiate_gothic
 campus:
+  facade_params: {gothic: {bay: bay_gothic_tracery}}   # tall traceried lancets at mid distance
+  # the Missouri granite reads a light pink-buff mottled with grey and rust in the Google 3D aerials (refs 03-05)
+  # and the Commons photo (ref 02); the old #9C7F6C rendered a dark brown under the rubble tile
   wall_material: gothic_rubble
-  wall_colour: '#9C7F6C'
+  wall_colour: '#B09583'
   wall_mix:
-  - {material: gothic_rubble, colour: '#9C7F6C', weight: 0.6}
-  - {material: gothic_rubble, colour: '#A88B76', weight: 0.15}
-  - {material: limestone_ashlar, colour: '#C9BFA8', weight: 0.1}
+  - {material: gothic_rubble, colour: '#B09583', weight: 0.55}
+  - {material: gothic_rubble, colour: '#BCA392', weight: 0.2}
+  - {material: limestone_ashlar, colour: '#D2C8B4', weight: 0.1}
   - {material: glass_curtain, colour: '#8FA2AA', weight: 0.15}
+  wall_mottle: {amp: 0.09, warm: 0.06, scale_m: 3.0}   # the granite's pink / grey / rust patchwork (campus_buildings.mottle)
   roof_material: slate_roof
-  roof_colour: '#4F5559'
+  roof_colour: '#5A6168'
   roof_shape: gabled
   roof_angle: 48
   historic_roof_shapes: {hipped: 0.1, gabled: 0.8}

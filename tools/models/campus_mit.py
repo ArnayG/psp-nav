@@ -8,15 +8,20 @@ Our own low-poly geometry from public facts, Commons photos and Google 3D aerial
   rogers       Building 7 (77 Massachusetts Ave): the Mass Ave frontispiece (four Ionic columns between square
                antae in a dark glazed recess, entablature and inscribed attic, wide steps) and the Little Dome
                (square attic, drum, three stepped rings, saucer dome, lantern) behind it.
-  stata        Ray and Maria Stata Center (Gehry, 2004): a low podium with brick-orange and brushed-metal towers
-               leaning off plumb, the yellow drum, curved metal pavilions; punched windows.
+  stata        Ray and Maria Stata Center (Gehry, 2004): the podium with the West (Gates) and East (Dreyfoos)
+               complexes on it, massed from the cached 3DEP LiDAR roof heights: orange brick blocks with
+               white-framed sashes and set-back top storeys, crumpled steel towers lofted in leaning, twisting
+               sections, the leaning yellow drum with its neck, the grey drum, the brick box cluster, the steel
+               blob with its vent stack and the Student Street barrel roof.
   green        Cecil and Ida Green Building (Pei, 1964): 21-storey precast concrete slab, a recessed window grid,
                the two-storey open base, roof plant and the white radome.
 """
 import math
 
+import numpy as np
+
 from models import prims
-from models.campus_kit import DARK, GLASS, Frame, box_windows, col, footprint_windows, steps
+from models.campus_kit import DARK, GLASS, Frame, box_windows, col, footprint_windows, steps, wall_windows
 from zone_common import Mesh
 
 
@@ -146,61 +151,193 @@ def rogers(poly, ground, body_top, params, stone, roof):
 
 # --- Stata Center --------------------------------------------------------------------------------------------------
 
-def leaning_box(m, cx, cz, w, d, y0, y1, colour, lean=(0.0, 0.0), yaw=0.0, top_scale=1.0, top_col=None):
-    """A box whose top face is shifted by `lean` (x, z metres) and scaled by top_scale: Gehry's off-plumb
-    volumes. yaw in degrees turns the footprint."""
-    c, s = math.cos(math.radians(yaw)), math.sin(math.radians(yaw))
-    corners = [(-w / 2, -d / 2), (w / 2, -d / 2), (w / 2, d / 2), (-w / 2, d / 2)]
-    lo = [(cx + x * c - z * s, y0, cz + x * s + z * c) for x, z in corners]
-    hi = [(cx + lean[0] + (x * c - z * s) * top_scale, y1, cz + lean[1] + (x * s + z * c) * top_scale)
-          for x, z in corners]
-    for k in range(4):
-        a0, b0, b1, a1 = lo[k], lo[(k + 1) % 4], hi[(k + 1) % 4], hi[k]
-        mid = ((a0[0] + b0[0]) / 2 - cx, 0.0, (a0[2] + b0[2]) / 2 - cz)
-        m.quad(a0, b0, b1, a1, colour, out=mid)
-    m.quad(*hi, top_col if top_col is not None else colour * 1.05, out=(0, 1, 0))
-
-
-# volumes off the footprint centroid in zone metres (x east, z south; north = -z), from Google 3D (reference
-# only) and the Commons photos: (kind, dx, dz, w, d, top_m, lean_x, lean_z, yaw_deg, top_scale)
-STATA = [
-    ("brick", -46, -14, 20, 16, 36.0, 0.0, 0.0, 24, 1.0),      # the south-west brick-orange block (Vassar side)
-    ("brick", -26, -2, 18, 14, 30.0, 0.0, 0.0, 24, 1.0),
-    ("metal", -22, -34, 15, 14, 40.0, 2.5, -1.5, 30, 0.82),     # the Gates tower, silver, leaning
-    ("brick", 42, -36, 22, 16, 38.0, 0.0, 0.0, 24, 1.0),       # the Dreyfoos tower, brick-orange
-    ("metal", 30, -22, 12, 12, 34.0, -2.0, 1.5, 10, 0.8),      # Dreyfoos's leaning metal top
-    ("metal", 12, 8, 16, 12, 18.0, 2.0, 0.0, -10, 0.9),        # the curved metal pavilions over the street
-    ("metal", -4, -18, 10, 9, 22.0, -1.5, 1.0, 40, 0.85),
+# Stata massing in a frame turned to the Vassar Street grid (u along Vassar St, bearing 66 deg; v across it toward
+# Hockfield Court), metres off the footprint centroid. Measured from the USGS 3DEP LiDAR surface already cached for
+# the MIT build (roof heights above ground) and dressed from the Google 3D aerials and Commons photos (reference
+# only): the West (Gates) complex is orange brick with a metal tower and a grey drum on its north side; the East
+# (Dreyfoos) complex has a crumpled steel tower at its west end and orange brick blocks; the yellow drum and the
+# brick box cluster sit between them over the podium, and the steel pavilions and the Student Street roof are low.
+STATA_YAW = 336.0          # local +u -> compass 66 deg, local -v (front) -> 336 deg
+STATA_BRICK = [            # (u0, u1, v0, v1, top_m, set-back storeys)
+    (-64, -47, -39, -8, 37.0, 0),        # West: the Vassar Street wing
+    (-47, -30, -39, -10, 38.5, 0),
+    (-63, -50, -26, -10, 42.0, 0),       #   its taller core
+    (-55, -40, -10, 22, 40.5, 1),        #   the south arm over Compton Court (the "Ray and Maria" block)
+    (-40, -31, -12, 3, 38.0, 0),
+    (15, 47, -42, -24, 40.0, 1),         # East: the Dreyfoos block on Vassar Street
+    (19, 31, -38, -27, 42.5, 0),         #   its stair core
+    (4, 16, -42, -30, 36.5, 0),
+    (13, 43, -17, 10, 32.5, 1),          #   the south block facing Hockfield Court
+    (32, 41, 8, 14, 32.0, 0),
+]
+# steel: (u0, u1, v0, v1, top_m, crumple seed, tint, lean_deg, lean bearing in the u/v frame (0 = +u, 90 = +v))
+STATA_METAL = [
+    (-29, -16, -30, -16, 37.5, 1, "warm", 0, 0),      # the Gates metal tower (reads gold in the low sun)
+    (-15, -1, -42, -24, 27.5, 2, "cool", 9, 20),      # the white-steel north pavilions, splayed apart
+    (-14, -4, -24, -13, 22.5, 3, "cool", 14, 160),
+    (0, 11, -27, -13, 43.0, 4, "cool", 12, 200),      # the Dreyfoos steel tower, leaning hardest
+    (-3, 11, -11, 4, 20.5, 5, "cool", 10, 330),       # the pavilions on the podium (the Student Street side)
+    (1, 9, 14, 22, 15.5, 6, "cool", 0, 0),            # the bulbous steel blob with its vent stack
+    (-36, -31, -20, -11, 39.0, 7, "cool", 8, 270),
+]
+STATA_BOXES = [            # the brick "box cluster" beside the yellow drum: (u, v, w, d, top, lean_u, lean_v)
+    (-28.5, 2.0, 7.0, 6.5, 22.5, 0.6, -0.4),
+    (-25.0, 8.5, 6.0, 6.0, 20.0, -0.5, 0.5),
+    (-29.0, 9.0, 5.0, 5.0, 17.0, 0.3, 0.6),
 ]
 
 
+def _loft(m, lo, hi, y0, y1, colour, top_col=None, shades=None, sheen=None):
+    """Four walls from the quad `lo` at y0 to the quad `hi` at y1 (corners (u, v), counter-clockwise from above in
+    u-right/v-down), plus the top face. `shades` scales each wall's colour (crumpled steel catches light unevenly);
+    `sheen` is the colour the upper corners of each wall shade toward (brushed steel picking up the sky)."""
+    cu = sum(p[0] for p in lo) / 4
+    cv = sum(p[1] for p in lo) / 4
+    ys = list(y1) if isinstance(y1, (list, tuple)) else [y1] * 4      # per-corner tops: a sloped steel roof
+    for k in range(4):
+        a0, b0, b1, a1 = lo[k], lo[(k + 1) % 4], hi[(k + 1) % 4], hi[k]
+        mid = ((a0[0] + b0[0]) / 2 - cu, 0.0, (a0[1] + b0[1]) / 2 - cv)
+        c = colour * (shades[k] if shades else 1.0)
+        if sheen is not None:
+            c = np.array([c, c, sheen * (shades[k] if shades else 1.0), sheen * (shades[k] if shades else 1.0)])
+        m.quad((a0[0], y0, a0[1]), (b0[0], y0, b0[1]), (b1[0], ys[(k + 1) % 4], b1[1]), (a1[0], ys[k], a1[1]), c,
+               out=mid)
+    if top_col is not None:
+        m.quad(*[(u, y, v) for (u, v), y in zip(hi, ys)], top_col, out=(0, 1, 0))
+
+
+def _rect(u0, u1, v0, v1, du=0.0, dv=0.0, scale=1.0, twist=0.0):
+    cu, cv = (u0 + u1) / 2, (v0 + v1) / 2
+    c, s = math.cos(math.radians(twist)), math.sin(math.radians(twist))
+    out = []
+    for u, v in ((u0, v0), (u1, v0), (u1, v1), (u0, v1)):
+        x, z = (u - cu) * scale, (v - cv) * scale
+        out.append((cu + du + x * c - z * s, cv + dv + x * s + z * c))
+    return out
+
+
+def _framed_windows(m, a, b, y0, y1, out, frame, glass, bay, storey, max_rows):
+    """White-framed sashes: a pale frame pane and the dark glass just proud of it."""
+    kw = dict(bay=bay, storey=storey, margin=1.4, max_rows=max_rows)
+    wall_windows(m, a, b, y0, y1, out, w=1.7, h=2.25, colour=frame, proud=0.05, **kw)
+    wall_windows(m, a, b, y0, y1, out, w=1.25, h=1.85, colour=glass, proud=0.09, **kw)
+
+
+def _crumple(m, u0, u1, v0, v1, y0, y1, colour, seed, glass, lean=(0.0, 0.0), sheen=None):
+    """A steel volume in three lofted sections that lean, swell and twist against each other, so its walls fold
+    like Gehry's panels; small punched windows on the two lower sections. `lean` (degrees, bearing in the u/v
+    frame) shears the whole volume over so it tilts off plumb, the way Stata's steel towers do."""
+    sh = math.tan(math.radians(lean[0]))
+    su, sv = sh * math.cos(math.radians(lean[1])), sh * math.sin(math.radians(lean[1]))
+    rnd = [((seed * 7919 + k * 104729) % 1000) / 1000.0 - 0.5 for k in range(12)]
+    w, d = u1 - u0, v1 - v0
+    hs = [y0, y0 + (y1 - y0) * 0.42, y0 + (y1 - y0) * 0.78, y1]
+    lean = 0.16 * min(w, d)
+    rects = [_rect(u0, u1, v0, v1)]
+    for k in range(1, 4):       # swell in the middle, lean out and back, twist; the shear on top of that
+        rects.append(_rect(u0, u1, v0, v1, du=lean * (k if k < 3 else 1.6) * (0.7 + rnd[k]) + su * (hs[k] - y0),
+                           dv=lean * k * rnd[k + 4] * 1.5 + sv * (hs[k] - y0),
+                           scale=(1.12, 1.04, 0.86)[k - 1] + 0.1 * rnd[k + 8], twist=9.0 * rnd[k + 2] * k))
+    slope = min(w, d) * 0.22
+    tops = [y1 - slope * f for f in (0.0, 0.5 + rnd[9], 1.0, 0.4 + rnd[10])]
+    for k in range(3):
+        shades = [1.0 + 0.2 * rnd[(k * 4 + j) % 12] for j in range(4)]
+        _loft(m, rects[k], rects[k + 1], hs[k], tops if k == 2 else hs[k + 1], colour,
+              top_col=(sheen if sheen is not None else colour) * 1.08 if k == 2 else None, shades=shades,
+              sheen=sheen)
+        if k < 2 and hs[k + 1] - hs[k] > 4.0:
+            lo, hi = rects[k], rects[k + 1]
+            cu = sum(p[0] for p in lo) / 4
+            cv = sum(p[1] for p in lo) / 4
+            for j in range(4):
+                a = ((lo[j][0] + hi[j][0]) / 2, (lo[j][1] + hi[j][1]) / 2)
+                b = ((lo[(j + 1) % 4][0] + hi[(j + 1) % 4][0]) / 2, (lo[(j + 1) % 4][1] + hi[(j + 1) % 4][1]) / 2)
+                o = ((a[0] + b[0]) / 2 - cu, (a[1] + b[1]) / 2 - cv)
+                wall_windows(m, a, b, hs[k] + 1.2, hs[k + 1] - 0.8, o, bay=4.6, storey=4.2, w=1.5, h=1.6,
+                             colour=glass, margin=1.6, max_rows=3, proud=0.25)
+
+
+def _lean_drum(m, cu, cv, radii, y0, y1, lean_deg, bearing, n, colour, cap_col):
+    """A drum whose axis leans `lean_deg` off plumb toward `bearing` (u/v frame) and whose radius runs through
+    `radii` from foot to top, in len(radii) - 1 bands, with a cap. Returns the (u, v) of its top centre."""
+    sh = math.tan(math.radians(lean_deg))
+    su, sv = sh * math.cos(math.radians(bearing)), sh * math.sin(math.radians(bearing))
+    nb = len(radii) - 1
+    ys = [y0 + (y1 - y0) * i / nb for i in range(nb + 1)]
+    rings = [prims.ngon(cu + su * (y - y0), cv + sv * (y - y0), r, n, math.pi / n) for y, r in zip(ys, radii)]
+    for i in range(nb):
+        lo, hi = rings[i], rings[i + 1]
+        ca = (cu + su * (ys[i] - y0), cv + sv * (ys[i] - y0))
+        for k in range(n):
+            a0, b0, a1, b1 = lo[k], lo[(k + 1) % n], hi[k], hi[(k + 1) % n]
+            mid = ((a0[0] + b0[0]) / 2 - ca[0], 0.2, (a0[1] + b0[1]) / 2 - ca[1])
+            m.quad((a0[0], ys[i], a0[1]), (b0[0], ys[i], b0[1]), (b1[0], ys[i + 1], b1[1]), (a1[0], ys[i + 1], a1[1]),
+                   colour * (1.0 + 0.04 * (i - 1)), out=mid)
+    top = rings[-1]
+    for k in range(1, n - 1):
+        m.tri((top[0][0], y1, top[0][1]), (top[k][0], y1, top[k][1]), (top[k + 1][0], y1, top[k + 1][1]), cap_col,
+              out=(0, 1, 0))
+    return cu + su * (y1 - y0), cv + sv * (y1 - y0)
+
+
+def _hidden(a, b, out, top):
+    """True when most of the wall a-b is backed, just outside it, by another Stata volume at least 60% as tall
+    (the cores inside their wings, blocks that abut): no sashes there."""
+    vols = [(r[:4], r[4]) for r in STATA_BRICK] + [(r[:4], r[4]) for r in STATA_METAL]
+    covered = 0
+    for k in range(8):
+        t = (k + 0.5) / 8
+        pu, pv = a[0] + (b[0] - a[0]) * t + out[0] * 1.5, a[1] + (b[1] - a[1]) * t + out[1] * 1.5
+        covered += any(u0 < pu < u1 and v0 < pv < v1 and h >= 0.6 * top for (u0, u1, v0, v1), h in vols)
+    return covered >= 4
+
+
 def stata(poly, ground, body_top, params, stone, roof):
-    brick = col(params, "brick_colour", "#B98466")
-    metal = col(params, "metal_colour", "#A3A4A8")
-    yellow = col(params, "accent_colour", "#D8B34A")
+    brick = col(params, "brick_colour", "#E6A26C")
+    metal = col(params, "metal_colour", "#CDD3DA")           # light brushed steel
+    sheen = col(params, "metal_sheen_colour", "#C3D3E8")     # the blue of the sky in it
+    warm = col(params, "metal_warm_colour", "#D6D2C6")
+    yellow = col(params, "accent_colour", "#E2B62C")
+    frame = col(params, "frame_colour", "#E8E4DA")
+    glass = GLASS * 0.85
     base = body_top - ground
     c = poly.centroid
-    out = Mesh()
-    for kind, dx, dz, w, d, top, lx, lz, yaw, ts in STATA:
-        x, z = c.x + dx, c.y + dz
-        colour = brick if kind == "brick" else metal
-        leaning_box(out, x, z, w, d, ground + base - 0.2, ground + top, colour, lean=(lx, lz), yaw=yaw,
-                    top_scale=ts, top_col=colour * 0.9)
-        if kind == "brick":
-            # punched windows: rotate the box faces' panes with the box
-            win = Mesh()
-            box_windows(win, 0, 0, w, d, base + 1.0, top - 1.5, bay=3.2, storey=3.8, w=1.5, h=1.7,
-                        colour=GLASS * 0.85, margin=1.2)
-            out.extend(win.transformed(yaw_deg=yaw, tx=x, ty=ground, tz=z))
-        else:
-            win = Mesh()
-            box_windows(win, 0, 0, w * 0.9, d * 0.9, base + 2.0, top - 3.0, bay=4.5, storey=4.5, w=1.4, h=1.6,
-                        colour=GLASS * 0.8, margin=1.5, max_rows=4)
-            out.extend(win.transformed(yaw_deg=yaw, tx=x + lx * 0.4, ty=ground, tz=z + lz * 0.4))
-    # the yellow drum, leaning
-    yx, yz = c.x - 8, c.y - 6
-    prims.frustum(out, yx, yz, 5.5, 4.6, ground + base - 0.2, ground + 25.0, 10, yellow, cap=True)
-    prims.frustum(out, yx + 0.8, yz - 0.5, 4.6, 3.2, ground + 25.0, ground + 28.0, 10, yellow * 0.95, cap=True)
+    m = Mesh()
+    y0 = base - 0.2
+    for u0, u1, v0, v1, top, setback in STATA_BRICK:
+        eave = top - (4.0 if setback else 0.0)
+        _loft(m, _rect(u0, u1, v0, v1), _rect(u0, u1, v0, v1), y0, eave, brick, top_col=brick * 0.86)
+        if setback:     # a recessed top storey and a parapet coping
+            _loft(m, _rect(u0, u1, v0, v1, scale=0.82), _rect(u0, u1, v0, v1, scale=0.82), eave, top, brick * 0.97,
+                  top_col=brick * 0.84)
+        prims.box(m, (u0 + u1) / 2 + (u1 - u0) * 0.18, (v0 + v1) / 2, min(5.0, (u1 - u0) * 0.3),
+                  min(4.0, (v1 - v0) * 0.3), top, top + 2.2, DARK * 2.2)       # roof plant
+        sides = (((u0, v0), (u1, v0), (0, -1)), ((u1, v0), (u1, v1), (1, 0)), ((u1, v1), (u0, v1), (0, 1)),
+                 ((u0, v1), (u0, v0), (-1, 0)))
+        for a, b, o in sides:
+            if _hidden(a, b, o, top):
+                continue
+            _framed_windows(m, a, b, base + 1.2, eave - 1.0, o, frame, glass, bay=4.6, storey=4.6, max_rows=6)
+    for u0, u1, v0, v1, top, seed, tint, lean_deg, lean_brg in STATA_METAL:
+        _crumple(m, u0, u1, v0, v1, y0, top, metal, seed, glass, lean=(lean_deg, lean_brg),
+                 sheen=warm if tint == "warm" else sheen)     # the Gates tower's steel takes the low sun's gold
+    for u, v, w, d, top, lu, lv in STATA_BOXES:
+        lo = _rect(u - w / 2, u + w / 2, v - d / 2, v + d / 2)
+        hi = _rect(u - w / 2, u + w / 2, v - d / 2, v + d / 2, du=lu, dv=lv, scale=0.94)
+        _loft(m, lo, hi, y0, top, brick * 1.03, top_col=metal * 0.95, shades=[1.0, 0.96, 1.04, 0.98])
+    # the yellow drum, leaning 11 deg toward Vassar Street and tapering, with its narrow neck
+    nu, nv = _lean_drum(m, -18.0, 6.5, (6.2, 6.0, 4.9), y0, 21.5, 11.0, 250.0, 14, yellow, yellow * 0.9)
+    prims.frustum(m, nu + 0.9, nv - 0.9, 2.3, 2.0, 21.5, 25.0, 10, yellow * 0.96, cap=True)
+    # the grey drum on the Vassar Street side, with a shallow cone roof
+    prims.frustum(m, -21.0, -36.5, 5.2, 5.2, y0, 21.0, 14, metal * 0.8, cap=False)
+    prims.frustum(m, -21.0, -36.5, 5.6, 1.2, 21.0, 23.0, 14, DARK * 1.6, cap=True)
+    # the blob's vent stack
+    prims.frustum(m, 6.5, 17.0, 1.1, 0.9, 15.0, 19.5, 8, metal * 1.05, cap=True, cap_col=DARK)
+    # the Student Street roof: a steel barrel along the podium between the complexes
+    for k, (a0, a1, h0, h1) in enumerate(((-4.0, -1.5, 0.0, 2.2), (-1.5, 1.5, 2.2, 2.8), (1.5, 4.0, 2.8, 0.0))):
+        m.quad((-30, base + h0, 8 + a0), (14, base + h0, 8 + a0), (14, base + h1, 8 + a1), (-30, base + h1, 8 + a1),
+               metal * (1.0 + 0.06 * k), out=(0, 1, -0.6 + 0.6 * k))
+    out = m.transformed(yaw_deg=STATA_YAW, tx=c.x, ty=ground, tz=c.y)
     # podium windows: a band of glass along the long walls
     footprint_windows(out, poly, ground + 1.0, ground + base - 1.0, bay=5.0, rows=2, w=3.0, h=2.0,
                       colour=GLASS * 0.85, margin=2.0, min_edge=8.0)

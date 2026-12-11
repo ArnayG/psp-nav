@@ -35,15 +35,35 @@ def arch(poly, ground, body_top, params, stone, roof):
         x = s * (ow / 2 + pier / 2)
         prims.box(m, x, 0, pier + 0.4, D + 0.4, 0.0, 1.4, shade)
         prims.box(m, x, 0, pier, D, 1.4, eave, marble)
-    n = 8                                          # the round head: slices from the intrados to the entablature
+    r = ow / 2
+    yc = lambda x: spring + math.sqrt(max(0.0, r * r - x * x))     # the intrados (a semicircle)
+    n = 12                                         # the round head: slices from the intrados to the entablature
     for k in range(n):
-        x0 = -ow / 2 + ow * k / n
+        x0 = -r + ow * k / n
         x1 = x0 + ow / n
-        xm = (x0 + x1) / 2
-        y = spring + math.sqrt(max(0.0, (ow / 2) ** 2 - xm ** 2))
-        prims.box(m, xm, 0, x1 - x0 + 0.02, D, y, eave, marble)
+        ybot = max(yc(x0), yc(x1))                 # each slice stands on the circle's higher end ...
+        prims.box(m, (x0 + x1) / 2, 0, x1 - x0 + 0.02, D, ybot, eave, marble)
+        for s in (-1, 1):                          # ... and both faces fill down to the circle under it
+            z = s * D / 2
+            m.quad((x0, yc(x0), z), (x1, yc(x1), z), (x1, ybot, z), (x0, ybot, z), marble, out=(0, 0, s))
+    vault = shade * 0.74                           # the coffered barrel vault, in shadow (faces in and down)
+    seg = 12
+    for k in range(seg):
+        a0, a1 = math.pi * k / seg, math.pi * (k + 1) / seg
+        p0 = (r * math.cos(a0), spring + r * math.sin(a0))
+        p1 = (r * math.cos(a1), spring + r * math.sin(a1))
+        am = (a0 + a1) / 2
+        m.quad((p0[0], p0[1], -D / 2), (p1[0], p1[1], -D / 2), (p1[0], p1[1], D / 2), (p0[0], p0[1], D / 2),
+               vault * (0.92 if k % 2 else 1.0), out=(-math.cos(am), -math.sin(am), 0))
     for s in (-1, 1):                              # imposts where the arch springs
         prims.box(m, s * (ow / 2 + 0.25), 0, 0.5, D + 0.3, spring - 0.6, spring, shade)
+    for s in (-1, 1):                              # both faces: the relief of the spandrels and the keystone
+        z = s * (D / 2 + 0.06)
+        for sx in (-1, 1):                         # the winged Victories, as soft grey panels over the haunches
+            prims.box(m, sx * (ow / 2 + 0.2), z, 3.2, 0.12, spring + ow * 0.32, eave - 0.5, shade * 0.97)
+        prims.box(m, 0, z, 1.2, 0.18, crown - 0.3, eave, marble * 1.04)        # the keystone (the eagle)
+        prims.box(m, 0, s * (D / 2 + 0.03), W - 1.0, 0.06, eave - 0.9, eave - 0.2, shade * 0.95)   # the frieze
+        prims.box(m, 0, s * (D / 2 + 0.05), W - 4.0, 0.1, eave + 2.2, top - 2.0, shade * 0.93)     # the inscription
     prims.box(m, 0, 0, W + 0.8, D + 0.8, eave, eave + 1.3, marble * 1.03)       # the cornice
     prims.box(m, 0, 0, W, D, eave + 1.3, top - 0.6, marble)                    # the attic
     prims.box(m, 0, 0, W + 0.5, D + 0.5, top - 0.6, top, marble * 1.03)
@@ -121,5 +141,25 @@ def campanile_structure(p):
     return campanile(poly, 0.0, 0.0, params, None, None), [(poly, float(p.get("tower_m", 43.0)))]
 
 
+def arch_structure(p):
+    """The arch as a structure, so its opening is a real walk-through (OSM maps it as one solid building, whose
+    collider would close the opening): -> (Mesh in local metres, front -z, [(collider polygon, top)]) with
+    colliders on the two piers (plinth included) and the statue pedestals only; nothing spans the opening."""
+    from shapely.geometry import box as rect
+    W, D = float(p.get("width_m", 19.1)), float(p.get("depth_m", 7.0))
+    poly = rect(-W / 2, -D / 2, W / 2, D / 2)
+    params = dict(p, snap_front=False, front_deg=0)
+    m = arch(poly, 0.0, 0.0, params, None, None)
+    top = float(p.get("tower_m", 23.5))
+    ow = min(float(p.get("opening_m", 9.1)), W * 0.5)
+    pier = (W - ow) / 2
+    cols = []
+    for s in (-1, 1):
+        x = s * (ow / 2 + pier / 2)
+        cols.append((rect(x - pier / 2 - 0.2, -D / 2 - 0.2, x + pier / 2 + 0.2, D / 2 + 0.2), top))
+        cols.append((rect(x - 1.3, -D / 2 - 2.2, x + 1.3, -D / 2 - 0.2), 3.0))    # the statue pedestals
+    return m, cols
+
+
 MODELS = {"arch": arch, "bobst": bobst, "campanile": campanile}
-STRUCTURES = {"campanile": campanile_structure}
+STRUCTURES = {"campanile": campanile_structure, "arch": arch_structure}

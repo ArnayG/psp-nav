@@ -64,6 +64,21 @@ def test_portico_stands_on_the_terrain_at_its_front():
     assert abs(lo - 7.0) < 1e-6 and abs((hi - lo) - 0.65 * 11) < 1e-6 and flat[0] == 0
 
 
+def test_portico_width_narrows_the_colonnade():
+    """portico_w_m centres a narrower portico on a long front (Eaton Hall: four columns on a broad library);
+    the pediment spans portico_w_m and the default stays 0.76 of the front."""
+    import campus_landmarks as L
+    from shapely.geometry import box
+    stone, roof = np.array([.9, .9, .88]), np.array([.5, .3, .3])
+    rect = box(-30, -20, 30, 20)
+
+    def span(params):
+        P, _, _ = L.detail(rect, 0, 18, 22, {"type": "classical_portico", "parameters": params}, stone, roof).arrays()
+        return P[..., 0].max() - P[..., 0].min()
+    wide, narrow = span({"columns": 4}), span({"columns": 4, "portico_w_m": 13})
+    assert abs(wide - (2 * 60 * 0.38 + 1)) < 0.2 and abs(narrow - 13) < 0.2
+
+
 def test_campus_picks_the_gothic_tracery_bay_tile():
     """facade_params.gothic.bay swaps the level-1 bay tile (a global texture id, no triangles); other campuses and
     classes keep their defaults, and the schema only takes registered bay_* tiles."""
