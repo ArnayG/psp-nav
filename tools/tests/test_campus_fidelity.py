@@ -263,3 +263,84 @@ def test_landmark_model_swallows_its_building_parts():
         assert by_key[key]["xz"].equals(whole) and by_key[key]["outline"].equals(whole)
     assert by_key[("way", 21)]["xz"].equals(other[1]["xz"])
     assert B.merge_model_parts(other, set()) == (other, [])
+    # a pin on one part (a tower over its base): that part keeps its own footprint, its siblings stay
+    assert B.merge_model_parts(other, {("way", 21)}) == (other, [])
+
+
+def test_procedural_landmark_parts_wear_its_finish():
+    """A procedural landmark (classical_portico and friends) keeps its OSM building:parts; they wear the
+    landmark's yaml wall_material / wall_colour / roof_colour, not the campus flat-roof grey (Hill Auditorium)."""
+    def rec(ident, xz, **extra):
+        return dict(kind="way", id=ident, xz=xz, tags={"building": "yes"}, **extra)
+    finish = {"wall_material": "brick_red", "wall_colour": "#8A4C3C", "roof_colour": "#A8594A"}
+    pins = {("way", 1): {"type": "classical_portico", "parameters": dict(finish, height_m=24)},
+            ("relation", 10): {"type": "classical_portico", "parameters": {"roof_colour": "#73957F"}}}
+    hill = [rec(1, box(0, 0, 10, 10), outline=box(0, 0, 20, 10)),
+            rec(2, box(10, 0, 20, 10), parent=("way", 1), base_outline=box(0, 0, 20, 10))]
+    # the outline absorbed into its largest part (alias = the pinned relation): the sibling part still finds it
+    merged = [rec(12, box(30, 0, 40, 10), parent=("way", 11), aliases=[("relation", 10)]),
+              rec(13, box(40, 0, 45, 10), parent=("way", 11))]
+    other = [rec(20, box(50, 0, 60, 10)), rec(21, box(50, 0, 55, 5), parent=("way", 20))]
+    owners = B.landmark_owners(hill + merged + other, pins)
+    assert set(owners) == {("way", 1), ("way", 11)}
+    assert B.part_finish(hill[1], owners) == finish              # finish keys only, no height_m
+    assert B.part_finish(merged[1], owners) == {"roof_colour": "#73957F"}
+    assert B.part_finish(other[1], owners) == {} and B.part_finish(other[0], owners) == {}
+    assert B.part_finish(hill[0], owners) == {}                  # the pin itself takes its own parameters
+
+
+def test_dense_wood_points_keep_off_the_paths():
+    """An osm_edits wood with `wood_spacing_m` (UW-Madison's lakeshore slope) scatters on its finer grid and keeps
+    trunks 3 m off the walks; the default 15 m campus wood draws the same rng as before (jitter +-5 m)."""
+    import build_zone
+    from shapely.geometry import LineString
+    wood, walk = box(0, 0, 100, 60), LineString([(-10, 30), (110, 30)])
+    x15, z15 = build_zone.wood_points(wood, 15.0, np.random.default_rng(7))
+    rr = np.random.default_rng(7)
+    gx, gz = np.meshgrid(np.arange(0, 100, 15.0), np.arange(0, 60, 15.0))
+    ref_x = gx.ravel() + rr.uniform(-5, 5, gx.size)
+    ref_z = gz.ravel() + rr.uniform(-5, 5, gz.size)
+    ins = shapely.contains_xy(wood, ref_x, ref_z)
+    assert np.array_equal(x15, ref_x[ins]) and np.array_equal(z15, ref_z[ins])
+    x9, z9 = build_zone.wood_points(wood, 9.0, np.random.default_rng(7), clear=walk)
+    assert len(x9) > 2 * len(x15)
+    assert np.all(np.abs(z9 - 30) >= 3.0) and shapely.contains_xy(wood, x9, z9).all()
+    with pytest.raises(ValueError):
+        build_zone.wood_points(wood, 3.0, np.random.default_rng(7))
+
+
+def test_portico_columns_stand_outside_an_irregular_footprint():
+    """classical_portico anchors on the footprint's representative point; on an L-shaped outline that sits off
+    centre, so the columns at -d*0.52 fell inside the body (Hill Auditorium). They now stand past the front reach,
+    and a plain rectangle keeps its old placement."""
+    from shapely.geometry import Point
+    stone, roof = np.array([.8, .8, .8]), np.array([.6, .3, .3])
+    ell = Polygon([(0, 0), (40, 0), (40, 12), (14, 12), (14, 50), (0, 50)])
+    for rot in (0, 90, 180, 270):
+        m = L.detail(ell, 0, 20, 26, {"type": "classical_portico", "parameters": {"columns": 4, "rotation_deg": rot}},
+                     stone, roof)
+        P = np.asarray(m.arrays()[0]).reshape(-1, 3)
+        low = P[P[:, 1] < 6.5]                    # the column shafts, below the entablature
+        assert len(low) and not any(ell.buffer(-0.05).contains(Point(x, z)) for x, _, z in low), rot
+    rect = box(-20, -30, 20, 30)                  # default axis: the old -d*0.52 spot, just off the long wall
+    m = L.detail(rect, 0, 20, 26, {"type": "classical_portico", "parameters": {"columns": 4}}, stone, roof)
+    P = np.asarray(m.arrays()[0]).reshape(-1, 3)
+    low = P[P[:, 1] < 6.5]
+    gaps = [rect.exterior.distance(Point(x, z)) for x, _, z in low]
+    assert not any(rect.buffer(-0.05).contains(Point(x, z)) for x, _, z in low) and max(gaps) < 2.0
+
+
+def test_procedural_landmark_stone_colour_dresses_its_trim():
+    """A procedural landmark's columns and pediment default to the wall colour; `stone_colour` gives them their own
+    stone (Hill Auditorium: a limestone colonnade on red brick, which read as brick on brick)."""
+    from zone_common import hexrgb
+    brick, roof = np.array([.54, .30, .24]), np.array([.6, .3, .3])
+    rect = box(-20, -30, 20, 30)
+
+    def column_colour(params):
+        m = L.detail(rect, 0, 20, 26, {"type": "classical_portico", "parameters": params}, brick, roof)
+        P, C, _ = m.arrays()
+        low = P[:, :, 1].max(axis=1) < 7.1          # the column shafts (7 m), below the entablature
+        return C[low].reshape(-1, 3).mean(axis=0)
+    assert np.allclose(column_colour({"columns": 4}), brick)
+    assert np.allclose(column_colour({"columns": 4, "stone_colour": "#D8D0BD"}), hexrgb("#D8D0BD"))

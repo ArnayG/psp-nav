@@ -12,11 +12,12 @@
 #define MAX_LANDMARKS 384
 /* Zone/region METADATA slots (zone.json / region.json fields only): zone assets load lazily (only the
  * active zone's chunks + heightfield are resident) and region tile paks open on demand (map.c), so
- * these only size the info arrays. 64 university campuses + Stanford + the private homes fit. */
-#define MAX_ZONES 80
-#define MAX_REGIONS 80
+ * these only size the info arrays (~7 KB a zone): the shipped catalogue plus a personal overlay of homes fit, which
+ * tools/tests/test_universities.py checks; a row past a limit is logged and toasted (app_slots_dropped). */
+#define MAX_ZONES 112
+#define MAX_REGIONS 112
 #define MAX_POLY 256
-#define MAX_UNIS 64
+#define MAX_UNIS 96
 #define MAX_ZONE_VEHICLES 32
 
 enum { ICON_PIN, ICON_STAR, ICON_FOOD, ICON_BOOK, ICON_FLAG, ICON_HOME, ICON_HEART, ICON_UNI,
@@ -123,6 +124,9 @@ extern App g_app;
 /* path helper: data_dir + rel, in a rotating static buffer */
 const char *app_path(const char *rel);
 void app_toast(const char *msg);
+/* Catalogue rows (zones, regions, universities, landmarks) the last app_load_data had no MAX_* slot for: each is
+ * logged and the count is toasted; tests assert 0 on the shipped data (tools/tests/test_universities.py). */
+int app_slots_dropped(void);
 int  app_load_data(void);              /* manifest, regions, zones, landmarks; sets g_app.error */
 /* 1 = load campuses whose universities.json row says "listed": false ([debug] show_unlisted_campuses = 1 or
  * PN_SHOW_UNLISTED=1; test harnesses only). Off by default: unlisted campuses are dropped at load. */

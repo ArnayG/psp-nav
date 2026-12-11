@@ -11,6 +11,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* C99 compile-time check: the picker lists every zone and university (picker.h) */
+typedef char picker_dests_cover_zones_and_unis[(MAX_DESTS >= MAX_ZONES + MAX_UNIS) ? 1 : -1];
+
 /* ------------------------------------------------------------------ picker state */
 #define VIS 7
 #define ROW_H 24

@@ -575,6 +575,7 @@ def enforce_budget(cd, cap, repaint, *, simplify_fixed=False, campus=False):
     return steps
 
 
+CAMPUS_TRIM = False       # _build: the zone's `campus_trim` (non-university zones thinned in the campus_budget order)
 SMALL_PAINT_M2 = 30.0     # campus_budget: ground-paint pieces smaller than this go before any facade detail
 TREE_KEEP = 0.5           # campus_budget: near trees keep this share (the tallest) until the facades are spent
 
@@ -743,6 +744,24 @@ def _fit_restore(cd, snap):
                 r.pop(key, None)
             else:
                 r[key] = value
+
+
+def wood_points(g, spacing, rr, clear=None, clear_m=3.0):
+    """Tree spots for a wood polygon g: a `spacing` grid jittered by up to a third of it (5 m at most, the 15 m
+    default's jitter), inside g. A dense wood (osm_edits `wood_spacing_m`, 6..30 m) passes `clear`, the walk lines,
+    and keeps its trunks clear_m off them. rr: the area's rng (its jitter draws come first). -> (x array, z array)"""
+    if not 6.0 <= spacing <= 30.0:
+        raise ValueError(f"wood spacing {spacing} m outside 6..30")
+    minx, minz, maxx, maxz = g.bounds
+    gx, gz = np.meshgrid(np.arange(minx, maxx, spacing), np.arange(minz, maxz, spacing))
+    j = min(5.0, spacing / 3.0)
+    gx = gx.ravel() + rr.uniform(-j, j, gx.size); gz = gz.ravel() + rr.uniform(-j, j, gz.size)
+    ins = shapely.contains_xy(g, gx, gz)
+    gx, gz = gx[ins], gz[ins]
+    if clear is not None and not clear.is_empty and gx.size:
+        keep = shapely.distance(clear, shapely.points(np.column_stack([gx, gz]))) >= clear_m
+        gx, gz = gx[keep], gz[keep]
+    return gx, gz
 
 
 def night_bytes(ck, cd, cap, extra_windows=None, extra_lights=None):
@@ -1499,10 +1518,11 @@ def _paint_worker(task):
 
 def ocm_layers(cfg, buildings=False):
     """The Stanford Open Campus Map layers a zone draws (ODbL 1.0): dataset buildings (`buildings`: the
-    ocm_buildings importer ran), trees, ground, hero meshes, hero tiles and tiles swapped in by material_remap.
+    ocm_buildings importer ran), trees, ground, hero meshes, hero tiles, LiDAR shell looks (ocm_looks) and tiles
+    swapped in by material_remap.
     Any of them puts the dataset credit in zone.json (attribution + credits) and NOTICE-ODbL.txt in the pack."""
     layers = ["ocm_buildings"] if buildings else []
-    layers += [k for k in ("ocm_trees", "ocm_ground", "ocm_heroes", "hero_materials") if cfg.get(k)]
+    layers += [k for k in ("ocm_trees", "ocm_ground", "ocm_heroes", "hero_materials", "ocm_looks") if cfg.get(k)]
     if any(str(v).startswith("ocm_") for v in (cfg.get("material_remap") or {}).values()):
         layers.append("material_remap")
     return layers
@@ -1555,13 +1575,14 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
         PAL = {**PAL, "lawn_paint": PAL["lawn"]}
     campus_style, lidar = None, None
     CAMPUS_PAINT_MAT, CAMPUS_LAWN, CAMPUS_TREES = None, None, {}
-    if university:
-        from campus_lidar import ProjectedSurface
+    # A university zone built by the LiDAR method keeps the campus ground: OSM `surface` paving and the campus
+    # paving / lawn tiles (its buildings and trees stay the LiDAR shells and crowns).
+    campus_paint = university or (lidar_buildings and Z.cfg.get("category") == "university")
+    if campus_paint:
         campus_style = campus_config.load_style(Z.cfg.get("style_profile"))
         over = {k: campus_buildings.colour(v, "#BDB8AE") for k, v in
                 {**campus_ground.SURFACE_PALETTE, **campus_style["palette"]}.items()}
         PAL = {**PAL, **over}
-        lidar = ProjectedSurface(height_surface, Z.proj) if height_surface is not None else None
         # per-campus ground textures (docs/CAMPUS_STYLES.md `ground_materials`): lawn on the terrain,
         # paving by paint kind; names are world-set materials (tools/textures/make_campus_tiles.py)
         gm = dict(campus_style.get("ground_materials") or {})
@@ -1573,10 +1594,17 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
                 CAMPUS_PAINT_MAT[key] = gm[key]
         CAMPUS_PAINT_MAT["lawn_paint"] = gm.get("lawn", "grass")
         CAMPUS_LAWN = gm.get("terrain", gm.get("lawn", "grass"))     # bare terrain (city campuses: paving)
+    if university:
+        from campus_lidar import ProjectedSurface
+        lidar = ProjectedSurface(height_surface, Z.proj) if height_surface is not None else None
         CAMPUS_TREES = dict(campus_style.get("trees") or {})
         FACADE_CLASS = campus_facade.campus_class(Z.cfg.get("style_profile"), campus_style)
     zone_detail.set_hotspots(zone_detail.STANFORD_HOTSPOTS if S.campus else [])
     cap = int(Z.cfg.get("tri_cap", S.tri_cap))
+    # zone `campus_trim: true` (Stanford, S1 2026-12-10): over-cap chunks thin in the campus order (campus_budget:
+    # props, decals, small trees, small paint first; facades last) instead of the suburb order (facades early)
+    global CAMPUS_TRIM
+    CAMPUS_TRIM = bool(Z.cfg.get("campus_trim", False))
     far_limit = int(Z.cfg.get("far_cap", FAR_CAP))
     if university:
         cap = min(TRI_CAP, cap)
@@ -1646,7 +1674,8 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
         x, z = Z.proj.fwd(*campus_config.coordinates(area["centre"]))
         disk = Point(float(x), float(z)).buffer(float(area["radius_m"]))
         for ck in chunks:
-            if Z.chunk_box(*ck).intersects(disk):
+            # `outside: true`: the cap is for the chunks beyond the disk (a big private zone's outer ring: pak size)
+            if Z.chunk_box(*ck).intersects(disk) != bool(area.get("outside")):
                 if "cap" in area:
                     chunk_cap[ck] = min(chunk_cap.get(ck, 10 ** 9), int(area["cap"]))
                 if "room" in area:      # S1: a landmark-bound chunk keeps `room` triangles over its fixed geometry
@@ -1694,6 +1723,7 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
     OCM_HEROES = dict(Z.cfg.get("ocm_heroes") or {}) if hand_landmarks else {}    # S1 dataset heroes (tools/stanford_heroes.py)
     HERO_FAR = []                      # (footprint, far Mesh): dataset far stand-ins of the hero landmarks
     quad_solid = []                    # the Main Quad's closed building pieces: the terrain under them is never seen
+    paint_hidden = []                  # polygons over the ground paint (the Quad's arcade walk floors): no paint drawn under them
     hv = find_feature(polys, HOOVER) if hand_landmarks else None
     hoover_fp = None
     if hv is not None:
@@ -1875,6 +1905,12 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
             arc_segs += plan["arcade_segs"]
             n_pass += len(plan["passages"])
         arc, posts = quad.arcade_runs(arc_segs, T.y_at, stone=quad.STONE * QUAD_WALL_TINT)
+        for (ax, az), (bx, bz), (nx, nz), depth in arc_segs:     # the walk floors (quad.arcade_runs), over the paint
+            if math.hypot(bx - ax, bz - az) >= 2.5:
+                fo, fd = quad.FLOOR_OUT, -float(depth)
+                floor_ = Polygon([(ax + nx * fo, az + nz * fo), (bx + nx * fo, bz + nz * fo),
+                                  (bx + nx * fd, bz + nz * fd), (ax + nx * fd, az + nz * fd)])
+                paint_hidden.append(floor_)
         for (ax, az), (bx, bz), (nx, nz), depth in arc_segs:       # a lantern hanging in every arch bay
             L = math.hypot(bx - ax, bz - az)
             if L < 2.5:
@@ -2010,6 +2046,8 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
         # their fitted shell, or an extrusion where the fit was not usable.
         part_feats = [f for f in polys if "building" not in f["tags"] and f["tags"].get("building:part", "no") != "no"
                       and f["id"] not in removed_ids and f["xz"].intersects(bbox_poly)]
+        if building_cache.ocm:
+            report["ocm_looks_parts"] = building_cache.inherit_looks(part_feats, bld_feats)
         for f in bld_feats + part_feats:
             if f["tags"].get("building") in ("roof", "carport"):
                 continue
@@ -2053,7 +2091,7 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
                 continue
             lp = ("water", stream_width)
         key, width = lp
-        if university:
+        if campus_paint:
             key, width = campus_ground.path(wy["tags"], key, width)
         lat = [c[0] for c in wy["coords"]]; lon = [c[1] for c in wy["coords"]]
         x, z = Z.proj.fwd(lat, lon)
@@ -2072,7 +2110,7 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
         if k is None and (university or (lidar_buildings or lidar_trees) and not tags.get("building")):
             if tags.get("landuse") == "grass" or tags.get("landcover") == "grass":
                 k = "lawn_paint"
-        if university:
+        if campus_paint:
             if k == "plaza":
                 k = campus_ground.surface(tags, k)
             if k == "pitch" and tags.get("indoor") != "yes":
@@ -2128,10 +2166,15 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
         paint["oil_stain"] += zone_decals.cap_by_chunk(oil, Z.cs, chunks, suburb=S.suburb)["oil_stain"]
 
     paint_trees = {}
+    walk_floors = unary_union(paint_hidden) if paint_hidden else None
     for key, geoms in paint.items():
         if not geoms:
             continue
         u = clean_union(geoms)
+        if walk_floors is not None and key not in WATER_KINDS:
+            # the Quad's arcade walks have their own paved floor over the paint (quad.arcade_runs): the footways
+            # under the roofs were ~300 dark-baked triangles a Quad chunk (bench_render core spots, S1 2026-12-11)
+            u = u.difference(walk_floors)
         u = u.simplify(0.2 if key not in DECAL_KEYS else 0.03)
         parts = [p for p in zone_osm.iter_polygons(u) if p.area > (0.2 if key not in DECAL_KEYS else 0.05)]
         if parts:
@@ -2146,13 +2189,13 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
     log(f"paint classes: {sorted(paint_trees)}  ({time.time() - t0:.0f}s)")
 
     priority = list(PAINT_PRIORITY)
-    if university:
+    if campus_paint:
         priority[priority.index("footway"):priority.index("footway")] = ("campus_gravel", "campus_brick", "campus_concrete",
                                                                           "campus_asphalt")
     order_all = [k for k in reversed(priority + ["pool", "water", "water_edge"]) if k in paint_trees]
     order_all = sorted(order_all, key=lambda k: 0 if k in WATER_KINDS else 1)        # water on top of all
 
-    OVERLAY_KEYS = ("stall_line", "lane_line", "road_line", "crosswalk") + (("curb",) if S.suburb else ()) + (("pitch_line",) if university else ())
+    OVERLAY_KEYS = ("stall_line", "lane_line", "road_line", "crosswalk") + (("curb",) if S.suburb else ()) + (("pitch_line",) if campus_paint else ())
     OVERLAY_KEYS += tuple(k for k in zone_decals.LIFT if k != "leaf_litter")     # oil, chalk (zone_decals)
 
     # coarse far ground (lod 2): 32 m terrain grid with edge skirts + major paint only; the full
@@ -2176,7 +2219,7 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
 
     painter = ChunkPainter(T, TF, node_abgr_far, PAL, university, far_limit,
                            paint_trees, order_all, OVERLAY_KEYS, far_paint, far_order,
-                           CAMPUS_PAINT_MAT if university else PAINT_MAT if S.suburb else {}, aerial, Z.proj, bounded=lidar_buildings)
+                           CAMPUS_PAINT_MAT if campus_paint else PAINT_MAT if S.suburb else {}, aerial, Z.proj, bounded=lidar_buildings)
     # The parent continues with buildings and props while independent chunk surfaces are draped.
     paint_tasks = [(ck, tex_here((ck[0] + 0.5) * Z.cs, (ck[1] + 0.5) * Z.cs)) for ck in chunks]
     processes = worker_limit(jobs, len(paint_tasks))
@@ -2226,6 +2269,7 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
         if merged_parts:
             report["model_parts_dropped"] = [list(k) for k in merged_parts]
             log(f"landmark models: {len(merged_parts)} building:parts of their buildings dropped")
+    landmark_owners = campus_buildings.landmark_owners(building_features, pins) if university else {}
     keep_facade = campus_config.keep_facade_keys(Z.cfg) if university else set()
     if university:      # surveyed / sim heights, roofs, colours; LiDAR roof fits (tools/campus_sources.py)
         import campus_sources
@@ -2306,7 +2350,7 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
         if university:
             kind = spec["type"] if spec else None
             finish = campus_buildings.finish(tg, campus_style, kind, key=f["id"], height=total_h, area=g.area)
-            lp = (spec or {}).get("parameters") or {}
+            lp = (spec or {}).get("parameters") or campus_buildings.part_finish(f, landmark_owners)
             if lp.get("wall_material") in campus_buildings.materials():     # landmark finishes from its config
                 finish["wall"] = campus_buildings.materials()[lp["wall_material"]]
             if lp.get("wall_colour"):
@@ -2661,6 +2705,7 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
                 tree_pts.append(("broadleaf", p.x, p.y, 8.0 + 3 * stable_rand(wy["id"] + int(s), 1)[0], wy["id"] * 1000 + int(s), False))
     n_wood = 0
     WOOD_SP = 15.0 if S.campus else (19.0 if S.house_style == "midwest" else 28.0)
+    wood_paths = None       # walk lines that a dense (`wood_spacing_m`) wood keeps clear, built on first use
     wet_ok = S.house_style == "florida"
     for f in polys:
         tg_ = f["tags"]
@@ -2671,12 +2716,16 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
         g = f["xz"].intersection(bbox_poly)
         if g.is_empty:
             continue
-        minx, minz, maxx, maxz = g.bounds
-        gx, gz = np.meshgrid(np.arange(minx, maxx, WOOD_SP), np.arange(minz, maxz, WOOD_SP))
         rr = np.random.default_rng(f["id"] % 2 ** 32)
-        gx = gx.ravel() + rr.uniform(-5, 5, gx.size); gz = gz.ravel() + rr.uniform(-5, 5, gz.size)
-        ins = shapely.contains_xy(g, gx, gz)
-        for i, (x, z) in enumerate(zip(gx[ins], gz[ins])):
+        spacing, clear = WOOD_SP, None
+        if tg_.get("wood_spacing_m"):       # osm_edits area: a closed-canopy wood (UW-Madison's lakeshore slope)
+            spacing = float(tg_["wood_spacing_m"])
+            if wood_paths is None:
+                wood_paths = unary_union([LineString(np.column_stack(Z.proj.fwd([c[0] for c in w["coords"]],
+                                                                                   [c[1] for c in w["coords"]])))
+                                          for w in ways if len(w["coords"]) >= 2 and w["tags"].get("highway")])
+            clear = wood_paths
+        for i, (x, z) in enumerate(zip(*wood_points(g, spacing, rr, clear))):
             if S.wood_mix:
                 k = zone_suburb._pick(S.wood_mix, rr.random())
                 tree_pts.append((k, float(x), float(z), (9.0 if k != "slash_pine" else 15.0) + 6.0 * rr.random(), f["id"] * 10000 + i, True))
@@ -2794,14 +2843,38 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
         exclusion = unary_union([bld_u.buffer(1.0), road_free, *rings])
         shapely.prepare(exclusion)
         w, s, e, n = Z.bbox_xz
-        crowns = zone_lidar_trees.crowns(surface, exclusion, mosaic=aerial, proj=Z.proj, bounds=(w, s, e, n))
+        crowns = zone_lidar_trees.crowns(surface, exclusion, mosaic=aerial, proj=Z.proj, bounds=(w, s, e, n),
+                                         min_height=float(Z.cfg.get("lidar_crown_min_m", 4.0)),
+                                         peak_m=float(Z.cfg.get("lidar_crown_peak_m", 1.5)))
         # The rectangle can include chunks omitted by a radial zone.
         crowns = [t for t in crowns if w <= t[0] <= e and s <= t[1] <= n and Z.chunk_of(*t[:2]) in chunks]
+        thin_m = float(Z.cfg.get("lidar_crown_thin_m") or 0.0)
+        if thin_m and Z.cfg.get("detail_radius_m") and Z.cfg.get("home") and crowns:
+            # Beyond detail_radius_m from home: the tallest crown per thin_m cell (pak size).
+            hx, hz = Z.proj.fwd(*Z.cfg["home"])
+            far = np.hypot(np.array([t[0] for t in crowns]) - hx, np.array([t[1] for t in crowns]) - hz) \
+                > float(Z.cfg["detail_radius_m"])
+            tallest = {}
+            for i in np.flatnonzero(far):
+                cell = (int(crowns[i][0] // thin_m), int(crowns[i][1] // thin_m))
+                if cell not in tallest or crowns[i][2] > crowns[tallest[cell]][2]:
+                    tallest[cell] = i
+            keep = set(tallest.values())
+            crowns = [t for i, t in enumerate(crowns) if not far[i] or i in keep]
         report["lidar_crowns"] = {"source": surface.source, "count": len(crowns), "naip": aerial is not None}
+        # OSM-mapped trees the canopy model misses (slim palms in planters, young street trees) stay where no
+        # crown stands within 3 m; procedural fill does not.
+        mapped = [p for p in tree_pts if not p[5]] if Z.cfg.get("lidar_keep_mapped_trees", True) else []
+        if mapped and crowns:
+            near_crown = shapely.STRtree(shapely.points([t[:2] for t in crowns])).query(
+                shapely.points([p[1:3] for p in mapped]), predicate="dwithin", distance=3.0)[0]
+            mapped = [p for i, p in enumerate(mapped) if i not in set(near_crown.tolist())]
+        report["lidar_crowns"]["mapped_kept"] = len(mapped)
         tree_pts = []
         for key, (x, z, h, radius, kind) in enumerate(crowns):
             crown_radii[key] = radius
             tree_pts.append((kind, x, z, h, key, False))
+        tree_pts += [(k, x, z, h, key + 50000000, False) for k, x, z, h, key, _ in mapped]
         if not Z.cfg.get("_private"):
             report["lidar_crowns"]["detections"] = crowns
     # campus yaml `tree_free` rings (open lawns such as Columbia's South Lawn panels): no procedural tree inside;
@@ -3001,7 +3074,7 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
     campus_far = {ck: far_geometry(ck, cd) for ck, cd in chunks.items()} if university else {}
     dropped_buildings = []
     dropped_chunks = set()
-    hidden_ground = unary_union(quad_solid).buffer(-0.6) if quad_solid else None
+    hidden_ground = unary_union(quad_solid + paint_hidden).buffer(-0.6) if quad_solid or paint_hidden else None
     if hidden_ground is not None:
         shapely.prepare(hidden_ground)
     for (cx, cz), cd in chunks.items():
@@ -3044,7 +3117,7 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
             trees_ = list(cd.trees) if (cx, cz) in chunk_room else None
             actions = enforce_budget(cd, cap_ck, lambda: painter.near(
                 cx, cz, tex_here((cx + 0.5) * Z.cs, (cz + 0.5) * Z.cs), {}, with_decals=False
-            )[0])
+            )[0], campus=CAMPUS_TRIM)
             if lidar_buildings and cd.tri_count() > cap_ck:
                 for rec in cd.bld:
                     if rec.get("lidar"):
@@ -3068,6 +3141,35 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
                         cd.trees.append(t)
                         room_ -= len(t[0])
         steps.update(actions)
+    if Z.cfg.get("paint_hides_terrain") and not university:
+        # zone `paint_hides_terrain: true` (Stanford, S1 2026-12-10): near terrain triangles wholly under the chunk's
+        # opaque ground paint (plazas, courts, paths, parking, roads: draped 0.15 m over that very terrain, near LOD
+        # both) are never seen. In the Main Quad they were ~2.8 ms of a 27 ms view (bench_render).
+        # Together with the Main Quad's closed ranges (walls down to base): a terrain triangle half under a range,
+        # half under the court paving is hidden too.
+        hid = 0
+        solid_all = unary_union(quad_solid + ([unary_union(paint_hidden).buffer(-0.6)] if paint_hidden else [])) \
+            if quad_solid else None
+        for (cx, cz), cd in chunks.items():
+            terr = cd.parts.get(F.SUB_TERRAIN)
+            paint_ = [P_[:, :, [0, 2]] for k_, P_, _, l_ in cd.paint
+                      if k_ == F.SUB_GROUND and l_ % PAINT_TEX_LOD != 2 and len(P_)]
+            if not terr or not paint_:
+                continue
+            cover = shapely.union_all(shapely.make_valid(shapely.polygons(np.concatenate(paint_))))
+            if solid_all is not None and Z.chunk_box(cx, cz).intersects(solid_all):
+                cover = cover.union(solid_all.intersection(Z.chunk_box(cx, cz).buffer(1.0)))
+            if cover.is_empty:
+                continue
+            cover = cover.buffer(-0.02)
+            shapely.prepare(cover)
+            V_, C_ = terr[0]
+            under = shapely.contains(cover, shapely.polygons(V_[:, :, [0, 2]]))
+            if under.any():
+                terr[0] = (V_[~under], C_[~under])
+                hid += int(under.sum())
+        report["terrain_under_paint_tris"] = hid
+        log(f"terrain under ground paint: {hid} near triangles hidden")
     if dropped_buildings:
         stale = collections.defaultdict(set)
         for rec in dropped_buildings:

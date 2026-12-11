@@ -1,0 +1,79 @@
+{
+  "id": "stanford_lidar",
+  "name": "Stanford (LiDAR method)",
+  "format": 1,
+  "origin": [
+    37.4274,
+    -122.1702
+  ],
+  "y_ref_m": 27.37,
+  "terrain_mesh_m": 8.0,
+  "paint_lift_m": 0.15,
+  "polygon": [
+    [
+      37.438,
+      -122.182
+    ],
+    [
+      37.438,
+      -122.158
+    ],
+    [
+      37.418,
+      -122.153
+    ],
+    [
+      37.413,
+      -122.165
+    ],
+    [
+      37.418,
+      -122.185
+    ]
+  ],
+  "chunk_size": 128,
+  "chunk_range": [
+    -14,
+    -13,
+    13,
+    15
+  ],
+  "pak": "chunks.pak",
+  "height": "height.bin",
+  "sky_rgb": [
+    122,
+    172,
+    228
+  ],
+  "fog_rgb": [
+    200,
+    213,
+    226
+  ],
+  "fog_start": 120,
+  "fog_end": 220,
+  "default_spawn": [
+    -5.5,
+    -9.5,
+    196
+  ],
+  "attribution": "Contains data from the Stanford Open Campus Map and © OpenStreetMap contributors, ODbL 1.0. Elevation: USGS 3DEP (public domain).",
+  "style": "stanford",
+  "tri_cap": 3400,
+  "far_cap": 600,
+  "listed": false,
+  "travel_only": true,
+  "region": "paloalto",
+  "airport": "SFO",
+  "category": "university",
+  "where": "California",
+  "credits": {
+    "toast": "Data: Stanford Open Campus Map, OpenStreetMap, USGS 3DEP",
+    "lines": [
+      "Contains data from the Stanford Open Campus Map and © OpenStreetMap contributors, ODbL 1.0.",
+      "Stanford Open Campus Map 1.0 (huggingface.co/datasets/Alexanderyue/stanford-open-campus-map): building models, trees, ground and textures, ODbL 1.0 / DbCL 1.0; unofficial, not affiliated with Stanford University",
+      "Map data: © OpenStreetMap contributors, ODbL 1.0 (openstreetmap.org/copyright)",
+      "Elevation: U.S. Geological Survey, 3D Elevation Program (public domain)"
+    ]
+  }
+}

@@ -44,7 +44,11 @@ landmarks:
     osm_type: way
     osm_id: 154203557
     type: classical_portico
-    parameters: {columns: 4, height_m: 22, wall_material: brick_red, wall_colour: "#8A4C3C", roof_colour: "#A8594A"}
+    # its 5 OSM building:parts cover the whole outline and z-fight the portico body (red brick over the limestone)
+    drop_parts: true
+    # rotation_deg 180: the colonnade fronts N University Ave to the south (Street View 08); the auto axis faced it north
+    parameters: {columns: 4, height_m: 22, rotation_deg: 180, wall_material: brick_red, wall_colour: "#8A4C3C",
+                 stone_colour: "#DAD3C3", roof_colour: "#A8594A"}
     note: "dark red brick with a limestone colonnade front under a red tile roof (Google 3D from the west)"
 # the Diag's brick plaza from Hatcher's steps to the block M stays open (Google 3D: trees only line it)
 tree_free:
@@ -67,4 +71,8 @@ building_overrides:
      roof_colour: "#5C6067", note: "William W. Cook Legal Research Library: stone Gothic reading room under a steep slate gable"}
   - {osm: w/154203671, roof_shape: gabled, roof_height: 6, wall_material: gothic_rubble, wall_colour: "#B4A992",
      roof_colour: "#5C6067", note: "Lawyers Club and the John P. Cook dormitory: stone Gothic, slate gables"}
+osm_edits:
+  # the Block M (tourism=artwork) is a bronze M set flush in the Diag's granite where the walks cross, not a
+  # standing sculpture: the artwork prop put a pedestal in the middle of the plaza (sbs view 07)
+  - {remove: n/4960655779}
 budgets: {near_triangles: 3250}   # bench_campus --fit (facades-last trim, NAIP roofs + Overture): 3250

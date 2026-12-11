@@ -6,11 +6,26 @@ style_profile: campus_u_uw-madison
 centre: {lat: 43.0755, lon: -89.402}
 radius_m: 900
 landmarks:
+  # Campus-fidelity pass (2026-12-10): own low-poly models in tools/models/campus_uw_madison.py from Google 3D aerials,
+  # Street View and campusmapper (reference only) and public facts. height_m is the flat-roofed body the builder
+  # extrudes; the model adds the rest.
   - name: "Bascom Hall"
     osm_type: relation
     osm_id: 17672451
-    type: dome
-    parameters: {height_m: 30, width_m: 14, portico_columns: 6}
+    type: model
+    parameters: {model: uw-madison.bascom, body_windows: false, height_m: 18, pavilion_m: 3.2, roof_rise_m: 5, front_deg: 90,
+                 columns: 4, portico_w_m: 13, portico_d_m: 6.5, wall_material: limestone_ashlar, wall_colour: "#D8C6A6",
+                 stone_colour: "#E7E3D8", roof_colour: "#9A958C", banner_colour: "#B02A30", far_decoration_max: 80}
+    note: "buff sandstone wings behind a white balustrade, a centre pavilion under a grey hip, the white four-column portico on an arcaded base facing down Bascom Hill with red banners (Google 3D from the east). The 1859 dome burned in 1916 and was not rebuilt."
+  - name: "Memorial Union"
+    osm_type: relation
+    osm_id: 19355831
+    type: model
+    parameters: {model: uw-madison.memorial_union, body_windows: false, height_m: 16, roof_rise_m: 5, front_deg: 0,
+                 theater_x_m: -12, theater_m: 22, bay_at_m: [9.7, -1.5], bay_r_m: 9,
+                 wall_material: limestone_ashlar, wall_colour: "#CDBB9A", roof_colour: "#73957F", theater_colour: "#E2DCCF",
+                 far_decoration_max: 60}
+    note: "buff stone Italian Renaissance under green copper hips with the semicircular Tripp Commons bay on the lake; the white Union Theater block on the west (Google 3D from the lake)"
   - name: "Carillon Tower"
     osm_type: way
     osm_id: 158973590
@@ -29,6 +44,41 @@ landmarks:
     parameters: {tiers: 3, capacity: 76057}
 extra_detail_areas:
   - {name: "Bascom Hill", centre: {lat: 43.0753, lon: -89.4022}, radius_m: 120}
+structures:
+  - {name: "Abraham Lincoln", type: statue, at: {lat: 43.075318, lon: -89.40369}, yaw_deg: 90,
+     parameters: {seated: true, plinth_m: 2.2, plinth_w_m: 3.0, figure_m: 2.6, colour: "#3E4239", plinth_colour: "#C9C3B6"},
+     note: "the seated bronze Lincoln on his granite plinth before Bascom's portico, facing down the hill"}
+  # The Terrace: sunburst chairs round tables between the Union and the lake (Google 3D from the lake)
+  - {name: "Terrace chairs", type: model, at: {lat: 43.07677, lon: -89.39965}, yaw_deg: 0,
+     parameters: {model: uw-madison.terrace_chairs, width_m: 68, depth_m: 24, tables: 10, clear: [[-33, -15, -23, -5]]}}
+  # piers off the Terrace and Hoofers (OSM man_made=pier outlines; the builder doesn't extrude piers)
+  - {name: "Memorial Union swim pier", type: model, at: {lat: 43.076961, lon: -89.399377}, yaw_deg: 7,
+     parameters: {model: uw-madison.pier, length_m: 40, width_m: 2.4, head_w_m: 14, head_d_m: 5, head_side: 1}}
+  - {name: "Terrace pier", type: model, at: {lat: 43.077097, lon: -89.400287}, yaw_deg: 10,
+     parameters: {model: uw-madison.pier, length_m: 50, width_m: 2.2}}
+  - {name: "Terrace dock", type: model, at: {lat: 43.077079, lon: -89.400017}, yaw_deg: 14,
+     parameters: {model: uw-madison.pier, length_m: 12, width_m: 3.0}}
+  - {name: "Hoofers dock", type: model, at: {lat: 43.077133, lon: -89.400337}, yaw_deg: 285,
+     parameters: {model: uw-madison.pier, length_m: 50, width_m: 3.5}}
+building_overrides:
+  # the Terrace's food stands and the Hoofers sailing shed are one-storey sheds (Google 3D from the lake);
+  # untagged, they took multi-storey default heights and stood like towers among the chairs
+  - {osm: w/565832283, height: 4, roof_shape: flat, note: "Brat Stand"}
+  - {osm: w/565832280, height: 4, roof_shape: flat, note: "The BBQ Stand"}
+  - {osm: w/1292203496, height: 5.5, roof_shape: flat, note: "Hoofers Sailing Club shed"}
+osm_edits:
+  # Muir Woods and the Lakeshore Nature Preserve slope between the lakeshore path and Observatory Drive are dense
+  # woods (Google 3D from the lake, the Temin Lakeshore Path in Street View); OSM maps only the reserve boundary
+  # wood_spacing_m: a 9 m closed canopy, trunks kept 3 m off the walks; it runs down to the shore (OSM's Lake
+  # Mendota edge), so the Temin path passes between trees as in Street View
+  - {area: {natural: wood, wood_spacing_m: 9}, note: "Muir Woods / Lakeshore Nature Preserve slope",
+     ring: [[43.077609, -89.405853], [43.0776039, -89.4056992], [43.0775857, -89.4048866], [43.0775708, -89.4047536],
+            [43.0775544, -89.4046311], [43.0774728, -89.4041292], [43.0773661, -89.4034074], [43.0773533, -89.4031545],
+            [43.077207, -89.403253], [43.077077, -89.40327], [43.076579, -89.402778], [43.076353, -89.402679], [43.076154, -89.403024],
+            [43.076082, -89.403762], [43.0761, -89.4045], [43.076263, -89.404808], [43.076805, -89.404771],
+            [43.076986, -89.405115], [43.077031, -89.405853]]}
+# The Wisconsin State Capitol (43.0747, -89.3842) closes the State Street axis 1.45 km east of the centre: outside the
+# 900 m zone and its chunk grid and past the fog, so it can't stand on this zone's skyline; no stand-in is placed.
 # WorldCraft building pass (tools/worldcraft.py, docs/research/WORLDCRAFT.md 2-4): per-building archetypes,
 # NAIP roof colour (USGS, public domain) and Overture Maps gap-fill footprints / heights.
 building_class: true

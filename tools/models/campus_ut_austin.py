@@ -20,7 +20,8 @@ import shapely.affinity
 import shapely.geometry
 
 from models import prims
-from models.campus_kit import DARK, Frame, body_roof, box_windows, col, footprint_windows
+from models.campus_kit import (CLOCK_GLOW, DARK, Frame, body_roof, box_windows, col, footprint_windows, glow_from, night,
+                              wash_box)
 from zone_common import Mesh, earcut_polygon, hexrgb
 
 GOLD = hexrgb("#C8A24C")
@@ -55,7 +56,7 @@ def _clock(m, w, d, y, r, face, rim):
 
 
 def tower(m, base, params, lime, trim):
-    """The Tower in local coords centred on its axis; base = its foot (y)."""
+    """The Tower in local coords centred on its axis; base = its foot (y). Returns its night glow (local)."""
     w, d = float(params.get("shaft_w_m", 18.6)), float(params.get("shaft_d_m", 16.4))
     top = float(params.get("tower_top_m", 94.0))
     shaft = base + float(params.get("shaft_top_m", 66.0)) - (94.0 - top)
@@ -84,6 +85,14 @@ def tower(m, base, params, lime, trim):
     lr = min(w, d) * 0.17                                                               # small lantern
     prims.frustum(m, 0, 0, lr, lr, u1 + 0.8, base + top - 2.2, 8, lime * 1.02)
     prims.frustum(m, 0, 0, lr * 1.1, 0.0, base + top - 2.2, base + top, 8, trim)
+    # night: the gold dials lit and every stage floodlit, warm white by default or burnt orange as on game
+    # nights (`night_wash: orange`)
+    glow = Mesh()
+    glow_from(glow, m, GOLD, CLOCK_GLOW)
+    kind = params.get("night_wash", "warm")
+    for w_, d_, y0, y1 in ((w, d, base + 26.0, shaft), (bw, bd, b0, b1), (w * 0.64, d * 0.68, b1 + 2.2, u1)):
+        wash_box(glow, 0, 0, w_, d_, y0, y1, kind, flood=False)   # its floods stand on the roofs: no light 26 m up
+    return glow
 
 
 def main_building(poly, ground, body_top, params, stone, roof):
@@ -133,9 +142,10 @@ def main_building(poly, ground, body_top, params, stone, roof):
     prims.box(m, 0, -front - 0.4, aw + 2, 0.8, min(h - 1.0, 7.6), min(h - 1.0, 7.6) + 1.1, trim)   # balustrade
     world.extend(f.place(m, ground))
     t = Mesh()
-    tower(t, 0.0, params, lime, trim)
-    world.extend(t.transformed(yaw_deg=f.yaw, tx=c.x + float(tx), ty=ground, tz=c.y + float(tz)))
-    return world
+    glow = tower(t, 0.0, params, lime, trim)
+    place = dict(yaw_deg=f.yaw, tx=c.x + float(tx), ty=ground, tz=c.y + float(tz))
+    world.extend(t.transformed(**place))
+    return night(world, glow.transformed(**place))
 
 
 def battle_hall(poly, ground, body_top, params, stone, roof):

@@ -1278,6 +1278,26 @@
       ],
       "region": "u_uci",
       "zone": "u_uci"
+    },
+    {
+      "id": "bc",
+      "name": "Boston College",
+      "where": "Massachusetts",
+      "abbr": "BC",
+      "lat": 42.3355,
+      "lon": -71.1685,
+      "colors": [
+        "#8A100B",
+        "#BC9B6A"
+      ],
+      "listed": false,
+      "airport": "BOS",
+      "airport_ll": [
+        42.3656,
+        -71.0096
+      ],
+      "region": "u_bc",
+      "zone": "u_bc"
     }
   ]
 }

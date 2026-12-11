@@ -7,7 +7,7 @@ along each wall and one per storey up from the ground, so window bands line up w
 """
 import json
 import zlib
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from zipfile import BadZipFile
 
@@ -18,7 +18,10 @@ from zone_common import hexrgb, material_id, materials, pack_abgr, shade
 CACHE = Path(__file__).resolve().parent / "cache" / "lidarmethod"
 MATERIAL_NAMES = ("bay_georgian", "bay_classical", "bay_modern", "bay_brutalist", "siding_lap", "stucco",
                   "brick_red", "precast_panel", "concrete", "ocm_quad_sandstone", "shingle_arch",
-                  "ocm_clay_field", "membrane_roof", "metal_roof", "slate_roof")
+                  "ocm_clay_field", "membrane_roof", "metal_roof", "slate_roof",
+                  # walls and roofs measured from the Stanford Open Campus Map (`ocm_looks`, tools/lidar_ocm_looks.py)
+                  "ocm_rockface", "ocm_rubble", "ocm_church_stone", "limestone_ashlar", "ocm_buff_brick",
+                  "ocm_church_tile", "copper_roof", "ocm_memchu_gable")
 # Every material a lidar shell can use; build_zone merges each into one submesh per chunk.
 MATERIALS = np.array([material_id(n) for n in MATERIAL_NAMES], dtype=np.int16)
 TILE_M = 4.0
@@ -46,6 +49,7 @@ class Look:
     trim: str
     bay_m: float = 3.2
     storey_m: float = 3.0
+    front: tuple = None          # (per-quad facade tile, outward x, z): one tile stretched over that face
 
 
 def _pick(options, key, salt):
@@ -99,12 +103,91 @@ def choose_look(key, tags, row, style, roof_rgb):
                 bay_m=3.0, storey_m=3.9)
 
 
+STONE = {"ocm_quad_sandstone", "ocm_rockface", "ocm_rubble", "ocm_church_stone", "limestone_ashlar"}
+BRICK = {"brick_red", "ocm_buff_brick"}
+PITCHED_ROOFS = {"ocm_clay_field", "ocm_church_tile", "slate_roof", "shingle_arch", "copper_roof", "metal_roof"}
+WALL_BAY = {**{m: "bay_classical" for m in STONE}, **{m: "bay_georgian" for m in BRICK}, "siding_lap": "bay_georgian",
+            "stucco": "bay_georgian", "concrete": "bay_modern", "precast_panel": "bay_modern",
+            "ocm_church_stone": "ocm_church_stone"}     # Memorial Church: dressed stone, no storeys of windows
+# hero fronts: the surveyed wall material that marks the building -> its facade tile and which way the facade faces
+FRONTS = {"ocm_church_stone": ("ocm_memchu_gable", 0.0, -1.0)}     # Memorial Church's mosaic front on the Quad
+OSM_WALLS = {"sandstone": "ocm_quad_sandstone", "stone": "ocm_quad_sandstone", "limestone": "limestone_ashlar",
+             "brick": "brick_red", "plaster": "stucco", "stucco": "stucco", "concrete": "concrete",
+             "wood": "siding_lap", "timber_framing": "siding_lap"}
+OSM_ROOFS = {"roof_tiles": "ocm_clay_field", "tile": "ocm_clay_field", "slate": "slate_roof", "copper": "copper_roof",
+             "metal": "metal_roof", "tar_paper": "shingle_arch", "asphalt": "shingle_arch"}
+
+
+def surveyed(tags, ocm=None):
+    """The building's surveyed materials: its Open Campus Map summary (tools/lidar_ocm_looks.py) or else its OSM
+    building:material (or material) / roof:material / building:colour tags -> {wall, wall_rgb, roof, roof_rgb}
+    (None: unknown)."""
+    out = {"wall": None, "wall_rgb": None, "roof": None, "roof_rgb": None}
+    if ocm:
+        if ocm.get("wall") in WALL_BAY and ocm.get("wall_share", 0) >= 0.25:   # mansards and glass walls: ours
+            out["wall"], out["wall_rgb"] = ocm["wall"], ocm.get("wall_rgb")
+        if ocm.get("roof") in PITCHED_ROOFS and ocm.get("roof_share", 0) >= 0.3:
+            out["roof"], out["roof_rgb"] = ocm["roof"], ocm.get("roof_rgb")
+    if out["wall"] is None:
+        out["wall"] = OSM_WALLS.get(str(tags.get("building:material") or tags.get("material") or "").lower())
+    if out["roof"] is None:
+        out["roof"] = OSM_ROOFS.get(str(tags.get("roof:material", "")).lower())
+    for key, tag in (("wall_rgb", "building:colour"), ("roof_rgb", "roof:colour")):
+        if out[key] is None and str(tags.get(tag, "")).startswith("#") and len(tags[tag]) == 7:
+            try:
+                out[key] = hexrgb(tags[tag])
+            except ValueError:
+                pass
+    return out
+
+
+def apply_surveyed(look, found):
+    """Colour sanity: a surveyed wall material (sandstone vs brick vs stucco) and roof material override the
+    class-and-roof-colour guess; its colour tints the tile."""
+    if found["wall"]:
+        wall = found["wall"]
+        rgb = np.asarray(found["wall_rgb"], float) if found["wall_rgb"] is not None else \
+            np.asarray(materials()[wall]["mean_rgb"], float)
+        look = replace(look, wall=WALL_BAY[wall], plain_wall=wall, wall_rgb=rgb,
+                       trim=wall if wall in STONE else look.trim, trim_rgb=rgb * 0.92 if wall in STONE else look.trim_rgb)
+        if wall in STONE:
+            look = replace(look, bay_m=max(look.bay_m, 3.6), storey_m=max(look.storey_m, 4.2))
+        if wall in FRONTS:
+            look = replace(look, front=FRONTS[wall])
+    if found["roof"]:
+        look = replace(look, roof=found["roof"])
+        if found["roof_rgb"] is not None:
+            look = replace(look, roof_rgb=np.asarray(found["roof_rgb"], float))
+    return look
+
+
+def part_overreach(tags, row):
+    """A building:part stacked under a taller one (Hoover Tower's base wings round its shaft) gathers the taller
+    part's returns: a fitted ridge far over its mapped height -> extrude it from its OSM height instead."""
+    if "building" in tags or tags.get("building:part", "no") == "no":
+        return False
+    from zone_style import parse_len
+    h = parse_len(tags.get("height"))
+    return h is not None and float(row.get("ridge_h", 0) or 0) > 1.3 * h + 3.0
+
+
+def _zone_cfg(zone):
+    try:
+        import osm_common
+        return osm_common.load_config()["zones"][zone]
+    except Exception:
+        return {}
+
+
 def _zone_style(zone):
     try:
         import osm_common
         from zone_style import get_style
-        st = get_style(osm_common.load_config()["zones"][zone].get("style", "stanford"))
-        return "suburb" if st.suburb else "campus" if st.campus else "other"
+        cfg = osm_common.load_config()["zones"][zone]
+        st = get_style(cfg.get("style", "stanford"))
+        # A university zone in the generic campus style (stanford_lidar) still takes the campus looks.
+        campus = st.campus or cfg.get("category") == "university"
+        return "suburb" if st.suburb else "campus" if campus else "other"
     except Exception:            # fixtures and unknown zones: neutral campus-like choices
         return "campus"
 
@@ -118,6 +201,13 @@ class BuildingCache:
         self.invalid = 0
         self.building_class = True
         self.covered = set()
+        self.ocm = {}
+        if _zone_cfg(zone).get("ocm_looks"):
+            try:
+                import stanford_ocm
+                self.ocm = json.loads((stanford_ocm.CACHE / "lidar_looks.json").read_text())
+            except (OSError, ValueError) as exc:
+                log(f"{zone}: ocm_looks: {exc} (run tools/lidar_ocm_looks.py); class looks only")
         try:
             manifest = json.loads((self.path / "manifest.json").read_text())
             entries = manifest.get("buildings", manifest.get("entries"))
@@ -133,6 +223,25 @@ class BuildingCache:
             log(f"{zone}: LiDAR building manifest missing; using extrusions")
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
             log(f"{zone}: invalid LiDAR building manifest: {exc}; using extrusions")
+
+    def inherit_looks(self, parts, outlines):
+        """building:parts take the surveyed look (ocm_looks) of the outline they stand in. -> parts given one."""
+        import shapely
+        cand = [(f["xz"], self.ocm[self.key(f)]) for f in outlines if self.key(f) in self.ocm]
+        if not cand:
+            return 0
+        tree = shapely.STRtree([g for g, _ in cand])
+        n = 0
+        for f in parts:
+            key, g = self.key(f), f["xz"]
+            if key in self.ocm or g.area <= 0:
+                continue
+            for i in tree.query(g, predicate="intersects"):
+                if cand[i][0].intersection(g).area >= 0.8 * g.area:
+                    self.ocm[key] = cand[i][1]
+                    n += 1
+                    break
+        return n
 
     @staticmethod
     def key(feature):
@@ -152,6 +261,9 @@ class BuildingCache:
                     return None
             elif row.get("fallback") and density < 5:
                 return None
+            tags = feature.get("tags", {})
+            if part_overreach(tags, row):
+                return None
             with np.load(self.path / "buildings" / f"{key}.npz", allow_pickle=False) as data:
                 verts, faces, uv, parts = (data[k] for k in ("verts", "faces", "uv", "part"))
             if (verts.ndim != 2 or verts.shape[1] != 3 or uv.shape != (len(verts), 2)
@@ -169,7 +281,7 @@ class BuildingCache:
                 raise ValueError("invalid colours or eave, or no roof")
             if source_rgb.dtype.kind in "iu" or rgb.max() > 1:
                 rgb /= 255
-            look = choose_look(key, feature.get("tags", {}), row, self.style, rgb[1])
+            look = apply_surveyed(choose_look(key, tags, row, self.style, rgb[1]), surveyed(tags, self.ocm.get(key)))
             return verts[faces], uv[faces], parts, look, eave
         except (OSError, ValueError, TypeError, KeyError, AttributeError, BadZipFile, EOFError) as exc:
             self.invalid += 1
@@ -268,6 +380,23 @@ def near(tris, uv, parts, look):
         names[walls[~full]] = look.plain_wall
     else:
         names[walls] = look.wall
+    front = np.zeros(len(tris), bool)
+    if look.front and len(walls):
+        # the facade: walls facing `front` in the 3 m depth band holding most of their area; one tile over it all
+        name, fx, fz = look.front
+        n = np.cross(tris[walls, 1] - tris[walls, 0], tris[walls, 2] - tris[walls, 0])[:, [0, 2]]
+        n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
+        depth = tris[walls][:, :, [0, 2]].mean(axis=1) @ np.array([fx, fz])
+        facing = n @ np.array([fx, fz]) > 0.8
+        if facing.any():
+            area = np.linalg.norm(np.cross(tris[walls, 1] - tris[walls, 0], tris[walls, 2] - tris[walls, 0]), axis=1)
+            band = np.floor(depth / 3.0)
+            best = max(set(band[facing].tolist()), key=lambda b: area[facing & (band == b)].sum())
+            front[walls[facing & (np.abs(depth - 3.0 * (best + 0.5)) <= 3.0)]] = True
+            if np.ptp(tris[front][:, :, [0, 2]] @ np.array([-fz, fx])) >= 8.0:
+                names[front] = name
+            else:
+                front[:] = False
     repeats = np.empty_like(uv, dtype=float)
     ids = np.zeros(len(tris), dtype=np.int16)
     rgb = _face_colours(tris, parts, look)
@@ -277,7 +406,12 @@ def near(tris, uv, parts, look):
         sel = names == name
         spec = mats[name]
         ids[sel] = spec["id"]
-        if spec.get("per_quad"):
+        if front.any() and name == look.front[0]:
+            side = tris[sel][:, :, [0, 2]] @ np.array([-look.front[2], look.front[1]])
+            lo, span = side.min(), max(float(np.ptp(side)), 1e-6)
+            repeats[sel, :, 0] = (side - lo) / span
+            repeats[sel, :, 1] = 1.0 - uv[sel, :, 1] / max(float(uv[sel, :, 1].max()), 1e-6)
+        elif spec.get("per_quad"):
             width = np.ptp(uv[sel, :, 0], axis=1, keepdims=True)
             bays = np.maximum(1, np.rint(width / look.bay_m))
             u0 = uv[sel, :, 0].min(axis=1, keepdims=True)

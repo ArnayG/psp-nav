@@ -273,7 +273,14 @@ def fit_far(recs, fixed, tree_pts, cap, min_cell=0.0, max_cell=None, max_palms=N
     n = nfix + sum(len(P) for _, (P, _) in parts)
     if n > cap:
         # drop the smallest buildings from the far set (never the home)
-        order = sorted(range(len(parts)), key=lambda i: (bool(parts[i][0].get("landmark")), sum(p.area for p in parts[i][0]["parts"])))
+        def size(i):
+            rec, (P, _) = parts[i]
+            area = sum(p.area for p in rec["parts"])
+            if rec.get("lidar") and len(P):
+                # a LiDAR shell is ranked by its silhouette, so a slender tower (Hoover) outlasts low sheds
+                return math.sqrt(area) * float(np.ptp(P[..., 1]))
+            return area
+        order = sorted(range(len(parts)), key=lambda i: (bool(parts[i][0].get("landmark")), size(i)))
         keep = set(range(len(parts)))
         for i in order:
             if n <= cap:

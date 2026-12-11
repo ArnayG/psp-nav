@@ -114,7 +114,17 @@ def test_zone_json_fields(zone):
     assert 10 < zj["y_ref_m"] < 50                       # Main Quad is ~25-30 m above sea level
     assert zj["fog_start"] < zj["fog_end"]
     cx0, cz0, cx1, cz1 = zj["chunk_range"]
-    assert kind == F.PAK_KIND_CHUNKS and len(blobs) == (cx1 - cx0 + 1) * (cz1 - cz0 + 1)
+    # every chunk of the range except those whose centre falls in a `bbox_cut` rectangle (build_zone.Zone.chunk_cuts)
+    sys.path.insert(0, TOOLS)
+    from zone_common import Proj
+    proj, cs = Proj(*zj["origin"]), zj["chunk_size"]
+    cuts = []
+    for w, s, e, n in cfg.get("bbox_cut") or ():
+        (x0, z1), (x1, z0) = proj.fwd(s, w), proj.fwd(n, e)
+        cuts.append((float(x0), float(z0), float(x1), float(z1)))
+    want = sum(1 for cx in range(cx0, cx1 + 1) for cz in range(cz0, cz1 + 1)
+               if not any(x0 <= (cx + .5) * cs <= x1 and z0 <= (cz + .5) * cs <= z1 for x0, z0, x1, z1 in cuts))
+    assert kind == F.PAK_KIND_CHUNKS and len(blobs) == want, (len(blobs), want)
 
 
 @need_data

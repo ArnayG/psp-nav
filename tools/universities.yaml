@@ -537,3 +537,11 @@ universities:
     lat: 33.6461
     lon: -117.8427
     colors: ["#0064A4", "#FFD200"]
+  - id: bc
+    listed: false
+    name: "Boston College"
+    where: "Massachusetts"
+    abbr: "BC"
+    lat: 42.3355
+    lon: -71.1685
+    colors: ["#8A100B", "#BC9B6A"]

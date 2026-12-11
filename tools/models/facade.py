@@ -123,17 +123,19 @@ def _cell_rows(m, a, u, n, L, rows):
             if kind == "win" and win is not None:
                 _wall_quad(m, a, u, n, s0, s1, y0, y1, 0.0, win)
             if kind == "arch":
-                # round head: a half ellipse through (s0, y0), (c, y1), (s1, y0) in ARCH_SEGS steps,
-                # the wall spandrels fanned from the two top corners; win None leaves the head open
+                # head through (s0, y0), (c, y1), (s1, y0), the wall spandrels fanned from the two top corners.
+                # An open arcade head (win None) is round (ARCH_SEGS steps: its recess soffit follows it); a glazed
+                # window head stays the 3-triangle point (GE: round glazed heads cost Green/Cantor ~+800 tris,
+                # bench_render core spots over 24 ms, S1 2026-12-11)
                 c = (s0 + s1) / 2
-                pts = _arch_pts(s0, s1, y0, y1)
-                h = ARCH_SEGS // 2
+                segs = ARCH_SEGS if win is None else 2
+                pts = _arch_pts(s0, s1, y0, y1, segs)
+                h = segs // 2
                 for i in range(h):
                     _wall_tri(m, a, u, n, (s0, y1), pts[i], pts[i + 1], 0.0, wall)
                     _wall_tri(m, a, u, n, (s1, y1), pts[h + i], pts[h + i + 1], 0.0, wall)
                 if win is not None:
-                    for i in range(ARCH_SEGS):
-                        _wall_tri(m, a, u, n, (c, y0), pts[i], pts[i + 1], 0.0, win)
+                    _wall_tri(m, a, u, n, (s0, y0), (s1, y0), (c, y1), 0.0, win)
             s = s1
         if L > s + 0.01:
             _wall_quad(m, a, u, n, s, L, y0, y1, 0.0, wall)

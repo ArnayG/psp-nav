@@ -22,7 +22,7 @@ from shapely.geometry import Polygon
 
 from campus_buildings import Roof
 from models import prims
-from models.campus_kit import DARK, GLASS, Frame, col, footprint_windows
+from models.campus_kit import CLOCK_GLOW, DARK, GLASS, Frame, col, footprint_windows, glow_from, night, wash_box, wash_frame
 from zone_common import Mesh
 
 
@@ -138,7 +138,14 @@ def harkness_tower(poly, ground, body_top, params, stone, roof):
         a = math.pi / 8 + 2 * math.pi * k / 8
         prims.frustum(m, math.cos(a) * r8, math.sin(a) * r8, 0.32, 0.0, o1 + 0.6, top - 0.5, 4, hi)
     prims.frustum(m, 0, 0, r8 * 0.5, 0.0, o1 + 0.6, top, 8, hi, phase=math.pi / 8)
-    return f.place(m, ground)
+    # night: lit dials and a floodlit wash up each stage (`night_wash` warm / orange / gold)
+    glow = Mesh()
+    glow_from(glow, m, dial, CLOCK_GLOW)
+    kind = params.get("night_wash", "warm")
+    wash_frame(glow, f, 0.0, h, kind)                                    # the extruded shaft, at its own faces
+    for w_, y0, y1 in ((cw, c0, c1), (bw, b0, b1)):
+        wash_box(glow, 0, 0, w_, w_, y0, y1, kind, flood=False)
+    return night(f.place(m, ground), f.place(glow, ground))
 
 
 def sterling(poly, ground, body_top, params, stone, roof):

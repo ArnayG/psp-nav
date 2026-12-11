@@ -88,12 +88,60 @@ zones:
     # S5 dataset ground: lawn-mask cover colours (lawn, dry grass, mulch, leaf litter), the Oval's inset V-lawn and
     # dry Lake Lagunita (a golden grass basin with a damp low centre and its shore trail)
     ocm_ground: true
+    # S1 full-zone GE sweep (2026-12-11, .orchestrator/ref/stanford/S1/ge_sweep.md): the style's 6000-triangle near cap
+    # put 375 of 884 chunk-centre views over 24 ms (up to 40). 3250 everywhere, thinned in the campus order (props,
+    # decals, small trees and paint before any facade), with no terrain drawn under opaque ground paint
+    tri_cap: 3250
+    campus_trim: true
+    paint_hides_terrain: true
     # lower near caps where the 90 m view is densest (bench_render: Main Quad inner and front, Hoover top <= 24 ms GE)
     near_cap_areas:
       - {centre: [37.42821, -122.17020], radius_m: 200, cap: 3000}    # Main Quad, Memorial Court, the Oval end (S1: round arcade arches)
       - {centre: [37.42760, -122.16692], radius_m: 120, cap: 4000}    # Hoover Tower
       # S1: the Inner Quad chunks are over the cap on the hero landmark alone; `room` keeps its planter palms
       - {centre: [37.42734, -122.17035], radius_m: 45, room: 300}
+      # S1 full-zone GE sweep (.orchestrator/ref/stanford/S1/ge_sweep.md): 100 m disks around the spots that benched
+      # over 24 ms at tri_cap 3250 (x, z in the comment)
+      - {centre: [37.43608, -122.18251], radius_m: 100, cap: 3000}    # -1088,-960
+      - {centre: [37.43724, -122.18106], radius_m: 100, cap: 3200}    # -960,-1088
+      - {centre: [37.43290, -122.18070], radius_m: 100, cap: 3150}    # -928,-608
+      - {centre: [37.43029, -122.17527], radius_m: 100, cap: 2950}    # -448,-320
+      - {centre: [37.42914, -122.17527], radius_m: 100, cap: 2950}    # -448,-192
+      - {centre: [37.43029, -122.17382], radius_m: 100, cap: 2800}    # -320,-320
+      - {centre: [37.42711, -122.17273], radius_m: 100, cap: 3150}    # -224,32
+      - {centre: [37.43261, -122.17237], radius_m: 100, cap: 3000}    # -192,-576
+      - {centre: [37.43145, -122.17237], radius_m: 100, cap: 3050}    # -192,-448
+      - {centre: [37.43029, -122.17237], radius_m: 100, cap: 2800}    # -192,-320
+      - {centre: [37.42798, -122.17237], radius_m: 100, cap: 3100}    # -192,-64
+      - {centre: [37.42682, -122.17237], radius_m: 100, cap: 3150}    # -192,64
+      - {centre: [37.42566, -122.17237], radius_m: 100, cap: 3100}    # -192,192
+      - {centre: [37.43377, -122.17092], radius_m: 100, cap: 3100}    # -64,-704
+      - {centre: [37.42914, -122.17092], radius_m: 100, cap: 2300}    # -64,-192
+      - {centre: [37.42798, -122.17092], radius_m: 100, cap: 2900}    # -64,-64
+      - {centre: [37.42682, -122.17092], radius_m: 100, cap: 2700}    # -64,64
+      - {centre: [37.42335, -122.17092], radius_m: 100, cap: 3150}    # -64,448
+      - {centre: [37.43261, -122.16948], radius_m: 100, cap: 3150}    # 64,-576
+      - {centre: [37.42914, -122.16948], radius_m: 100, cap: 2900}    # 64,-192
+      - {centre: [37.42798, -122.16948], radius_m: 100, cap: 2900}    # 64,-64
+      - {centre: [37.42682, -122.16948], radius_m: 100, cap: 2600}    # 64,64
+      - {centre: [37.42566, -122.16948], radius_m: 100, cap: 2950}    # 64,192
+      - {centre: [37.42885, -122.16911], radius_m: 100, cap: 2900}    # 96,-160
+      - {centre: [37.42827, -122.16911], radius_m: 100, cap: 3050}    # 96,-96
+      - {centre: [37.42653, -122.16911], radius_m: 100, cap: 2750}    # 96,96
+      - {centre: [37.42537, -122.16911], radius_m: 100, cap: 3150}    # 96,224
+      - {centre: [37.42827, -122.16839], radius_m: 100, cap: 2850}    # 160,-96
+      - {centre: [37.42653, -122.16839], radius_m: 100, cap: 2900}    # 160,96
+      - {centre: [37.42798, -122.16803], radius_m: 100, cap: 2550}    # 192,-64
+      - {centre: [37.42682, -122.16803], radius_m: 100, cap: 2950}    # 192,64
+      - {centre: [37.42566, -122.16803], radius_m: 100, cap: 2350}    # 192,192
+      - {centre: [37.42335, -122.16803], radius_m: 100, cap: 3150}    # 192,448
+      - {centre: [37.42103, -122.16803], radius_m: 100, cap: 3200}    # 192,704
+      - {centre: [37.42653, -122.16694], radius_m: 100, cap: 3200}    # 288,96
+      - {centre: [37.42798, -122.16658], radius_m: 100, cap: 3150}    # 320,-64
+      - {centre: [37.42682, -122.16658], radius_m: 100, cap: 2600}    # 320,64
+      - {centre: [37.42566, -122.16658], radius_m: 100, cap: 2800}    # 320,192
+      - {centre: [37.43290, -122.15391], radius_m: 100, cap: 3100}    # 1440,-608
+      - {centre: [37.43608, -122.15210], radius_m: 100, cap: 3100}    # 1600,-960
 
   stanford_lidar:
     name: Stanford (LiDAR method)
@@ -108,7 +156,7 @@ zones:
     bbox: [-122.1900, 37.4100, -122.1500, 37.4420]
     terrain_cell_m: 4
     default_spawn: [-5.5, -9.5, 196]
-    style: campus
+    style: stanford                    # Stanford palette, sky and the Oval's lawn and red S (buildings stay LiDAR)
     category: university
     where: California
     region: paloalto
@@ -118,5 +166,13 @@ zones:
     buildings_source: lidarmethod
     trees_source: lidar_crowns
     tri_cap: 3400
-    far_cap: 700
+    far_cap: 600                       # GE <= 24 ms at the Main Quad with the LiDAR hero shells (was 700)
     pak_cap_mb: 165
+    # Phase 3 looks (massing and trees stay measured: LiDAR shells, LiDAR crowns plus the OSM trees they miss):
+    # the walls and roofs the Open Campus Map surveys on the same OSM footprint (S4 tiles,
+    # tools/lidar_ocm_looks.py), its lawn mask and Oval, the campus paving tiles; over-cap chunks thin props and
+    # the smallest trees before paths
+    ocm_looks: true
+    material_remap: {sandstone_ashlar: ocm_quad_sandstone, clay_tile_roof: ocm_clay_field}
+    ocm_ground: true
+    campus_trim: true

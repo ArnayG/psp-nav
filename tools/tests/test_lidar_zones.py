@@ -68,3 +68,33 @@ def test_watershed_separates_crowns_in_shared_canopy_and_excludes_ring():
     assert all(4 < h <= 13 and r > 1 for _, _, h, r, _ in detected)
     filtered = zone_lidar_trees.crowns(surface, shapely.box(0, 0, 11, 18))
     assert [(x, z) for x, z, *_ in filtered] == [(15, 9)]
+
+
+def test_surveyed_materials_override_the_class_and_roof_colour_guess():
+    row = {"area_m2": 1800, "ridge_h": 20, "roof_type": "hip"}
+    grey_roof = np.array([0.66, 0.59, 0.56])          # muted aerial colour: not "reddish", so a stucco guess
+    guess = zone_lidar_buildings.choose_look("w1", {"building": "university"}, row, "campus", grey_roof)
+    assert guess.plain_wall == "stucco"
+    ocm = {"wall": "ocm_quad_sandstone", "wall_share": 0.6, "wall_rgb": [0.75, 0.68, 0.55],
+           "roof": "ocm_clay_field", "roof_share": 0.9, "roof_rgb": [0.61, 0.43, 0.37]}
+    look = zone_lidar_buildings.apply_surveyed(guess, zone_lidar_buildings.surveyed({}, ocm))
+    assert (look.wall, look.plain_wall, look.roof) == ("bay_classical", "ocm_quad_sandstone", "ocm_clay_field")
+    assert np.allclose(look.wall_rgb, [0.75, 0.68, 0.55]) and np.allclose(look.roof_rgb, [0.61, 0.43, 0.37])
+    # a glass-walled or mansard summary keeps our walls; OSM tags answer when there is no dataset match
+    weak = zone_lidar_buildings.surveyed({}, {**ocm, "wall": "copper_roof"})
+    assert weak["wall"] is None and weak["roof"] == "ocm_clay_field"
+    tagged = zone_lidar_buildings.surveyed({"building:material": "brick", "building:colour": "#9c5a45"})
+    look = zone_lidar_buildings.apply_surveyed(guess, tagged)
+    assert (look.wall, look.plain_wall) == ("bay_georgian", "brick_red")
+    assert np.allclose(look.wall_rgb, np.array([0x9c, 0x5a, 0x45]) / 255, atol=0.01)
+    assert zone_lidar_buildings.apply_surveyed(guess, zone_lidar_buildings.surveyed({})) is guess
+    for name in ("ocm_church_stone", "ocm_buff_brick", "ocm_church_tile"):
+        assert material_id(name) in zone_lidar_buildings.MATERIALS
+
+
+def test_stacked_part_with_a_ridge_far_over_its_height_is_extruded():
+    base = {"building:part": "yes", "height": "11"}
+    assert zone_lidar_buildings.part_overreach(base, {"ridge_h": 80.0})        # caught the tower's returns
+    assert not zone_lidar_buildings.part_overreach(base, {"ridge_h": 13.0})
+    assert not zone_lidar_buildings.part_overreach({"building": "yes", "height": "11"}, {"ridge_h": 80.0})
+    assert not zone_lidar_buildings.part_overreach({"building:part": "yes"}, {"ridge_h": 80.0})

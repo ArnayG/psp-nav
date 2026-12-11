@@ -110,6 +110,8 @@ def detail(poly, ground, body_top, top, spec, stone, roof):
         # fn(poly, ground, body_top, params, stone, roof) -> Mesh in zone coordinates (everything above or
         # around the flat-roofed body the builder extrudes to height_m)
         return campus_model(params["model"])(poly, ground, body_top, params, stone, roof)
+    if params.get("stone_colour"):      # trim stone apart from the walls (Hill Auditorium's limestone colonnade on brick)
+        stone = hexrgb(params["stone_colour"])
     p, w, d, yaw = dimensions(poly, params)
     if min(w, d) <= 0:
         raise ValueError("landmark dimensions must be positive")
@@ -169,8 +171,13 @@ def detail(poly, ground, body_top, top, spec, stone, roof):
     elif kind == "classical_portico":
         col_h = min(7, (y - ground) * 0.72)
         half = w * 0.38
-        front = -d * 0.52
         col_r = min(0.62, max(0.18, half / 9))
+        # the anchor is the footprint's representative point, off centre on an irregular outline: stand the
+        # colonnade past the footprint's furthest reach on its front side (Hill Auditorium's sat 2 m inside)
+        t = math.radians(yaw)
+        xy = np.asarray(poly.exterior.coords)
+        reach = float(((xy[:, 0] - p.x) * math.sin(t) - (xy[:, 1] - p.y) * math.cos(t)).max())
+        front = -max(d * 0.52, reach + col_r + 0.1)
         columns = min(12, max(2, int(params.get("columns", 6))))
         # A roof and pediment above the entrance without a ground-level cross wall.
         for x in np.linspace(-half, half, columns):

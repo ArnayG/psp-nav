@@ -36,7 +36,9 @@ landmarks:
     osm_type: relation
     osm_id: 1639372
     type: stadium_bowl
-    parameters: {tiers: 3, capacity: 100119}
+    # pale precast concrete stands (Google 3D 14 over San Jacinto: the west side's rows of suite windows), grey
+    # seating; NAIP's dark roof sample read the bowl as a blue-slate slab
+    parameters: {tiers: 3, capacity: 100119, wall_material: precast_panel, wall_colour: "#CFCBC2", roof_colour: "#A7A39B"}
   - name: "Texas Union"
     osm_type: way
     osm_id: 38607786
@@ -53,6 +55,11 @@ structures:
      parameters: {model: ut-austin.mall_hedges, offset_m: 15.2, length_m: 68, segments: 3, gap_m: 3.0, colour: "#3E5A2E"}}
   - {name: "George Washington statue", type: statue, at: {lat: 30.28484, lon: -97.73946}, yaw_deg: 180,
      parameters: {seated: false, plinth_m: 2.6, plinth_w_m: 2.2, figure_m: 3.0, colour: "#3F4038", plinth_colour: "#B9B4A8"}}
+# Littlefield Fountain's basin and its lawn forecourt down to W 21st St stay open: trees flank it but none stand
+# in front (Google 3D 12, from the south)
+tree_free:
+  - {name: "Littlefield Fountain forecourt", ring: [[30.28412, -97.73988], [30.28412, -97.73936], [30.28340, -97.73936],
+                                                   [30.28340, -97.73988]]}
 osm_edits:
   # OSM maps most red-tile roofs as maroon #784949; the clay barrel tile reads a muted terracotta in the street photos
   - {retag_where: {match: {"roof:colour": ["#784949", "#872e08"]}, tags: {"roof:colour": "#AD5E48"}}}

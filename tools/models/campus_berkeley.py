@@ -18,7 +18,8 @@ import shapely.affinity
 import shapely.geometry
 
 from models import prims
-from models.campus_kit import GLASS, DARK, Frame, body_roof, col, footprint_windows, steps, wall_windows
+from models.campus_kit import (CLOCK_GLOW, GLASS, DARK, Frame, body_roof, col, footprint_windows, glow_from, night, steps,
+                              wall_windows, wash_box)
 from zone_common import Mesh, hexrgb
 
 IVORY = hexrgb("#EDE6D2")
@@ -58,7 +59,8 @@ def campanile(poly, ground, body_top, params, stone, roof):
     spire = col(params, "spire_colour", "#BDBDB4")
     copper = col(params, "lantern_colour", "#6E9A86")
     shaft = body_top - ground                                   # the builder's extruded shaft (height_m)
-    w = min(f.reach(1, 0) + f.reach(-1, 0), f.reach(0, 1) + f.reach(0, -1))
+    # the wider side, just proud of it: on the narrow one the dials and slit windows sat inside the extruded shaft
+    w = max(f.reach(1, 0) + f.reach(-1, 0), f.reach(0, 1) + f.reach(0, -1)) + 0.04
     hw = w / 2
     top = float(params.get("total_m", 93.6))
     bel0, bel1 = shaft + 1.4, shaft + 13.0                      # belfry storey
@@ -110,7 +112,11 @@ def campanile(poly, ground, body_top, params, stone, roof):
                           phase=math.pi / 4)
     prims.frustum(m, 0, 0, 0.75, 0.6, top - 4.6, top - 1.6, 6, copper)
     prims.frustum(m, 0, 0, 0.7, 0.0, top - 1.6, top, 6, copper)
-    return f.place(m, ground)
+    # night: the dials lit (behind the hands) and the shaft floodlit from the plinth (`night_wash` warm / orange)
+    glow = Mesh()
+    glow_from(glow, m, IVORY, CLOCK_GLOW, lift=0.015)
+    wash_box(glow, 0, 0, w, w, 3.4, shaft, params.get("night_wash", "warm"))
+    return night(f.place(m, ground), f.place(glow, ground))
 
 
 def doe(poly, ground, body_top, params, stone, roof):

@@ -110,19 +110,20 @@ def collect_buildings(polys, relations=()):
 def merge_model_parts(features, model_keys):
     """A campus landmark model (yaml `type: model`) draws its whole building: the OSM building:parts of that
     building would out-height or overlap it and bury its roof, windows and towers (JHU Gilman Hall's 16 parts).
-    The pinned record stands on the building's full outline and the building's other parts are dropped.
+    The pinned record stands on the building's full outline and the building's other parts are dropped. A pin
+    on one particular building:part (UMass Du Bois's tower over its plaza base) keeps that part and its siblings.
     features: collect_buildings output; model_keys: {(osm_type, id)} of the model pins.
     -> (features, [dropped part keys])"""
     model_keys = set(model_keys)
-    owners = set()                        # outline keys of the buildings a model is pinned on
-    for f in features:
-        refs = {osm_key(f), *map(tuple, f.get("aliases", []))}
-        if refs & model_keys:
-            owners.add(tuple(f["parent"]) if "parent" in f else osm_key(f))
+
+    def whole_pin(f):                     # pinned on the building (its outline, relation or the part that
+        own = osm_key(f) in model_keys    # absorbed the outline), not on one chosen building:part
+        alias = bool(set(map(tuple, f.get("aliases", []))) & model_keys)
+        return alias or (own and "parent" not in f)
+    owners = {tuple(f["parent"]) if "parent" in f else osm_key(f) for f in features if whole_pin(f)}
     out, dropped = [], []
     for f in features:
-        refs = {osm_key(f), *map(tuple, f.get("aliases", []))}
-        if refs & model_keys:
+        if whole_pin(f):
             whole = f.get("outline") if "outline" in f else f.get("base_outline", f["xz"])
             out.append(dict(f, xz=whole, outline=whole))
         elif "parent" in f and tuple(f["parent"]) in owners:
@@ -130,6 +131,30 @@ def merge_model_parts(features, model_keys):
         else:
             out.append(f)
     return out, dropped
+
+
+LANDMARK_FINISH = ("wall_material", "wall_colour", "roof_colour")
+
+
+def landmark_owners(features, pins):
+    """{outline key: pin} of the pinned landmark buildings, keyed so their building:parts (`parent`) find it:
+    a pin on the outline, on its relation (alias) or on the part that absorbed the outline."""
+    owners = {}
+    for f in features:
+        pin = next((pins[k] for k in [osm_key(f), *map(tuple, f.get("aliases", []))] if k in pins), None)
+        if pin is not None:
+            owners.setdefault(tuple(f["parent"]) if "parent" in f else osm_key(f), pin)
+    return owners
+
+
+def part_finish(feature, owners):
+    """A building:part of a pinned landmark wears that landmark's yaml finish (wall_material, wall_colour,
+    roof_colour): the procedural types (classical_portico and friends) keep the OSM parts, whose roofs would
+    otherwise show the campus flat-roof grey over the landmark's own roof colour (Hill Auditorium's 4 parts read
+    grey over its red tile). -> parameters dict ({} if none)"""
+    pin = owners.get(tuple(feature["parent"])) if "parent" in feature else None
+    lp = (pin or {}).get("parameters") or {}
+    return {k: lp[k] for k in LANDMARK_FINISH if lp.get(k)}
 
 
 def height(tags, style, measured=None):

@@ -35,6 +35,19 @@ static void set_error(const char *fmt, const char *a, const char *b) {
     plat_log("error: %s", g_app.error);
 }
 
+static int g_slots_dropped;   /* catalogue rows the last load had no MAX_* slot for (app_slots_dropped) */
+
+/* A loader loop stopped at its slot limit with `rest` still unread: log every row it drops, never silently. */
+static void slots_full(const char *what, int max, const JNode *rest) {
+    int n = 0;
+    for (; rest; rest = rest->next) n++;
+    if (!n) return;
+    g_slots_dropped += n;
+    plat_log("data: %s: %d row(s) past the %d-slot limit DROPPED (raise the MAX_* in app.h)", what, n, max);
+}
+
+int app_slots_dropped(void) { return g_slots_dropped; }
+
 uint32_t app_parse_color(const char *hex, uint32_t def) {
     unsigned v;
     if (!hex || hex[0] != '#' || strlen(hex) < 7) return def;
@@ -164,6 +177,7 @@ static int load_landmarks_file(const char *rel, int src, int zi) {
         l->zid = src == LM_ZONE ? zi + 1 : 0;
         g_app.nlm++;
     }
+    if (g_app.nlm >= MAX_LANDMARKS) slots_full(rel, MAX_LANDMARKS, it);
     if (bad) plat_log("%s: skipped %d landmark row(s) without a usable lat/lon", rel, bad);
     json_free(&d);
     plat_free_aligned(text);
@@ -340,6 +354,16 @@ static void load_universities(void) {
             u->lm = g_app.nlm++;
         }
         g_app.nuni++;
+    }
+    {   /* rows past MAX_UNIS: only the ones this load would show count as dropped */
+        int over = 0;
+        for (; it; it = it->next)
+            over += it->type == J_OBJ && entry_listed(it, json_str(json_get(it, "id"), ""));
+        if (over) {
+            g_slots_dropped += over;
+            plat_log("data: universities.json: %d row(s) past the %d-slot limit DROPPED (raise MAX_UNIS in app.h)",
+                     over, MAX_UNIS);
+        }
     }
     json_free(&d);
     plat_free_aligned(text);
@@ -584,6 +608,7 @@ static void load_manifest(const char *rel, int priv) {
                 plat_log("%s: duplicate region ID %s (keeping first definition)", rel, it->str);
             else load_region(it->str, priv);
         }
+        if (g_app.nregions >= MAX_REGIONS) slots_full("manifest regions", MAX_REGIONS, it);
         n = json_get(d.root, "zones");
         for (it = n ? n->child : NULL; it && g_app.nzones < MAX_ZONES; it = it->next) {
             if (it->type != J_STR) continue;
@@ -593,6 +618,7 @@ static void load_manifest(const char *rel, int priv) {
                 plat_log("%s: duplicate zone ID %s (keeping first definition)", rel, it->str);
             else load_zone(it->str, priv);
         }
+        if (g_app.nzones >= MAX_ZONES) slots_full("manifest zones", MAX_ZONES, it);
     }
     json_free(&d);
     plat_free_aligned(text);
@@ -612,6 +638,7 @@ static void link_zone_regions(void) {
 
 int app_load_data(void) {
     g_app.nregions = g_app.nzones = 0;
+    g_slots_dropped = 0;
     no_route = -1;
     load_manifest("manifest.json", 0);
     if (file_exists(app_path("private/manifest.json"))) load_manifest("private/manifest.json", 1);
@@ -629,6 +656,12 @@ int app_load_data(void) {
         if (g_unlisted) plat_log("data: %d unlisted campus(es) hidden ([debug] show_unlisted_campuses = 1 shows them)",
                                  g_unlisted);
         else if (app_show_unlisted()) plat_log("data: showing unlisted campuses (test override)");
+        if (g_slots_dropped) {   /* on screen too: a campus missing from the picker must never be a mystery */
+            char m[96];
+            snprintf(m, sizeof(m), "Data: %d entries past the slot limits were dropped (see log)", g_slots_dropped);
+            app_toast(m);
+            g_app.toast_until = g_app.now + 12.0;
+        }
         if (g_app.cfg.npreview || g_app.cfg.preview_dropped)
             plat_log("data: [campuses] preview lists %d campus(es)%s (personal install)", g_app.cfg.npreview,
                      g_app.cfg.preview_dropped ? ", some ids skipped (bad or past the limit)" : "");

@@ -169,6 +169,7 @@ def arcade_runs(segs, ground_y, roof_col=ROOF, stone=STONE, bay=BAY, wall_h=None
                                                      for e in (FLOOR_OUT, back / 2, back))) + FLOOR_LIFT - yg
             yf += 0.035 * (si % 3)    # back-to-back walks (a pier row on each side) overlap: never coplanar
             m.quad(G(s_a, FLOOR_OUT, yf), G(s_a, back, yf), G(s_b, back, yf), G(s_b, FLOOR_OUT, yf), floor_col, out=(0, 1, 0))
+            # its riser closes the step: the ground paint and terrain under the floor are culled (build_zone)
             m.quad(G(s_a, FLOOR_OUT, -0.3), G(s_b, FLOOR_OUT, -0.3), G(s_b, FLOOR_OUT, yf), G(s_a, FLOOR_OUT, yf), floor_col * 0.92, out=out)
             # lean-to tile roof from the band up to the set-back wall, and its underside: the walk's ceiling,
             # from the arch crowns on the court face back to the wall (it is the lintel soffit over the piers too)

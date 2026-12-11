@@ -55,8 +55,9 @@ def watershed(heights, mask, seeds):
     return labels.reshape(nr, nc)
 
 
-def crowns(surface, exclusion, *, mosaic=None, proj=None, min_height=4.0, bounds=None):
-    """Return (x, z, height, crown radius, kind) for each usable crown."""
+def crowns(surface, exclusion, *, mosaic=None, proj=None, min_height=4.0, bounds=None, peak_m=1.5):
+    """Return (x, z, height, crown radius, kind) for each usable crown. peak_m: the local-maximum radius of a
+    crown top (wider on a sparse survey, where canopy noise makes extra peaks)."""
     xs, zs = surface.x, surface.z
     raw = surface.values
     if bounds is not None:
@@ -74,7 +75,7 @@ def crowns(surface, exclusion, *, mosaic=None, proj=None, min_height=4.0, bounds
     active[rows, cols] &= ~shapely.intersects_xy(exclusion, xs[cols], zs[rows])
     levels = np.where(active, peaks, -np.inf)
     candidates = active & (levels >= min_height)
-    ry, rx = max(1, round(1.5 / dz)), max(1, round(1.5 / dx))
+    ry, rx = max(1, round(peak_m / dz)), max(1, round(peak_m / dx))
     nr, nc = raw.shape
     padded = np.pad(levels, ((ry, ry), (rx, rx)), constant_values=-np.inf)
     for y in range(2 * ry + 1):

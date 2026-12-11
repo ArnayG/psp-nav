@@ -1,0 +1,20 @@
+{
+  "id": "u_bc",
+  "name": "Boston College",
+  "format": 1,
+  "bbox": [
+    -71.19330449703789,
+    42.31741256534086,
+    -71.14469550296211,
+    42.35358743465915
+  ],
+  "data_zooms": [
+    12,
+    14,
+    16
+  ],
+  "min_view_zoom": 11,
+  "max_view_zoom": 19,
+  "pak": "tiles.pak",
+  "attribution": "© OpenStreetMap contributors"
+}

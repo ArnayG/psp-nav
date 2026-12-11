@@ -144,7 +144,7 @@ static void test_many_zones(const char *td) {
     load(dir);
     CHECK(!g_app.error[0], "many-zones loads without error (%s)", g_app.error);
     CHECK(g_app.nzones == 62 && g_app.nregions == 60, "62 zones / 60 regions loaded (%d, %d)", g_app.nzones, g_app.nregions);
-    CHECK(MAX_ZONES >= 72 && MAX_REGIONS >= 70, "slot limits cover 64 universities + Stanford + homes");
+    CHECK(MAX_ZONES >= 72 && MAX_REGIONS >= 70, "slot limits cover 65 universities + Stanford + homes");
     CHECK(g_app.nuni == 60, "60 universities (%d)", g_app.nuni);
     for (i = 0; i < g_app.nuni; i++) linked += g_app.uni[i].zone >= 0 && g_app.uni[i].region >= 0 &&
                                                g_app.uni[i].zone == app_zone_by_id(g_app.uni[i].zone_id);
@@ -572,7 +572,37 @@ static void test_unlisted(const char *td) {
     }
 }
 
+/* Rows past a MAX_* slot limit are counted and logged (and toasted), never dropped silently: MAX_UNIS + 3 listed
+ * universities and 2 unlisted ones past the end -> MAX_UNIS loaded, 3 dropped (the unlisted ones would not show). */
+static void test_slot_overflow(const char *td) {
+    char dir[256], path[320];
+    FILE *f;
+    int i;
+    snprintf(dir, sizeof(dir), "%s/slots", td);
+    plat_mkdir(dir);
+    snprintf(path, sizeof(path), "%s/manifest.json", dir);
+    if ((f = fopen(path, "w"))) { fputs("{\"format\": 1, \"regions\": [], \"zones\": []}", f); fclose(f); }
+    snprintf(path, sizeof(path), "%s/universities.json", dir);
+    if (!(f = fopen(path, "w"))) { CHECK(0, "write %s", path); return; }
+    fputs("{\"format\": 1, \"universities\": [", f);
+    for (i = 0; i < MAX_UNIS + 5; i++)
+        fprintf(f, "%s{\"id\": \"u%03d\", \"name\": \"U %d\", \"lat\": 40.%03d, \"lon\": -75.0%s}", i ? ", " : "", i, i, i,
+                i >= MAX_UNIS + 3 ? ", \"listed\": false" : "");
+    fputs("]}", f);
+    fclose(f);
+    unsetenv("PN_SHOW_UNLISTED");
+    load(dir);
+    CHECK(!g_app.error[0], "slot fixture loads (%s)", g_app.error);
+    CHECK(g_app.nuni == MAX_UNIS, "universities fill MAX_UNIS (%d)", g_app.nuni);
+    CHECK(app_slots_dropped() == 3, "the 3 listed rows past MAX_UNIS are reported dropped (%d)", app_slots_dropped());
+    CHECK(strstr(g_app.toast, "dropped") != NULL, "the drop is toasted (%s)", g_app.toast);
+    snprintf(dir, sizeof(dir), "%s/many-zones", td);
+    load(dir);
+    CHECK(app_slots_dropped() == 0, "a catalogue inside the limits drops nothing (%d)", app_slots_dropped());
+}
+
 void test_overlay_all(const char *td) {
+    test_slot_overflow(td);
     test_many_zones(td);
     test_asset_id_boundaries(td);
     test_tile_pak_bound(td);

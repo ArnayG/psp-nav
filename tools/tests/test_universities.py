@@ -52,7 +52,7 @@ def test_shipped_universities():
     airports = universities.read_yaml(tools / "airports.yaml", "airports")
     data = tools.parent / "data"
     expected = universities.build(schools, airports, data)
-    assert len(expected["universities"]) == len({s["id"] for s in schools}) == 64
+    assert len(expected["universities"]) == len({s["id"] for s in schools}) == 65
     actual = json.loads((data / "universities.json").read_text(encoding="utf-8"))
     # Asset references can change as additional regions and zones are built.
     assert [{k: v for k, v in entry.items() if k not in {"region", "zone"}} for entry in actual["universities"]] == [
@@ -100,3 +100,23 @@ def test_listing_never_rebuilds_a_campus():
     base = zones.build_fingerprint(row, paloalto)["sha256"]
     assert zones.build_fingerprint({**row, "listed": True}, paloalto)["sha256"] == base
     assert zones.build_fingerprint({**row, "listed": False}, paloalto)["sha256"] == base
+
+
+def test_catalogue_fits_app_slots():
+    """The app's fixed MAX_* slots (src/app.h, src/ui/picker.h) hold the whole shipped catalogue with room for a
+    personal overlay, so no campus is ever dropped at load (the loaders also log and toast any overflow)."""
+    import re
+    root = Path(__file__).resolve().parents[2]
+    text = (root / "src/app.h").read_text() + (root / "src/ui/picker.h").read_text()
+    lim = {k: int(v) for k, v in re.findall(r"#define (MAX_\w+) (\d+)", text)}
+    data = root / "data"
+    unis = json.loads((data / "universities.json").read_text())["universities"]
+    manifest = json.loads((data / "manifest.json").read_text())
+    reserve = 8                                   # private homes: zones, regions and pins of a personal overlay
+    assert len(unis) <= lim["MAX_UNIS"], f"{len(unis)} universities > MAX_UNIS {lim['MAX_UNIS']}"
+    assert len(manifest["zones"]) + reserve <= lim["MAX_ZONES"], (len(manifest["zones"]), lim["MAX_ZONES"])
+    assert len(manifest["regions"]) + reserve <= lim["MAX_REGIONS"], (len(manifest["regions"]), lim["MAX_REGIONS"])
+    pins = len(json.loads((data / "landmarks.json").read_text())["landmarks"]) + len(unis) + reserve
+    pins += sum(len(json.loads(f.read_text()).get("landmarks", [])) for f in (data / "landmarks").glob("*.json"))
+    assert pins <= lim["MAX_LANDMARKS"], (pins, lim["MAX_LANDMARKS"])
+    assert lim["MAX_DESTS"] >= lim["MAX_ZONES"] + lim["MAX_UNIS"]

@@ -7,11 +7,13 @@ centre: {lat: 42.3888, lon: -72.5285}
 radius_m: 900
 landmarks:
   - name: "W.E.B. Du Bois Library"
-    osm_type: relation
-    osm_id: 4054634
-    type: modern_glass_box
-    parameters: {height_m: 87, cladding: brick, storeys: 28}
-    note: "tallest library in the US"
+    osm_type: way
+    osm_id: 40694454
+    type: model
+    parameters: {model: umass.dubois, height_m: 87, storeys: 28, band_every: 2, wall_material: brick_red,
+                 wall_colour: "#8A4B3C", trim_colour: "#CBC4B6", far_decoration_max: 400}
+    note: "tallest library in the US: red-brown brick banded by concrete floor courses (Edward Durell Stone, 1973);
+      pinned on the tower part (OSM w/40694454) so the plaza base part stays"
   - name: "Old Chapel"
     osm_type: way
     osm_id: 147156753

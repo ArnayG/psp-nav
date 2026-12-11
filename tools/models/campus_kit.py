@@ -16,7 +16,7 @@ in zone coordinates, or a structure's, in its local metres): `glow` is a Mesh of
 over the night scene (the SUB_EMISSIVE overlay Hoover's floodlights use: lit signs, clock faces, lanterns), and
 `lights` lists extra lights.bin points `(kind, x, y, z)` (kind from zone_lights.KINDS; y relative to the model's
 ground for structures, absolute for landmarks). The builder also puts a "flood" light at the foot of every glow wash.
-Helpers: `glow_from` (relight a model's own dial / window triangles by colour), `wash` / `wash_box` (floodlit
+Helpers: `glow_from` (relight a model's own dial / window triangles by colour), `wash` / `wash_box` / `wash_frame` (floodlit
 uplight washes, WASHES warm / orange / gold), `glow_quad`.
 """
 import math
@@ -68,12 +68,13 @@ def glow_from(glow, mesh, match, colour, lift=0.05, tol=0.012):
     return int(sel.sum())
 
 
-def wash(glow, a, b, y0, y1, out, kind="warm", lift=0.09):
+def wash(glow, a, b, y0, y1, out, kind="warm", lift=0.09, flood=True):
     """A floodlit wash on the wall from a to b ((x, z) foot corners): the beam's fan from a hot foot centre,
     dark at the foot corners, opening to the full width at y1 (four triangles, per-vertex colour; the black
-    foot corners mark it as a wash for build_zone's flood light)."""
+    foot corners mark it as a wash for build_zone's flood light; flood=False, for a tower's upper stages, keeps
+    them a hair above black so no light hangs at the stage's foot)."""
     hot, base = (hexrgb(c) for c in WASHES.get(kind, WASHES["warm"]))
-    rim, edge = np.zeros(3), base * 0.55
+    rim, edge = np.zeros(3) if flood else np.full(3, 0.03), base * 0.55
     on = math.hypot(*out) or 1.0
     ox, oz = out[0] / on * lift, out[1] / on * lift
     A = (a[0] + ox, y0, a[1] + oz)
@@ -89,12 +90,21 @@ def wash(glow, a, b, y0, y1, out, kind="warm", lift=0.09):
         glow.tri(*p, np.array(cols))
 
 
-def wash_box(glow, cx, cz, w, d, y0, y1, kind="warm", spread=1.0):
+def wash_box(glow, cx, cz, w, d, y0, y1, kind="warm", spread=1.0, flood=True):
     """wash() on the four faces of an axis-aligned local box (a tower shaft), each `spread` x its face wide."""
     hw, hd = w / 2 * spread, d / 2 * spread
     for a, b, o in (((cx - hw, cz - d / 2), (cx + hw, cz - d / 2), (0, -1)), ((cx + hw, cz + d / 2), (cx - hw, cz + d / 2), (0, 1)),
                     ((cx - w / 2, cz + hd), (cx - w / 2, cz - hd), (-1, 0)), ((cx + w / 2, cz - hd), (cx + w / 2, cz + hd), (1, 0))):
-        wash(glow, a, b, y0, y1, o, kind)
+        wash(glow, a, b, y0, y1, o, kind, flood=flood)
+
+
+def wash_frame(glow, f, y0, y1, kind="warm", flood=True):
+    """wash() on the four faces of the builder's extruded body round a Frame's centroid, each at the
+    footprint's own reach (an off-centre OSM square puts a centred wash_box inside the body)."""
+    e, w_, s_, n_ = f.reach(1, 0), f.reach(-1, 0), f.reach(0, 1), f.reach(0, -1)
+    for a, b, o in (((-w_, -n_), (e, -n_), (0, -1)), ((e, s_), (-w_, s_), (0, 1)),
+                    ((-w_, s_), (-w_, -n_), (-1, 0)), ((e, -n_), (e, s_), (1, 0))):
+        wash(glow, a, b, y0, y1, o, kind, flood=flood)
 
 
 def glow_quad(glow, a, b, c, d, colour, out, lift=0.04):

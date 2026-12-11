@@ -7,7 +7,7 @@
 #define PN_PICKER_H
 #include <stdint.h>
 
-#define MAX_DESTS 144   /* >= MAX_ZONES + MAX_UNIS (app.h): every zone and university */
+#define MAX_DESTS 208   /* >= MAX_ZONES + MAX_UNIS (app.h): every zone and university */
 
 typedef struct {
     char id[32];            /* destination id: university id or zone id (the favourites key) */

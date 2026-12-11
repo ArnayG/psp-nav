@@ -82,6 +82,15 @@ def test_quad_arcade_walk_has_a_floor_and_no_hanging_wedges():
     assert len(posts) == 2 * (5 + 1)
 
 
+def test_glazed_window_heads_stay_three_triangles():
+    from zone_common import Mesh
+    win, wall = hexrgb("#6E6C66"), hexrgb("#D9C3A0")
+    for glazed, want in ((win, 3), (None, facade.ARCH_SEGS)):     # GE: only open arcade heads are round
+        m = Mesh()
+        facade._cell_rows(m, (0.0, 0.0), (1.0, 0.0), (0.0, -1.0), 2.0, [(2.0, 3.0, ("arch", wall, glazed, [(0.0, 2.0)]))])
+        assert len(_tris(m)[0]) == want
+
+
 def test_memchu_portals_are_wood_doors_under_gold_tympana():
     m = memchu.build(62.0, 40.0)
     _, C = _tris(m)

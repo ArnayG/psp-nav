@@ -12,7 +12,8 @@ grey-brown random ashlar with tan and rust stones, pale limestone trim and mulli
             top with corner turrets) at `tower_at_m` [right, back] of the footprint centre in the front frame.
 """
 from models import prims
-from models.campus_kit import GLASS, Frame, box_windows, col, footprint_windows, wall_windows
+from models.campus_kit import (GLASS, WINDOW_GLOW, Frame, box_windows, col, footprint_windows, glow_from, night,
+                              wall_windows)
 from zone_common import Mesh, hexrgb
 
 LIME = "#B9AF9C"            # limestone trim, portal surrounds, mullions (Commons photos)
@@ -95,6 +96,8 @@ def chapel(poly, ground, body_top, params, stone, roof):
         _lancets(mm, t0 + 6, t1 - 6, x * facing, h * 0.35, h * 0.9, 1, facing, width=min(9.0, (t1 - t0) * 0.35))
         m.extend(mm.transformed(yaw_deg=-90 * facing * facing))
     _lancets(m, -4, 4, back - 0.9, h * 0.35, h * 0.9, 1, 1, width=6.0)
+    glow = Mesh()                                  # night: the great windows lit from inside (not the tower's)
+    glow_from(glow, m, GLASS, WINDOW_GLOW)
     # the entrance tower
     prims.box(m, 0, tz, tw, tw, 0, parapet_y, wall)
     for sx in (-1, 1):                             # stepped octagonal corner buttresses
@@ -127,7 +130,9 @@ def chapel(poly, ground, body_top, params, stone, roof):
                       skip=lambda x, z, o: abs(x - wx) < tw / 2 + 3 and abs(z - wz) < tw / 2 + 3)
     out = f.place(m, ground)
     out.extend(zm)
-    return out
+    glow = f.place(glow, ground)
+    glow_from(glow, zm, GLASS, WINDOW_GLOW)
+    return night(out, glow)
 
 
 def hall(poly, ground, body_top, params, stone, roof):
