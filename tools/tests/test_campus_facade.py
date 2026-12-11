@@ -320,6 +320,19 @@ def _gabled_rec(tags, hidden=None):
             "hidden": {0: hidden} if hidden is not None else {}}
 
 
+def test_building_roof_landmark_keeps_its_model():
+    # building=roof is a carport slab on posts ...
+    rec = {**_gabled_rec({}), "canopy": True, "top_y": 3.0}
+    P, _, _ = build_zone.make_building(rec)
+    assert np.asarray(P).reshape(-1, 3)[:, 1].max() <= 3.0 + 1e-6
+    # ... but a campus landmark mapped that way (a well-house, a gazebo) keeps its model on the body
+    tall = (np.array([[[10, 3, 4], [12, 3, 4], [11, 9, 5]]], float), np.full((1, 3), 0xFFE0E0E0, np.uint32))
+    rec = {**_gabled_rec({}), "canopy": True, "top_y": 3.0, "landmark": {"type": "model", "parameters": {}},
+           "decoration": tall}
+    P, _, _ = build_zone.make_building(rec)
+    assert np.asarray(P).reshape(-1, 3)[:, 1].max() == 9.0
+
+
 def test_stepped_gables_only_on_tagged_ranges_and_free_ends():
     plain, _, _ = build_zone.make_building(_gabled_rec({}))
     again, _, _ = build_zone.make_building(_gabled_rec({"roof:gable_end": "no"}))

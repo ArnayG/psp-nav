@@ -10,8 +10,8 @@ landmarks:
     osm_type: way
     osm_id: 444583709
     type: model
-    parameters: {model: georgetown.healy, height_m: 18, front_deg: 90, roof_rise_m: 8.5, pavilion_rise_m: 12,
-                 pavilion_n_m: 21.5, pavilion_s_m: 25, tower_w_m: 10, tower_m: 40, spire_m: 61, riggs_m: 30,
+    parameters: {model: georgetown.healy, height_m: 17, front_deg: 90, roof_rise_m: 7.5, pavilion_rise_m: 12,
+                 pavilion_n_m: 21.5, pavilion_s_m: 25, tower_w_m: 10, tower_m: 37.5, spire_m: 61, riggs_m: 30,
                  riggs_spire_m: 47, wall_material: gothic_rubble, wall_colour: "#74756C", trim_colour: "#A0927A",
                  roof_colour: "#585C63", spire_colour: "#4E525A", body_windows: false, far_decoration_max: 200}
     note: "Flemish Romanesque range of dark blue-grey Potomac gneiss with buff sandstone trim, steep dormered
@@ -62,5 +62,12 @@ tree_free:
   # the lawn below Dahlgren Chapel's west front and steps (Commons view 04 stands here)
   - name: "Dahlgren west lawn"
     ring: [[38.907200, -77.073955], [38.907200, -77.073725], [38.907020, -77.073725], [38.907020, -77.073955]]
+structures:
+  # Old North's two stair towers on its north (Dahlgren Quad) face: the round one under a conical slate cap at the
+  # west end and the square one under a steep pyramid at the east end (Commons view 06, Google 3D)
+  - {name: "Old North west tower", type: model, at: {lat: 38.907609, lon: -77.073382}, yaw_deg: 0,
+     parameters: {model: georgetown.turret, sides: 10, radius_m: 3.2, height_m: 18, cap_m: 6.5}}
+  - {name: "Old North east tower", type: model, at: {lat: 38.907615, lon: -77.073016}, yaw_deg: 0,
+     parameters: {model: georgetown.turret, sides: 4, radius_m: 2.9, height_m: 19, cap_m: 7}}
 # the near budget strips these facades last (Commons views 06, 07: the brick halls round Healy)
 keep_facade: [w/444583712, w/444583710, w/444583713]

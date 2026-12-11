@@ -10,11 +10,13 @@ Our own low-poly geometry from public facts, Commons photos and Google 3D aerial
   dahlgren  Dahlgren Chapel of the Sacred Heart (1893): red brick nave under a steep dark slate gable, the west
             front's great traceried window between buttresses with stone copings, low aisles under lean-to roofs
             with a side gable each way, limestone dressings, the bellcote on the east gable and a cross on the west.
+  turret    (structure) a brick stair tower standing against a hall: round under a conical slate cap (Old North's
+            north-west tower) or square under a steep pyramid, with small dark windows up the shaft.
 """
 import math
 
 import numpy as np
-from shapely.geometry import Polygon
+from shapely.geometry import Point, Polygon
 
 from models import prims
 from models.campus_kit import DARK, GLASS, Frame, col, footprint_windows
@@ -247,4 +249,36 @@ def dahlgren(poly, ground, body_top, params, stone, roof):
     return out
 
 
+def turret(p):
+    """A brick stair tower: `sides` 10 (round, conical cap) or 4 (square, pyramid), radius_m, height_m, cap_m."""
+    m = Mesh()
+    brick = col(p, "colour", "#8A4433")
+    trim = col(p, "trim_colour", "#CFC6B4")
+    slate = col(p, "roof_colour", "#4E5258")
+    n = int(p.get("sides", 10))
+    r = float(p.get("radius_m", 2.6))
+    h = float(p.get("height_m", 17.0))
+    cap = float(p.get("cap_m", 6.0))
+    ph = math.pi / 4 if n == 4 else 0.0
+    rr = r * (math.sqrt(2) if n == 4 else 1.0)          # a square's half-width r -> its corner radius
+    prims.frustum(m, 0, 0, rr, rr, 0, h, n, brick, cap=False, phase=ph)
+    prims.frustum(m, 0, 0, rr * 1.08, rr * 1.08, h - 0.6, h, n, trim, cap=False, phase=ph)   # cornice band
+    prims.frustum(m, 0, 0, rr * 1.12, 0.0, h, h + cap, n, slate, phase=ph)
+    k = 4 if n == 4 else 5                              # windows on alternate faces, three storeys
+    for i in range(0, n, max(1, n // k)):
+        a0, a1 = ph + 2 * math.pi * i / n, ph + 2 * math.pi * (i + 1) / n
+        ax, az = math.cos(a0) * rr, math.sin(a0) * rr
+        bx, bz = math.cos(a1) * rr, math.sin(a1) * rr
+        mx, mz = (ax + bx) / 2, (az + bz) / 2
+        ux, uz = (bx - ax) * 0.18, (bz - az) * 0.18
+        ox, oz = math.cos((a0 + a1) / 2) * 0.06, math.sin((a0 + a1) / 2) * 0.06
+        for y in (h * 0.3, h * 0.55, h * 0.8):
+            m.quad((mx - ux + ox, y, mz - uz + oz), (mx + ux + ox, y, mz + uz + oz),
+                   (mx + ux + ox, y + 1.5, mz + uz + oz), (mx - ux + ox, y + 1.5, mz - uz + oz), DARK,
+                   out=(mx, 0, mz))
+    foot = Point(0, 0).buffer(r, 2) if n != 4 else Polygon([(-r, -r), (r, -r), (r, r), (-r, r)])
+    return m, [(foot, h + cap)]
+
+
 MODELS = {"healy": healy, "dahlgren": dahlgren}
+STRUCTURES = {"turret": turret}

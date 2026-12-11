@@ -240,7 +240,9 @@ def make_building(rec, roof_parts=None):
                 spec = {**finish, "shape": "flat"}
             return campus_buildings.Roof(poly, base, top, spec)
 
-    if rec.get("canopy"):                      # building=roof / carport: slab on corner posts, no walls
+    # building=roof / carport: slab on corner posts, no walls. Not under a campus landmark: pavilions, gazebos,
+    # well-houses and bandstands are often mapped building=roof, and their model (decoration) must stay (UNC Old Well)
+    if rec.get("canopy") and not rec.get("landmark"):
         from models.prims import box as _box
         for p in rec["parts"]:
             y1 = min(rec["top_y"], rec["base_y"] + 4.4)
