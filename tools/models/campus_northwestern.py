@@ -21,8 +21,8 @@ from shapely.geometry import Point
 
 from models import prims
 from models.campus_georgetown import _span_x, _span_z
-from models.campus_kit import DARK, GLASS, Frame, col, footprint_windows
-from models.campus_princeton import _local, corner, lancets, range_roof
+from models.campus_kit import DARK, GLASS, Frame, col, footprint_windows, outline_parapet
+from models.campus_princeton import _local, corner, lancets, mottle_stone, range_roof
 from zone_common import Mesh
 
 
@@ -87,13 +87,29 @@ def deering(poly, ground, body_top, params, stone, roof):
                DARK, out=(0, 0, -1))
         m.tri((x - 1.2, 3.6, zf - 1.15), (x + 1.2, 3.6, zf - 1.15), (x, 5.2, zf - 1.15), DARK, out=(0, 0, -1))
     prims.box(m, (x0 + x1) / 2, zf - 0.6, 10.6, 1.2, 0, 6.5, lime * 1.03)                   # porch block
-    # the stack block's parapet
-    prims.box(m, (x0 + x1) / 2, (zb + z1) / 2, x1 - x0 - 16, z1 - zb, h, h + 0.9, trim, top=False)
+    # stone tracery on the eleven great windows: a mullion up each and two transoms
+    for k in range(nb):
+        x = bx0 + (bx1 - bx0) * (k + 0.5) / nb
+        prims.panel_z(m, x - 0.1, x + 0.1, 6.5, eave - 3.2, zf - 0.08, trim, facing=-1)
+        for yt in (6.5 + (eave - 10.5) * 0.36, 6.5 + (eave - 10.5) * 0.7):
+            prims.panel_z(m, x - 1.15, x + 1.15, yt - 0.1, yt + 0.1, zf - 0.08, trim, facing=-1)
     out = f.place(m, ground)
-    # narrow full-height lancets round the stack block (the front gets its own above)
-    footprint_windows(out, poly, ground + 2.0, body_top - 1.5, min_edge=5.0, skip=_front_skip(f), bay=3.6,
-                      storey=20.0, w=1.2, h=11.0, colour=GLASS * 0.85, rows=1, arch=1.0)
-    return out
+    # the stack block's parapet, on its own outline (the edges behind the hall), not the footprint's bounding box
+    outline_parapet(out, poly, ground + h, 0.9, trim, keep=lambda x, z: _behind(f, x, z, zb + 0.5))
+    # narrow full-height lancets round the stack block (the front gets its own above), with two limestone
+    # transoms across each on the same grid
+    kw = dict(min_edge=5.0, skip=_front_skip(f), bay=3.6, storey=20.0, rows=1)
+    footprint_windows(out, poly, ground + 2.0, body_top - 1.5, w=1.2, h=11.0, colour=GLASS * 0.85, arch=1.0, **kw)
+    for yb in (5.6, 9.4):
+        footprint_windows(out, poly, ground + 2.0 + yb, ground + 2.2 + yb, w=1.3, h=0.2, colour=trim, proud=0.1, **kw)
+    return mottle_stone(out, (lime, lime * 0.97, lime * 1.02, lime * 1.03), params)
+
+
+def _behind(f, x, z, zmin):
+    """True when the zone point (x, z) lies at local z >= zmin (behind the hall front)."""
+    th = math.radians(f.yaw)
+    dx, dz = x - f.cx, z - f.cz
+    return -dx * math.sin(th) + dz * math.cos(th) >= zmin
 
 
 # --- University Hall ---------------------------------------------------------------------------------------------

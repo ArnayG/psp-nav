@@ -6,15 +6,17 @@ extracted). Colours are sampled from the street-level references (the 3D aerials
                   tall lancets, a clock stage, a pinnacled belfry, an octagonal lantern and a crown of pinnacles.
                   The builder extrudes the shaft (height_m); the model adds everything above and on it.
   sterling        Sterling Memorial Library (1930): a cathedral of books. Perimeter ranges under slate, the nave
-                  with its clerestory lancets and great west window facing High Street / the Women's Table plaza
-                  between two forward wings, flanking pinnacle turrets, and the massive stack tower behind the
-                  nave with vertical window strips, a setback crown and corner pinnacles.
+                  with its clerestory lancets, the entrance tower on the Women's Table plaza (stepped corner
+                  buttresses into pinnacled turrets, the great traceried window, the niche arcade over two deep
+                  portals, battlements and the central spirelet, the steps), and the massive stack tower behind
+                  the nave with vertical window strips, a setback crown and corner pinnacles. The stone is
+                  mottled like the builder's walls.
   beinecke        Beinecke Rare Book & Manuscript Library (1963): the windowless box of translucent marble panels
                   in a grey granite grid (15 x 5 bays on the long sides, 10 x 5 on the short) over a recessed glass
                   ground storey, standing on four corner piers.
   phelps_gate     Phelps Hall / Phelps Gate (1896): the brownstone gate tower on College Street into Old Campus,
-                  a pointed carriage arch through it, four octagonal corner turrets with green copper caps and a
-                  crenellated parapet.
+                  a pointed carriage arch through it, four octagonal corner turrets with steep green copper spires
+                  and a crenellated parapet.
 """
 import math
 
@@ -64,6 +66,28 @@ def _lancets_x(m, x, z0, z1, y0, y1, n, w, arch, colour, facing):
         m.quad((x, y0, a), (x, y0, b), (x, y1, b), (x, y1, a), colour, out=nrm)
         if arch:
             m.tri((x, y1, a), (x, y1, b), (x, y1 + arch, z), colour, out=nrm)
+
+
+def _coursed_box(m, cx, cz, sx, sz, y0, y1, colour, course=4.0):
+    """prims.box's four walls in horizontal courses `course` m tall (no top): more vertices for the stone mottle."""
+    n = max(1, round((y1 - y0) / course))
+    for k in range(n):
+        prims.box(m, cx, cz, sx, sz, y0 + (y1 - y0) * k / n, y0 + (y1 - y0) * (k + 1) / n, colour, top=False)
+
+
+def _mottle(m, stones, params):
+    """campus_buildings.mottle on the model's own faces in one of the `stones` colours (the warm grey-tan
+    rubble varies stone to stone; the builder mottles only the body walls)."""
+    import numpy as np
+    from campus_buildings import mottle
+    P, C, _ = m.arrays()
+    if len(P):
+        mask = np.zeros(len(P), bool)
+        for s_ in stones:
+            mask |= np.all(np.abs(C - np.asarray(s_, float)) < 1e-6, axis=(1, 2))
+        if mask.any():
+            C[mask] = mottle(P[mask], C[mask], params.get("mottle", {"amp": 0.10, "warm": 0.06, "scale_m": 3.0}))
+    return m
 
 
 def _dial(m, x, y, z, r, colour, facing, axis="z", n=10):
@@ -165,26 +189,56 @@ def sterling(poly, ground, body_top, params, stone, roof):
     prims.box(m, xm, (nz0 + nz1) / 2, nx1 - nx0, nz1 - nz0, h - 1.0, n_eave, st, top=False)
     prims.gable(m, nx0 - 0.4, nx1 + 0.4, nz0 - 0.3, nz1, n_eave, n_ridge, st, slate, ridge_axis="z")
     for s, x in ((-1, nx0), (1, nx1)):
-        _lancets_x(m, x, nz0 + 3.0, nz1 - 2.0, h + 1.6, n_eave - 2.0, 7, 1.9, 1.4, GLASS, s)
-    # entrance tower: the flat-topped front block on the plaza with the great pointed window over two pointed
-    # doorways, a carved band, a parapet with small corner turrets and the central spirelet
+        _lancets_x(m, x, nz0 + 3.0, nz1 - 2.0, h + 1.6, n_eave - 2.0, 6, 1.9, 1.4, GLASS, s)
+    # entrance tower: the front block on the plaza (stone in 6 m courses so the mottle has vertices), stepped
+    # corner buttresses rising into pinnacled turrets, the great traceried window between inner buttresses, the
+    # niche arcade over the two deep portals, a niche band and battlements at the top, the central spirelet
     zf = nz0
     ew = nx1 - nx0 + 2.0
     e_top = float(params.get("entrance_top_m", h + 15.0))
-    prims.box(m, xm, zf + 5.0, ew, 10.0, 0.0, e_top, st)
-    prims.box(m, xm, zf + 5.0, ew + 0.5, 10.5, e_top - 0.6, e_top, hi)                     # parapet coping
-    prims.panel_z(m, xm - 3.4, xm + 3.4, 8.6, e_top - 10.5, zf - 0.05, hi * 1.03, facing=-1, arch=4.4)  # surround
-    prims.panel_z(m, xm - 2.8, xm + 2.8, 9.2, e_top - 11.0, zf - 0.1, GLASS, facing=-1, arch=3.8)
-    prims.panel_z(m, xm - ew / 2 + 1.0, xm + ew / 2 - 1.0, e_top - 5.6, e_top - 4.2, zf - 0.05, hi, facing=-1)
-    for dx in (-1.6, 1.6):
-        prims.panel_z(m, xm + dx - 1.0, xm + dx + 1.0, 0.0, 4.2, zf - 0.1, DARK, facing=-1, arch=1.2)
-    for sx in (-1, 1):
-        prims.box(m, xm + sx * (ew / 2 - 2.6), zf - 0.4, 1.0, 0.8, 0.0, e_top - 6.0, hi)      # buttress strips
-        prims.frustum(m, xm + sx * (ew / 2 - 0.6), zf + 0.6, 0.9, 0.8, e_top - 1.0, e_top + 3.0, 8, st,
-                      phase=math.pi / 8)
-    prims.frustum(m, xm, zf + 4.0, 1.3, 1.1, e_top, e_top + 4.0, 8, st, phase=math.pi / 8)     # central lantern
-    prims.frustum(m, xm, zf + 4.0, 0.8, 0.0, e_top + 4.0, e_top + 7.0, 8, hi, phase=math.pi / 8)
-    _lancets(m, xm - ew / 2 + 1.5, xm + ew / 2 - 1.5, zf, e_top - 3.6, e_top - 1.2, 6, 0.7, 0.4, DARK, -1)
+    _coursed_box(m, xm, zf + 5.0, ew, 10.0, 0.0, e_top, st, course=6.0)
+    prims.box(m, xm, zf + 5.0, ew + 0.5, 10.5, e_top - 0.6, e_top, hi)                       # parapet coping
+    for k in range(5):                                                                       # battlements
+        prims.box(m, xm - ew / 2 + 1.4 + (ew - 2.8) * k / 4, zf - 0.05, 1.0, 0.5, e_top, e_top + 1.1, hi)
+    for sx in (-1, 1):                                                  # corner buttresses, three set-back stages
+        bx = xm + sx * (ew / 2 - 0.9)
+        for k, (d, y1) in enumerate(((2.6, e_top * 0.42), (1.9, e_top * 0.72), (1.2, e_top - 1.0))):
+            prims.box(m, bx, zf + 1.0 - d / 2, 1.9 - 0.2 * k, d, 0.0 if k == 0 else e_top * (0.42, 0.72)[k - 1], y1,
+                      st if k != 1 else st * 0.97, top=False)
+        prims.frustum(m, bx, zf + 0.8, 1.0, 1.0, e_top - 1.0, e_top + 4.0, 8, st, phase=math.pi / 8)
+        _pinnacle(m, bx, zf + 0.8, 0.55, e_top + 4.0, e_top + 9.0, hi, shaft=0.15)
+        ix = xm + sx * 4.6                                              # inner buttresses flanking the window
+        prims.box(m, ix, zf - 0.45, 0.9, 1.0, 0.0, e_top - 5.0, hi * 0.97, top=False)
+        prims.box(m, ix, zf - 0.3, 0.7, 0.7, e_top - 5.0, e_top - 1.0, hi * 0.97, top=False)
+        _pinnacle(m, ix, zf - 0.3, 0.4, e_top - 1.0, e_top + 4.5, hi, shaft=0.2)
+    # the great window: surround, glass, five lights between stone mullions, two transoms, tracery in the head
+    wx, wy0, wy1, warch = 3.2, 9.0, e_top - 9.5, 4.2
+    prims.panel_z(m, xm - wx - 0.6, xm + wx + 0.6, wy0 - 0.6, wy1, zf - 0.05, hi * 1.03, facing=-1, arch=warch + 0.6)
+    prims.panel_z(m, xm - wx, xm + wx, wy0, wy1, zf - 0.1, GLASS * 1.15, facing=-1, arch=warch)
+    for k in range(1, 5):
+        x = xm - wx + 2 * wx * k / 5
+        top = wy1 + warch * (1 - abs(x - xm) / wx) - 0.3
+        prims.panel_z(m, x - 0.13, x + 0.13, wy0, top, zf - 0.15, hi, facing=-1)
+    for yt in (wy0 + (wy1 - wy0) * 0.36, wy0 + (wy1 - wy0) * 0.7):
+        prims.panel_z(m, xm - wx, xm + wx, yt - 0.12, yt + 0.12, zf - 0.15, hi, facing=-1)
+    for sx in (-1, 1):                                                  # tracery: two sub-arches and a rosette
+        prims.panel_z(m, xm + sx * wx / 2 - 0.12, xm + sx * wx / 2 + 0.12, wy1 - 0.2, wy1 + 1.4, zf - 0.15, hi,
+                      facing=-1)
+        m.quad((xm + sx * (wx - 0.1), wy1, zf - 0.15), (xm + sx * (wx - 0.4), wy1, zf - 0.15),
+               (xm, wy1 + 2.1, zf - 0.15), (xm, wy1 + 2.5, zf - 0.15), hi, out=(0, 0, -1))
+    _dial(m, xm, wy1 + warch * 0.58, zf - 0.16, 0.9, hi, -1, n=8)
+    # the niche arcade over the portals and the niche band under the parapet
+    prims.panel_z(m, xm - ew / 2 + 1.9, xm + ew / 2 - 1.9, 5.4, 8.2, zf - 0.05, hi, facing=-1)
+    _lancets(m, xm - ew / 2 + 2.2, xm + ew / 2 - 2.2, zf - 0.05, 5.8, 7.4, 7, 0.6, 0.5, DARK * 1.3, -1)
+    prims.panel_z(m, xm - ew / 2 + 1.9, xm + ew / 2 - 1.9, e_top - 4.2, e_top - 0.8, zf - 0.05, hi, facing=-1)
+    _lancets(m, xm - ew / 2 + 2.2, xm + ew / 2 - 2.2, zf - 0.05, e_top - 3.7, e_top - 1.6, 5, 0.7, 0.4, DARK * 1.3, -1)
+    # two deep pointed portals: a carved surround and two stepped reveals round the dark doors
+    for dx in (-1.7, 1.7):
+        for k, (pad, c) in enumerate(((0.55, hi * 1.05), (0.3, st * 0.82), (0.0, DARK))):
+            prims.panel_z(m, xm + dx - 1.0 - pad, xm + dx + 1.0 + pad, 0.0, 3.6 + pad * 0.6, zf - 0.08 - 0.03 * k,
+                          c, facing=-1, arch=1.1 + pad)
+    prims.frustum(m, xm, zf + 4.0, 1.3, 1.1, e_top, e_top + 5.0, 8, st, phase=math.pi / 8)     # central lantern
+    prims.frustum(m, xm, zf + 4.0, 0.9, 0.0, e_top + 5.0, e_top + 10.0, 8, hi, phase=math.pi / 8)
     for k in range(4):                                                                       # steps to the doors
         prims.box(m, xm, zf - 1.0 - k * 0.8, 9.0 + k * 0.8, 0.8, -0.2, 0.6 - k * 0.15, hi * 0.95)
     # the stack tower
@@ -202,8 +256,8 @@ def sterling(poly, ground, body_top, params, stone, roof):
             _pinnacle(m, cx, cz, 0.8, t_mid + 1.0, t_mid + 6.0, hi)
             _pinnacle(m, tx + sx * ((tw - 6.0) / 2 - 0.4), tz + sz * ((td - 5.0) / 2 - 0.4), 0.6, t_top - 1.0,
                       t_top + 4.0, hi)
-    # vertical window strips between the piers (the stacks' slit windows), two tiers
-    for (y0, y1) in ((h + 1.5, h + 1.5 + (t_mid - h - 3.0) * 0.55), (h + 2.5 + (t_mid - h - 3.0) * 0.55, t_mid - 1.5)):
+    # vertical window strips between the piers (the stacks' slit windows), full height
+    for (y0, y1) in ((h + 1.5, t_mid - 1.5),):
         for s in (-1, 1):
             _lancets(m, tx - tw / 2 + 2.0, tx + tw / 2 - 2.0, tz + s * td / 2, y0, y1, 9, 1.1, 0.6, GLASS, s)
             _lancets_x(m, tx + s * tw / 2, tz - td / 2 + 2.0, tz + td / 2 - 2.0, y0, y1, 6, 1.1, 0.6, GLASS, s)
@@ -216,7 +270,7 @@ def sterling(poly, ground, body_top, params, stone, roof):
               inset=float(params.get("roof_inset_m", 7.0)))
     footprint_windows(out, poly, ground + 1.0, body_top - 1.0, min_edge=6.0, bay=5.0, rows=2, w=1.6, h=3.6,
                       colour=GLASS, margin=1.2, arch=1.0)
-    return out
+    return _mottle(out, (st, st * 0.97), params)
 
 
 def beinecke(poly, ground, body_top, params, stone, roof):
@@ -276,14 +330,18 @@ def phelps_gate(poly, ground, body_top, params, stone, roof):
     X, X2 = f.reach(1, 0), f.reach(-1, 0)
     zf, zb = -f.reach(0, -1), f.reach(0, 1)
     tr = float(params.get("turret_r", 1.9))
-    t_top = h + 3.5
+    t_top = h + 4.5
     tx0, tx1 = params.get("turret_x", [-min(X2, X + 1.0) + tr * 0.9, X - tr * 0.9])
     for x in (tx0, tx1):
         for z in (zf + tr * 0.85, zb - tr * 0.85):
             prims.frustum(m, x, z, tr, tr, 0, t_top, 8, st, phase=math.pi / 8, cap=False)
             prims.frustum(m, x, z, tr * 1.12, tr * 1.12, t_top - 0.6, t_top + 0.2, 8, trim, phase=math.pi / 8)
-            prims.dome(m, x, z, tr * 1.05, t_top + 0.2, tr * 1.9, 8, 2, copper)
-            prims.box(m, x, z, 0.12, 0.12, t_top + 0.2 + tr * 1.9, t_top + tr * 1.9 + 1.4, DARK)
+            # a steep octagonal copper spire (the Street View turrets are needle cones, not domes) on a short
+            # flared eave, with its finial
+            prims.frustum(m, x, z, tr * 1.22, tr * 1.05, t_top + 0.2, t_top + 0.7, 8, copper * 0.92, phase=math.pi / 8,
+                          cap=False)
+            prims.frustum(m, x, z, tr * 1.05, 0.0, t_top + 0.7, t_top + 0.7 + tr * 3.4, 8, copper, phase=math.pi / 8)
+            prims.box(m, x, z, 0.12, 0.12, t_top + 0.5 + tr * 3.4, t_top + tr * 3.4 + 1.6, DARK)
     # crenellated parapet along the front and back between the turrets
     x0, x1 = tx0 + tr, tx1 - tr
     n = max(3, int((x1 - x0) / 1.8))

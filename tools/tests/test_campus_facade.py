@@ -374,3 +374,37 @@ def test_roof_dormers_opt_in_near_detail_on_the_long_eaves():
     assert len(one.arrays()[0]) == 4 * 13 and one.arrays()[0][..., 2].max() < 5.0
     L = Polygon([(0, 0), (30, 0), (30, 10), (10, 10), (10, 30), (0, 30)])
     assert len(dormers(L, 11.0, 16.0, "gabled", np.ones(3), np.ones(3), np.ones(3)).arrays()[0]) == 0
+
+
+def _t_footprint():
+    """A T-shaped plan like Deering Library: a 64 x 16 m hall with a narrower 42 x 31 m block behind it."""
+    return Polygon([(-32, -21), (32, -21), (32, -5), (21, -5), (21, 26), (-21, 26), (-21, -5), (-32, -5)])
+
+
+def test_outline_parapet_follows_the_outline_not_the_bounding_box():
+    from shapely.geometry import Point
+    from models.campus_kit import outline_parapet
+    from zone_common import Mesh, hexrgb
+    poly = _t_footprint()
+    m = Mesh()
+    outline_parapet(m, poly, 15.0, 0.9, hexrgb("#D7CBB3"), keep=lambda x, z: z > -4.5)
+    P = np.asarray(m.arrays()[0])
+    assert len(P) == 3 * 2 * 3                      # the three edges behind the hall, three faces of two triangles
+    worst = max(poly.distance(Point(v[0], v[2])) for tri in P for v in tri)
+    assert worst <= 0.1 + 1e-6                      # never more than `proud` off the walls
+    assert P[:, :, 2].min() >= -5.0 - 0.11          # nothing on the hall's own edges
+
+
+def test_deering_parapet_does_not_float_past_the_stack_block():
+    """The stack block's parapet used to be a box over the footprint's bounding box: on Deering's T-shaped plan it
+    overhung the stack block by 3.5 m each side and read in game as a frame floating above the roof."""
+    from shapely.geometry import Point
+    from models import campus_northwestern as nw
+    from zone_common import hexrgb
+    poly = _t_footprint()
+    params = {"front_deg": 180, "hall_depth_m": 16, "hall_eave_m": 19, "ridge_m": 28, "bays": 11}
+    m = nw.deering(poly, 0.0, 15.0, params, hexrgb("#C8B89B"), hexrgb("#5F6E70"))
+    P = np.asarray(m.arrays()[0])
+    band = P[(P[:, :, 1].min(1) >= 14.99) & (P[:, :, 1].max(1) <= 15.95)]
+    assert len(band)
+    assert max(poly.distance(Point(v[0], v[2])) for tri in band for v in tri) <= 0.15

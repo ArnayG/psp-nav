@@ -61,3 +61,16 @@ def test_a_chunk_too_small_for_any_body_still_drops():
 
 def P_top(P):
     return float(np.asarray(P)[..., 1].max())
+
+
+def test_portico_landmark_far_keeps_its_hipped_roof():
+    """USC's Shrine Auditorium: a classical_portico's decoration is only the portico, so its far stand-in keeps the
+    body's hip to the crown instead of a flat box at the eave; a tower landmark still stops at its eave."""
+    rec = {**_rec(crown=40, top=23.0, area=60.0), "finish": {"wall": {}}, "roof": "hipped", "crown_top": 31.0}
+    rec["parts"] = [box(0, 0, 90, 60)]
+    portico = zone_far.far_building({**rec, "landmark": {"type": "classical_portico"}})[0]
+    body = portico[: len(portico) - 40]                      # the decoration (portico) rides on top
+    assert body[..., 1].max() >= 30.9                        # ridge at the crown
+    assert np.isclose(body[..., 1], 31.0).sum() < len(body.reshape(-1, 3)) / 2   # a hip, not a flat 31 m box
+    tower = zone_far.far_building({**rec, "landmark": {"type": "clock_tower"}})[0]
+    assert tower[: len(tower) - 40][..., 1].max() <= 23.01

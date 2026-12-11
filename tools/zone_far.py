@@ -137,6 +137,13 @@ def _simplify(p, tol, box_it):
     return q if q.geom_type == "Polygon" else None
 
 
+def roof_landmark(rec):
+    """A landmark whose decoration is only a front piece (a classical portico), not its crown: its far stand-in keeps
+    the body's own pitched roof to the crown height (USC's Shrine Auditorium hip, 23 -> 31 m, was a flat 23 m box)."""
+    return ((rec.get("landmark") or {}).get("type") == "classical_portico" and rec.get("finish") is not None
+            and rec.get("roof") in PITCHED)
+
+
 def far_building(rec, tol=1.5, box_it=False, deco_cap=None):
     """-> (P, C) far stand-in for a build_zone building record. deco_cap: a landmark's crown faces kept, in place of
     its `far_decoration_max` (fit_far, a chunk over its far cap)."""
@@ -164,8 +171,9 @@ def far_building(rec, tol=1.5, box_it=False, deco_cap=None):
         q = _simplify(p, tol, box_it)
         if q is None:
             continue
-        y1 = max(top if decoration is not None else rec.get("crown_top", top), rec["base_y"] + 2.5)
-        pitched = rec.get("finish") is not None and rec.get("roof") in PITCHED and not rec.get("landmark")
+        keeps_roof = roof_landmark(rec)
+        y1 = max(top if decoration is not None and not keeps_roof else rec.get("crown_top", top), rec["base_y"] + 2.5)
+        pitched = rec.get("finish") is not None and rec.get("roof") in PITCHED and (not rec.get("landmark") or keeps_roof)
         pm = _pitched(q, rec["base_y"], y1, wall, rec["roof_col"], rec.get("roof")) if pitched else None
         shell = q if pm is None else q.minimum_rotated_rectangle
         if pm is None and pitched and rec.get("roof") in ("gabled", "hipped") and not box_it:

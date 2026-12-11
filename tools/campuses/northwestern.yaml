@@ -21,7 +21,7 @@ landmarks:
     osm_id: 214618504
     type: model
     parameters: {model: northwestern.deering, height_m: 15, front_deg: 270, hall_depth_m: 16, hall_eave_m: 19,
-                 ridge_m: 28, bays: 11, wall_material: gothic_rubble, wall_colour: "#C9C1B0", trim_colour: "#D8D1C2",
+                 ridge_m: 28, bays: 11, wall_material: gothic_rubble, wall_colour: "#C8B89B", trim_colour: "#D7CBB3",
                  roof_colour: "#5F6E70", body_windows: false, far_decoration_max: 220}
     note: "1933 Collegiate Gothic: the limestone hall facing Deering Meadow under a steep slate gable, eleven tall
       traceried bays over pointed arches, corner turrets; the flat-roofed stack block behind (Commons, Google 3D)"

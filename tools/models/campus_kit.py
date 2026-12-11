@@ -330,6 +330,30 @@ def footprint_windows(m, poly, y0, y1, min_edge=5.0, skip=None, **kw):
     return total
 
 
+def outline_parapet(m, poly, y, height, colour, keep=None, thick=0.35, proud=0.1):
+    """A parapet that follows a footprint's own outline (zone coords): on each exterior edge whose midpoint
+    `keep(x, z)` accepts (all edges by default), an outer face set `proud` off the wall from y to y + height, its
+    coping on top and the inner face `thick` inside. A bounding-box parapet overhangs any L-, T- or U-shaped
+    footprint and floats in the air past its walls; this one cannot leave the outline by more than `proud`."""
+    from shapely.geometry.polygon import orient
+    for p in getattr(poly, "geoms", [poly]):
+        pts = list(orient(p, sign=1.0).exterior.coords)
+        for (ax, az), (bx, bz) in zip(pts, pts[1:]):
+            L = math.hypot(bx - ax, bz - az)
+            if L < 0.5 or (keep is not None and not keep((ax + bx) / 2, (az + bz) / 2)):
+                continue
+            ox, oz = (bz - az) / L, -(bx - ax) / L
+            o = ((ax + ox * proud, az + oz * proud), (bx + ox * proud, bz + oz * proud))
+            i = ((ax - ox * thick, az - oz * thick), (bx - ox * thick, bz - oz * thick))
+            y1 = y + height
+            m.quad((o[0][0], y, o[0][1]), (o[1][0], y, o[1][1]), (o[1][0], y1, o[1][1]), (o[0][0], y1, o[0][1]),
+                   colour, out=(ox, 0.0, oz))
+            m.quad((o[0][0], y1, o[0][1]), (o[1][0], y1, o[1][1]), (i[1][0], y1, i[1][1]), (i[0][0], y1, i[0][1]),
+                   colour * 1.04, out=(0.0, 1.0, 0.0))
+            m.quad((i[1][0], y, i[1][1]), (i[0][0], y, i[0][1]), (i[0][0], y1, i[0][1]), (i[1][0], y1, i[1][1]),
+                   colour * 0.92, out=(-ox, 0.0, -oz))
+
+
 def dial(m, x, y, z, r, face_col, facing, rim_col=None, hand_col=DARK, n=12, hands=(10.2, 1.0)):
     """A round clock face in the plane z = const (local or zone coords) facing +z (facing 1) or -z (-1): an n-gon
     face, a rim ring in `rim_col` round it and the two hands (`hands` = (hour, minute) on a 12-hour dial).

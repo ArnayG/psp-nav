@@ -30,3 +30,10 @@ osm_edits:
      note: "Brookings Quadrangle brick walks"}
 extra_detail_areas:
   - {name: "Brookings Quadrangle", centre: {lat: 38.6481, lon: -90.3062}, radius_m: 90}
+# near_cap_areas: GE hot-spot disks from the full-zone sweep (tools/bench_campus.py washu --sweep, 2026-12-11): S1's method,
+# 100 m disks at the chunk centres over 24 ms, cap x (23.8/ms)^1.5 (docs/UNIVERSITIES.md)
+near_cap_areas:
+  - {centre: [38.646064, -90.313153], radius_m: 100, cap: 2950}   # spot -448,192, 25.3 ms
+  - {centre: [38.644906, -90.316097], radius_m: 100, cap: 3050}   # spot -704,320, 24.7 ms
+  - {centre: [38.646064, -90.314625], radius_m: 100, cap: 2800}   # spot -576,192, 24.5 ms
+  - {centre: [38.650694, -90.310208], radius_m: 100, cap: 3150}   # spot -192,-320, 24.3 ms

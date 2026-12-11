@@ -481,7 +481,8 @@ def party_walls(chunks):
             deco = rec.get("landmark") and rec.get("decoration") is not None and len(rec["decoration"][0])
             for pi, (p, e, wk) in enumerate(zip(rec["parts"], rec["eaves"], rec.get("walks") or rec["eaves"])):
                 if p.geom_type == "Polygon" and p.is_valid and p.area > 1.0:
-                    far_top = max(wk if deco else rec.get("crown_top", wk), rec["base_y"] + 2.5)   # zone_far.far_building
+                    far_top = max(wk if deco and not zone_far.roof_landmark(rec) else rec.get("crown_top", wk),
+                                  rec["base_y"] + 2.5)   # zone_far.far_building
                     # a grounded neighbour starts at the lowest terrain under it, so below the terrain along the
                     # shared wall: only a raised part (building:part min_height) must start below this wall
                     base = -1e9 if rec.get("min_h", 0) < 0.5 else rec["base_y"]
@@ -608,6 +609,30 @@ SMALL_PAINT_M2 = 30.0     # campus_budget: ground-paint pieces smaller than this
 TREE_KEEP = 0.5           # campus_budget: near trees keep this share (the tallest) until the facades are spent
 
 
+class PinnedTree(tuple):
+    """A chunk's (P, C) tree whose trunk stands inside a strict tree_keep_areas disk (`pin: trunk`; the default
+    disk is the whole chunk): campus_budget never cuts it (the chunk's other trees are thinned as anywhere else)."""
+    __slots__ = ()
+
+
+def pin_tree(cd, x, z, tree):
+    """(P, C) -> PinnedTree when the trunk (x, z) is inside one of the chunk's strict disks (cd.tree_pin_disks)."""
+    disks = getattr(cd, "tree_pin_disks", None)
+    if disks and any((x - dx) ** 2 + (z - dz) ** 2 <= r * r for dx, dz, r in disks):
+        return PinnedTree(tree)
+    return tree
+
+
+def _tree_pinned(cd):
+    """campus_budget: tree -> pinned? A strict chunk pins the trees inside its disks (pin_tree); one with no disk
+    record (a hand-made chunk) pins every tree, the old whole-chunk rule."""
+    if not getattr(cd, "tree_strict", False):
+        return lambda t: False
+    if getattr(cd, "tree_pin_disks", None) is None:
+        return lambda t: True
+    return lambda t: isinstance(t, PinnedTree)
+
+
 def _paint_area(entry):
     P = entry[1]
     a = P[:, 1, [0, 2]] - P[:, 0, [0, 2]]
@@ -646,22 +671,29 @@ def campus_budget(cd, cap, repaint=None, *, simplify_fixed=True):
         cd.paint = repaint()
         steps.append("decals")
     keep_share = getattr(cd, "tree_keep", TREE_KEEP)      # campus yaml `tree_keep_areas`: greens keep more trees
-    strict = getattr(cd, "tree_strict", False)            # ... `strict: true`: no tree is ever cut there
+    strict = getattr(cd, "tree_strict", False)            # ... `strict: true`: no tree inside its disk is ever cut
+    pinned = _tree_pinned(cd)                             # ... (pin_tree: the trunk in the disk, not the whole chunk)
     paint_share = getattr(cd, "tree_paint_share", 0.0)    # ... and up to this share of its ground paint pays instead
     paid, floor = 0, None
     for attr in ("trees_proc", "trees"):
-        if over() and len(getattr(cd, attr)) > 1:
-            kept, freed = _thin_smallest(getattr(cd, attr), height, excess(), min(keep_share, TREE_KEEP) if strict
-                                         else keep_share)
-            if freed and strict:          # the ground paint pays what the plain order's thinning would have freed
+        items = getattr(cd, attr)
+        free = [t for t in items if not pinned(t)]
+        if over() and len(free) > 1:      # unpinned trees: thinned as in any chunk
+            kept, freed = _thin_smallest(free, height, excess(), keep_share)
+            if freed:
+                keep = {id(t) for t in kept}
+                items = [t for t in items if pinned(t) or id(t) in keep]
+                setattr(cd, attr, items)
+                steps.append(f"{attr}_small")
+        pins = [t for t in items if pinned(t)]
+        if over() and len(pins) > 1:      # pinned trees stay: the ground paint pays what thinning them would have freed
+            _, freed = _thin_smallest(pins, height, excess(), min(keep_share, TREE_KEEP))
+            if freed:
                 floor = _paint_floor(cd, paint_share) if floor is None else floor
                 got = _paint_pays(cd, freed, floor)
                 if got:
                     paid += got
                     steps.append(f"{attr}_small_paid")
-            elif freed:
-                setattr(cd, attr, kept)
-                steps.append(f"{attr}_small")
     if over() and len(cd.props) > 1:
         cd.props = cd.props[::2]
         steps.append("props_half")
@@ -697,18 +729,18 @@ def campus_budget(cd, cap, repaint=None, *, simplify_fixed=True):
             steps.append(f"facade_{target}" + ("_kept" if kept else ""))
     if orig and not over():
         reraise(cd, cap, orig, steps)
-    if strict and over():       # the trees stay: paint pays up to what halving them away would have freed
+    for attr in ("trees_proc", "trees"):    # unpinned trees (all of a plain chunk's) halved away
+        while over() and any(not pinned(t) for t in getattr(cd, attr)):
+            free = [t for t in getattr(cd, attr) if not pinned(t)]
+            gone = {id(t) for t in (free[1::2] if len(free) > 1 else free)}
+            setattr(cd, attr, [t for t in getattr(cd, attr) if id(t) not in gone])
+            steps.append(attr)
+    if strict and over():       # pinned trees stay: paint pays up to what halving them away would have freed
         floor = _paint_floor(cd, paint_share) if floor is None else floor
-        if _paint_pays(cd, min(excess(), sum(len(t[0]) for t in cd.trees_proc + cd.trees) - paid), floor):
+        if _paint_pays(cd, min(excess(), sum(len(t[0]) for t in cd.trees_proc + cd.trees if pinned(t)) - paid), floor):
             steps.append("trees_paid")
         if over():
             steps.append("trees_kept")      # over the cap by trees the paint did not pay for (GE checked by sweep)
-    while over() and cd.trees_proc and not strict:
-        cd.trees_proc = cd.trees_proc[::2] if len(cd.trees_proc) > 1 else []
-        steps.append("trees_proc")
-    while over() and cd.trees and not strict:
-        cd.trees = cd.trees[::2] if len(cd.trees) > 1 else []
-        steps.append("trees")
     while over() and cd.props:
         cd.props = cd.props[::2] if len(cd.props) > 1 else []
         steps.append("props")
@@ -1824,6 +1856,11 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
             if Z.chunk_box(*ck).intersects(disk):
                 cd.tree_keep = max(getattr(cd, "tree_keep", TREE_KEEP), min(1.0, float(area.get("keep", 1.0))))
                 cd.tree_strict = getattr(cd, "tree_strict", False) or bool(area.get("strict", False))
+                if area.get("strict"):      # pin_tree. `pin: trunk`: only the trees whose trunk is in the disk are
+                    # pinned (the rest thinned as anywhere); the default pins every tree of each chunk the disk
+                    # touches (Stanford's areas: trunk pinning cut 1.2% of its near tree triangles, in 12 chunks)
+                    r_pin = float(area["radius_m"]) if area.get("pin") == "trunk" else math.inf
+                    cd.tree_pin_disks = getattr(cd, "tree_pin_disks", []) + [(float(x), float(z), r_pin)]
                 cd.tree_paint_share = max(getattr(cd, "tree_paint_share", 0.0), float(area.get("paint_share", 0.0)))
 
     # ------------------------------------------------------------ landmarks (first: they remove OSM buildings)
@@ -3106,7 +3143,7 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
             C = stanford_ocm_trees.tint_abgr(C, ex["tint"])
         if CANOPY_TINT:
             C = canopy_tint_abgr(C, CANOPY_TINT)
-        (chunks[ck].trees_proc if procedural else chunks[ck].trees).append((P, C))
+        (chunks[ck].trees_proc if procedural else chunks[ck].trees).append(pin_tree(chunks[ck], x, z, (P, C)))
         chunks[ck].tree_pts.append((x, y, z, h, ex.get("blob_w", width), k))
         trunk = prop_colliders.rect(x, z, prop_colliders.TRUNK, prop_colliders.TRUNK, 0)
         prop_colliders.add(chunks, Z, P, ck, trunk, y + h, "tree", report)
