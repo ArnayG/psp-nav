@@ -545,6 +545,8 @@ def write_nav(path, xz, ys, nflags, edges, left, yfun=None):
             pieces.append((a, m, d[:MAX_CHAIN_VERTS], kind, f, w))
             a, d = m, d[MAX_CHAIN_VERTS + 1:]
         pieces.append((a, b, d, kind, f, w))
+    lim = 32767 / Q        # i16 nodes: a zone wider than +-4 km (a 3-mile private zone) keeps its inner network
+    pieces = [c for c in pieces if all(abs(v) < lim for v in (*xz[c[0]], *xz[c[1]]))]
     used = sorted({c[0] for c in pieces} | {c[1] for c in pieces},
                   key=lambda i: (int(xz[i][1] // 64), int(xz[i][0] // 64), xz[i][0]))
     if len(used) > MAX_NODES or len(pieces) > MAX_NODES:

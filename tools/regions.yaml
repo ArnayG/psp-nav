@@ -237,3 +237,6 @@ zones:
     material_remap: {sandstone_ashlar: ocm_quad_sandstone, clay_tile_roof: ocm_clay_field}
     ocm_ground: true
     campus_trim: true
+    # the Inner Quad's paving_stones: warm buff flags with a quiet joint pattern (the pavers tile reads grey/pink)
+    ground_materials: {pavers: bluestone_flags}
+    paint_palette: {pavers: "#C9B08A"}

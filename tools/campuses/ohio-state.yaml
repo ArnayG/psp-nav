@@ -3,7 +3,7 @@
 # Overpass extract, heights/columns from public descriptions. No simulator code or assets.
 # Catalogue point is on West Campus; centre moved to the Oval (Thompson Library, Orton Hall, University Hall). Ohio Stadium at the west edge.
 style_profile: campus_u_ohio-state
-centre: {lat: 40.0, lon: -83.0135}
+centre: {lat: 40.0002, lon: -83.0135}
 radius_m: 900
 landmarks:
   - name: "Orton Hall"
@@ -28,3 +28,11 @@ landmarks:
     parameters: {tiers: 3, capacity: 102780, horseshoe: true, rotunda: true}
 extra_detail_areas:
   - {name: "The Oval", centre: {lat: 40.0, lon: -83.0135}, radius_m: 150}
+  # the Horseshoe's chunks carry the stadium bowl landmark: a detail area gives them a bigger share of the 30 MB
+  # pack, or terrain + the pinned bowl overflow their near cap (first full-OSM build from the Geofabrik extract)
+  - {name: "Ohio Stadium", centre: {lat: 40.00166, lon: -83.01970}, radius_m: 130}
+budgets: {near_triangles: 3500}   # bench_campus --fit (facades-last trim, NAIP roofs + Overture): 3500
+# WorldCraft (tools/worldcraft.py): NAIP roof colour + material (USGS, public domain); Overture Maps heights
+# and footprints OSM lacks. Archetype walls (building_class) stay off unless the sbs shows them improve.
+naip_roofs: true
+overture_fill: true

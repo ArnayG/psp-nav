@@ -98,3 +98,28 @@ def test_stacked_part_with_a_ridge_far_over_its_height_is_extruded():
     assert not zone_lidar_buildings.part_overreach(base, {"ridge_h": 13.0})
     assert not zone_lidar_buildings.part_overreach({"building": "yes", "height": "11"}, {"ridge_h": 80.0})
     assert not zone_lidar_buildings.part_overreach({"building:part": "yes"}, {"ridge_h": 80.0})
+
+
+def test_suburb_house_takes_its_profile_colours_and_a_brick_front_toward_the_street():
+    import style_profile
+    spec = style_profile.sample_house(style_profile.load_profile("midwest_2000s_traditional"), 7)
+    spec = {**spec, "brick": np.array([0.55, 0.30, 0.25])}
+    guess = zone_lidar_buildings.choose_look("w9", {"building": "house"},
+                                             {"area_m2": 200, "ridge_h": 8, "roof_type": "gable"}, "suburb",
+                                             np.array([0.4, 0.4, 0.4]))
+    look = zone_lidar_buildings.residential_look(guess, spec, (0.0, -1.0))
+    assert (look.wall, look.plain_wall, look.roof) == ("bay_georgian", "siding_lap", "shingle_arch")
+    assert np.allclose(look.wall_rgb, spec["siding"]) and np.allclose(look.roof_rgb, spec["roof_col"])
+    # a 12 x 10 m box: only the wall facing the street (-z) is brick, the rest siding with windows
+    corners, tris, uvs = [(0, 0), (0, 10), (12, 10), (12, 0)], [], []
+    for (ax, az), (bx, bz) in zip(corners, corners[1:] + corners[:1]):
+        p = [[ax, 0, az], [bx, 0, bz], [bx, 5.8, bz], [ax, 5.8, az]]
+        n = float(np.hypot(bx - ax, bz - az))
+        tris += [[p[0], p[1], p[2]], [p[0], p[2], p[3]]]
+        uvs += [[[0, 0], [n, 0], [n, 5.8]], [[0, 0], [n, 5.8], [0, 5.8]]]
+    _, _, (tp, _, _, mats) = zone_lidar_buildings.near(np.array(tris, float), np.array(uvs, float),
+                                                       np.zeros(len(tris), int), look)
+    normal_z = np.cross(tp[:, 1] - tp[:, 0], tp[:, 2] - tp[:, 0])[:, 2]
+    assert set(mats[normal_z < -1e-6].tolist()) == {material_id("brick_red")}
+    assert set(mats[normal_z >= -1e-6].tolist()) == {material_id("bay_georgian")}
+    assert zone_lidar_buildings.residential_look(guess, spec).front is None     # no street known: all siding

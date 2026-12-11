@@ -49,7 +49,8 @@ class Look:
     trim: str
     bay_m: float = 3.2
     storey_m: float = 3.0
-    front: tuple = None          # (per-quad facade tile, outward x, z): one tile stretched over that face
+    front: tuple = None          # (facade tile, outward x, z): a per-quad tile is stretched over that face once,
+    front_rgb: np.ndarray = None   # any other tiles it (a house's brick front); front_rgb tints it
 
 
 def _pick(options, key, salt):
@@ -161,6 +162,20 @@ def apply_surveyed(look, found):
     return look
 
 
+def residential_look(look, spec, front=None):
+    """A suburb house in its neighbourhood's style profile (style_profile.sample_house, as the regular home build
+    draws it): lap siding in the profile's colours with sash windows, the brick of a brick-front house on the wall
+    facing its street (`front`: outward x, z), the profile's shingle colour on the pitched roof."""
+    siding = np.asarray(spec["siding"], float)
+    look = replace(look, wall_rgb=siding, roof_rgb=np.asarray(spec["roof_col"], float),
+                   trim_rgb=np.asarray(spec["trim"], float), wall="bay_georgian", plain_wall="siding_lap",
+                   roof="shingle_arch", trim="siding_lap", bay_m=4.6, storey_m=2.9, front=None, front_rgb=None)
+    if spec.get("brick") is not None and front is not None:
+        look = replace(look, front=("brick_red", float(front[0]), float(front[1])),
+                       front_rgb=np.asarray(spec["brick"], float))
+    return look
+
+
 def part_overreach(tags, row):
     """A building:part stacked under a taller one (Hoover Tower's base wings round its shaft) gathers the taller
     part's returns: a fitted ridge far over its mapped height -> extrude it from its OSM height instead."""
@@ -202,6 +217,10 @@ class BuildingCache:
         self.building_class = True
         self.covered = set()
         self.ocm = {}
+        self.profiles = None          # suburb: (default profile, [(profile, prepared area polygon in lon/lat)])
+        self.roads = None             # suburb: STRtree of street centrelines (zone metres) -> each house's front
+        if self.style == "suburb":
+            self._load_profiles(_zone_cfg(zone))
         if _zone_cfg(zone).get("ocm_looks"):
             try:
                 import stanford_ocm
@@ -223,6 +242,59 @@ class BuildingCache:
             log(f"{zone}: LiDAR building manifest missing; using extrusions")
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
             log(f"{zone}: invalid LiDAR building manifest: {exc}; using extrusions")
+
+    def _load_profiles(self, cfg):
+        try:
+            import shapely
+            import style_profile
+            from zone_style import get_style
+            default = {"midwest": "midwest_2000s_traditional", "florida": "florida_2000s_stucco"}.get(
+                get_style(cfg.get("style", "stanford")).house_style)
+            if not default:
+                return
+            dflt, areas = style_profile.zone_profiles(cfg, default=default)
+            polys = []
+            for prof, ll in areas:
+                pg = shapely.Polygon([(lon, lat) for lat, lon in ll])
+                if pg.is_valid and pg.area > 0:
+                    shapely.prepare(pg)
+                    polys.append((prof, pg))
+            self.profiles = (dflt, polys)
+        except Exception as exc:          # the class looks stay
+            self.log(f"lidar houses: no style profile ({exc})")
+
+    def set_roads(self, lines):
+        """Street centrelines (shapely lines, zone metres): a suburb house's brick front faces the nearest."""
+        import shapely
+        self.roads = (shapely.STRtree(lines), lines) if lines else None
+
+    def _house_spec(self, key, feature):
+        import shapely
+        if self.profiles is None:
+            return None, None
+        dflt, polys = self.profiles
+        prof = dflt
+        geom = feature.get("geom")
+        if geom is not None:
+            c = geom.centroid
+            prof = next((p for p, pg in polys if pg.contains(c)), dflt)
+        if prof is None:
+            return None, None
+        import style_profile
+        spec = style_profile.sample_house(prof, zlib.crc32(key.encode()))
+        front = None
+        xz = feature.get("xz")
+        if self.roads is not None and xz is not None:
+            c = xz.centroid
+            tree, lines = self.roads
+            i = tree.nearest(c)
+            if i is not None:
+                from shapely.ops import nearest_points
+                p = nearest_points(c, lines[int(i)])[1]
+                d = np.array([p.x - c.x, p.y - c.y])
+                if np.linalg.norm(d) > 1e-6:
+                    front = d / np.linalg.norm(d)
+        return spec, front
 
     def inherit_looks(self, parts, outlines):
         """building:parts take the surveyed look (ocm_looks) of the outline they stand in. -> parts given one."""
@@ -282,6 +354,10 @@ class BuildingCache:
             if source_rgb.dtype.kind in "iu" or rgb.max() > 1:
                 rgb /= 255
             look = apply_surveyed(choose_look(key, tags, row, self.style, rgb[1]), surveyed(tags, self.ocm.get(key)))
+            if self.style == "suburb" and look.wall == "bay_georgian" and look.storey_m < 3.0:   # a house
+                spec, front = self._house_spec(key, feature)
+                if spec is not None:
+                    look = residential_look(look, spec, front)
             return verts[faces], uv[faces], parts, look, eave
         except (OSError, ValueError, TypeError, KeyError, AttributeError, BadZipFile, EOFError) as exc:
             self.invalid += 1
@@ -385,29 +461,35 @@ def near(tris, uv, parts, look):
         # the facade: walls facing `front` in the 3 m depth band holding most of their area; one tile over it all
         name, fx, fz = look.front
         n = np.cross(tris[walls, 1] - tris[walls, 0], tris[walls, 2] - tris[walls, 0])[:, [0, 2]]
-        n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
+        area = np.linalg.norm(n, axis=1)
+        n /= np.maximum(area, 1e-9)[:, None]
+        rough = n @ np.array([fx, fz]) > 0.5      # snap the asked direction to the walls' own (a house to its road)
+        if rough.any():
+            fx, fz = (n[rough] * area[rough, None]).sum(axis=0) / max(float(np.linalg.norm((n[rough] * area[rough, None]).sum(axis=0))), 1e-9)
         depth = tris[walls][:, :, [0, 2]].mean(axis=1) @ np.array([fx, fz])
         facing = n @ np.array([fx, fz]) > 0.8
+        stretched = mats[name].get("per_quad", False)
         if facing.any():
-            area = np.linalg.norm(np.cross(tris[walls, 1] - tris[walls, 0], tris[walls, 2] - tris[walls, 0]), axis=1)
             band = np.floor(depth / 3.0)
             best = max(set(band[facing].tolist()), key=lambda b: area[facing & (band == b)].sum())
             front[walls[facing & (np.abs(depth - 3.0 * (best + 0.5)) <= 3.0)]] = True
-            if np.ptp(tris[front][:, :, [0, 2]] @ np.array([-fz, fx])) >= 8.0:
+            if np.ptp(tris[front][:, :, [0, 2]] @ np.array([-fz, fx])) >= (8.0 if stretched else 3.0):
                 names[front] = name
             else:
                 front[:] = False
     repeats = np.empty_like(uv, dtype=float)
     ids = np.zeros(len(tris), dtype=np.int16)
     rgb = _face_colours(tris, parts, look)
+    if front.any() and look.front_rgb is not None:
+        rgb[front] = look.front_rgb
     lit = shade(tris)
     colours = np.empty((len(tris), 3, 3))
     for name in set(names):
         sel = names == name
         spec = mats[name]
         ids[sel] = spec["id"]
-        if front.any() and name == look.front[0]:
-            side = tris[sel][:, :, [0, 2]] @ np.array([-look.front[2], look.front[1]])
+        if front.any() and name == look.front[0] and stretched:
+            side = tris[sel][:, :, [0, 2]] @ np.array([-fz, fx])
             lo, span = side.min(), max(float(np.ptp(side)), 1e-6)
             repeats[sel, :, 0] = (side - lo) / span
             repeats[sel, :, 1] = 1.0 - uv[sel, :, 1] / max(float(uv[sel, :, 1].max()), 1e-6)

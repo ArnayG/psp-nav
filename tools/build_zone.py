@@ -1655,7 +1655,9 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
         PAL = {**PAL, **over}
         # per-campus ground textures (docs/CAMPUS_STYLES.md `ground_materials`): lawn on the terrain,
         # paving by paint kind; names are world-set materials (tools/textures/make_campus_tiles.py)
-        gm = dict(campus_style.get("ground_materials") or {})
+        # zone `ground_materials` / `paint_palette` (stanford_lidar: warm, low-contrast Quad paving) over the profile's
+        gm = {**(campus_style.get("ground_materials") or {}), **(Z.cfg.get("ground_materials") or {})}
+        PAL = {**PAL, **{k: campus_buildings.colour(v, "#BDB8AE") for k, v in (Z.cfg.get("paint_palette") or {}).items()}}
         CAMPUS_PAINT_MAT = {**PAINT_MAT, "campus_asphalt": "asphalt", "campus_concrete": "concrete",
                             "campus_gravel": gm.get("gravel", "decomposed_granite"),
                             "campus_brick": gm.get("brick", "brick_paving")}
@@ -2122,6 +2124,14 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
                       and f["id"] not in removed_ids and f["xz"].intersects(bbox_poly)]
         if building_cache.ocm:
             report["ocm_looks_parts"] = building_cache.inherit_looks(part_feats, bld_feats)
+        if building_cache.profiles is not None:      # suburb houses: a brick front faces the nearest street
+            streets = []
+            for wy in ways:
+                if wy["tags"].get("highway") in ("residential", "living_street", "unclassified", "tertiary",
+                                                 "secondary", "primary") and len(wy["coords"]) >= 2:
+                    sx, sz = Z.proj.fwd([c[0] for c in wy["coords"]], [c[1] for c in wy["coords"]])
+                    streets.append(LineString(np.column_stack([sx, sz])))
+            building_cache.set_roads(streets)
         for f in bld_feats + part_feats:
             if f["tags"].get("building") in ("roof", "carport"):
                 continue
@@ -2955,7 +2965,14 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
             mapped = [p for i, p in enumerate(mapped) if i not in set(near_crown.tolist())]
         report["lidar_crowns"]["mapped_kept"] = len(mapped)
         tree_pts = []
+        far_only_m = float(Z.cfg.get("lidar_crown_far_only_m") or 0.0)
+        if far_only_m and Z.cfg.get("home"):
+            hx, hz = Z.proj.fwd(*Z.cfg["home"])
         for key, (x, z, h, radius, kind) in enumerate(crowns):
+            if far_only_m and Z.cfg.get("home") and math.hypot(x - hx, z - hz) > far_only_m:
+                # the outer ring of a big private zone: canopy in the far blobs only, no near mesh (pak size)
+                tree_pts.append((kind, x, z, h, key, False, {"far_only": True, "blob_w": radius / (0.35 * max(h, 1.0))}))
+                continue
             crown_radii[key] = radius
             tree_pts.append((kind, x, z, h, key, False))
         tree_pts += [(k, x, z, h, key + 50000000, False) for k, x, z, h, key, _ in mapped]
@@ -3208,7 +3225,7 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
             )[0], campus=CAMPUS_TRIM)
             if lidar_buildings and cd.tri_count() > cap_ck:
                 for rec in cd.bld:
-                    if rec.get("lidar"):
+                    if rec.get("lidar") or "st" not in rec:     # suburb lot houses have no facade levels
                         continue
                     rec["level"] = -2
                     rec["P"], rec["C"], _ = make_building(rec)
