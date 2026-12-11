@@ -1,0 +1,20 @@
+{
+  "id": "u_nyu",
+  "name": "New York University",
+  "format": 1,
+  "bbox": [
+    -74.01970862277055,
+    40.71191256534085,
+    -73.97229137722944,
+    40.74808743465914
+  ],
+  "data_zooms": [
+    12,
+    14,
+    16
+  ],
+  "min_view_zoom": 11,
+  "max_view_zoom": 19,
+  "pak": "tiles.pak",
+  "attribution": "© OpenStreetMap contributors"
+}

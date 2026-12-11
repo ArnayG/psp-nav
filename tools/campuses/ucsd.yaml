@@ -28,7 +28,7 @@ landmarks:
     parameters: {height_m: 12, cladding: concrete}
 extra_detail_areas:
   - {name: "Library Walk", centre: {lat: 32.8798, lon: -117.2372}, radius_m: 90}
-budgets: {near_triangles: 3250}   # GE headroom: densest chunk / street view <= 24 ms (tools/bench_campus.py, worst of 16 yaws)
+budgets: {near_triangles: 3500}   # bench_campus --fit (facades-last trim, NAIP roofs + Overture): 3500
 # WorldCraft (tools/worldcraft.py): NAIP roof colour + material (USGS, public domain); Overture Maps heights
 # and footprints OSM lacks. Archetype walls (building_class) stay off unless the sbs shows them improve.
 naip_roofs: true

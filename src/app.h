@@ -12,7 +12,7 @@
 #define MAX_LANDMARKS 384
 /* Zone/region METADATA slots (zone.json / region.json fields only): zone assets load lazily (only the
  * active zone's chunks + heightfield are resident) and region tile paks open on demand (map.c), so
- * these only size the info arrays. 61 university campuses + Stanford + the private homes fit. */
+ * these only size the info arrays. 64 university campuses + Stanford + the private homes fit. */
 #define MAX_ZONES 80
 #define MAX_REGIONS 80
 #define MAX_POLY 256

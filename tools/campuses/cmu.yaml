@@ -30,7 +30,7 @@ landmarks:
     note: "skyline landmark ~0.8 km west"
 extra_detail_areas:
   - {name: "The Cut / The Mall", centre: {lat: 40.4427, lon: -79.9437}, radius_m: 120}
-budgets: {near_triangles: 3500}   # GE headroom: densest chunk / street view <= 24 ms (tools/bench_campus.py, worst of 16 yaws)
+budgets: {near_triangles: 3250}   # bench_campus --fit (facades-last trim, NAIP roofs + Overture): 3250
 # WorldCraft (tools/worldcraft.py): NAIP roof colour + material (USGS, public domain); Overture Maps heights
 # and footprints OSM lacks. Archetype walls (building_class) stay off unless the sbs shows them improve.
 naip_roofs: true

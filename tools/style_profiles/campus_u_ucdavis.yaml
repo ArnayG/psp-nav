@@ -1,0 +1,24 @@
+# UC Davis: campus-specific look from public photos (reference only; facts only).
+# Inherits campus_midcentury_modern_concrete; the `campus` block overrides the builder defaults.
+# Distinctive: buff precast and board-formed concrete 1960s halls, tan stucco and red tile 1920s halls, flat
+#   roofs, wide bike paths, the Quad's lawn under big elms, oaks, cedars and redwoods.
+id: campus_u_ucdavis
+kind: campus_site
+parent: campus_midcentury_modern_concrete
+campus:
+  wall_material: concrete_board
+  wall_colour: '#C9BFAE'
+  wall_mix:
+  - {material: concrete_board, colour: '#C9BFAE', weight: 0.45}
+  - {material: stucco, colour: '#D6C29C', weight: 0.2}
+  - {material: brick_buff, colour: '#A8876A', weight: 0.15}
+  - {material: glass_curtain, colour: '#6E8494', weight: 0.2}
+  roof_material: clay_tile_roof
+  roof_colour: '#A35D45'
+  roof_shape: flat
+  historic_roof_shapes: {hipped: 0.12}
+  flat_roof_material: membrane_roof
+  flat_roof_colour: '#9A968E'
+  palette: {lawn: '#6F9347', park: '#6F9347', footway: '#C4BEB2', path: '#C4BEB2', plaza: '#BDB7AA', flat_roof: '#9A968E'}
+  trees: {shade_oak: 0.4, shade_maple: 0.25, tall_spruce: 0.2, live_oak: 0.15}
+  tree_density_per_ha: 30

@@ -1,0 +1,23 @@
+# NYU: campus-specific look from public photos (reference only; facts only).
+# Inherits campus_urban_modern; the `campus` block overrides the builder defaults.
+# Distinctive: Greenwich Village brick and limestone lofts (red, buff and brown brick, cast-iron and limestone
+#   bases), Bobst's red sandstone, flat roofs with water tanks, London planes and honey locusts in the park.
+id: campus_u_nyu
+kind: campus_site
+parent: campus_urban_modern
+campus:
+  wall_material: brick_red
+  wall_colour: '#8A4A3A'
+  wall_mix:
+  - {material: brick_red, colour: '#8A4A3A', weight: 0.45}
+  - {material: brick_buff, colour: '#B89A74', weight: 0.15}
+  - {material: limestone_ashlar, colour: '#CFC6B4', weight: 0.2}
+  - {material: glass_curtain, colour: '#6B7F8C', weight: 0.2}
+  roof_material: membrane_roof
+  roof_colour: '#7E7D79'
+  roof_shape: flat
+  flat_roof_material: membrane_roof
+  flat_roof_colour: '#7E7D79'
+  palette: {lawn: '#5E8A44', park: '#5E8A44', footway: '#A8A196', path: '#A8A196', plaza: '#B3ADA2', flat_roof: '#7E7D79'}
+  ground_materials: {footway: concrete_slab, path: concrete_slab, plaza: pavers}
+  trees: {shade_maple: 0.55, shade_oak: 0.35, arborvitae: 0.1}

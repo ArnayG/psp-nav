@@ -30,4 +30,4 @@ landmarks:
 # and footprints OSM lacks. Archetype walls (building_class) stay off unless the sbs shows them improve.
 naip_roofs: true
 overture_fill: true
-budgets: {near_triangles: 5500}   # bench_campus --fit (facades-last trim, NAIP roofs + Overture)
+budgets: {near_triangles: 6000}   # bench_campus --fit (facades-last trim, NAIP roofs + Overture): 6000

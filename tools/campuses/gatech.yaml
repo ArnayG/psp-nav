@@ -48,4 +48,4 @@ keep_facade: [w/42706709, w/42706710]
 building_class: true
 naip_roofs: true
 overture_fill: true
-budgets: {near_triangles: 3050}   # bench_campus --fit (facades-last trim, NAIP roofs + Overture): 3050
+budgets: {near_triangles: 3300}   # bench_campus --fit (facades-last trim, NAIP roofs + Overture): 3300

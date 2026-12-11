@@ -513,3 +513,27 @@ universities:
     lat: 34.0224
     lon: -118.2851
     colors: ["#990000", "#FFC72C"]
+  - id: nyu
+    listed: false
+    name: "New York University"
+    where: "New York"
+    abbr: "NYU"
+    lat: 40.7295
+    lon: -73.9965
+    colors: ["#57068C", "#FFFFFF"]
+  - id: ucdavis
+    listed: false
+    name: "UC Davis"
+    where: "California"
+    abbr: ""
+    lat: 38.5397
+    lon: -121.7505
+    colors: ["#022851", "#FFBF00"]
+  - id: uci
+    listed: false
+    name: "UC Irvine"
+    where: "California"
+    abbr: "UCI"
+    lat: 33.6461
+    lon: -117.8427
+    colors: ["#0064A4", "#FFD200"]

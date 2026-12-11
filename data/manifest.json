@@ -60,7 +60,9 @@
     "u_washu",
     "u_emory",
     "u_unc",
-    "u_usc"
+    "u_usc",
+    "u_nyu",
+    "u_ucdavis"
   ],
   "zones": [
     "stanford",
@@ -123,6 +125,8 @@
     "u_washu",
     "u_emory",
     "u_unc",
-    "u_usc"
+    "u_usc",
+    "u_nyu",
+    "u_ucdavis"
   ]
 }

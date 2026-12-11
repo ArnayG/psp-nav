@@ -46,7 +46,7 @@ landmarks:
       entablature, the giant colonnade to the lawn and the shallow dome on its drum (Google 3D)"
 extra_detail_areas:
   - {name: "Alumni Lawn", centre: {lat: 36.14754, lon: -86.80395}, radius_m: 100}
-budgets: {near_triangles: 4000}   # GE headroom: densest chunk / street view <= 24 ms (bench_campus --fit, worst of 16 yaws)
+budgets: {near_triangles: 3500}   # bench_campus --fit (facades-last trim, NAIP roofs + Overture): 3500
 naip_roofs: true      # WorldCraft: USGS NAIP roof colours on buildings without an override (worldcraft.py)
 overture_fill: true   # WorldCraft: Overture heights / footprints where OSM lacks them
 # Campus-fidelity pass: Peabody's Georgian Revival halls round the esplanade are red brick boxes under flat roofs

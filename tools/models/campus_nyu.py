@@ -1,0 +1,125 @@
+"""NYU landmark models (`type: model` in tools/campuses/nyu.yaml).
+
+Our own low-poly geometry from public facts and Google 3D aerials (visual reference only).
+  arch    the Washington Square Arch (Stanford White, 1892): white Tuckahoe marble, 77 ft (23.5 m) tall, one
+          round-headed opening 30 ft wide and 47 ft high on the Fifth Avenue axis, an entablature and a tall
+          attic over it, and two statues of Washington on pedestals before the north piers.
+  bobst   Elmer Holmes Bobst Library (Philip Johnson and Richard Foster, 1972): a 12-storey, 46 m cube clad in
+          red sandstone, its facades close-set rounded sandstone piers running the full height over dark
+          recessed glass, with thin floor bands.
+  campanile  Judson Memorial Church's campanile (McKim, Mead & White, 1892): a square tower of yellow Roman
+          brick with terracotta string courses, tiers of round-arched windows, an open arcaded belfry under a
+          low hipped tile roof and a cross.
+"""
+import math
+
+from models import prims
+from models.campus_kit import Frame, box_windows, col
+from zone_common import Mesh, hexrgb
+
+
+def arch(poly, ground, body_top, params, stone, roof):
+    f = Frame(poly, params)                        # local -z = front (north, toward Fifth Avenue)
+    marble = col(params, "wall_colour", "#E6E2D8")
+    shade = marble * 0.86
+    W = f.reach(1, 0) + f.reach(-1, 0)
+    D = f.reach(0, 1) + f.reach(0, -1)
+    top = float(params.get("tower_m", 23.5))
+    ow = min(float(params.get("opening_m", 9.1)), W * 0.5)
+    crown = float(params.get("opening_high_m", 14.3))
+    spring = crown - ow / 2
+    eave = crown + 2.4                             # the entablature over the archivolt
+    m = Mesh()
+    pier = (W - ow) / 2
+    for s in (-1, 1):                              # the two piers, with a plinth
+        x = s * (ow / 2 + pier / 2)
+        prims.box(m, x, 0, pier + 0.4, D + 0.4, 0.0, 1.4, shade)
+        prims.box(m, x, 0, pier, D, 1.4, eave, marble)
+    n = 8                                          # the round head: slices from the intrados to the entablature
+    for k in range(n):
+        x0 = -ow / 2 + ow * k / n
+        x1 = x0 + ow / n
+        xm = (x0 + x1) / 2
+        y = spring + math.sqrt(max(0.0, (ow / 2) ** 2 - xm ** 2))
+        prims.box(m, xm, 0, x1 - x0 + 0.02, D, y, eave, marble)
+    for s in (-1, 1):                              # imposts where the arch springs
+        prims.box(m, s * (ow / 2 + 0.25), 0, 0.5, D + 0.3, spring - 0.6, spring, shade)
+    prims.box(m, 0, 0, W + 0.8, D + 0.8, eave, eave + 1.3, marble * 1.03)       # the cornice
+    prims.box(m, 0, 0, W, D, eave + 1.3, top - 0.6, marble)                    # the attic
+    prims.box(m, 0, 0, W + 0.5, D + 0.5, top - 0.6, top, marble * 1.03)
+    for s in (-1, 1):                              # Washington as Commander and as President, north piers
+        x = s * (ow / 2 + pier / 2)
+        z = -D / 2 - 1.2
+        prims.box(m, x, z, 2.6, 2.0, 0.0, 3.0, shade)
+        prims.frustum(m, x, z, 0.8, 0.55, 3.0, 7.4, 6, marble * 0.95)
+        prims.frustum(m, x, z, 0.42, 0.3, 7.4, 8.2, 6, marble * 0.95)
+    return f.place(m, ground)
+
+
+def bobst(poly, ground, body_top, params, stone, roof):
+    f = Frame(poly, params)
+    sand = col(params, "trim_colour", "#8E4A3C")
+    h = body_top - ground
+    storeys = int(params.get("storeys", 12))
+    bay = float(params.get("bay_m", 4.6))
+    m = Mesh()
+    for lx, lz in ((1, 0), (-1, 0), (0, 1), (0, -1)):                         # each facade of the cube
+        out = f.reach(lx, lz)
+        tx, tz = (0, 1) if lx else (1, 0)
+        half = min(f.reach(tx, tz), f.reach(-tx, -tz))
+        n = max(2, int(2 * half // bay))
+        for i in range(n + 1):                     # sandstone piers, full height, proud of the glass
+            t = -half + 2 * half * i / n
+            cx, cz = (out * lx + 0.5 * lx, t) if lx else (t, out * lz + 0.5 * lz)
+            sx, sz = (1.0, 1.5) if lx else (1.5, 1.0)
+            prims.box(m, cx, cz, sx, sz, 0.0, h + 0.6, sand)
+        for r in range(1, storeys + 1, 2):         # thin bands every other floor
+            y = r * h / storeys
+            cx, cz = (out * lx + 0.15 * lx, 0.0) if lx else (0.0, out * lz + 0.15 * lz)
+            sx, sz = (0.3, 2 * half) if lx else (2 * half, 0.3)
+            prims.box(m, cx, cz, sx, sz, y - 0.35, y, sand * 0.92)
+    return f.place(m, ground)
+
+
+def campanile(poly, ground, body_top, params, stone, roof):
+    f = Frame(poly, params)
+    brick = col(params, "wall_colour", "#C99A55")
+    trim = col(params, "trim_colour", "#E0CFA8")
+    tile = col(params, "roof_colour", "#5C5348")
+    w = min(f.reach(1, 0) + f.reach(-1, 0), f.reach(0, 1) + f.reach(0, -1))
+    top = float(params.get("tower_m", 45.0))
+    bel = top - w * 0.9                            # the open belfry stage
+    m = Mesh()
+    prims.box(m, 0, 0, w, w, 0.0, bel, brick)
+    tiers = int(params.get("tiers", 5))
+    for k in range(1, tiers + 1):                  # terracotta string courses
+        y = bel * k / (tiers + 0.6)
+        prims.box(m, 0, 0, w + 0.4, w + 0.4, y - 0.3, y + 0.15, trim)
+    box_windows(m, 0, 0, w, w, bel * 0.25, bel - 1.0, bay=w / 3.2, storey=bel * 0.75 / 4, w=0.9, h=2.6,
+                arch=0.45, round_arch=True, margin=0.6, rows=4)
+    prims.box(m, 0, 0, w + 0.5, w + 0.5, bel, bel + 0.5, trim)
+    prims.box(m, 0, 0, w - 1.4, w - 1.4, bel + 0.5, top - 1.4, hexrgb("#2E2A26"))   # the open arcade's shadow
+    for sx in (-1, 0, 1):                          # arcade piers and colonnettes
+        for sz in (-1, 1):
+            prims.box(m, sx * (w / 2 - 0.4), sz * (w / 2 - 0.4), 0.8, 0.8, bel + 0.5, top - 1.4, brick)
+            prims.box(m, sz * (w / 2 - 0.4), sx * (w / 2 - 0.4), 0.8, 0.8, bel + 0.5, top - 1.4, brick)
+    prims.box(m, 0, 0, w + 0.9, w + 0.9, top - 1.4, top - 0.6, trim)             # the eaves
+    prims.frustum(m, 0, 0, (w + 0.9) * 0.72, 0.6, top - 0.6, top + w * 0.28, 4, tile, phase=math.pi / 4)
+    y = top + w * 0.28
+    prims.box(m, 0, 0, 0.25, 0.25, y, y + 2.4, trim)                           # the cross
+    prims.box(m, 0, 0, 1.2, 0.25, y + 1.5, y + 1.8, trim)
+    return f.place(m, ground)
+
+
+def campanile_structure(p):
+    """The campanile as a structure (it rises out of Judson Hall, which OSM maps as one block with it):
+    -> (Mesh in local metres, [(collider polygon, top)])."""
+    from shapely.geometry import box as square
+    w = float(p.get("width_m", 7.5))
+    poly = square(-w / 2, -w / 2, w / 2, w / 2)
+    params = dict(p, snap_front=False, front_deg=0)
+    return campanile(poly, 0.0, 0.0, params, None, None), [(poly, float(p.get("tower_m", 43.0)))]
+
+
+MODELS = {"arch": arch, "bobst": bobst, "campanile": campanile}
+STRUCTURES = {"campanile": campanile_structure}

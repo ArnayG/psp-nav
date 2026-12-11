@@ -5,7 +5,7 @@ style_profile: campus_u_jhu
 centre: {lat: 39.329, lon: -76.6205}
 radius_m: 800
 # near tri cap from tools/bench_campus.py --fit jhu: 3500 -> 23.3 ms (3750: 25.8); 24.4 ms once Gilman got its windows, so 3250
-budgets: {near_triangles: 3250}
+budgets: {near_triangles: 3250}   # bench_campus --fit (facades-last trim, NAIP roofs + Overture): 3250
 landmarks:
   - name: "Gilman Hall"
     osm_type: way
@@ -48,3 +48,7 @@ osm_edits:
   - {remove: w/1025008806}
   - {remove: w/1025008807}
   - {remove: w/1025008808}
+# WorldCraft (tools/worldcraft.py): NAIP roof colour + material (USGS, public domain); Overture Maps heights
+# and footprints OSM lacks. Archetype walls (building_class) stay off unless the sbs shows them improve.
+naip_roofs: true
+overture_fill: true

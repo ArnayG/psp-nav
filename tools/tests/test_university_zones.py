@@ -71,7 +71,7 @@ def test_merge_manifest_preserves_entries():
 def test_catalogue_configs():
     rows = oc.load_config(U.UNIVERSITIES)["universities"]
     paloalto = oc.load_config()["regions"]["paloalto"]
-    assert len({row["id"] for row in rows}) == len(rows) == 61
+    assert len({row["id"] for row in rows}) == len(rows) == 64
     for row in rows:
         region, zone, _ = U.university_configs(row, paloalto)
         assert region["data_zooms"] == [12, 14, 16]

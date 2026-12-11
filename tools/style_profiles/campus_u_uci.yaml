@@ -1,0 +1,23 @@
+# UC Irvine: campus-specific look from public photos (reference only; facts only).
+# Inherits campus_midcentury_modern_concrete; the `campus` block overrides the builder defaults.
+# Distinctive: William Pereira's 1960s precast halls in warm tan concrete with deep sun screens and pilotis,
+#   later tan and glass towers, flat roofs, wide concrete walks and Aldrich Park's eucalyptus, pines and lawns.
+id: campus_u_uci
+kind: campus_site
+parent: campus_midcentury_modern_concrete
+campus:
+  wall_material: concrete_board
+  wall_colour: '#D6C4A6'
+  wall_mix:
+  - {material: concrete_board, colour: '#D6C4A6', weight: 0.55}
+  - {material: concrete_board, colour: '#C9B595', weight: 0.15}
+  - {material: stucco, colour: '#DCCDB3', weight: 0.1}
+  - {material: glass_curtain, colour: '#5F7A8C', weight: 0.2}
+  roof_material: membrane_roof
+  roof_colour: '#9A968E'
+  roof_shape: flat
+  flat_roof_material: membrane_roof
+  flat_roof_colour: '#9A968E'
+  palette: {lawn: '#7E9A4E', park: '#7E9A4E', footway: '#CFC8BA', path: '#CFC8BA', plaza: '#C9C2B4', flat_roof: '#9A968E'}
+  trees: {tall_spruce: 0.35, live_oak: 0.25, shade_maple: 0.2, palm: 0.2}
+  tree_density_per_ha: 26

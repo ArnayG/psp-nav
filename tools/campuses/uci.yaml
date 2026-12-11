@@ -1,0 +1,22 @@
+# UC Irvine (California). Public; schema in docs/UNIVERSITIES.md, style profiles in tools/style_profiles/
+# (docs/CAMPUS_STYLES.md). Facts only: OSM ids from Overpass, heights from public descriptions.
+# Irvine: William Pereira's white concrete ring of 1960s halls (sculpted sun screens, pilotis) round circular Aldrich Park.
+style_profile: campus_u_uci
+centre: {lat: 33.646, lon: -117.8427}
+radius_m: 750
+landmarks:
+  - name: "Langson Library"
+    osm_type: way
+    osm_id: 171169252
+    type: modern_glass_box
+    parameters: {height_m: 22}
+  - name: "Engineering Tower"
+    osm_type: way
+    osm_id: 157979856
+    type: modern_glass_box
+    parameters: {height_m: 38}
+  - name: "Social Science Tower"
+    osm_type: way
+    osm_id: 157979887
+    type: modern_glass_box
+    parameters: {height_m: 24}

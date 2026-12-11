@@ -1,0 +1,40 @@
+# UC Davis (California). Public; schema in docs/UNIVERSITIES.md, style profiles in tools/style_profiles/
+# (docs/CAMPUS_STYLES.md). Facts only: OSM ids from Overpass, heights from public descriptions and 3DEP LiDAR.
+# Davis: a flat valley campus round the Quad's lawn and big trees; 1920s Mediterranean halls (Hart, Walker) in
+# tan stucco and red tile, 1960s concrete (Mrak Hall, Shields Library), the Mondavi Center's sandstone and glass.
+style_profile: campus_u_ucdavis
+centre: {lat: 38.5395, lon: -121.7510}
+radius_m: 850
+# near tri cap from tools/bench_campus.py --fit ucdavis: 3250 -> 23.6 ms worst GE (3500: 25.5 ms)
+budgets: {near_triangles: 3250}
+landmarks:
+  - name: "George Hart Hall"
+    osm_type: way
+    osm_id: 25291767
+    type: model
+    parameters: {model: ucdavis.hall, height_m: 9.5, front_deg: 90, pavilion_w_m: 14, pavilion_d_m: 9, pavilion_up_m: 3.5,
+                 roof_rise_m: 3.0, wall_material: stucco, wall_colour: "#D9C39A", roof_colour: "#A35D45",
+                 trim_colour: "#EDE2CC", far_decoration_max: 140}
+    note: "1928 Mediterranean Revival, tan stucco under red tile; the taller entrance pavilion on the east face (3DEP LiDAR, Commons photo)"
+  - name: "Walker Hall"
+    osm_type: way
+    osm_id: 25055476
+    type: model
+    parameters: {model: ucdavis.hall, height_m: 8.5, front_deg: 0, pavilion_w_m: 12, pavilion_d_m: 8, pavilion_up_m: 2.5,
+                 roof_rise_m: 3.2, wall_material: stucco, wall_colour: "#D6BE96", roof_colour: "#A35D45",
+                 trim_colour: "#EDE2CC", far_decoration_max: 140}
+    note: "1927 Renaissance Revival, tan stucco and red tile, restored as the Graduate Center"
+  - name: "Mrak Hall"
+    osm_type: way
+    osm_id: 25902045
+    type: modern_glass_box
+    parameters: {height_m: 23, wall_material: concrete_board, wall_colour: "#E2DED4"}
+    note: "1966 administration building, five storeys of white precast concrete over Lake Spafford (3DEP LiDAR 22 m)"
+  - name: "Mondavi Center"
+    osm_type: way
+    osm_id: 25303844
+    type: modern_glass_box
+    parameters: {height_m: 16, wall_material: concrete_board, wall_colour: "#CDB892"}
+    note: "2002, sandstone walls and a glass lobby; the 31 m fly tower is in its building:parts (3DEP LiDAR)"
+extra_detail_areas:
+  - {name: "The Quad", centre: {lat: 38.5415, lon: -121.7500}, radius_m: 130}

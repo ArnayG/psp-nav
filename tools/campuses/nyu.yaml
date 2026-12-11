@@ -1,0 +1,45 @@
+# New York University (New York). Public; schema in docs/UNIVERSITIES.md, style profiles in tools/style_profiles/
+# (docs/CAMPUS_STYLES.md). Facts only: OSM ids from Overpass, heights from public descriptions and 3DEP LiDAR.
+# Greenwich Village: brick and limestone loft buildings round Washington Square Park; the marble Arch, Bobst
+# Library's red sandstone cube, Judson Memorial Church's yellow brick.
+style_profile: campus_u_nyu
+centre: {lat: 40.7300, lon: -73.9960}
+radius_m: 550
+# near tri cap from tools/bench_campus.py --fit nyu: 2750 -> 20.6 ms worst GE (3000: 24.5 ms)
+budgets: {near_triangles: 2750}
+landmarks:
+  - name: "Washington Square Arch"
+    osm_type: way
+    osm_id: 248166269
+    type: model
+    parameters: {model: nyu.arch, height_m: 0.5, front_deg: 0, tower_m: 23.5, opening_m: 9.1, opening_high_m: 14.3,
+                 wall_material: limestone_ashlar, wall_colour: "#E6E2D8", body_windows: false, far_decoration_max: 160}
+    note: "Stanford White's marble arch (1892), 77 ft, one 30 x 47 ft opening on the Fifth Avenue axis; statues of Washington on the north piers"
+  - name: "Elmer Holmes Bobst Library"
+    osm_type: way
+    osm_id: 248166208
+    type: model
+    parameters: {model: nyu.bobst, height_m: 46, storeys: 12, bay_m: 4.6, wall_material: glass_curtain,
+                 wall_colour: "#3E4A52", trim_colour: "#94584A", body_windows: false, far_decoration_max: 200}
+    note: "Philip Johnson and Richard Foster (1972): 12 storeys, 150 ft, red sandstone piers over recessed glass"
+  - name: "Judson Memorial Church"
+    osm_type: way
+    osm_id: 248166298
+    type: chapel
+    parameters: {height_m: 20.5}
+structures:
+  # Judson's campanile rises out of Judson Hall (the King Juan Carlos I Center, w/248166257, mapped as one block):
+  # 3DEP LiDAR puts a ~7.5 m square at 43.7 m on its Washington Square South corner, on the street grid (29 deg)
+  - {name: "Judson Memorial Church campanile", type: model, at: {lat: 40.730377, lon: -73.998524}, yaw_deg: 29,
+     parameters: {model: nyu.campanile, width_m: 7.5, tower_m: 42.5, wall_colour: "#C99A55", trim_colour: "#E0CFA8",
+                  roof_colour: "#5C5348"}}
+  - {name: "Washington Square Fountain", type: fountain, at: {lat: 40.73083, lon: -73.99750},
+     parameters: {radius_m: 10, tiers: 1, colour: "#CFC9BD"}}
+# Washington Square Park's London planes and elms: the near budget otherwise thins the park bare before facades
+tree_keep_areas:
+  - {name: "Washington Square Park", centre: {lat: 40.7308, lon: -73.9973}, radius_m: 120, keep: 0.85}
+extra_detail_areas:
+  - {name: "Washington Square Park", centre: {lat: 40.7308, lon: -73.9973}, radius_m: 140}
+building_overrides:
+  # Judson Memorial Church (McKim, Mead & White, 1892): yellow Roman brick with terracotta trim
+  - {osm: w/248166298, wall_material: brick_buff, wall_colour: "#C9A266"}

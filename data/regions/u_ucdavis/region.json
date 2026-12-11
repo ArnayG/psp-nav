@@ -1,0 +1,20 @@
+{
+  "id": "u_ucdavis",
+  "name": "UC Davis",
+  "format": 1,
+  "bbox": [
+    -121.77396945833624,
+    38.52141256534085,
+    -121.72803054166377,
+    38.55758743465914
+  ],
+  "data_zooms": [
+    12,
+    14,
+    16
+  ],
+  "min_view_zoom": 11,
+  "max_view_zoom": 19,
+  "pak": "tiles.pak",
+  "attribution": "© OpenStreetMap contributors"
+}

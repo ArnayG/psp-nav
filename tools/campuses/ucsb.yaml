@@ -29,7 +29,7 @@ landmarks:
     note: "conical roof"
 extra_detail_areas:
   - {name: "Storke Plaza", centre: {lat: 34.4125, lon: -119.8479}, radius_m: 80}
-budgets: {near_triangles: 3000}   # bench_campus --fit (facades-last trim, NAIP roofs + Overture): 3000
+budgets: {near_triangles: 3250}   # bench_campus --fit (facades-last trim, NAIP roofs + Overture): 3250
 # WorldCraft (tools/worldcraft.py): NAIP roof colour + material (USGS, public domain); Overture Maps heights
 # and footprints OSM lacks. Archetype walls (building_class) stay off unless the sbs shows them improve.
 naip_roofs: true
