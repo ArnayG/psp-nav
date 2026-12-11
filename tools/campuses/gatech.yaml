@@ -6,21 +6,43 @@ style_profile: campus_u_gatech
 centre: {lat: 33.7735, lon: -84.3955}
 radius_m: 900
 landmarks:
+  # Campus-fidelity pass (2026-12-10): own low-poly models in tools/models/campus_gatech.py from Commons photos and
+  # Google 3D / Street View (reference only). height_m is the Evans building's brick body; the model adds its roof and the tower.
   - name: "Tech Tower (Lettie Pate Whitehead Evans Administration Building)"
     osm_type: way
-    osm_id: 28951319
-    type: clock_tower
-    parameters: {height_m: 32, cap: pyramid, sign: TECH}
-  - name: "Bobby Dodd Stadium"
-    osm_type: way
-    osm_id: 618966004
-    type: stadium_bowl
-    parameters: {tiers: 3, capacity: 51913}
+    osm_id: 42706709
+    type: model
+    parameters: {model: gatech.techtower, height_m: 16, roof_rise_m: 6, tower_offset_m: [-1.2, 11.3], tower_w_m: 7.8,
+                 tower_m: 30, roof_top_m: 42, wall_material: brick_red, wall_colour: "#A24A37",
+                 trim_colour: "#D8CDB6", roof_colour: "#8F969B", tower_roof_colour: "#9DAEB4", sign_colour: "#F6D57E",
+                 far_decoration_max: 150}
+    note: "1888 red brick Victorian tower over the Evans building: stone string courses, arched and triple-window
+      stages, the gold TECH letters on all four faces above the cornice, steep pale slate pyramid with gablets"
   - name: "Clough Undergraduate Learning Commons"
     osm_type: relation
     osm_id: 3178622
     type: modern_glass_box
     parameters: {height_m: 22}
+structures:
+  # Bobby Dodd Stadium at Historic Grant Field: our own bowl model replaces OSM's flat-roofed outline (osm_edits)
+  - {name: "Bobby Dodd Stadium", type: model, at: {lat: 33.772551, lon: -84.392962}, yaw_deg: 0,
+     parameters: {model: gatech.dodd, size_m: [161, 238], field_box_m: [-19, 38, -53, 64], stand_m: [30, 27, 24, 11]}}
+  # the Kessler Campanile in the Campanile Fountain plaza (OSM node historic=monument)
+  - {name: "Kessler Campanile", type: model, at: {lat: 33.7743044, lon: -84.3981828}, yaw_deg: 0,
+     parameters: {model: gatech.campanile, height_m: 24.4}}
+osm_edits:
+  - {remove: w/618966004}      # Bobby Dodd Stadium outline: the gatech.dodd structure above
+  - {remove: w/28951319}       # Tech Tower building:part: the gatech.techtower model builds the tower
+# Campus-fidelity pass: the historic district round Tech Tower in red brick under slate hips (Google 3D close-up)
+building_overrides:
+  - {osm: w/42706710, height: 15, roof_shape: hipped, roof_height: 5, wall_material: brick_red, wall_colour: "#A5513C",
+     roof_colour: "#7F868C", note: "Carnegie Building"}
+  - {osm: w/42706703, height: 16, roof_shape: hipped, roof_height: 5, wall_material: brick_red, wall_colour: "#A5513C",
+     roof_colour: "#7F868C", note: "Lyman Hall"}
+  - {osm: w/42706702, height: 11, roof_shape: flat, wall_material: brick_red, wall_colour: "#A5513C", note: "French Building"}
+  - {osm: w/42830610, height: 16, roof_shape: hipped, roof_height: 4, wall_material: brick_red, wall_colour: "#A5513C",
+     roof_colour: "#7F868C", note: "Swann Building"}
+keep_facade: [w/42706709, w/42706710]
 # WorldCraft building pass (tools/worldcraft.py, docs/research/WORLDCRAFT.md 2-4): per-building archetypes,
 # NAIP roof colour (USGS, public domain) and Overture Maps gap-fill footprints / heights.
 building_class: true
