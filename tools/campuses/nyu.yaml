@@ -40,6 +40,10 @@ tree_keep_areas:
   # Google 3D 04/05: a closed London-plane canopy round the fountain plaza (keep 0.85 left the park half bare): every
   # near tree over the park (strict pinned more than the 2750 near cap holds)
   - {name: "Washington Square Park", centre: {lat: 40.7309, lon: -73.9976}, radius_m: 150, keep: 1.0}
+  # strict, pin: trunk (b08de22): the trees standing within 65 m of the fountain are never cut (the paving pays);
+  # the chunks' other trees thin as anywhere
+  - {name: "Washington Square Park core", centre: {lat: 40.7309, lon: -73.9976}, radius_m: 65, keep: 1.0,
+     strict: true, pin: trunk, paint_share: 0.5}
 extra_detail_areas:
   - {name: "Washington Square Park", centre: {lat: 40.7308, lon: -73.9973}, radius_m: 140}
 building_overrides:

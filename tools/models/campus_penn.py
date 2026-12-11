@@ -6,8 +6,9 @@ so each landmark's far crown (`far_decoration_max` in penn.yaml) keeps its roofs
   college_hall     grey-green serpentine Victorian Gothic hall (1872) over a darker rough base: three rows of
                    pointed-arch windows with red-brown surrounds, a grey-blue slate mansard with gabled dormers,
                    tall square chimney stacks (optionally two short towers on the College Green front).
-  fisher           Frank Furness's library (1891): red sandstone, brick and terracotta, steep red-slate gable,
-                   a tall square crenellated tower with a stair turret, a round apse with a conical roof, big chimneys.
+  fisher           Frank Furness's library (1891): red sandstone, brick and terracotta over a rusticated brownstone
+                   base, round-headed windows, steep red-slate gable, a tall square crenellated tower with a stair
+                   turret, the round apse with a conical roof ringed by stepped terracotta gables, big chimneys.
   irvine           Irvine Auditorium (1932): red-brown brick Gothic hall with a tall central square tower and
                    corner pinnacles.
   memorial_tower   the Quadrangle's gate tower (1901): brick and limestone, battlements and two octagonal
@@ -15,12 +16,14 @@ so each landmark's far crown (`far_decoration_max` in penn.yaml) keeps its roofs
 """
 import math
 
-from shapely.geometry import Polygon
+from shapely.geometry import Point, Polygon
 from shapely.geometry.polygon import orient
 
 from campus_buildings import Roof
 from models import prims
-from models.campus_kit import DARK, GLASS, Frame, box_windows, col, footprint_windows, tower
+from models.campus_georgetown import _span_x
+from models.campus_kit import DARK, GLASS, Frame, box_windows, col, footprint_windows, outline_parapet, tower
+from models.campus_princeton import _local
 from zone_common import Mesh
 
 
@@ -155,11 +158,15 @@ def fisher(poly, ground, body_top, params, stone, roof):
     m = Mesh()
     rise = float(params.get("roof_rise_m", 9.0))
     prims.gable(m, -W / 2, W / 2, zc - L / 2 + W * 0.6, zc + L / 2, h, h + rise, brick, red_roof, ridge_axis="z")
-    # the round apse with its conical roof
-    ar = W * 0.5
-    az = -f.reach(0, -1) + ar
-    prims.frustum(m, 0, az, ar, ar, h - 0.5, h + 1.0, 16, terracotta, cap=False)
-    prims.frustum(m, 0, az, ar * 1.03, ar * 0.12, h + 1.0, h + rise * 0.9, 16, red_roof)
+    # the round apse with its conical roof, sized and centred on the footprint's own apse end (the frame's
+    # half-width overshot it by up to 8 m and floated a ring of roof past the walls)
+    lp = _local(f, poly)
+    front = -f.reach(0, -1)
+    sp = _span_x(lp, front + 6.0) or (-W / 2, W / 2)
+    ar, ax = (sp[1] - sp[0]) / 2, (sp[0] + sp[1]) / 2
+    az = front + ar
+    prims.frustum(m, ax, az, ar, ar, h - 0.5, h + 1.0, 16, terracotta, cap=False)
+    prims.frustum(m, ax, az, ar * 1.03, ar * 0.12, h + 1.0, h + rise * 0.9, 16, red_roof)
     # the tower beside the entrance (east side), pyramid roof
     tx, tz = float(params.get("tower_x_m", W * 0.42)), float(params.get("tower_z_m", zc + L * 0.05))
     th = float(params.get("tower_m", 30))
@@ -167,13 +174,44 @@ def fisher(poly, ground, body_top, params, stone, roof):
     box_windows(m, tx, tz, 8.56, 8.56, h + 1.0, th - 7.0, bay=2.8, storey=5.0, w=1.0, h=2.6, arch=0.6, margin=1.4)
     prims.frustum(m, tx + 3.6, tz - 3.6, 1.3, 1.3, th - 6, th + 3, 8, terracotta)          # corner stair turret
     prims.frustum(m, tx + 3.6, tz - 3.6, 1.4, 0.0, th + 3, th + 8, 8, red_roof)
+    # stepped terracotta gables round the apse roof: a gable face over a short wall, two roof slopes behind
+    for k in range(5):
+        a = math.pi * (0.15 + 0.7 * k / 4)                 # across the front half of the apse
+        ux, uz = math.cos(a), -math.sin(a)                 # outward (local -z is the front)
+        px, pz = -uz, ux                                   # along the wall
+        cx, cz = ax + ux * ar * 1.02, az + uz * ar * 1.02
+        gw, gy = 1.3, h + 1.0
+        l, r = (cx - px * gw, cz - pz * gw), (cx + px * gw, cz + pz * gw)
+        back = (cx - ux * 2.2, cz - uz * 2.2)
+        nrm = (ux, 0.0, uz)
+        m.quad((l[0], h - 0.3, l[1]), (r[0], h - 0.3, r[1]), (r[0], gy, r[1]), (l[0], gy, l[1]), terracotta, out=nrm)
+        m.tri((l[0], gy, l[1]), (r[0], gy, r[1]), (cx, gy + 2.6, cz), terracotta, out=nrm)
+        for (sx_, sz_) in (l, r):
+            m.quad((sx_, gy, sz_), (cx, gy + 2.6, cz), (back[0], gy + 2.6, back[1]),
+                   (sx_ - ux * 2.2, gy, sz_ - uz * 2.2), red_roof, out=(0, 1, 0))
+        m.quad((cx - px * 0.45 + ux * 0.04, gy, cz - pz * 0.45 + uz * 0.04),
+               (cx + px * 0.45 + ux * 0.04, gy, cz + pz * 0.45 + uz * 0.04),
+               (cx + px * 0.45 + ux * 0.04, gy + 1.2, cz + pz * 0.45 + uz * 0.04),
+               (cx - px * 0.45 + ux * 0.04, gy + 1.2, cz - pz * 0.45 + uz * 0.04), GLASS, out=nrm)
     # chimneys
     for z in (zc - L * 0.15, zc + L * 0.3):
-        prims.box(m, -W * 0.35, z, 2.0, 2.4, h, h + rise + 3.5, brick * 0.95)
+        if lp.buffer(-1.5).contains(Point(-W * 0.35, z)):
+            prims.box(m, -W * 0.35, z, 2.0, 2.4, h, h + rise + 3.5, brick * 0.95)
     out = f.place(m, ground)
-    # the extruded body: tall round-headed reading-room windows in two storeys
-    footprint_windows(out, poly, ground + 1.2, body_top - 0.8, bay=3.4, storey=5.5, w=1.5, h=3.6, arch=0.8,
-                      colour=GLASS)
+    # Furness's rusticated brownstone base round the whole building, under the red sandstone and brick
+    # (its top course level `base_m` over the highest ground round the walls: the site falls away to the
+    # apse, so a base measured from the lowest corner would be buried on the plaza side)
+    base = col(params, "base_colour", "#5E3B2E")
+    y_at = params.get("_y_at")
+    hi_g = max([ground] + ([float(y_at(x, z)) for x, z in poly.exterior.coords] if y_at else []))
+    b_top = min(hi_g + float(params.get("base_m", 4.0)), body_top - 6.0)
+    outline_parapet(out, poly, ground - 0.2, b_top - ground + 0.2, base, proud=0.15, inner=False)
+    # the extruded body above it: tall round-headed reading-room windows in two storeys, small square lights in
+    # the base
+    footprint_windows(out, poly, b_top + 0.6, body_top - 0.8, bay=3.4, storey=4.2, w=1.5, h=3.2, arch=0.75,
+                      round_arch=True, colour=GLASS)
+    footprint_windows(out, poly, b_top - 2.8, b_top - 0.6, bay=3.4, storey=3.0, w=1.0, h=1.2, colour=DARK,
+                      proud=0.2, rows=1)
     return out
 
 

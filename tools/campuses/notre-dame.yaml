@@ -6,6 +6,13 @@ centre: {lat: 41.702, lon: -86.2375}
 radius_m: 900
 # near tri cap from tools/bench_campus.py --fit notre-dame: 3250 -> 23.4 ms worst GE (3500: 26.3 ms)
 budgets: {near_triangles: 3250}
+# full-zone GE sweep hot spots (aa7caa52, 2026-12-11): a lower near cap round each
+near_cap_areas:
+  - {centre: [41.699106, -86.229030], radius_m: 100, cap: 3050}   # spot 704,320: 24.7 ms
+  - {centre: [41.704894, -86.227490], radius_m: 100, cap: 3150}   # spot 832,-320: 24.3 ms
+  # north of the Basilica, next to the God Quad rows' chunks (24.4 ms with the pinned rows; its chunks sit at
+  # ~3000-3240, so the formula's ~3130 would barely bind)
+  - {centre: [41.703736, -86.239810], radius_m: 100, cap: 2950}   # spot -192,-192
 naip_roofs: true
 overture_fill: true
 landmarks:
@@ -49,17 +56,18 @@ osm_edits:
                                    "Log Chapel"]},
                    tags: {"roof:shape": gabled, "roof:colour": "#4F5862"}}, note: "Collegiate Gothic slate gables"}
   # God Quad (ref 03): rows of trees close either side of the walk from the Sorin statue up to the Main Building
-  # steps, and on the lawns south of the statue; OSM maps 3 trees there. Trunks keep 3 m off the walks.
-  - {area: {natural: wood, wood_spacing_m: 9}, note: "God Quad N, west of the walk",
-     ring: [[41.70260, -86.23926], [41.70260, -86.23905], [41.70190, -86.23905], [41.70190, -86.23926]]}
-  - {area: {natural: wood, wood_spacing_m: 9}, note: "God Quad N, east of the walk",
-     ring: [[41.70260, -86.23875], [41.70260, -86.23854], [41.70190, -86.23854], [41.70190, -86.23875]]}
-  - {area: {natural: wood, wood_spacing_m: 10}, note: "God Quad S, west of the walk",
-     ring: [[41.70160, -86.23926], [41.70160, -86.23905], [41.70080, -86.23905], [41.70080, -86.23926]]}
-  - {area: {natural: wood, wood_spacing_m: 10}, note: "God Quad S, east of the walk",
-     ring: [[41.70160, -86.23875], [41.70160, -86.23854], [41.70080, -86.23854], [41.70080, -86.23875]]}
+  # steps, and on the lawns south of the statue; OSM maps 3 trees there. One tree_row (a tree every 8 m) each side:
+  # north of the statue ~10 m off the centre walk (lon -86.23893), south of it ~7 m outside the paired walks
+  # (lon -86.23900 / -86.23879; OSM footways)
+  - {line: {natural: tree_row}, coords: [[41.70195, -86.23905], [41.70255, -86.23905]], note: "God Quad N, west row"}
+  - {line: {natural: tree_row}, coords: [[41.70195, -86.23881], [41.70255, -86.23881]], note: "God Quad N, east row"}
+  - {line: {natural: tree_row}, coords: [[41.70085, -86.23909], [41.70160, -86.23909]], note: "God Quad S, west row"}
+  - {line: {natural: tree_row}, coords: [[41.70085, -86.23870], [41.70160, -86.23870]], note: "God Quad S, east row"}
 # God Quad keeps every near tree it can before any facade is cut (rather than a higher cap)
 tree_keep_areas:
-  # (non-strict: a strict disk pins every tree of each 128 m chunk it touches, and these chunks' campus canopy
-  # alone exceeds the 3250 cap even with paint_share 0.5 paying: the build refuses it)
-  - {name: "God Quad", centre: {lat: 41.7017, lon: -86.2389}, radius_m: 60, keep: 1.0}
+  # strict, pin: trunk (b08de22): only the trees standing in each disk are pinned (the four rows above), the
+  # chunks' other trees thin as anywhere; the lawn paint pays for the rows
+  - {name: "God Quad N rows", centre: {lat: 41.70225, lon: -86.23893}, radius_m: 40, keep: 1.0, strict: true,
+     pin: trunk, paint_share: 0.5}
+  - {name: "God Quad S rows", centre: {lat: 41.70122, lon: -86.23890}, radius_m: 47, keep: 1.0, strict: true,
+     pin: trunk, paint_share: 0.5}

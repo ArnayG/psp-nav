@@ -13,7 +13,7 @@ import math
 
 from models import prims
 from models.campus_kit import (GLASS, Frame, body_roof, col, drum_dome, footprint_windows, portico, tower,
-                               wall_windows)
+                               outline_parapet, wall_windows)
 from zone_common import Mesh, hexrgb
 
 WHITE = "#E6E2D6"          # painted wood trim, belfries, cornices
@@ -69,9 +69,9 @@ def university_hall(poly, ground, body_top, params, stone, roof):
         zz = z + facing * 0.85
         prims.panel_z(m, -1.3, 1.3, 0.0, 3.2, zz, wood, facing=facing)                       # the door case
         prims.panel_z(m, -0.9, 0.9, 0.0, 2.7, zz + facing * 0.03, hexrgb("#3B3027"), facing=facing)
-    for z, facing in ((-front, -1), (back, 1)):
-        zz = z + facing * 0.05
-        m.quad((-half, h - 0.5, zz), (half, h - 0.5, zz), (half, h, zz), (-half, h, zz), wood, out=(0, 0, facing))
+    # the white cornice band round the footprint's own outline: a band across the full width at the centre-line
+    # front / back reach stood 3 m proud of the wings wherever the pavilion bump set that reach
+    outline_parapet(zm, poly, body_top - 0.5, 0.5, wood, proud=0.05, inner=False)
     _cupola(m, 0, (back - front) / 2, float(params.get("cupola_w_m", 4.2)), h + rise - 0.6, wood, slate,
             dome=False)
     out = f.place(m, ground)
@@ -123,7 +123,17 @@ def temple(poly, ground, body_top, params, stone, roof):
     width = half * 2
     depth = float(params.get("portico_depth_m", 4.5))
     n = int(params.get("columns", 6))
-    top = portico(m, width, -front + depth, depth, n, h - 1.6, wall, roof=copper, pediment=False)
+    # the portico is in antis within the OSM footprint, but the builder extrudes the body over the whole footprint
+    # (it buried the columns: view 05). The columns stand just proud of that front wall, where Manning's line up
+    # with the side walls (ref 05), before a dark recess panel that reads as the porch's depth
+    r = min(0.9, max(0.3, width / n / 4.2))                 # portico()'s column radius
+    top = portico(m, width, -front + depth - 2.5 * r, depth, n, h - 1.6, wall, roof=copper, pediment=False)
+    m.quad((-width / 2 + 0.6, 0.5, -front - 0.04), (width / 2 - 0.6, 0.5, -front - 0.04),
+           (width / 2 - 0.6, h - 1.6, -front - 0.04), (-width / 2 + 0.6, h - 1.6, -front - 0.04), wall * 0.58,
+           out=(0, 0, -1))
+    dw = min(2.0, width * 0.14)
+    m.quad((-dw / 2, 0.5, -front - 0.06), (dw / 2, 0.5, -front - 0.06), (dw / 2, 0.5 + 3.4, -front - 0.06),
+           (-dw / 2, 0.5 + 3.4, -front - 0.06), hexrgb("#3A3530"), out=(0, 0, -1))
     rise = width * 0.16
     prims.gable(m, -half - 0.3, half + 0.3, -front - 0.3, back + 0.3, top - 0.05, top + rise, wall * 1.04, copper,
                 ridge_axis="z")

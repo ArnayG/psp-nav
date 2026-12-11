@@ -13,6 +13,10 @@ budgets: {near_triangles: 3250}
 near_cap_areas:
   - {centre: [41.81868, -71.40223], radius_m: 100, cap: 2850}
   - {centre: [41.82678, -71.40994], radius_m: 100, cap: 3190}
+  # the greens' four chunks round the zone centre and the one SW of them: with the greens' trees pinned
+  # (tree_keep_areas strict) their views summed 24.1-24.7 ms; the cap trims the rest of their detail
+  - {centre: [41.82620, -71.40300], radius_m: 100, cap: 2950}
+  - {centre: [41.82446, -71.40531], radius_m: 100, cap: 3100}
 landmarks:
   # Own low-poly models in tools/models/campus_brown.py from Google 3D aerials (reference only, refs 01-03).
   - name: "University Hall"
@@ -71,5 +75,10 @@ overture_fill: true
 tree_keep_areas:
   # the Main Green and Lincoln Field / Maxcy Green are canopied lawns (refs 01, 02, 04, 05): keep every near tree
   # there; the halls round them step their facades down first (tools/build_zone.py campus_budget)
-  - {name: "Main Green", centre: {lat: 41.82640, lon: -71.40275}, radius_m: 75, keep: 1.0}
+  # strict, pin: trunk (b08de22): the trees standing on the greens are never cut (the lawn paint pays); the
+  # chunks' other trees thin as anywhere. The Front Green is University Hall's west lawn (ref 04's view)
+  - {name: "Main Green", centre: {lat: 41.82640, lon: -71.40275}, radius_m: 55, keep: 1.0, strict: true, pin: trunk,
+     paint_share: 0.5}
+  - {name: "Front Green", centre: {lat: 41.82615, lon: -71.40481}, radius_m: 45, keep: 1.0, strict: true, pin: trunk,
+     paint_share: 0.5}
   - {name: "Lincoln Field", centre: {lat: 41.82570, lon: -71.40160}, radius_m: 45, keep: 1.0}

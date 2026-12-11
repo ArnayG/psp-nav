@@ -10,6 +10,7 @@ id: campus_u_uchicago
 kind: campus_site
 parent: campus_collegiate_gothic
 campus:
+  facade_params: {gothic: {bay: bay_gothic_tracery}}   # tall traceried lancets at mid distance
   wall_material: limestone_ashlar
   wall_colour: '#BCB5A6'   # campus-fidelity: warm grey Indiana limestone sampled from street photos (was #D8D1C1)
   wall_mix:

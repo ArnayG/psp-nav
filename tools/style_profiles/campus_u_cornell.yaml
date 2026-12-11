@@ -10,6 +10,7 @@ id: campus_u_cornell
 kind: campus_site
 parent: campus_collegiate_gothic
 campus:
+  facade_params: {gothic: {bay: bay_gothic_tracery}}   # tall traceried lancets at mid distance
   wall_material: gothic_rubble
   # campus-fidelity round 2: colours re-sampled from street photos (Commons, Street View), muted
   wall_colour: '#8A8379'

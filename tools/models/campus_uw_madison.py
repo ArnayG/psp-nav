@@ -18,7 +18,7 @@ from shapely.geometry import Polygon, box as sbox
 from shapely.geometry.polygon import orient
 
 from models import prims
-from models.campus_kit import DARK, GLASS, Frame, body_roof, col, footprint_windows, portico, steps, wall_windows
+from models.campus_kit import DARK, GLASS, Frame, body_roof, col, footprint_windows, portico, steps
 from zone_common import Mesh, earcut_polygon, hexrgb, stable_rand
 
 PANE = GLASS * 0.85
@@ -105,21 +105,20 @@ def bascom(poly, ground, body_top, params, stone, roof):
     pw, pd = float(params.get("pavilion_w_m", 26.0)), float(params.get("pavilion_d_m", 24.0))
     zf = -f.reach(0, -1)
     # four storeys of windows (Street View up Bascom Hill: the ground arcade storey and three above)
+    # (only the walls behind the portico go without: the pavilion's own front follows the footprint's real walls)
+    pw2 = float(params.get("portico_w_m", 13.0))
     footprint_windows(zm, poly, ground + 1.5, body_top - 1.6, min_edge=6.0, bay=3.3, storey=3.7, w=1.2, h=2.2,
-                      colour=PANE, skip=_front_skip(f, pw / 2))
-    pav = _zone(f, sbox(-pw / 2, zf, pw / 2, zf + pd))
+                      colour=PANE, skip=_front_skip(f, pw2 / 2 + 0.5))
+    # the pavilion box clipped to the footprint: a centre-line front reach on a portico bump would push a full-width
+    # box (and its hip) 8 m out past the recessed front walls, floating over the lawn
+    pav = max(_parts(_zone(f, sbox(-pw / 2, zf, pw / 2, zf + pd)).intersection(poly)), key=lambda p: p.area)
     ph = body_top + float(params.get("pavilion_m", 3.2))
     _prism(zm, pav, body_top - 0.2, ph, sand * 1.02, hip)
     _bands(zm, pav, [(ph - 1.0, ph - 0.4, 0.25, white)])
     body_roof(zm, pav.buffer(0.6, join_style=2), ph, float(params.get("roof_rise_m", 5.0)), hip, sand * 0.9)
     m = Mesh()
-    # pavilion front windows either side of the portico, four storeys
-    wall_windows(m, (-pw / 2, zf - 0.03), (-7.0, zf - 0.03), 1.7, h + 2.2, (0, -1), bay=3.0, storey=3.8, w=1.2, h=2.2,
-                 colour=PANE)
-    wall_windows(m, (7.0, zf - 0.03), (pw / 2, zf - 0.03), 1.7, h + 2.2, (0, -1), bay=3.0, storey=3.8, w=1.2, h=2.2,
-                 colour=PANE)
     # the portico: an arcaded base storey, four columns, entablature and pediment
-    pw2, pd2, base = float(params.get("portico_w_m", 13.0)), float(params.get("portico_d_m", 6.5)), 5.0
+    pd2, base = float(params.get("portico_d_m", 6.5)), 5.0
     prims.box(m, 0, zf - pd2 / 2, pw2 + 0.4, pd2, -0.6, base, white * 0.95)
     for k in (-1, 0, 1):
         x = k * pw2 * 0.29

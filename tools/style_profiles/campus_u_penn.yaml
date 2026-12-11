@@ -10,6 +10,7 @@ id: campus_u_penn
 kind: campus_site
 parent: campus_georgian_red_brick
 campus:
+  facade_params: {gothic: {bay: bay_gothic_tracery}}   # the Quad and Houston Hall: traceried lancets at mid distance
   wall_material: brick_red
   wall_colour: '#8A5444'
   wall_mix:

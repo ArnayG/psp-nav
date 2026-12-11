@@ -16,7 +16,7 @@ landmarks:
     osm_id: 626679838
     type: model
     parameters: {model: duke.chapel, height_m: 20, front_deg: 120, tower_m: 64, tower_w_m: 10.5, nave_half_m: 9.5,
-                 transept_m: [5, 36], transept_half_m: 18, roof_rise_m: 9, wall_material: gothic_rubble,
+                 transept_m: [2.5, 21.5], transept_half_m: 18, roof_rise_m: 9, wall_material: gothic_rubble,
                  wall_colour: "#7A7165", roof_colour: "#566069", trim_colour: "#B9AF9C", body_windows: false,
                  far_decoration_max: 260}
     note: "64 m (210 ft) entrance tower on the SE front over the portal, octagonal corner turrets and pinnacles,

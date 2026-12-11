@@ -15,7 +15,8 @@ landmarks:
     osm_id: 51367353
     type: model
     parameters: {model: penn.college_hall, height_m: 16, front_deg: 0, towers: false, wall_material: gothic_rubble,
-                 wall_colour: "#858A7A", roof_colour: "#5E646B", trim_colour: "#84503F", base_colour: "#5A5C52",
+                 wall_colour: "#7E8A6B", stone_colour: "#7E8A6B", roof_colour: "#5E646B", trim_colour: "#84503F",
+                 base_colour: "#5A5C52",
                  mansard_m: 6.5, mansard_inset_m: 3.2, tower_span_m: 20, storeys: 3, far_decoration_max: 200,
                  body_windows: false}
     note: "muted grey-green serpentine over a darker rough base, three rows of pointed-arch windows with red-brown
@@ -25,9 +26,11 @@ landmarks:
     osm_type: way
     osm_id: 51469213
     type: model
-    parameters: {model: penn.fisher, height_m: 13, front_deg: 0, wall_material: brick_red, wall_colour: "#8A4A3E",
-                 roof_colour: "#6E4640", tower_m: 30, roof_rise_m: 9, far_decoration_max: 220, body_windows: false}
-    note: "Furness red sandstone/brick/terracotta, steep red slate, tower with pyramid roof, round apse with a cone"
+    parameters: {model: penn.fisher, height_m: 13, front_deg: 0, wall_material: brick_red, wall_colour: "#985440",
+                 brick_colour: "#985440", terracotta_colour: "#A35E45", base_colour: "#5E3B2E", roof_colour: "#6E4640",
+                 tower_m: 30, roof_rise_m: 9, far_decoration_max: 220, body_windows: false}
+    note: "Furness red sandstone/brick/terracotta over a rusticated brownstone base, round-headed windows, steep red
+      slate, crenellated tower, round apse with a cone ringed by stepped terracotta gables (Commons photos)"
   - name: "Irvine Auditorium"
     osm_type: way
     osm_id: 51469206
@@ -133,3 +136,17 @@ keep_facade: [w/320602403, w/320602404, w/320602405, w/320602406, w/320602407, w
 # and footprints OSM lacks. Archetype walls (building_class) stay off unless the sbs shows them improve.
 naip_roofs: true
 overture_fill: true
+# near_cap_areas: GE hot-spot disks from the full-zone sweep (tools/bench_campus.py penn --sweep, 2026-12-11): S1's method,
+# 100 m disks at the chunk centres over 24 ms, cap x (23.8/ms)^1.5 (docs/UNIVERSITIES.md)
+near_cap_areas:
+  - {centre: [39.950921, -75.199250], radius_m: 100, cap: 2550}   # spot -448,64, 27.8 ms
+  - {centre: [39.950921, -75.194750], radius_m: 100, cap: 2750}   # spot -64,64, 26.3 ms
+  - {centre: [39.949764, -75.199250], radius_m: 100, cap: 2250}   # spot -448,192, 25.7 ms
+  - {centre: [39.948606, -75.193250], radius_m: 100, cap: 2950}   # spot 64,320, 25.2 ms
+  - {centre: [39.952079, -75.190250], radius_m: 100, cap: 3000}   # spot 320,-64, 25.1 ms
+  - {centre: [39.950921, -75.191750], radius_m: 100, cap: 2800}   # spot 192,64, 24.7 ms
+  - {centre: [39.953236, -75.193250], radius_m: 100, cap: 3100}   # spot 64,-192, 24.4 ms
+  - {centre: [39.953236, -75.190250], radius_m: 100, cap: 2900}   # spot 320,-192, 24.2 ms
+  - {centre: [39.948606, -75.190250], radius_m: 100, cap: 3150}   # spot 320,320, 24.2 ms
+  - {centre: [39.952079, -75.197750], radius_m: 100, cap: 2500}   # spot -320,-64, 24.1 ms
+  - {centre: [39.953236, -75.191750], radius_m: 100, cap: 2800}   # spot 192,-192, 24.1 ms

@@ -136,7 +136,10 @@ def sage_chapel(poly, ground, body_top, params, stone, roof):
     rise = nave * 0.75                                    # steep Gothic pitch
     prims.gable(m, -nave / 2, nave / 2, -front, back, h, h + rise, wall, slate, ridge_axis="z")
     tz = zc + (back + front) * 0.12
-    prims.gable(m, -W / 2, W / 2, tz - nave * 0.45, tz + nave * 0.45, h, h + rise * 0.9, wall, slate, ridge_axis="x")
+    # the transept spans the footprint's own reach either side (a lopsided outline: 7.4 m right, 16 m left), not
+    # +-W/2 about the frame centre, which stood the right gable end 4 m past the wall
+    prims.gable(m, -f.reach(-1, 0), f.reach(1, 0), tz - nave * 0.45, tz + nave * 0.45, h, h + rise * 0.9, wall, slate,
+                ridge_axis="x")
     tw = nave * 0.6
     tower(m, 0, tz, tw, tw, h, h + rise + float(params.get("tower_m", 4.5)), wall, cap="pyramid", cap_h=tw * 0.5,
           cap_col=slate, openings=1)

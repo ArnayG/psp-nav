@@ -18,6 +18,23 @@ from models.campus_kit import (GLASS, WINDOW_GLOW, Frame, body_roof, box_windows
 from zone_common import Mesh
 
 
+def _span_reach(f, poly, x0, x1, facing, n=9):
+    """The footprint's shallowest reach toward local z = facing * inf across local x0..x1 (rays from local (x, 0)).
+    A centre-line reach that lands on a bay or porch bump stands a whole range's wall, windows and parapet out
+    past the real wall, floating over the ground (Harper's back bay pushed its battlements 2.5 m off the wall)."""
+    from shapely.geometry import LineString
+    bx, bz = f.world_dir(0, 1)
+    rs = []
+    for k in range(n):
+        x = x0 + 0.5 + (x1 - x0 - 1.0) * k / (n - 1)
+        hit = poly.intersection(LineString([f.to_world(x, 0.0), f.to_world(x, facing * 400.0)]))
+        pts = [c for g in getattr(hit, "geoms", [hit]) if not g.is_empty for c in g.coords]
+        if pts:
+            rs.append(max(facing * ((px - f.cx) * bx + (pz - f.cz) * bz) for px, pz in pts))
+    # the outermost of the near-coplanar wall runs (OSM walls wander by a few cm; windows must not sink into them)
+    return max(r for r in rs if r <= min(rs) + 0.6) if rs else None
+
+
 def _turreted_top(m, cx, cz, w, d, y, colour, parapet=1.6, turret_h=4.5, pin_h=3.5, turret_r=None,
                   merlons=True, sides=8, mid_pins=False):
     """Parapet on a w x d tower top at y (battlemented, or a plain pierced-parapet band when merlons is
@@ -131,12 +148,13 @@ def harper(poly, ground, body_top, params, stone, roof):
     rise = float(params.get("roof_rise_m", 10.0))
     # reading room range between the towers: steep tile gable along the long axis
     x0, x1 = xs[0] + tw / 2, xs[1] - tw / 2
-    zc = (back - front) / 2
-    prims.gable(m, x0, x1, -front + 0.4, back - 0.4, h, h + rise, lime, tile, ridge_axis="x")
+    # the range's own walls: the shallowest reach along it, not the centre line's (a back bay bump)
+    rf, rb = (_span_reach(f, poly, x0, x1, s_) or r_ for s_, r_ in ((-1, front), (1, back)))
+    prims.gable(m, x0, x1, -rf + 0.4, rb - 0.4, h, h + rise, lime, tile, ridge_axis="x")
     nl = int(params.get("lancets", 7))
-    _lancets(m, x0 + 1, x1 - 1, -front, h * 0.46, h - 3.6, nl, -1, width=2.6)   # the reading-room storey
-    _lancets(m, x0 + 1, x1 - 1, back, h * 0.46, h - 3.6, nl, 1, width=2.6)
-    for facing, z in ((-1, -front), (1, back)):                                # battlemented parapet
+    _lancets(m, x0 + 1, x1 - 1, -rf, h * 0.46, h - 3.6, nl, -1, width=2.6)   # the reading-room storey
+    _lancets(m, x0 + 1, x1 - 1, rb, h * 0.46, h - 3.6, nl, 1, width=2.6)
+    for facing, z in ((-1, -rf), (1, rb)):                                     # battlemented parapet
         zz = z + facing * 0.05
         m.quad((x0, h - 0.2, zz), (x1, h - 0.2, zz), (x1, h + 0.7, zz), (x0, h + 0.7, zz), lime * 0.97,
                two_sided=True)
@@ -151,8 +169,10 @@ def harper(poly, ground, body_top, params, stone, roof):
     footprint_windows(zm, poly, ground + 1.4, ground + h * 0.40, min_edge=6.0, bay=3.4, storey=4.0, w=1.5, h=2.3,
                       rows=2)
     for x in xs:
+        tf, tb = (_span_reach(f, poly, x - tw / 2, x + tw / 2, s_) or r_ for s_, r_ in ((-1, front), (1, back)))
+        zc, depth = (tb - tf) / 2, tf + tb                                     # each tower on its own walls
         prims.box(m, x, zc, tw, depth - 0.6, h - 0.2, tower_top - 2.0, lime)
-        for facing, zf in ((-1, -front), (1, back)):                           # the towers' reading-room storey
+        for facing, zf in ((-1, -tf), (1, tb)):                                # the towers' reading-room storey
             wall_windows(m, (x - tw / 2, zf), (x + tw / 2, zf), h * 0.44, h - 2.5, (0, facing), bay=3.6,
                          storey=5.0, w=1.4, h=4.0, arch=1.0, rows=2)
         box_windows(m, x, zc, tw, depth - 0.6, h + 2.0, tower_top - 11.0, faces="ns" + ("w" if x < 0 else "e"),
