@@ -59,7 +59,7 @@ void menu_draw(const Menu *m);
  * Rows that do not fit the 480x272 screen scroll: the panel stops growing at OPT_PANEL_MAX_H and a
  * viewport follows the selection (with a scrollbar), so trailing actions such as Quit stay reachable.
  * Rows past OPT_MAX are dropped and counted in `overflow` (logged when the menu opens). */
-#define OPT_MAX 24
+#define OPT_MAX 32   /* the map menu with 5 recent teleports is ~27 rows */
 enum { OPT_ACTION, OPT_HEADER, OPT_VALUE };
 typedef struct { int kind, id; char label[28], value[24], note[32]; } OptRow;
 typedef struct {

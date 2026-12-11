@@ -124,7 +124,7 @@ def roof_family(rgb):
         return "red"
     # darker teal-grey is shadowed asphalt / slate, not copper; past ~185 deg it is blue-grey metal or slate under
     # sky light (the 190-200 bin was 860 of 1.8k "copper" roofs over 50 campuses: Alabama's houses went teal)
-    if s > 0.12 and 140 <= hue <= 185 and l >= 0.3:
+    if s > 0.12 and 140 <= hue <= 185 and l >= 0.3 and c.max() - c.min() >= 0.06:     # near white, HLS s overstates
         return "green"
     if l > 0.62:
         return "white"
@@ -404,22 +404,25 @@ def knobs(arch, tags, g, style, key, naip=None):
         naip = naip_pitched(naip)
         family = roof_family(np.asarray(naip["rgb"]) / 255.0) if naip.get("rgb") is not None else family
     roof = _roof_material_for(arch, family, pitched, style)
+    cool = arch == "house" and pitched and _cool_house(naip)
+    if cool:
+        roof = _house_shingle(style)
     out["roof_material"] = roof
     base_roof = (style.get("roof_colour") if roof == style.get("roof_material") else None) \
         or campus_buildings.COLOURS.get(roof, "#777470")
     if naip and naip.get("colour") is not None:
-        out["roof_colour"] = out["flat_roof_colour"] = _naip_roof(naip, roof, style)
+        out["roof_colour"] = out["flat_roof_colour"] = (
+            _nudged(style.get("roof_colour") if roof == style.get("roof_material") else None, roof, naip, span=0.12)
+            if cool else _naip_roof(naip, roof, style))
         out["roof_tone_var"] = 0.03
     else:
         out["roof_colour"] = base_roof
     return out
 
 
-def naip_knobs(tags, style, naip):
+def naip_knobs(tags, style, naip, house=False):
     """NAIP roof colour only (naip_roofs without building_class): keep the campus's knobs, colour the roof."""
-    import campus_buildings
-    import naip as naip_mod
-    return naip_roof_knobs(naip, style)
+    return naip_roof_knobs(naip, style, house=house)
 
 
 ROOF_BY_FAMILY = {"red": "clay_tile_roof", "green": "copper_roof", "dark": "slate_roof", "brown": "shingle_arch",
@@ -462,6 +465,38 @@ def _sunlit_slate(family, naip, style):
     return float(c.max() - c.min()) < 0.08          # absolute chroma: near white, HLS saturation overstates a tint
 
 
+COOL_HUES = (140.0, 260.0)       # mint, teal, blue-grey, slate blue
+COOL_CHROMA_MAX = 0.16           # absolute (max - min): a pale tint, not a painted blue / green metal roof
+
+
+def _cool_house(naip):
+    """A house roof NAIP sees as a pale cool tint (Alabama's mint and blue-grey houses: canopy bleed, sky on metal,
+    weathered shingle) -> True. Saturated blue / green paint stays as NAIP saw it."""
+    if not naip or naip.get("rgb") is None:
+        return False
+    c = np.clip(np.asarray(naip["rgb"], float) / 255.0, 0, 1)
+    chroma = float(c.max() - c.min())
+    if chroma < 0.03:                                   # already neutral
+        return False
+    hue = colorsys.rgb_to_hls(*c)[0] * 360
+    return COOL_HUES[0] <= hue <= COOL_HUES[1] and chroma < COOL_CHROMA_MAX
+
+
+def _house_shingle(style):
+    """The campus's neutral pitched-roof material for a house: its own shingle / slate, else architectural shingle."""
+    return style.get("roof_material") if style.get("roof_material") in ("shingle_arch", "slate_roof") else "shingle_arch"
+
+
+def is_house(tags, g, residential=False):
+    """Small residential building for the house roof clamp: a house type, or a small yes/residential footprint that is
+    addressed or stands in residential landuse (the classify() house rule's evidence, without the archetype)."""
+    kind = tags.get("building")
+    if kind in HOUSE_TYPES:
+        return True
+    return kind in ("yes", "residential", "detached", "apartments") and g.area < 450 and \
+        (residential or "addr:housenumber" in tags) and (_height(tags) or 9) <= 12
+
+
 def _nudged(own, material, naip, k=0.4, span=0.08):
     """The campus's (or the material's) roof colour with a little of the calibrated NAIP lightness."""
     import campus_buildings
@@ -473,21 +508,30 @@ def _nudged(own, material, naip, k=0.4, span=0.08):
     return naip_mod.hexcolour(colorsys.hls_to_rgb(h, l, s))
 
 
-def naip_roof_knobs(naip, style):
+def naip_roof_knobs(naip, style, house=False):
     """Roof material from the NAIP colour family, roof colours from the calibrated NAIP colour (the pilots' roof win).
-    Pitched roofs take the eave band when it is tile / copper (naip_pitched); flat roofs keep the footprint median."""
+    Pitched roofs take the eave band when it is tile / copper (naip_pitched); flat roofs keep the footprint median.
+    `house`: a small residential building, whose cool-tinted pitched roof goes to the neutral shingle (_cool_house)."""
     out = {}
     pitched = naip_pitched(naip)
     family = roof_family(np.asarray(pitched["rgb"]) / 255.0) if pitched.get("rgb") is not None else None
     family = _keep_campus_tile(family, pitched, style)
     sunlit = _sunlit_slate(family, pitched, style)
-    if sunlit:
+    cool = house and _cool_house(pitched)
+    if cool:
+        out["roof_material"] = _house_shingle(style)
+    elif sunlit:
         out["roof_material"] = style["roof_material"]
     elif family in ROOF_BY_FAMILY:
         out["roof_material"] = ROOF_BY_FAMILY[family]
     if naip.get("colour") is not None:
-        out["roof_colour"] = (_nudged(style.get("roof_colour"), style["roof_material"], pitched) if sunlit else
-                              _naip_roof(pitched, out.get("roof_material") or style.get("roof_material"), style))
+        if cool:
+            mat = out["roof_material"]
+            own = style.get("roof_colour") if style.get("roof_material") == mat else None
+            out["roof_colour"] = _nudged(own, mat, pitched, span=0.12)
+        else:
+            out["roof_colour"] = (_nudged(style.get("roof_colour"), style["roof_material"], pitched) if sunlit else
+                                  _naip_roof(pitched, out.get("roof_material") or style.get("roof_material"), style))
         out["flat_roof_colour"] = _naip_roof(naip, style.get("flat_roof_material") or "membrane_roof")
         out["roof_tone_var"] = 0.03
     return out
@@ -554,7 +598,7 @@ def annotate(features, style, naip_samples=None, *, pinned=(), classify_building
              "archetypes": collections.Counter(), "agreement": {"material_checked": 0, "material_agree": 0,
                                                                "pitch_checked": 0, "pitch_agree": 0}}
     parents = {}
-    residential = _residential_index(features) if classify_buildings else None
+    residential = _residential_index(features)
     ordered = sorted(features, key=lambda f: "parent" in f)      # parents before their parts
     for f in ordered:
         tg = f["tags"]
@@ -611,7 +655,7 @@ def annotate(features, style, naip_samples=None, *, pinned=(), classify_building
             stats["classified"] += 1
             stats["archetypes"][arch] += 1
         elif sample is not None and sample.get("colour") is not None:
-            tags["_arch_style"] = naip_knobs(tg, style, sample)
+            tags["_arch_style"] = naip_knobs(tg, style, sample, house=is_house(tg, g, residential(g)))
         if sample is not None and sample.get("colour") is not None and not tg.get("roof:colour"):
             stats["naip_coloured"] += 1
         f["tags"] = tags

@@ -69,18 +69,20 @@ def glow_from(glow, mesh, match, colour, lift=0.05, tol=0.012):
 
 
 def wash(glow, a, b, y0, y1, out, kind="warm", lift=0.09):
-    """A floodlit wash on the wall from a to b ((x, z) foot corners): bright at the foot centre, fading to the
-    top at y1 and to nothing at the foot corners (two triangles, per-vertex colour)."""
+    """A floodlit wash on the wall from a to b ((x, z) foot corners): the beam's fan from a hot foot centre,
+    dark at the foot corners, opening to the full width at y1 (four triangles, per-vertex colour; the black
+    foot corners mark it as a wash for build_zone's flood light)."""
     hot, base = (hexrgb(c) for c in WASHES.get(kind, WASHES["warm"]))
-    rim = np.zeros(3)
+    rim, edge = np.zeros(3), base * 0.55
     on = math.hypot(*out) or 1.0
     ox, oz = out[0] / on * lift, out[1] / on * lift
     A = (a[0] + ox, y0, a[1] + oz)
     B = (b[0] + ox, y0, b[1] + oz)
     M0 = ((a[0] + b[0]) / 2 + ox, y0, (a[1] + b[1]) / 2 + oz)
-    M1 = (M0[0], y1, M0[2])
+    M1, D, C = (M0[0], y1, M0[2]), (A[0], y1, A[2]), (B[0], y1, B[2])
     nrm = np.array((out[0] / on, 0.0, out[1] / on))
-    for tri_, cols in (((A, M0, M1), (rim, hot, base)), ((M0, B, M1), (hot, rim, base))):
+    for tri_, cols in (((A, M0, M1), (rim, hot, base)), ((A, M1, D), (rim, base, edge)),
+                       ((M0, B, M1), (hot, rim, base)), ((B, C, M1), (rim, edge, base))):
         p = np.asarray(tri_, float)
         if np.dot(np.cross(p[1] - p[0], p[2] - p[0]), nrm) < 0:   # wind it ourselves: Mesh.tri's flip keeps
             p, cols = p[[0, 2, 1]], (cols[0], cols[2], cols[1])   # the colours in the old vertex order

@@ -48,6 +48,8 @@ void test_presence_all(void) {
           "looking at Berkeley, really at Stanford: explore Berkeley (not 'TP into Stanford')");
     CHECK(presence_map_tp(0, 1, STANFORD, STANFORD, 0, &z) == TP_VIEW && z == STANFORD, "panned within your campus: explore that spot");
     CHECK(presence_map_tp(1, 0, STANFORD, STANFORD, 0, &z) == TP_VIEW, "stale fix: no LIVE entry, explore the view");
-    CHECK(presence_map_tp(0, 1, STANFORD, -1, 0, &z) == TP_NONE && z == -1, "no zone under the view: no TP");
-    CHECK(presence_map_tp(1, 1, STANFORD, STANFORD, 1, &z) == TP_NONE, "map-only arrival: no TP");
+    CHECK(presence_map_tp(0, 1, STANFORD, -1, 0, &z) == TP_OUTSIDE && z == -1, "crosshair on no zone: set the position there");
+    CHECK(presence_map_tp(0, 1, -1, -1, 1, &z) == TP_OUTSIDE, "map-only arrival: the crosshair still counts");
+    CHECK(presence_map_tp(0, 1, -1, BERKELEY, 1, &z) == TP_VIEW && z == BERKELEY, "map-only arrival over a zone: teleport into it");
+    CHECK(presence_map_tp(1, 1, -1, -1, 0, &z) == TP_NONE && z == -1, "following you off campus: nothing to teleport to");
 }

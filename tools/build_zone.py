@@ -547,6 +547,7 @@ def enforce_budget(cd, cap, repaint, *, simplify_fixed=False, campus=False):
     if over() and repaint is not None:
         cd.paint = repaint()
         steps.append("decals")
+    hero = any(r.get("detail_priority", 0) >= 1 for r in cd.bld)    # S2: a dataset-replaced landmark's chunk
     for target in (2, 1, None, 0):        # 3 -> 2 drops campus street-level extras (tools/campus_facade.py)
         if not over():
             break
@@ -555,6 +556,12 @@ def enforce_budget(cd, cap, repaint, *, simplify_fixed=False, campus=False):
                 cd.props = [p for p in cd.props if p[2] == 0]
                 steps.append("props_proc_all")
             continue
+        if target == 0 and hero:          # its windows outrank mapped props (the campus facades-last order)
+            while over() and cd.props:
+                cd.props = cd.props[::2] if len(cd.props) > 1 else []
+                steps.append("props_hero")
+            if not over():
+                break
         facades(target)
     while over() and cd.trees_proc:
         cd.trees_proc = halve(cd.trees_proc)
@@ -1659,11 +1666,20 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
     landmark_mesh = Mesh()
     landmark_lights, landmark_windows = Mesh(), zone_lights.night_mesh("academic")
 
+    campus_glow = Mesh()               # lit dials / windows / signs: the overlay, but no flood light of their own
+
     def campus_night(glow, lights=()):
         """A campus model's night extras (models.campus_kit.night): its emissive glow joins the floodlight
-        overlay (and so gets a flood light at each wash's foot), its points go straight to lights.bin."""
+        overlay; its washes (triangles with a black rim vertex, campus_kit.wash) get a flood light at the foot,
+        its dials, windows and signs none (a light high on a tower only reads as a halo); its points go
+        straight to lights.bin."""
         if glow is not None:
-            landmark_lights.extend(glow)
+            P, C, _ = glow.arrays()
+            plain = C.min(axis=2).min(axis=1) > 0.02 if len(P) else np.zeros(0, bool)
+            if plain.any():
+                campus_glow.add_arrays(P[plain], C[plain])
+            if (~plain).any():
+                landmark_lights.add_arrays(P[~plain], C[~plain])
         for kind, x, y, z, g in lights:
             NIGHT_POINTS.append(zone_lights.light_point(kind, x, y, z, g))
     del NIGHT_POINTS[:]
@@ -2481,7 +2497,9 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
                         rec["top_y"] = max(base_y + 2.5, e["eave_y"])
                         rec["roof"], rec["boxes"] = "flat", False
                         rec["st"].wall = np.clip(e["wall"], 0, 1)
+                        stanford_ocm.storey_ribbons(rec)      # a tall shell's level-1 ribbons run up every storey
                         for mr, mw in stanford_ocm.mass_records(rec, e, make_building):   # towers over a podium
+                            rec["detail_priority"] = max(rec.get("detail_priority", 0), 1)   # podium keeps windows
                             chunks[(cxk, czk)].bld.append(mr)
                             for q, wk in zip(mr["parts"], mw):
                                 for q_, t_ in stanford_ocm.ring_colliders(mr, q, wk):
@@ -2910,9 +2928,10 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
                 sel = (kx == ck[0]) & (kz == ck[1])
                 yield (ck, P[sel], C[sel]) + (() if R is None else (R[sel],))
 
+    NIGHT_POINTS.extend(zone_lights.flood_points(zone_lights.unlit(landmark_lights)[0]))
+    landmark_lights.extend(campus_glow)
     floodlights = {ck: (p, c) for ck, p, c in split_landmark(*zone_lights.unlit(landmark_lights))}
     campus_windows = {it[0]: it[1:] for it in split_landmark(*zone_lights.unlit(landmark_windows))}
-    NIGHT_POINTS.extend(zone_lights.flood_points(zone_lights.unlit(landmark_lights)[0]))
 
     # ------------------------------------------------------------ terrain + budget + encode
     blobs, counts, steps = {}, {}, collections.Counter()

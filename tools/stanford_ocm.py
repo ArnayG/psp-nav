@@ -441,7 +441,7 @@ def osm_key(meta_row):
 
 
 # ------------------------------------------------------------------------------------------------ importer
-VERSION = 10                    # bump to invalidate tools/cache/stanford-ocm/lod/
+VERSION = 14                    # bump to invalidate tools/cache/stanford-ocm/lod/
 LOD_FRACTIONS = {2: 1.0, 1: 0.5, 0: 0.25}       # build_zone facade levels -> share of the piece's near target
 DEFAULTS = {
     "near_chunk_tris": 2600,    # buildings' share of a 128 m chunk at level 2 (cap 6000: terrain, paint, trees, props)
@@ -560,7 +560,7 @@ def _masses(tz, pfp, base, eave):
         fi, polys = fi[ok], polys[ok]
         top = np.full(len(gx), -np.inf)
         if len(fi) and len(gx):
-            pi, ti = shapely.STRtree(polys).query(shapely.points(gx, gz), predicate="within")
+            pi, ti = shapely.STRtree(polys).query(shapely.points(gx, gz), predicate="intersects")
             np.maximum.at(top, pi, cen[fi[ti], 1])
         cell = np.isfinite(top)
         levels = []
@@ -587,6 +587,278 @@ def _masses(tz, pfp, base, eave):
                 taken = taken.union(r)
     rest = pfp.difference(taken) if not taken.is_empty else pfp
     return [(rest, eave)] + sorted(masses, key=lambda t: t[1])
+
+
+# ------------------------------------------------------------------------------------------ shard gate
+SHARD_SLIVER = 0.30     # fail: area share of sliver triangles (quality < 0.2) in the decimated roof
+SHARD_DEV_DEG = 20.0    # fail: area-weighted angle between the decimated roof's up faces and the fitted planes
+SHARD_JAG = 3.2         # fail: the decimated roof outline's length over its fitted regions' outline length
+SHARD_VERT = 0.8        # fail: non-roof (steep) area of the decimated piece per m2 of its roof
+ROOF_RMS_M = 1.2        # a region whose best fit is worse than this is a flat lid at its median height
+
+
+def _quality(P):
+    """Triangle shape quality 4*sqrt(3)*area / sum of squared edges (1 equilateral, 0 a sliver)."""
+    e = np.stack([P[:, 1] - P[:, 0], P[:, 2] - P[:, 1], P[:, 0] - P[:, 2]], 1)
+    a = 0.5 * np.linalg.norm(np.cross(P[:, 1] - P[:, 0], P[:, 2] - P[:, 0]), axis=1)
+    return 4 * np.sqrt(3) * a / np.maximum((e ** 2).sum(axis=(1, 2)), 1e-12)
+
+
+def roof_regions(top, pfp, masses):
+    """The dataset roof above the massing as plan regions with a fitted roof each -> [region dict]:
+    poly, base (the mass top under it: the roof's walls start there), model, colour, rms.
+    Regions are the connected 1 m cells under the full-resolution roof faces of `top` (a GlbMesh, zone frame)."""
+    T = np.asarray(top.tris, np.float64)
+    n, a = tri_normals(T)
+    up = n[:, 1] > 0.3
+    if up.sum() < 2:
+        return []
+    cen = T.mean(axis=1)
+    x0, z0, x1, z1 = pfp.bounds
+    gx, gz = np.meshgrid(np.arange(x0 + 0.5, x1, 1.0), np.arange(z0 + 0.5, z1, 1.0))
+    gx, gz = gx.ravel(), gz.ravel()
+    ins = shapely.contains_xy(pfp, gx, gz)
+    gx, gz = gx[ins], gz[ins]
+    ui = np.nonzero(up)[0]
+    polys = shapely.polygons(T[ui][:, :, [0, 2]])
+    ok = shapely.is_valid(polys) & (shapely.area(polys) > 1e-4)
+    ui, polys = ui[ok], polys[ok]
+    if not len(ui) or not len(gx):
+        return []
+    pi, ti = shapely.STRtree(polys).query(shapely.points(gx, gz), predicate="intersects")
+    # the roof surface over a cell: its face plane at the cell centre (highest face wins)
+    tri = T[ui[ti]]
+    nn = n[ui[ti]]
+    y = tri[:, 0, 1] - (nn[:, 0] * (gx[pi] - tri[:, 0, 0]) + nn[:, 2] * (gz[pi] - tri[:, 0, 2])) / np.maximum(nn[:, 1], 1e-3)
+    ht = np.full(len(gx), -np.inf)
+    np.maximum.at(ht, pi, y)
+    cell = np.isfinite(ht)
+    if cell.sum() < 4:
+        return []
+    sq = shapely.box(gx[cell] - 0.55, gz[cell] - 0.55, gx[cell] + 0.55, gz[cell] + 0.55)
+    reg = shapely.union_all(sq).buffer(-0.6, join_style="mitre").buffer(0.6, join_style="mitre")
+    # few, straight wall runs (as the masses): simplify before the clip so the outline's own edges stay exact;
+    # a roof over (nearly) the whole piece is the piece's outline itself
+    reg = _clean_region(reg.simplify(2.0).buffer(0), hole_m2=40.0).intersection(pfp).simplify(0.3)
+    if reg.area >= 0.85 * pfp.area:
+        reg = pfp
+    cx, cz, hy = gx[cell], gz[cell], ht[cell]
+    out = []
+    for R in _polys(reg):
+        R = shapely.Polygon(R.exterior, [r for r in R.interiors if shapely.Polygon(r).area >= 8.0])
+        if R.is_empty or R.area < 8.0:
+            continue
+        sel = shapely.contains_xy(R.buffer(0.5), cx, cz)
+        if sel.sum() < 4:
+            continue
+        rp = R.representative_point()
+        base = max([h for g, h in masses if g.buffer(0.5).contains(rp)] or [masses[0][1]])
+        fit = _fit_roof(R, cx[sel], cz[sel], hy[sel], base)
+        inside = shapely.contains_xy(R, cen[:, 0], cen[:, 2]) & up
+        col = (top.colour[inside] * a[inside, None]).sum(0) / max(a[inside].sum(), 1e-9) if inside.any() else \
+            np.array([0.6, 0.4, 0.33])
+        out.append(dict(poly=R, base=base, colour=np.clip(col, 0, 1), **fit))
+    return out
+
+
+def _rect_frame(R):
+    """Minimum rotated rectangle of R -> (centre, long axis u, short axis v, half length, half width)."""
+    c = np.asarray(R.minimum_rotated_rectangle.exterior.coords)[:4]
+    e1, e2 = c[1] - c[0], c[2] - c[1]
+    if np.linalg.norm(e1) < np.linalg.norm(e2):
+        e1, e2 = e2, e1
+    u, v = e1 / max(np.linalg.norm(e1), 1e-9), e2 / max(np.linalg.norm(e2), 1e-9)
+    return c.mean(axis=0), u, v, 0.5 * np.linalg.norm(e1), 0.5 * np.linalg.norm(e2)
+
+
+def _model_z(fit, x, z):
+    """Roof height of a fitted model at plan points."""
+    k, p = fit["model"], fit["params"]
+    if k == "plane":
+        return p[0] + p[1] * x + p[2] * z
+    c, u, v, hl, hw = fit["frame"]
+    l = (x - c[0]) * u[0] + (z - c[1]) * u[1]
+    d = (x - c[0]) * v[0] + (z - c[1]) * v[1]
+    if k == "gable":
+        f = hw - np.abs(d)
+    elif k == "gable_x":        # ridge across the short axis
+        f = hl - np.abs(l)
+    else:
+        f = np.minimum(hw - np.abs(d), hl - np.abs(l))
+    return p[0] + p[1] * f
+
+
+def _fit_roof(R, x, z, y, base):
+    """Least-squares roof over a region from the dataset roof heights at its cells: a plane (flat or mono-pitch),
+    a gable (either axis) or a hip on the region's rotated rectangle; the simplest within 0.25 m of the best."""
+    frame = _rect_frame(R)
+    c, u, v, hl, hw = frame
+    l = (x - c[0]) * u[0] + (z - c[1]) * u[1]
+    d = (x - c[0]) * v[0] + (z - c[1]) * v[1]
+    cands = []
+    A = np.stack([np.ones_like(x), x - x.mean(), z - z.mean()], 1)
+    sol, *_ = np.linalg.lstsq(A, y, rcond=None)
+    p = np.array([sol[0] - sol[1] * x.mean() - sol[2] * z.mean(), sol[1], sol[2]])
+    cands.append(("plane", p, 0.0))
+    for k, f in (("gable", hw - np.abs(d)), ("gable_x", hl - np.abs(l)),
+                 ("hip", np.minimum(hw - np.abs(d), hl - np.abs(l)))):
+        B = np.stack([np.ones_like(f), f], 1)
+        q, *_ = np.linalg.lstsq(B, y, rcond=None)
+        if q[1] > 0.05:             # a ridge, not a valley
+            cands.append((k, q, 0.25))
+    best = None
+    for k, prm, pen in cands:
+        fit = {"model": k, "params": prm, "frame": frame}
+        rms = float(np.sqrt(np.mean((_model_z(fit, x, z) - y) ** 2)))
+        if best is None or rms + pen < best[0]:
+            best = (rms + pen, rms, fit)
+    _, rms, fit = best
+    if rms > ROOF_RMS_M or float(np.min(_model_z(fit, x, z))) < base - 0.5:
+        fit = {"model": "plane", "params": np.array([max(float(np.median(y)), base + 0.3), 0.0, 0.0]),
+               "frame": frame}
+        rms = float(np.sqrt(np.mean((fit["params"][0] - y) ** 2)))
+    fit["rms"] = rms
+    return fit
+
+
+def _model_pieces(fit, R):
+    """The region split where the model's height function changes plane -> [polygon]."""
+    k = fit["model"]
+    if k == "plane":
+        return [R]
+    c, u, v, hl, hw = fit["frame"]
+    big = 4 * (hl + hw) + 10
+
+    def P(pts):
+        return shapely.Polygon([(c[0] + a_ * u[0] + b_ * v[0], c[1] + a_ * u[1] + b_ * v[1]) for a_, b_ in pts])
+    if k == "gable":
+        cells = [P([(-big, 0), (big, 0), (big, big), (-big, big)]), P([(-big, 0), (big, 0), (big, -big), (-big, -big)])]
+    elif k == "gable_x":
+        cells = [P([(0, -big), (0, big), (big, big), (big, -big)]), P([(0, -big), (0, big), (-big, big), (-big, -big)])]
+    else:
+        m = max(hl - hw, 0.0)
+        cells = [P([(-m, 0), (m, 0), (m + big, big), (-m - big, big)]), P([(-m, 0), (m, 0), (m + big, -big), (-m - big, -big)]),
+                 P([(m, 0), (m + big, big), (m + big, -big)]), P([(-m, 0), (-m - big, big), (-m - big, -big)])]
+    out = []
+    for g in cells:
+        out += [q for q in _polys(R.intersection(g)) if q.area > 0.05]
+    return out
+
+
+ROOF_TOWER_M = 3.0      # a fitted roof whose lowest point stands this far over its mass is a tower of its own
+
+
+def _roof_masses(regions, masses):
+    """Fitted roof regions standing well clear of the mass under them (a tower under a mono-pitch roof the flat
+    top-surface massing could not see) become masses of their own: our facade up to the roof's low edge instead
+    of a tall plain wall. Updates each region's base; -> masses (disjoint, mass 0 first, then by height)."""
+    extra = []
+    for r in regions:
+        pts = np.asarray(r["poly"].exterior.coords)
+        zmin = float(np.min(_model_z(r, pts[:, 0], pts[:, 1])))
+        if zmin - r["base"] > ROOF_TOWER_M and r["poly"].area >= MASS_MIN_M2:
+            extra.append((r["poly"], zmin))
+            r["base"] = zmin
+    if not extra:
+        return masses
+    eu = shapely.union_all([g for g, _ in extra])
+    out = []
+    for k, (g, h) in enumerate(masses):
+        q = g.difference(eu)
+        if q.area >= 1.0:
+            out.append((q, h))
+        elif k == 0:                    # mass 0 is never empty (its height is the eave)
+            out.append((g, h))
+    return out[:1] + sorted(out[1:] + extra, key=lambda t: t[1])
+
+
+def fitted_roof(regions, wall_colour):
+    """Our roof for regions whose dataset roof failed the shard gate: each region's fitted planes (earcut) in its
+    roof colour, walls from the mass top up to the roof round its outline (gable ends, mono-pitch high sides)
+    -> (tris (n,3,3) zone frame, colours (n,3))."""
+    from zone_common import earcut_polygon
+    T, C = [], []
+    wc = np.clip(np.asarray(wall_colour, np.float64), 0, 1)
+    for r in regions:
+        fit, R, base = r, r["poly"], r["base"]
+        for q in _model_pieces(fit, R):
+            q = shapely.geometry.polygon.orient(q, 1.0)
+            t2 = earcut_polygon(q)
+            if not len(t2):
+                continue
+            # one plane per piece: evaluate at the piece's own vertices (exact for linear models)
+            y = _model_z(fit, t2[..., 0].ravel(), t2[..., 1].ravel()).reshape(-1, 3)
+            t3 = np.stack([t2[..., 0], np.maximum(y, base + 0.05), t2[..., 1]], -1)
+            T.append(t3)
+            C.append(np.repeat(r["colour"][None], len(t3), 0))
+            for ring in [q.exterior] + list(q.interiors):
+                pts = np.asarray(ring.coords)
+                for p0, p1 in zip(pts[:-1], pts[1:]):
+                    mid = shapely.Point((p0 + p1) / 2)
+                    if R.boundary.distance(mid) > 0.05 or np.hypot(*(p1 - p0)) < 0.05:
+                        continue        # an inner seam between two roof planes: no wall
+                    y0, y1 = _model_z(fit, np.array([p0[0], p1[0]]), np.array([p0[1], p1[1]]))
+                    y0, y1 = max(y0, base + 0.05), max(y1, base + 0.05)
+                    if max(y0, y1) - base < 0.1:
+                        continue
+                    a_, b_ = (p0[0], base, p0[1]), (p1[0], base, p1[1])
+                    w = np.array([[a_, b_, (p1[0], y1, p1[1])], [a_, (p1[0], y1, p1[1]), (p0[0], y0, p0[1])]], np.float64)
+                    nx, nz = (p1[1] - p0[1]), -(p1[0] - p0[0])        # this side's normal; outward faces out
+                    out_ = R.contains(shapely.Point(mid.x + 0.1 * nx / max(np.hypot(nx, nz), 1e-9),
+                                                    mid.y + 0.1 * nz / max(np.hypot(nx, nz), 1e-9)))
+                    wn = np.cross(w[0, 1] - w[0, 0], w[0, 2] - w[0, 0])
+                    if (wn[0] * nx + wn[2] * nz > 0) == out_:
+                        w = w[:, [0, 2, 1]]
+                    T.append(w)
+                    C.append(np.repeat(wc[None], 2, 0))
+    if not T:
+        return np.zeros((0, 3, 3)), np.zeros((0, 3))
+    T, C = np.concatenate(T), np.concatenate(C)
+    n, a = tri_normals(T)
+    keep = a > 1e-4
+    T, C, n = T[keep], C[keep], n[keep]
+    flip = (np.abs(n[:, 1]) > 0.3) & (n[:, 1] < 0)        # roofs face up
+    T[flip] = T[flip][:, [0, 2, 1]]
+    return T, C
+
+
+def shard_metrics(P, regions):
+    """Shard gate on a decimated roof piece P (zone frame) against its fitted regions -> dict: sliver (area share
+    of triangles with quality < 0.2), dev (area-weighted angle in degrees between its up faces and the fitted
+    model's normal), jag (outline length of its up faces' plan over the regions' outline), vert (steep area per
+    m2 of roof) and pass."""
+    res = {"sliver": 0.0, "dev": 0.0, "jag": 1.0, "vert": 0.0, "pass": True}
+    if not len(P) or not regions:
+        return res
+    n, a = tri_normals(P)
+    up = n[:, 1] > 0.3
+    ua = float(a[up].sum())
+    if ua < 1.0:
+        return res
+    res["sliver"] = float(a[_quality(P) < 0.2].sum() / max(a.sum(), 1e-9))
+    res["vert"] = float(a[~up].sum() / ua)
+    cen = P.mean(axis=1)
+    num = den = 0.0
+    for r in regions:
+        sel = up & shapely.contains_xy(r["poly"], cen[:, 0], cen[:, 2])
+        if not sel.any():
+            continue
+        e = 0.25          # model gradient by finite differences at each centroid -> its normal
+        x, z = cen[sel, 0], cen[sel, 2]
+        gx_ = (_model_z(r, x + e, z) - _model_z(r, x - e, z)) / (2 * e)
+        gz_ = (_model_z(r, x, z + e) - _model_z(r, x, z - e)) / (2 * e)
+        mn = np.stack([-gx_, np.ones_like(gx_), -gz_], 1)
+        mn /= np.linalg.norm(mn, axis=1)[:, None]
+        ang = np.degrees(np.arccos(np.clip((n[sel] * mn).sum(1), -1, 1)))
+        num += float((ang * a[sel]).sum())
+        den += float(a[sel].sum())
+    res["dev"] = num / den if den > 0 else 0.0
+    plan = shapely.union_all([t for t in shapely.polygons(P[up][:, :, [0, 2]]) if t.is_valid and t.area > 1e-4])
+    rl = sum(r["poly"].length for r in regions)
+    res["jag"] = float(plan.length / max(rl, 1e-6)) if not plan.is_empty else 1.0
+    res["pass"] = bool(res["sliver"] <= SHARD_SLIVER and res["dev"] <= SHARD_DEV_DEG and res["jag"] <= SHARD_JAG
+                       and res["vert"] <= SHARD_VERT)
+    return res
 
 
 def _piece_masses(gm, pfp, eave):
@@ -721,7 +993,7 @@ def _decimate_piece(args):
             for what, v in out[ck]["meta"].items():
                 flat[f"{ck[0]}|{ck[1]}|meta|{what}"] = v
             continue
-        res = {}
+        res, gate = {}, None
         lods = () if mode in (1, 3) else ("far",) if ts[0] <= 0 else ("2", "1", "0", "far")
         for lod in lods:
             t = ts[{"2": 0, "1": 1, "0": 2, "far": 3}[lod]]
@@ -742,8 +1014,20 @@ def _decimate_piece(args):
                 else:
                     tris, col, mat = np.zeros((0, 3, 3)), np.zeros((0, 3)), np.zeros(0, np.int32)
                 res[lod] = _lod_arrays(tris, col, mat)
+            if mode == 1 and len(top):  # shard gate: a roof that decimates to slivers and shards is drawn as
+                pfp_ = pfp              # fitted roof planes instead (our clean quads in its colour)
+                regions = roof_regions(top, pfp_, masses or [(pfp_, eave)])
+                gate = shard_metrics(res["r2"]["P"].astype(np.float64), regions)
+                if not gate["pass"]:
+                    masses = _roof_masses(regions, masses or [(pfp_, eave)])
+                    rt, rc = fitted_roof(regions, wc if wc is not None else (0.8, 0.75, 0.68))
+                    for lod in ("r2", "r1", "r0", "far"):
+                        res[lod] = _lod_arrays(rt, rc, np.full(len(rt), -1, np.int32))
         res["meta"] = {"mode": np.array(mode), "eave": np.array(eave if eave is not None else np.nan),
                        "wall": np.asarray(wc if wc is not None else (0.8, 0.75, 0.68), np.float32)}
+        if gate is not None:
+            res["meta"]["gate"] = np.array([float(gate["pass"]), gate["sliver"], gate["dev"], gate["jag"],
+                                            gate["vert"]], np.float64)
         if masses:
             res["meta"]["mass_h"] = np.array([h for _, h in masses], np.float64)
             res["meta"]["mass_wkb"] = np.frombuffer(shapely.to_wkb(shapely.GeometryCollection(
@@ -850,6 +1134,10 @@ class Importer:
         self.far_only = far_only
         modes = collections.Counter(int(p["meta"]["mode"]) for v in self.pieces.values() for p in v.values())
         self.stats["hybrid_pieces"], self.stats["ours_pieces"] = modes[1], modes[2]
+        gates = [p["meta"]["gate"] for v in self.pieces.values() for p in v.values() if "gate" in p["meta"]]
+        self.stats["shard_gate"] = {"pass": int(sum(g[0] > 0.5 for g in gates)), "fail": int(sum(g[0] <= 0.5 for g in gates)),
+                                    "fail_ids": sorted({self._ident.get(rid, str(rid)) for rid, v in self.pieces.items()
+                                                        for p in v.values() if "gate" in p["meta"] and p["meta"]["gate"][0] <= 0.5})}
         self.stats.update(matched=len(rows) - len(far_only), pieces=sum(len(v) for v in self.pieces.values()),
                           dataset_tris=int(sum(sum(c.values()) for c in counts.values())),
                           near_tris_l2=int(sum(len((p.get("2") or p.get("r2") or {"P": ()})["P"]) for v in self.pieces.values()
@@ -1206,17 +1494,27 @@ def mass_records(rec, e_main, make_building):
             continue
         # the tower's facade starts just under the podium eave: below it the record's own walls (on the outline)
         # or the podium's volume (inside) show, and two coincident walls would z-fight; ribbon windows (level 1)
-        # keep a tower's storeys cheap; first to go when its chunk is over the cap
+        # keep a tower's storeys cheap; cut with its podium (detail_priority 1) when its chunk is over the cap
         y0 = min(e_main["eave_y"], h - 2.5) - 0.5
         mr = {"parts": parts, "base_y": y0, "floor_y": rec["base_y"], "top_y": h, "st": rec["st"],
               "roof_col": rec["roof_col"], "roof": "flat", "level": min(rec["level"], 1), "id": rec["id"],
               "boxes": False, "passages": [], "canopy": False, "min_h": rec.get("min_h", 0.0), "ocm": e_main,
-              "ocm_mass": h, "detail_priority": -1, "night_profile": rec.get("night_profile", "default")}
+              "ocm_mass": h, "detail_priority": 1, "night_profile": rec.get("night_profile", "default")}
         mr["P"], mr["C"], walks = make_building(mr)
         mr["walks"] = walks
         mr["far"] = _walls_far(shapely.union_all(parts).simplify(1.0), y0, h, e_main["wall"])
         out.append((mr, walks))
     return out
+
+
+def storey_ribbons(rec, min_h=10.0):
+    """A hybrid shell taller than min_h: level-1 facades draw a corner-to-corner window ribbon on every storey,
+    not the ground floor only (a 20 m dataset podium with one ribbon reads as a beige box). Its own style copy."""
+    import copy
+    if rec["top_y"] - rec["base_y"] > min_h:
+        rec["st"] = copy.copy(rec["st"])
+        rec["st"].ribbon_rows = 99
+        rec["st"].ribbon_margin = 0.0       # one quad a storey a wall: a tower's ribbons fit its chunk's budget
 
 
 def collider_parts(rec, polys):

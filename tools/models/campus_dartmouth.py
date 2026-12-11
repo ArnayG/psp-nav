@@ -9,7 +9,7 @@ Our own low-poly geometry from public facts and Google 3D aerials (visual refere
 """
 from models import prims
 from models.campus_brown import university_hall
-from models.campus_kit import GLASS, Frame, body_roof, col, footprint_windows
+from models.campus_kit import CLOCK_GLOW, GLASS, Frame, body_roof, col, footprint_windows, glow_from, night, wash_box
 from zone_common import Mesh, hexrgb
 
 WHITE = "#EAE7DE"
@@ -65,7 +65,12 @@ def baker(poly, ground, body_top, params, stone, roof):
     prims.frustum(m, 0, tz, w3 * 0.4, 0.0, l1, max(l1 + 4.0, top), 8, wood * 1.02)
     out = f.place(m, ground)
     out.extend(zm)
-    return out
+    # night: the four dials lit; `night_wash` (warm / orange / gold) floodlights the tower from the roof up
+    glow = Mesh()
+    glow_from(glow, m, hexrgb("#2F3A33"), CLOCK_GLOW)
+    if params.get("night_wash"):
+        wash_box(glow, 0, tz, tw, tw, h, b1, params["night_wash"])
+    return night(out, f.place(glow, ground))
 
 
 MODELS = {"baker": baker, "row_hall": university_hall}

@@ -13,7 +13,8 @@ Structures (`type: model` under `structures:`):
                 corner pinnacles, low arcaded wings under red tile hips either side.
 """
 from models import prims
-from models.campus_kit import GLASS, Frame, body_roof, box_windows, col, footprint_windows, wall_windows
+from models.campus_kit import (GLASS, WINDOW_GLOW, Frame, body_roof, box_windows, col, footprint_windows, glow_from, night,
+                              wall_windows, wash_box)
 from zone_common import Mesh
 
 
@@ -81,10 +82,17 @@ def rockefeller(poly, ground, body_top, params, stone, roof):
     m.extend(_rock_tower(tw, top, lime, h))
     m = m.transformed(tx=tx, tz=tz)
     # the south (Midway) gable front: a great window
-    _lancets(m, -6, 6, back, h * 0.25, h * 0.85, 1, 1, width=7.0)
+    sw = Mesh()
+    _lancets(sw, -6, 6, back, h * 0.25, h * 0.85, 1, 1, width=7.0)
+    m.extend(sw)
     out = f.place(m, ground)
     out.extend(zm)
-    return out
+    # night: the nave, transept and Midway windows lit from inside (not the belfry's)
+    glow = Mesh()
+    glow_from(glow, sw, GLASS, WINDOW_GLOW)
+    glow = f.place(glow, ground)
+    glow_from(glow, zm, GLASS, WINDOW_GLOW)
+    return night(out, glow)
 
 
 def _rock_tower(tw, top, lime, h):
@@ -174,7 +182,9 @@ def mitchell(poly, ground, body_top, params, stone, roof):
     # lean (its far stand-in shares a tight chunk with the Hutchinson Court gables): plain parapet band
     _turreted_top(m, 0, 0, w, d, h, lime, parapet=1.4, turret_h=3.5, pin_h=3.0, turret_r=1.0, merlons=False,
                   sides=6)
-    return f.place(m, ground)
+    glow = Mesh()                     # night: floodlit from its foot (no clock: Mitchell's faces carry only lancets)
+    wash_box(glow, 0, 0, w, d, 0.0, h, params.get("night_wash", "warm"))
+    return night(f.place(m, ground), f.place(glow, ground))
 
 
 def cobb_gate(p):

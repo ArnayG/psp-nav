@@ -118,6 +118,73 @@ def test_eave_split_finds_the_roof_and_walls_on_the_outline():
     assert share2 < O.HYBRID_WALL_SHARE
 
 
+def _roof_grid(f, w=20.0, d=10.0, n=20):
+    """A roof surface y = f(x, z) over [0,w]x[0,d] as an upward-facing triangle grid."""
+    xs, zs = np.linspace(0, w, n + 1), np.linspace(0, d, n // 2 + 1)
+    T = []
+    for i in range(len(xs) - 1):
+        for j in range(len(zs) - 1):
+            q = [(xs[i], zs[j]), (xs[i + 1], zs[j]), (xs[i + 1], zs[j + 1]), (xs[i], zs[j + 1])]
+            p3 = [(x, f(x, z), z) for x, z in q]
+            T += [[p3[0], p3[2], p3[1]], [p3[0], p3[3], p3[2]]]
+    return np.array(T, np.float64)
+
+
+@pytest.mark.parametrize("kind, f", [
+    ("plane", lambda x, z: 10 + 0.3 * x),                                        # mono-pitch (EVGR's upper roofs)
+    ("gable", lambda x, z: 10 + 0.5 * (5 - abs(z - 5))),
+    ("hip", lambda x, z: 10 + 0.5 * min(5 - abs(z - 5), 10 - abs(x - 10))),
+    ("plane", lambda x, z: 12.0)])
+def test_fitted_roof_recovers_the_dataset_roof_planes(kind, f):
+    fp = shapely.box(0, 0, 20, 10)
+    T = _roof_grid(f)
+    top = O.GlbMesh(T, np.full((len(T), 3), 0.7), np.zeros(len(T), np.int32), [])
+    regions = O.roof_regions(top, fp, [(fp, 8.0)])
+    assert len(regions) == 1 and regions[0]["model"] == kind and regions[0]["rms"] < 0.1
+    assert O.shard_metrics(T, regions)["pass"]          # a clean dataset roof keeps its own faces
+    rt, rc = O.fitted_roof(regions, (0.8, 0.8, 0.8))
+    n, a = O.tri_normals(rt)
+    roof = n[:, 1] > 0.3
+    assert len(rt) <= 24 and not (n[:, 1] < -0.3).any()  # a few clean quads, roofs facing up
+    assert abs((a[roof] * n[roof, 1]).sum() - 200) < 1.0          # the roof covers the footprint once
+    # the fitted surface is the dataset's: heights at the roof's own vertices
+    P = rt[roof].reshape(-1, 3)
+    assert np.allclose(P[:, 1], [f(x, z) for x, _, z in P], atol=0.15)
+
+
+def test_shard_gate_fails_a_shredded_roof_and_passes_a_clean_one():
+    fp = shapely.box(0, 0, 20, 10)
+    clean = _roof_grid(lambda x, z: 10 + 0.3 * x)
+    regions = O.roof_regions(O.GlbMesh(clean, np.full((len(clean), 3), 0.7), np.zeros(len(clean), np.int32), []),
+                             fp, [(fp, 8.0)])
+    noisy = clean.copy()
+    noisy[..., 1] += np.random.default_rng(1).normal(0, 0.8, noisy.shape[:2])     # decimation shards
+    m = O.shard_metrics(noisy, regions)
+    assert not m["pass"] and m["dev"] > O.SHARD_DEV_DEG
+    hang = np.concatenate([clean, clean[:200] * [1, 0, 1] + [0, 9, 0]])            # steep panels under the roof
+    hang[len(clean):, 1, 1] -= 6.0
+    assert not O.shard_metrics(hang, regions)["pass"]
+    assert O.shard_metrics(clean, regions)["pass"]
+
+
+def test_masses_find_a_tower_over_its_podium():
+    """A 30 m tower on part of a 6 m podium: two masses, the tower's plan within 1 m of the truth."""
+    def box(x0, z0, x1, z1, y):
+        return [[(x0, y, z0), (x1, y, z1), (x1, y, z0)], [(x0, y, z0), (x0, y, z1), (x1, y, z1)]]
+    T = []
+    for i in range(40):
+        for j in range(20):
+            if 25 <= i < 35 and 5 <= j < 15:
+                T += box(i, j, i + 1, j + 1, 30.0)
+            else:
+                T += box(i, j, i + 1, j + 1, 6.0)
+    T = np.array(T, np.float64)
+    fp = shapely.box(0, 0, 40, 20)
+    ms = O._masses(T, fp, 0.0, 6.0)
+    assert len(ms) == 2 and abs(ms[1][1] - 30.0) < 0.1
+    assert ms[1][0].symmetric_difference(shapely.box(25, 5, 35, 15)).area < 12.0
+
+
 def test_rescale_moves_the_selected_mean_to_the_target():
     C = np.array([[0.5, 0.5, 0.5], [0.6, 0.4, 0.3], [0.1, 0.9, 0.1]])
     sel = np.array([True, True, False])

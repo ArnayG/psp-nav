@@ -9,6 +9,8 @@ PSP-3000 with ARK-4).
   LiDAR. You spawn where you really are, the avatar follows your real GPS position, and SELECT toggles free roam.
   A status bar pill always says LIVE, FREE ROAM or VISITING; the map marks your real position ("You") apart from the
   3D spot you left, ○ goes back to that spot, and START > Return to my real location is the one way back to real life.
+  Pan the map's crosshair anywhere and hold △ to teleport to exactly that spot (nudged out of buildings); off every
+  3D area it sets your Manual position there. The last 5 teleports are in the START menu.
   Gear: walk, a bike, and a grapple line.
 - **Travel:** fly between destinations with a great-circle plane flight. The 51 university campuses from the
   [campus simulator world map](https://stanfordsimulator.com/world/) are map markers and flight destinations.

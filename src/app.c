@@ -644,6 +644,37 @@ int app_zone_at(double lat, double lon) {
     return -1;
 }
 
+int app_zone_nearest(double lat, double lon, double *dist_m) {
+    int zi, k, best_zi = -1;
+    double best = 1e30;
+    for (zi = 0; zi < g_app.nzones; zi++) {
+        const ZoneInfo *z = &g_app.zones[zi];
+        double d = geo_distance_m(lat, lon, z->origin_lat, z->origin_lon);
+        if (z->travel_only || z->npoly < 3) continue;
+        if (geo_point_in_poly(lat, lon, z->poly, z->npoly)) d = 0;
+        else if (d < 100000) {   /* close enough for the zone's flat metres: distance to the outline */
+            float px, pz;
+            geo_zone_fwd(&z->geo, lat, lon, &px, &pz);
+            for (k = 0, d = 1e30; k < z->npoly; k++) {
+                int j = (k + 1) % z->npoly;
+                float ax, az, bx, bz, ex, ez, l2, t, dx, dz;
+                double e;
+                geo_zone_fwd(&z->geo, z->poly[2 * k], z->poly[2 * k + 1], &ax, &az);
+                geo_zone_fwd(&z->geo, z->poly[2 * j], z->poly[2 * j + 1], &bx, &bz);
+                ex = bx - ax; ez = bz - az; l2 = ex * ex + ez * ez;
+                t = l2 > 0 ? ((px - ax) * ex + (pz - az) * ez) / l2 : 0;
+                t = t < 0 ? 0 : t > 1 ? 1 : t;
+                dx = px - (ax + ex * t); dz = pz - (az + ez * t);
+                e = sqrt((double)dx * dx + (double)dz * dz);
+                if (e < d) d = e;
+            }
+        }
+        if (d < best) { best = d; best_zi = zi; }
+    }
+    if (dist_m) *dist_m = best_zi >= 0 ? best : -1;
+    return best_zi;
+}
+
 int app_real_zone(void) {
     static double la = 1e9, lo = 1e9;
     static int zi = -1, nz = -1;

@@ -9,6 +9,7 @@
 #include "../ui/settings.h"
 #include "../ui/appearance.h"
 #include "../ui/credits.h"
+#include "../core/tplist.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -42,6 +43,13 @@ typedef struct {
     int tri_down; float tri_time; int tri_consumed;
     int tp_zone, tp_kind;     /* presence_map_tp: what holding TRIANGLE enters */
     ViewSpot spot;            /* the 3D spot you came from (marker, CIRCLE goes back) */
+    int view_zone;            /* zone under the crosshair (view centre), -1 none */
+    char under[40];           /* what the crosshair is on: nearest landmark or map label, "" none */
+    char tp_name[28];         /* a recent teleport being re-used keeps its name (map_tp_name) */
+    char near[40];            /* the nearest named thing within ~150 px (recent teleport names), "" none */
+    float under_d;            /* its distance from the crosshair in px (this frame's pick) */
+    TpList recent;            /* START > RECENT TELEPORTS (core/tplist.h) */
+    int recent_loaded;
     OptMenu menu;             /* START: Resume / Travel / Display / GPS / Controls / Audio / Quit */
     double scale;             /* px per world unit */
 } MapState;
@@ -183,6 +191,32 @@ int map_view_region(void) {
 }
 int map_tp_zone(void) { return M.tp_zone; }
 int map_tp_kind(void) { return M.tp_kind; }
+const char *map_under_name(void) { return M.under; }
+void map_tp_name(char *out, int n) {   /* the name for the teleport MAP_TP just asked for (read once) */
+    if (M.tp_name[0]) snprintf(out, n, "%s", M.tp_name);
+    else map_spot_name(out, n);
+    M.tp_name[0] = 0;
+}
+void map_spot_name(char *out, int n) {   /* a recent teleport's name: what is under it, near it, its zone */
+    if (M.under[0]) snprintf(out, n, "%s", M.under);
+    else if (M.near[0]) snprintf(out, n, "Near %s", M.near);
+    else if (M.view_zone >= 0) snprintf(out, n, "%s", g_app.zones[M.view_zone].name);
+    else snprintf(out, n, "Map spot");
+}
+static void recent_load(void) {
+    if (M.recent_loaded) return;
+    M.recent_loaded = 1;
+    tpl_load(&M.recent, app_path(TP_FILE));
+}
+void map_recent_push(const char *name, double lat, double lon) {
+    recent_load();
+    tpl_push(&M.recent, name, lat, lon);
+    if (tpl_save(&M.recent, app_path(TP_FILE), app_path(TP_DIR)) != 0) plat_log("map: could not save %s", TP_FILE);
+}
+void map_goto(double lat, double lon) {   /* automation (--map-goto) and recent teleports: crosshair on a point */
+    map_set_view(lat, lon, -1);
+    map_follow(0);
+}
 void map_set_spot(const ViewSpot *s) {
     if (s && s->have) M.spot = *s;
     else memset(&M.spot, 0, sizeof(M.spot));
@@ -317,8 +351,41 @@ static void drop_pin(void) {
     } else app_toast("Pin added, but landmarks.json not saved");
 }
 
+/* START > Save crosshair as favorite: a pin of yours at the crosshair (named after what is under it), starred
+ * so it is in the landmark list's Favorites tab and the travel picker. */
+static void save_spot_favorite(void) {
+    Landmark *l;
+    char name[48], key[FAV_KEY], msg[96];
+    double la, lo;
+    int n = 1, i, used;
+    if (g_app.nlm >= MAX_LANDMARKS) { app_toast("Landmark list is full"); return; }
+    map_view_center(&la, &lo);
+    do {   /* "<what is under it>", else "Spot N"; never a name already in the list */
+        if (M.under[0] && n == 1) snprintf(name, sizeof(name), "%s", M.under);
+        else if (M.under[0]) snprintf(name, sizeof(name), "%.30s %d", M.under, n);
+        else snprintf(name, sizeof(name), "Spot %d", n);
+        for (i = 0, used = 0; i < g_app.nlm; i++) if (!strcmp(g_app.lm[i].name, name)) used = 1;
+        n++;
+    } while (used);
+    l = &g_app.lm[g_app.nlm++];
+    memset(l, 0, sizeof(*l));
+    snprintf(l->name, sizeof(l->name), "%s", name);
+    snprintf(l->category, sizeof(l->category), "pin");
+    l->lat = la;
+    l->lon = lo;
+    l->icon = ICON_STAR;
+    l->color = RGB(200, 150, 30);
+    l->show3d = 1;
+    fav_lm_key(g_app.nlm - 1, key, sizeof(key));
+    if (!fav_lm(g_app.nlm - 1)) fav_toggle_save(key, fav_lm_default(g_app.nlm - 1), name);
+    snd_play(SFX_MAP_PIN, 1.0f, 0.0f, 0.0f);
+    snprintf(msg, sizeof(msg), app_save_landmarks() == 0 ? "Saved %s to Favorites" : "%s starred, but landmarks.json not saved", name);
+    app_toast(msg);
+    plat_log("map: favorite spot '%s' at %.6f,%.6f", name, la, lo);
+}
+
 /* START menu: actions around the shared settings sections (src/ui/settings.c). */
-enum { MI_RESUME, MI_TRAVEL, MI_CREDITS, MI_QUIT, MI_BACK3D, MI_REAL };
+enum { MI_RESUME, MI_TRAVEL, MI_CREDITS, MI_QUIT, MI_BACK3D, MI_REAL, MI_TP_HERE, MI_FAV_SPOT, MI_RECENT0 = 40 };
 
 static void update_menu_items(void) {
     OptMenu *m = &M.menu;
@@ -326,6 +393,16 @@ static void update_menu_items(void) {
     opt_action(m, MI_RESUME, "Resume");
     if (M.spot.have) opt_action(m, MI_BACK3D, "Back to 3D view");
     opt_action(m, MI_REAL, "Return to my real location");
+    if (!M.follow) {   /* VIEWING: the crosshair is the target */
+        opt_action(m, MI_TP_HERE, "Teleport to crosshair");
+        opt_action(m, MI_FAV_SPOT, "Save crosshair as favorite");
+    }
+    recent_load();
+    if (M.recent.n) {
+        int i;
+        opt_header(m, "Recent teleports");
+        for (i = 0; i < M.recent.n; i++) opt_action(m, MI_RECENT0 + i, M.recent.s[i].name);
+    }
     opt_action(m, MI_TRAVEL, "Travel...");
     settings_add(m, ref_lat(), ref_lon(), g_app.cfg.camera_first);
     opt_action(m, MI_CREDITS, "About / Credits...");
@@ -338,6 +415,21 @@ static int menu_pick(int id, int dir) {
     if (id == MI_RESUME) M.menu.open = 0;
     else if (id == MI_BACK3D) { M.menu.open = 0; return MAP_BACK3D; }
     else if (id == MI_REAL) { M.menu.open = 0; map_return_real(); }
+    else if (id == MI_TP_HERE || (id >= MI_RECENT0 && id < MI_RECENT0 + M.recent.n)) {
+        double la, lo;
+        int zone;
+        M.menu.open = 0;
+        if (id != MI_TP_HERE) {
+            const TpSpot *t = &M.recent.s[id - MI_RECENT0];
+            snprintf(M.tp_name, sizeof(M.tp_name), "%s", t->name);
+            map_goto(t->lat, t->lon);
+        }
+        map_view_center(&la, &lo);
+        M.tp_kind = presence_map_tp(0, g_app.fix_fresh, app_real_zone(), app_zone_at(la, lo), M.arrival_view, &zone);
+        M.tp_zone = zone;
+        return MAP_TP;
+    }
+    else if (id == MI_FAV_SPOT) { M.menu.open = 0; save_spot_favorite(); }
     else if (id == MI_TRAVEL) { M.menu.open = 0; return MAP_TRAVEL; }
     else if (id == MI_CREDITS) { credits_clear(); credits_open(); }   /* the map's sources, not the last zone's */
     else if (id == MI_QUIT) return MAP_QUIT;
@@ -380,7 +472,8 @@ int map_update(const Input *in, double dt) {
     {   /* TRIANGLE enters your real position when the map follows you, else the zone you are looking at */
         double la, lo;
         map_view_center(&la, &lo);
-        M.tp_kind = presence_map_tp(M.follow && g_app.fix.valid, g_app.fix_fresh, app_real_zone(), app_zone_at(la, lo),
+        M.view_zone = app_zone_at(la, lo);
+        M.tp_kind = presence_map_tp(M.follow && g_app.fix.valid, g_app.fix_fresh, app_real_zone(), M.view_zone,
                                     M.arrival_view, &zone);
     }
     M.tp_zone = zone;
@@ -421,8 +514,8 @@ int map_update(const Input *in, double dt) {
     if (M.tri_down) {
         if (in->held & BTN_TRIANGLE) {
             M.tri_time += (float)dt;
-            if (zone >= 0 && M.tri_time >= TP_HOLD_S) { M.tri_down = 0; return MAP_TP; }
-            if (zone < 0 && M.tri_time >= TP_HOLD_S) {   /* outside every zone */
+            if (M.tp_kind != TP_NONE && M.tri_time >= TP_HOLD_S) { M.tri_down = 0; return MAP_TP; }
+            if (M.tp_kind == TP_NONE && M.tri_time >= TP_HOLD_S) {   /* following you, off every campus */
                 M.tri_down = 0;
                 if (M.arrival_view) app_toast("No 3D campus here yet - START > Travel flies you to one");
                 else tp_hint();
@@ -442,8 +535,12 @@ int map_update(const Input *in, double dt) {
         if (!g_app.fix.valid) app_toast("Waiting for GPS fix - START > GPS source");
     }
     if ((in->pressed & BTN_CIRCLE) && M.spot.have) return MAP_BACK3D;   /* back to the 3D spot you left */
-    if (in->held & BTN_L) M.zoom -= 1.6f * (float)dt;
-    if (in->held & BTN_R) M.zoom += 1.6f * (float)dt;
+    {   /* R with the stick: fine pan (a quarter speed) for placing the crosshair; R alone zooms in */
+        int stick = in->ax != 0 || in->ay != 0;
+        if (in->held & BTN_L) M.zoom -= 1.6f * (float)dt;
+        if ((in->held & BTN_R) && !stick) M.zoom += 1.6f * (float)dt;
+        if ((in->held & BTN_R) && stick) pan *= 0.25f;
+    }
     if (M.zoom < zmin()) M.zoom = zmin();
     if (M.zoom > zmax()) M.zoom = zmax();
     (void)ozoom;
@@ -589,6 +686,17 @@ static int cand_cmp(const void *a, const void *b) {
     return ((const LabelCand *)a)->prio - ((const LabelCand *)b)->prio;
 }
 
+/* The crosshair readout: the nearest landmark pin (within 14 px) or map label (within 24 px) to the view centre. */
+static char g_under[40], g_near[40];
+static float g_under_d, g_near_d;
+static void under_candidate(float sx, float sy, const char *name, float reach, float bias) {
+    float dx = sx - SCR_W / 2.0f, dy = sy - MAP_CY, d = sqrtf(dx * dx + dy * dy);
+    if (d < 150 && d - bias < g_near_d && name && name[0]) { g_near_d = d - bias; ascii_name(g_near, sizeof(g_near), name, 22); }
+    if (d > reach || d - bias >= g_under_d || !name || !name[0]) return;
+    g_under_d = d - bias;
+    ascii_name(g_under, sizeof(g_under), name, 30);
+}
+
 static void draw_labels(void) {
     int i, j, nc = 0, nplaced = 0;
     static int placed[MAXRECT];
@@ -604,6 +712,7 @@ static void draw_labels(void) {
             g_cand[nc].prio = l->prio;
             g_cand[nc].col = l->kind == VT_LAYER_WATERWAY ? COL_LABEL_WATER : COL_LABEL;
             g_cand[nc].name = l->name;
+            under_candidate(g_cand[nc].x, g_cand[nc].y, l->name, 24, 0);
             nc++;
         }
     }
@@ -755,13 +864,61 @@ static void draw_you(void) {
 /* Bottom hint bar: the same dark strip as in 3D. */
 static void draw_hints(void) {
     char h[96];
+    const char *back = M.spot.have ? GLYPH_CIRCLE " 3D  " : "";
     d2_rect(0, SCR_H - 12, SCR_W, 12, COL_PANEL_DARK);
-    snprintf(h, sizeof(h), "%s" GLYPH_CROSS " my location  " GLYPH_TRIANGLE " list  " GLYPH_SQUARE " pin  L/R zoom  START menu",
-             M.spot.have ? GLYPH_CIRCLE " back to 3D  " : "");
-    if (d2_text_width(h, 1) > SCR_W - 6)
-        snprintf(h, sizeof(h), "%s" GLYPH_CROSS " my location  " GLYPH_TRIANGLE " list  " GLYPH_SQUARE " pin  START menu",
+    if (!M.follow)   /* VIEWING: the crosshair is a teleport target */
+        snprintf(h, sizeof(h), "%s" GLYPH_CROSS " me  " GLYPH_TRIANGLE " hold: teleport  R+stick fine  L/R zoom  START", back);
+    else
+        snprintf(h, sizeof(h), "%s" GLYPH_CROSS " my location  " GLYPH_TRIANGLE " list  " GLYPH_SQUARE " pin  L/R zoom  START menu",
                  M.spot.have ? GLYPH_CIRCLE " back to 3D  " : "");
+    if (d2_text_width(h, 1) > SCR_W - 6) {
+        if (!M.follow) snprintf(h, sizeof(h), "%s" GLYPH_CROSS " me  " GLYPH_TRIANGLE " hold: teleport  R+stick fine  START", back);
+        else snprintf(h, sizeof(h), "%s" GLYPH_CROSS " my location  " GLYPH_TRIANGLE " list  " GLYPH_SQUARE " pin  START menu",
+                      M.spot.have ? GLYPH_CIRCLE " back to 3D  " : "");
+    }
     d2_text(4, SCR_H - 10, h, COL_TEXT_LIGHT, 1);
+}
+
+/* VIEWING: a crosshair on the view centre (the teleport target) and what is under it. */
+#define READOUT_X (SCR_W / 2 + 14)
+#define READOUT_W 176
+static void draw_crosshair(void) {
+    float cx = SCR_W / 2.0f, cy = MAP_CY;
+    uint32_t ink = RGB(40, 36, 34), halo = RGBA(255, 255, 255, 220);
+    char l2[48], l3[40], d[24];
+    int y = (int)cy - 16, h, w, tw;
+    if (M.follow) return;
+    d2_rect(cx - 11, cy - 2, 8, 4, halo); d2_rect(cx + 3, cy - 2, 8, 4, halo);   /* halo, then ink: a gap in the middle */
+    d2_rect(cx - 2, cy - 11, 4, 8, halo); d2_rect(cx - 2, cy + 3, 4, 8, halo);
+    d2_rect(cx - 10, cy - 1, 7, 2, ink); d2_rect(cx + 3, cy - 1, 7, 2, ink);
+    d2_rect(cx - 1, cy - 10, 2, 7, ink); d2_rect(cx - 1, cy + 3, 2, 7, ink);
+    d2_rect(cx - 1, cy - 1, 2, 2, COL_CARDINAL);
+    if (M.view_zone >= 0) ui_fit(l2, sizeof(l2), g_app.zones[M.view_zone].name, READOUT_W - 12);
+    else snprintf(l2, sizeof(l2), "outside 3D areas");
+    l3[0] = 0;
+    if (g_app.fix.valid) {
+        double la, lo;
+        map_view_center(&la, &lo);
+        app_format_dist(geo_distance_m(la, lo, g_app.fix.lat, g_app.fix.lon), d, sizeof(d));
+        snprintf(l3, sizeof(l3), "%s from You", d);
+    }
+    h = 6 + (M.under[0] ? 11 : 0) + 11 + (l3[0] ? 11 : 0);
+    w = d2_text_width(l2, 1);
+    if (M.under[0] && (tw = d2_text_width(M.under, 1)) > w) w = tw;
+    if (l3[0] && (tw = d2_text_width(l3, 1)) > w) w = tw;
+    w += 12;
+    if (w > READOUT_W) w = READOUT_W;
+    ui_panel(READOUT_X, y, w, h, M.view_zone >= 0 ? ui_accent() : COL_TEXT_DIM, UI_BAR_LEFT | UI_SHADOW, 235);
+    y += 4;
+    if (M.under[0]) {
+        char nm[40];
+        ui_fit(nm, sizeof(nm), M.under, READOUT_W - 12);
+        d2_text(READOUT_X + 7, y, nm, COL_TEXT, 1);
+        y += 11;
+    }
+    d2_text(READOUT_X + 7, y, l2, M.view_zone >= 0 ? ui_accent() : COL_TEXT_DIM, 1);
+    y += 11;
+    if (l3[0]) d2_text(READOUT_X + 7, y, l3, COL_REAL, 1);
 }
 
 static void draw_target_line(void) {
@@ -805,6 +962,7 @@ static void draw_landmarks(void) {
         if (sx < -20 || sy < -20 || sx > SCR_W + 20 || sy > SCR_H + 20) continue;
         if (i == g_app.target) d2_ring(sx, sy, s + 3, s + 5, 1, COL_CARDINAL);
         ui_icon(sx, sy, l->icon, l->color, l->color2, s);
+        under_candidate(sx, sy, l->shortname[0] ? l->shortname : l->name, 14, 10);   /* a pin beats a label */
         place_rect(sx - s - 2, sy - s - 2, sx + s + 2, sy + s + 2);
     }
     for (pass = 0; pass <= 3; pass++)   /* labels: major ones claim their space first */
@@ -954,13 +1112,22 @@ void map_draw(void) {
         place_rect(sx - 8, sy - 8, sx + 8, sy + 8);
     }
     place_rect(0, SCR_H - 36, SCR_W, SCR_H);   /* hint bar, scale bar, attribution */
-    if (M.tp_zone >= 0) place_rect(60, PROMPT_Y - 4, SCR_W - 60, PROMPT_Y + 22);   /* keep the TP prompt clear */
+    if (M.tp_kind != TP_NONE) place_rect(60, PROMPT_Y - 4, SCR_W - 60, PROMPT_Y + 22);   /* keep the TP prompt clear */
+    if (!M.follow) {   /* the crosshair and its readout */
+        place_rect(SCR_W / 2 - 12, MAP_CY - 12, SCR_W / 2 + 12, MAP_CY + 12);
+        place_rect(READOUT_X, MAP_CY - 18, READOUT_X + READOUT_W, MAP_CY + 20);
+    }
+    g_under[0] = g_near[0] = 0;
+    g_under_d = g_near_d = 1e9f;
     reserve_markers();
     if (g_app.target >= 0) place_rect(SCR_W - 200, 16, SCR_W, 50);           /* go-to badge */
     draw_landmarks();
     draw_labels();
     draw_spot();   /* real vs viewing, on top: the 3D spot you came from, and You (or an edge arrow to you) */
     draw_you();
+    snprintf(M.under, sizeof(M.under), "%s", g_under);
+    snprintf(M.near, sizeof(M.near), "%s", g_near);
+    draw_crosshair();
 
     /* HUD */
     {   /* zone (if the view centre or the fix is in one) and region names, zoom, follow */
@@ -996,17 +1163,21 @@ void map_draw(void) {
         d2_text(SCR_W - w - 4, SCR_H - 22, attr, COL_TEXT_DIM, 1);
     }
     draw_hints();
-    if (M.tp_zone >= 0 && !M.list_open && !M.menu.open) {
+    if (M.tp_kind != TP_NONE && !M.list_open && !M.menu.open) {
         char nm[40];
-        ui_fit(nm, sizeof(nm), g_app.zones[M.tp_zone].name, 200);
+        float rx = SCR_W / 2.0f, ry = M.follow ? SCR_H / 2.0f - 10 : MAP_CY;   /* the hold ring sits on the crosshair */
         if (M.tp_kind == TP_REAL) snprintf(buf, sizeof(buf), "Hold " GLYPH_TRIANGLE " for 3D at your location");
-        else snprintf(buf, sizeof(buf), "Hold " GLYPH_TRIANGLE " to explore %s in 3D", nm);
-        hud_prompt_y(buf, ui_accent(), PROMPT_Y);
+        else if (M.tp_kind == TP_VIEW) {
+            ui_fit(nm, sizeof(nm), g_app.zones[M.tp_zone].name, 210);
+            snprintf(buf, sizeof(buf), "Hold " GLYPH_TRIANGLE " to teleport here (%s)", nm);
+        } else if (gps_backend() == GPS_FIXED) snprintf(buf, sizeof(buf), "No 3D here - hold " GLYPH_TRIANGLE " to set your position");
+        else snprintf(buf, sizeof(buf), "No 3D here - hold " GLYPH_TRIANGLE " for the nearest campus");
+        hud_prompt_y(buf, M.tp_kind == TP_OUTSIDE ? COL_TEXT_DIM : ui_accent(), PROMPT_Y);
         if (M.tri_down && M.tri_time > 0.05f) {
             float f = M.tri_time / TP_HOLD_S;
-            d2_circle(SCR_W / 2, SCR_H / 2 - 10, 24, RGBA(255, 255, 255, 170));
-            d2_ring(SCR_W / 2, SCR_H / 2 - 10, 17, 23, f > 1 ? 1 : f, COL_CARDINAL);
-            d2_text_center(SCR_W / 2, SCR_H / 2 - 14, "TP", COL_CARDINAL, 1);
+            d2_circle(rx, ry, 24, RGBA(255, 255, 255, 170));
+            d2_ring(rx, ry, 17, 23, f > 1 ? 1 : f, COL_CARDINAL);
+            d2_text_center(rx, ry - 4, "TP", COL_CARDINAL, 1);
         }
     }
     draw_list();   /* draws nothing once its close easing is done */

@@ -33,8 +33,11 @@ typedef struct {
  * that zone), 0 = free roam at exactly the saved spot. Leaving the map never re-syncs you otherwise. */
 int presence_resume_live(const ViewSpot *s, int real_zone, int fix_valid);
 
-/* What holding TRIANGLE on the map enters: your real position when the map follows you there, else the
- * zone under the view centre (free roam at that point). TP_NONE: no 3D zone here. *zone = zone to enter. */
-enum { TP_NONE, TP_REAL, TP_VIEW };
+/* What holding TRIANGLE on the map does. Following you on a campus: 3D at your real position (TP_REAL).
+ * Following you anywhere else: nothing to do (TP_NONE). Otherwise it teleports to EXACTLY the crosshair at
+ * the view centre: free roam there when a zone holds it (TP_VIEW), else the manual position moves there
+ * (TP_OUTSIDE, "No 3D here - position set"). *zone = zone to enter (-1 unless TP_REAL / TP_VIEW).
+ * arrival_view (a map-only destination) changes nothing any more: the crosshair is what counts. */
+enum { TP_NONE, TP_REAL, TP_VIEW, TP_OUTSIDE };
 int presence_map_tp(int follow, int fix_fresh, int real_zone, int view_zone, int arrival_view, int *zone);
 #endif

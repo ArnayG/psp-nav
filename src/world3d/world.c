@@ -306,6 +306,57 @@ void world_restore_spot(const ViewSpot *s, int live) {
     plat_log("view: back in zone %s at %.1f,%.1f yaw %.0f (free)", W.zone->id, W.px, W.pz, W.yaw);
 }
 
+static int inside_building(float x, float z);
+static int deep_water(float x, float z) {
+    PWater w;
+    return W.have_water && wt_query(x, z, &w) && w.depth >= SWIM_DEPTH;
+}
+
+/* A teleport landed in deep water (escape_buildings already left any building): walk out on a spiral to
+ * the nearest dry, open point. Returns the distance moved (0 = it was fine). */
+static float escape_water(void) {
+    float r, a;
+    if (!deep_water(W.px, W.pz)) return 0;
+    for (r = 3; r <= 200; r += 3)
+        for (a = 0; a < 6.2831853f; a += 0.6f / (r * 0.2f + 1)) {
+            float x = W.px + cosf(a) * r, z = W.pz + sinf(a) * r;
+            if (!deep_water(x, z) && !inside_building(x, z)) {
+                W.px = x; W.pz = z; W.py = ground(x, z);
+                gather_rings(W.px, W.pz, RING_R);
+                return r;
+            }
+        }
+    gather_rings(W.px, W.pz, RING_R);
+    return 0;   /* no shore in reach: you swim */
+}
+
+float world_teleport(int zi, double lat, double lon, float yaw) {
+    float sp[3], moved, dx, dz;
+    const char *why = "";
+    if (zi < 0 || zi >= g_app.nzones) return -1;
+    geo_zone_fwd(&g_app.zones[zi].geo, lat, lon, &sp[0], &sp[1]);
+    sp[2] = yaw;
+    world_enter_ex(zi, sp, WORLD_FREE);   /* free roam at the point; escape_buildings walks out of a footprint */
+    if (!W.zone) return -1;
+    dx = W.px - sp[0]; dz = W.pz - sp[1];
+    if (dx * dx + dz * dz > 0.25f) why = " out of a building";
+    moved = escape_water();
+    if (moved > 0) why = " out of deep water";
+    if (moved > 0) start_free_roam();
+    dx = W.px - sp[0]; dz = W.pz - sp[1];
+    moved = sqrtf(dx * dx + dz * dz);
+    W.cam_yaw = W.yaw;
+    W.cam_init = 0;
+    plat_log("view: teleport target %.1f,%.1f landed %.1f,%.1f,%.1f in zone %s (nudged %.1f m%s)", sp[0], sp[1], W.px, W.py,
+             W.pz, W.zone->id, moved, why);
+    if (moved > 1.0f) {
+        char msg[80];
+        snprintf(msg, sizeof(msg), "Moved %.0f m%s to stand", moved, why);
+        app_toast(msg);
+    }
+    return moved;
+}
+
 void world_go_live(void) {
     if (!W.active || !W.zone) return;
     if (drive_driving() >= 0) { app_toast("Get out of the car first (" GLYPH_TRIANGLE ")"); return; }

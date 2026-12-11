@@ -22,6 +22,8 @@ typedef struct {
 
 int  gps_backend_from_name(const char *name);   /* -1 if unknown */
 const char *gps_backend_name(int b);            /* "usb"/"sim"/"fixed" */
+/* Move the Manual position (backend "fixed") to lat, lon: 1 when it moved, 0 for another backend. */
+int  gps_set_fixed(double lat, double lon);
 const char *gps_backend_label(int b);           /* "USB"/"Sim"/"Manual" */
 int  gps_start(int backend, const GpsOpts *o);   /* 0 = ok; on failure backend stays selected, status says why */
 void gps_stop(void);

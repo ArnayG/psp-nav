@@ -11,8 +11,8 @@ Our own low-poly geometry from public facts and Google 3D aerials (reference onl
 import math
 
 from models import prims
-from models.campus_kit import (DARK, GLASS, Frame, body_roof, col, drum_dome, footprint_windows, portico, tower,
-                              wall_windows)
+from models.campus_kit import (CLOCK_GLOW, DARK, GLASS, Frame, body_roof, col, drum_dome, footprint_windows, glow_from,
+                              night, portico, tower, wall_windows)
 from zone_common import Mesh, hexrgb
 
 IVORY = hexrgb("#EDE6D2")
@@ -110,7 +110,9 @@ def mcgraw_tower(poly, ground, body_top, params, stone, roof):
     top = float(params.get("spire_top_m", 53.0))
     prims.frustum(m, 0, 0, bw * 0.56, bw * 0.07, by1, top - 1.0, 8, slate, phase=math.pi / 8)   # base ~ the belfry width
     prims.frustum(m, 0, 0, 0.12, 0.05, top - 1.0, top, 4, DARK)                         # finial
-    return f.place(m, ground)
+    glow = Mesh()                                                                       # night: the dials lit,
+    glow_from(glow, m, IVORY, CLOCK_GLOW, lift=0.02)                                    # behind the hands
+    return night(f.place(m, ground), f.place(glow, ground))
 
 
 def uris_library(poly, ground, body_top, params, stone, roof):

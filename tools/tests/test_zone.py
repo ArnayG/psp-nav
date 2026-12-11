@@ -331,6 +331,21 @@ def test_collider_top_dm_matches_roof_mesh(zone):
 
 
 @need_data
+def test_ocm_shard_gate_is_logged(zone):
+    """Stanford dataset buildings (tools/stanford_ocm.py): every hybrid piece went through the shard gate, and the
+    count of pieces drawn as fitted roof planes instead of their decimated mesh is in report.json."""
+    path = os.path.join(ZDIR, "report.json")
+    rep = json.load(open(path)).get("ocm_buildings") if os.path.exists(path) else None
+    if not rep:
+        pytest.skip("no dataset buildings in this pack")
+    if "shard_gate" not in rep:
+        pytest.skip("pack built before the shard gate")
+    gate = rep["shard_gate"]
+    assert gate["pass"] + gate["fail"] == rep["hybrid_pieces"]
+    assert gate["pass"] > 0 and len(gate["fail_ids"]) <= gate["fail"]
+
+
+@need_data
 def test_chunk_cap_6000(zone):
     _, _, blobs = zone
     counts = []

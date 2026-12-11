@@ -10,8 +10,8 @@ landmarks:
     osm_type: way
     osm_id: 159385495
     type: model
-    parameters: {model: ucsd.geisel, height_m: 0.5, tower_m: 30, wall_material: concrete, wall_colour: "#C8C2B6",
-                 trim_colour: "#CFC8BA", glass_colour: "#4C5F6B", body_windows: false, far_decoration_max: 220}
+    parameters: {model: ucsd.geisel, height_m: 0.5, tower_m: 30, wall_material: concrete, wall_colour: "#8E8A80",
+                 trim_colour: "#8E8A80", glass_colour: "#33433E", body_windows: false, far_decoration_max: 220}
     note: "Pereira (1970): eight storeys, a narrow base and pier under five tower floors stepping out to the sixth and back in, splayed concrete columns"
   - name: "Price Center"
     osm_type: way

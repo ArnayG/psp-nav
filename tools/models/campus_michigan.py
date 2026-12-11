@@ -20,7 +20,8 @@ from shapely.geometry import box as sbox
 from shapely.geometry.polygon import orient
 
 from models import prims
-from models.campus_kit import DARK, GLASS, Frame, body_roof, col, footprint_windows, steps, wall_windows
+from models.campus_kit import (CLOCK_GLOW, DARK, GLASS, Frame, body_roof, col, footprint_windows, glow_from, night, steps,
+                              wall_windows)
 from zone_common import Mesh, earcut_polygon, hexrgb
 
 IVORY = hexrgb("#EDE6D2")
@@ -127,6 +128,8 @@ def burton_tower(poly, ground, body_top, params, stone, roof):
     cop = col(params, "roof_colour", "#8E9E93")
     h = body_top - ground
     w = float(params.get("width_m", 2 * min(f.reach(1, 0), f.reach(0, 1))))
+    # never inside the builder's extruded shaft: the dials and window strips sank into a 13.2 m OSM square
+    w = max(w, 2 * max(f.reach(1, 0), f.reach(-1, 0), f.reach(0, 1), f.reach(0, -1)) + 0.04)
     half = w / 2
     top = float(params.get("top_m", 65.0))
     prims.box(m, 0, 0, w + 0.9, w + 0.9, -0.6, 3.6, lime * 0.93)                         # plinth
@@ -155,7 +158,9 @@ def burton_tower(poly, ground, body_top, params, stone, roof):
     prims.box(m, 0, 0, bw - 3.6, bw - 3.6, c1, c2, lime * 0.97)
     prims.frustum(m, 0, 0, (bw - 3.6) * 0.72, 0.0, c2, top - 0.6, 4, cop, phase=math.pi / 4)
     prims.frustum(m, 0, 0, 0.12, 0.05, top - 0.6, top, 4, DARK)
-    return f.place(m, ground)
+    glow = Mesh()                                                                    # night: the dials lit,
+    glow_from(glow, m, IVORY, CLOCK_GLOW, lift=0.02)                                 # behind the hands
+    return night(f.place(m, ground), f.place(glow, ground))
 
 
 # ---- Hatcher Graduate Library -----------------------------------------------------------------------------------

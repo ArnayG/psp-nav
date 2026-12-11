@@ -19,9 +19,17 @@ void map_follow(int on);
 /* Returns MAP_TP (TP into map_tp_zone()), MAP_BACK3D, MAP_TRAVEL, MAP_QUIT or MAP_NONE. */
 int  map_update(const Input *in, double dt);
 int  map_tp_zone(void);
-/* What the TP enters (core/presence.h): TP_REAL = 3D at your real position (LIVE), TP_VIEW = free roam at the
- * view centre (map_view_center) of map_tp_zone(). */
+/* What the TP does (core/presence.h): TP_REAL = 3D at your real position (LIVE); TP_VIEW = teleport to exactly
+ * the crosshair (map_view_center) in map_tp_zone(), free roam; TP_OUTSIDE = the crosshair is on no 3D zone. */
 int  map_tp_kind(void);
+/* What the crosshair is on (nearest landmark or map label), "" when nothing is near it. */
+const char *map_under_name(void);
+void map_spot_name(char *out, int n);   /* under the crosshair, "Near <x>", its zone, else "Map spot" */
+void map_tp_name(char *out, int n);     /* MAP_TP's name: a re-used recent keeps its own, else map_spot_name */
+/* Put the crosshair on a point (VIEWING): recent teleports, --map-goto automation. */
+void map_goto(double lat, double lon);
+/* Remember a teleport for START > Recent teleports (data/user/teleports.json, last 5). */
+void map_recent_push(const char *name, double lat, double lon);
 /* The 3D spot you came from: its marker on the map, CIRCLE goes back to it. NULL / have = 0 clears it. */
 void map_set_spot(const ViewSpot *s);
 /* "Return to my real location" on the map: follow the fix again, with a labelled pan. */

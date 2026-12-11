@@ -54,6 +54,7 @@ TEST_SRC += tests/test_sway.c   # tree wind sway: segmentation, displacement, mo
 TEST_SRC += tests/test_fclip.c src/world3d/fclip.c   # landmark beam / home shaft frustum clip (no mirrored slivers)
 TEST_SRC += tests/test_beam.c src/world3d/beam.c   # landmark beam: above the model, fades out near the camera
 TEST_SRC += tests/test_presence.c src/core/presence.c   # real location vs viewing: badge, return, back to 3D, map TP
+TEST_SRC += tests/test_tplist.c src/core/tplist.c   # map teleport anywhere: recent teleports
 TEST_SRC += tests/test_skyline.c src/world3d/skyline.c   # hero skyline past the fog: hand-over, culling, order, haze
 $(BUILD)/test_pspnav: $(TEST_SRC) $(wildcard src/*.h src/*/*.h tests/*.h)
 	@mkdir -p $(BUILD)

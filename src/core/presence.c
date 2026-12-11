@@ -27,10 +27,12 @@ int presence_resume_live(const ViewSpot *s, int real_zone, int fix_valid) {
 }
 
 int presence_map_tp(int follow, int fix_fresh, int real_zone, int view_zone, int arrival_view, int *zone) {
-    int z = -1, kind = TP_NONE;
-    if (arrival_view) kind = TP_NONE;   /* a map-only destination: no 3D campus here */
-    else if (follow && fix_fresh && real_zone >= 0) { kind = TP_REAL; z = real_zone; }
+    int z = -1, kind;
+    (void)arrival_view;
+    if (follow && fix_fresh && real_zone >= 0) { kind = TP_REAL; z = real_zone; }
+    else if (follow) { kind = view_zone >= 0 ? TP_VIEW : TP_NONE; z = view_zone; }   /* following, stale fix: the zone in view */
     else if (view_zone >= 0) { kind = TP_VIEW; z = view_zone; }
+    else kind = TP_OUTSIDE;
     if (zone) *zone = z;
     return kind;
 }

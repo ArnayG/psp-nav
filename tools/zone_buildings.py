@@ -223,7 +223,7 @@ def _edge_quads(a, b, ground, y0, eave, st, level, Q, Cq):
                         s += pier
                 segs.append((s, L, st.wall))
         elif L >= st.ribbon_min:
-            m_ = min(0.9, L * 0.2)
+            m_ = min(0.9, L * 0.2) * getattr(st, "ribbon_margin", 1.0)   # 0: the ribbon runs corner to corner
             segs = [(0.0, m_, st.wall), (m_, L - m_, st.window), (L - m_, L, st.wall)]
         if segs:
             # campus facades (tools/campus_facade.py): ground-floor spans kept plain for a door, keyed by edge

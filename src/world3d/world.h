@@ -24,6 +24,9 @@ void world_save_spot(ViewSpot *s);
 void world_restore_spot(const ViewSpot *s, int live);
 /* Snap to the GPS fix in this zone and follow it (the end of "Return to my real location"). */
 void world_go_live(void);
+/* Teleport into zone zi at exactly (lat, lon), free roam, facing yaw, snapped to the ground. A point inside
+ * a building or in deep water moves to the nearest open, dry ground. Returns the metres moved (-1 = no zone). */
+float world_teleport(int zi, double lat, double lon, float yaw);
 int  world_update(const Input *in, double dt, int overlay_open);
 void world_draw(void);
 #endif

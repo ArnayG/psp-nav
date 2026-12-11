@@ -57,6 +57,14 @@ int gps_start(int b, const GpsOpts *o) {
     return r;
 }
 
+int gps_set_fixed(double lat, double lon) {
+    if (g_backend != GPS_FIXED || !g_running) return 0;
+    g_fixed.lat = lat;
+    g_fixed.lon = lon;
+    g_fixed.speed_kmh = 0;
+    return 1;
+}
+
 void gps_stop(void) {
     if (g_running) {
         if (g_backend == GPS_USB) gpsusb_stop();

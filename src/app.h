@@ -143,6 +143,9 @@ int  app_zone_by_id(const char *id);      /* -1 if unknown */
 /* Zone holding your real position (the GPS / manual fix), -1 outside every zone or without a fix. Cached:
  * the polygons are only tested again once the fix moved ~2 m (or the zone list changed). */
 int  app_real_zone(void);
+/* Nearest zone you can stand in (not travel_only) to a point: 0 m inside it, else the distance to its outline
+ * (to its origin past 100 km). -1 without zones. */
+int  app_zone_nearest(double lat, double lon, double *dist_m);
 int  app_region_by_id(const char *id);    /* -1 if unknown */
 int  app_region_at(double lat, double lon);   /* smallest region bbox containing the point, -1 none */
 int  app_region_near(double lat, double lon); /* containing region, else the nearest one, -1 if no regions */

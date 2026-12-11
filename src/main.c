@@ -25,6 +25,9 @@
 typedef struct { uint32_t mask; int f0, f1; float x, y; } Hold;   /* mask 0 = analog stick at x,y */
 static Hold g_holds[32];
 static int g_nholds;
+/* --map-goto LAT,LON:FRAME (automation): put the map crosshair on a point at that frame */
+static struct { double lat, lon; int frame; } g_gotos[4];
+static int g_ngotos;
 
 static uint32_t btn_from_name(const char *s) {
     static const struct { const char *n; uint32_t b; } T[] = {
@@ -46,10 +49,11 @@ static TravelOrigin g_picker_origin;
  * Going back to your real position is always an explicit action ("Return to my real location", SELECT far
  * from the fix, the map's TRIANGLE at your location) and runs a labelled fade instead of a hard cut. */
 static ViewSpot g_spot;
-enum { ACT_NONE, ACT_GO_LIVE, ACT_ENTER_REAL, ACT_MAP_REAL };
-enum { ASK_TRAVEL_BACK = 1, ASK_MAP_REAL = 2 };
+enum { ACT_NONE, ACT_GO_LIVE, ACT_ENTER_REAL, ACT_MAP_REAL, ACT_TELEPORT };
+enum { ASK_TRAVEL_BACK = 1, ASK_MAP_REAL = 2, ASK_NEAREST = 3 };
 #define TR_OUT_S 0.35
-static struct { int act, zone; double out_until, label_until; char label[48]; } g_tr;
+static struct { int act, zone; double out_until, label_until, lat, lon; char label[48]; } g_tr;
+static double g_nearest_lat, g_nearest_lon;   /* ASK_NEAREST: the arrival point of g_ask_zone */
 static double g_fade_len = 0.8;
 static int g_ask_zone = -1;
 
@@ -209,7 +213,70 @@ static void return_real(void) {
     }
 }
 
+/* Map teleport to exactly (lat, lon) in zone zi: a labelled fade ("Travelling to <zone>..." when it is not the
+ * zone you came from), then free roam there. */
+static void teleport_to(int zi, double lat, double lon, const char *name) {
+    int from = g_spot.have ? g_spot.zone : -1;
+    char label[64], nm[28];
+    snprintf(nm, sizeof(nm), "%s", name && name[0] ? name : g_app.zones[zi].name);
+    map_recent_push(nm, lat, lon);
+    if (zi != from) snprintf(label, sizeof(label), "Travelling to %.36s...", g_app.zones[zi].name);
+    else snprintf(label, sizeof(label), "Teleporting...");
+    plat_log("view: teleport to %.6f,%.6f in zone %s (from %s)", lat, lon, g_app.zones[zi].id, from >= 0 ? g_app.zones[from].id : "map");
+    transition(ACT_TELEPORT, zi, label);
+    g_tr.lat = lat;
+    g_tr.lon = lon;
+}
+
+/* Map teleport to a point on no 3D zone: the Manual position moves there (GPS source Manual), and the
+ * nearest campus is offered. */
+static void teleport_outside(double lat, double lon, const char *name) {
+    double d = -1;
+    int zn = app_zone_nearest(lat, lon, &d), set = 0;
+    char title[64], body[80], dist[24];
+    if (gps_set_fixed(lat, lon)) {
+        GpsFix f = g_app.raw;
+        char v[32];
+        f.valid = 1; f.lat = lat; f.lon = lon; f.timestamp = g_app.now;
+        g_app.raw = f;
+        smooth_snap(&g_app.fix, &f);
+        g_app.gps_opts.fixed_lat = lat;
+        g_app.gps_opts.fixed_lon = lon;
+        snprintf(v, sizeof(v), "%.6f", lat);
+        config_save_value(g_app.config_path, "gps", "fixed_lat", v);
+        snprintf(v, sizeof(v), "%.6f", lon);
+        config_save_value(g_app.config_path, "gps", "fixed_lon", v);
+        map_follow(1);   /* you are there now: LIVE */
+        set = 1;
+    }
+    map_recent_push(name, lat, lon);
+    plat_log("view: outside 3D areas at %.6f,%.6f: %s (nearest zone %s %.0f m)", lat, lon,
+             set ? "manual position set" : "position unchanged (not Manual GPS)", zn >= 0 ? g_app.zones[zn].id : "-", d);
+    snprintf(title, sizeof(title), set ? "No 3D here - position set" : "No 3D here");
+    if (zn < 0) { app_toast(title); return; }
+    app_format_dist(d, dist, sizeof(dist));
+    snprintf(body, sizeof(body), "Nearest 3D: %.30s, %s. Go there?", g_app.zones[zn].name, dist);
+    g_ask_zone = zn;
+    {
+        float sp[3];
+        app_zone_arrival(zn, sp, &g_nearest_lat, &g_nearest_lon);
+    }
+    confirm_open(title, body, "go there", set ? "stay here" : "close", ASK_NEAREST);
+}
+
 static void run_action(int act, int zone) {
+    if (act == ACT_TELEPORT && zone >= 0) {   /* exactly the crosshair point, free roam, facing north (the map is north-up) */
+        if (g_app.mode == MODE_CAMPUS) world_leave();
+#ifdef __PSP__
+        psp_loading("Loading campus");
+        map_psp_trim();
+#endif
+        g_app.mode = MODE_CAMPUS;
+        g_zone = zone;
+        g_map_destination = -1;
+        world_teleport(zone, g_tr.lat, g_tr.lon, 0.0f);
+        return;
+    }
     if (act == ACT_GO_LIVE && g_app.mode == MODE_CAMPUS) world_go_live();
     else if (act == ACT_ENTER_REAL && zone >= 0) {
         char label[48];
@@ -295,6 +362,9 @@ int main(int argc, char **argv) {
         else if (ARG("--zone")) zone_arg = v;
         else if (ARG("--travel")) travel_arg = v;
         else if (ARG("--sim-speed")) g_app.gps_opts.sim_speed_mps = (float)atof(v);
+        else if (ARG("--map-goto") && g_ngotos < 4) {
+            if (sscanf(v, "%lf,%lf:%d", &g_gotos[g_ngotos].lat, &g_gotos[g_ngotos].lon, &g_gotos[g_ngotos].frame) == 3) g_ngotos++;
+        }
         else if (ARG("--stick") && g_nholds < 32) {
             /* --stick 0,-1:30:90  (stick at x,y from frame 30 to 90; +y = down) */
             Hold *h = &g_holds[g_nholds];
@@ -504,38 +574,33 @@ int main(int argc, char **argv) {
             memset(&in, 0, sizeof(in));
             if (a == ASK_TRAVEL_BACK) transition(ACT_ENTER_REAL, g_ask_zone, "Returning to your location...");
             else if (a == ASK_MAP_REAL) transition(ACT_MAP_REAL, -1, "Returning to your location...");
+            else if (a == ASK_NEAREST && g_ask_zone >= 0) teleport_to(g_ask_zone, g_nearest_lat, g_nearest_lon, NULL);
         }
         if (travel_pick_active()) {           /* the picker takes the input; the mode below keeps animating */
             int pick = travel_pick_update(&in);
             memset(&in, 0, sizeof(in));
             if (pick >= 0) start_travel(pick, &g_picker_origin);
         }
+        for (i = 0; i < g_ngotos; i++)
+            if (plat_frame_index() == g_gotos[i].frame && g_app.mode == MODE_MAP) map_goto(g_gotos[i].lat, g_gotos[i].lon);
         if (g_app.mode == MODE_MAP) {
             r = map_update(&in, g_app.dt);
             if (r == MAP_QUIT) g_app.quit = 1;
             else if (r == MAP_TRAVEL) open_travel();
             else if (r == MAP_BACK3D) back_to_3d();
-            else if (r == MAP_TP && map_tp_zone() >= 0) {
-                int zi = map_tp_zone();
-                snd_play(SFX_TP_WARP, 1.0f, 0.0f, 0.0f);
-                if (map_tp_kind() == TP_REAL) enter_real(zi, "Entering 3D at your location...");
-                else {   /* free roam at the point you are looking at */
-                    double la, lo;
-                    float sp[3] = {0, 0, 0};
-                    char label[64];
-                    map_view_center(&la, &lo);
-                    geo_zone_fwd(&g_app.zones[zi].geo, la, lo, &sp[0], &sp[1]);
-#ifdef __PSP__
-                    psp_loading("Loading campus");
-                    map_psp_trim();
-#endif
-                    g_app.mode = MODE_CAMPUS;
-                    g_zone = zi;
-                    g_map_destination = -1;
-                    world_enter_ex(zi, sp, WORLD_FREE);
-                    snprintf(label, sizeof(label), "Exploring %.40s", g_app.zones[zi].name);
-                    fade_in(0.6, label);
-                }
+            else if (r == MAP_TP) {
+                int zi = map_tp_zone(), kind = map_tp_kind();
+                double la, lo;
+                char nm[28];
+                map_view_center(&la, &lo);
+                map_tp_name(nm, sizeof(nm));
+                if (kind == TP_REAL && zi >= 0) {
+                    snd_play(SFX_TP_WARP, 1.0f, 0.0f, 0.0f);
+                    enter_real(zi, "Entering 3D at your location...");
+                } else if (kind == TP_VIEW && zi >= 0) {
+                    snd_play(SFX_TP_WARP, 1.0f, 0.0f, 0.0f);
+                    teleport_to(zi, la, lo, nm);
+                } else if (kind == TP_OUTSIDE) teleport_outside(la, lo, nm);
             }
             if (g_app.mode == MODE_MAP) {     /* the sim replays the route of the region in view */
                 double la, lo;
