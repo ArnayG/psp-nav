@@ -21,7 +21,7 @@ import math
 import numpy as np
 
 from models import prims
-from models.campus_kit import DARK, GLASS, Frame, box_windows, col, footprint_windows, steps, wall_windows
+from models.campus_kit import DARK, GLASS, Frame, box_windows, col, fit_rect, footprint_windows, steps, wall_windows
 from zone_common import Mesh
 
 
@@ -92,9 +92,13 @@ def great_dome(poly, ground, body_top, params, stone, roof):
     steps(m, pw - 2.0, -front - 1.8, float(params.get("steps_depth_m", 5.0)), y0, 5, lime * 0.9)
     # square attic round the drum, drum, cornice, five stepped rings, saucer dome, oculus
     rd = float(params.get("drum_r_m", 19.3))
-    a = rd * 2 + 2.0
-    prims.box(m, 0, 0, a, a, h - 0.2, h + 2.0, lime * 0.97)
-    prims.box(m, 0, 0, a + 0.8, a + 0.8, h + 1.6, h + 2.0, lime * 1.04)
+    a = rd * 2 + 2.0                    # the attic square, held to the walls on each side (the back walls stand
+    xl, xr = min(a / 2, f.reach(-1, 0)), min(a / 2, f.reach(1, 0))      # closer than the drum's square: its corners
+    zf_, zb_ = min(a / 2, front), min(a / 2, f.reach(0, 1))            # hung 1.5 m past them)
+    for pad, y0_, y1_, c_ in ((0.0, h - 0.2, h + 2.0, lime * 0.97), (0.4, h + 1.6, h + 2.0, lime * 1.04)):
+        x0_, x1_ = -min(xl + pad, a / 2 + pad), min(xr + pad, a / 2 + pad)
+        z0_, z1_ = -min(zf_ + pad, a / 2 + pad), min(zb_ + pad, a / 2 + pad)
+        prims.box(m, (x0_ + x1_) / 2, (z0_ + z1_) / 2, x1_ - x0_, z1_ - z0_, y0_, y1_, c_)
     yd = h + float(params.get("drum_m", 10.0))
     prims.frustum(m, 0, 0, rd, rd, h + 2.0, yd - 0.8, 28, lime, cap=False)
     prims.frustum(m, 0, 0, rd * 1.03, rd * 1.03, yd - 0.8, yd, 28, lime * 1.05, cap=False)
@@ -257,6 +261,19 @@ def _crumple(m, u0, u1, v0, v1, y0, y1, colour, seed, glass, lean=(0.0, 0.0), sh
                              colour=glass, margin=1.6, max_rows=3, proud=0.25)
 
 
+def _stata_fit(poly, c):
+    """fit(u0, u1, v0, v1) -> the volume's base rectangle held to the podium footprint (the LiDAR-measured
+    volumes are placed in the Vassar Street frame; where OSM's podium outline runs inside them their walls rose
+    from mid-air at the podium roof)."""
+    from shapely.geometry import Polygon
+    th = math.radians(STATA_YAW)
+    cs, sn = math.cos(th), math.sin(th)
+    p = poly if poly.geom_type == "Polygon" else max(poly.geoms, key=lambda g: g.area)
+    lp = Polygon([((x - c.x) * cs + (z - c.y) * sn, -(x - c.x) * sn + (z - c.y) * cs)
+                  for x, z in p.exterior.coords])
+    return lambda u0, u1, v0, v1: fit_rect(lp, u0, u1, v0, v1)
+
+
 def _lean_drum(m, cu, cv, radii, y0, y1, lean_deg, bearing, n, colour, cap_col):
     """A drum whose axis leans `lean_deg` off plumb toward `bearing` (u/v frame) and whose radius runs through
     `radii` from foot to top, in len(radii) - 1 bands, with a cap. Returns the (u, v) of its top centre."""
@@ -280,10 +297,10 @@ def _lean_drum(m, cu, cv, radii, y0, y1, lean_deg, bearing, n, colour, cap_col):
     return cu + su * (y1 - y0), cv + sv * (y1 - y0)
 
 
-def _hidden(a, b, out, top):
+def _hidden(a, b, out, top, vols=None):
     """True when most of the wall a-b is backed, just outside it, by another Stata volume at least 60% as tall
     (the cores inside their wings, blocks that abut): no sashes there."""
-    vols = [(r[:4], r[4]) for r in STATA_BRICK] + [(r[:4], r[4]) for r in STATA_METAL]
+    vols = vols or [(r[:4], r[4]) for r in STATA_BRICK] + [(r[:4], r[4]) for r in STATA_METAL]
     covered = 0
     for k in range(8):
         t = (k + 0.5) / 8
@@ -302,9 +319,13 @@ def stata(poly, ground, body_top, params, stone, roof):
     glass = GLASS * 0.85
     base = body_top - ground
     c = poly.centroid
+    fit = _stata_fit(poly, c)
+    bricks = [(*fit(*r[:4]), *r[4:]) for r in STATA_BRICK]
+    metals = [(*fit(*r[:4]), *r[4:]) for r in STATA_METAL]
+    vols = [(r[:4], r[4]) for r in bricks + metals]
     m = Mesh()
     y0 = base - 0.2
-    for u0, u1, v0, v1, top, setback in STATA_BRICK:
+    for u0, u1, v0, v1, top, setback in bricks:
         eave = top - (4.0 if setback else 0.0)
         _loft(m, _rect(u0, u1, v0, v1), _rect(u0, u1, v0, v1), y0, eave, brick, top_col=brick * 0.86)
         if setback:     # a recessed top storey and a parapet coping
@@ -315,10 +336,10 @@ def stata(poly, ground, body_top, params, stone, roof):
         sides = (((u0, v0), (u1, v0), (0, -1)), ((u1, v0), (u1, v1), (1, 0)), ((u1, v1), (u0, v1), (0, 1)),
                  ((u0, v1), (u0, v0), (-1, 0)))
         for a, b, o in sides:
-            if _hidden(a, b, o, top):
+            if _hidden(a, b, o, top, vols):
                 continue
             _framed_windows(m, a, b, base + 1.2, eave - 1.0, o, frame, glass, bay=4.6, storey=4.6, max_rows=6)
-    for u0, u1, v0, v1, top, seed, tint, lean_deg, lean_brg in STATA_METAL:
+    for u0, u1, v0, v1, top, seed, tint, lean_deg, lean_brg in metals:
         _crumple(m, u0, u1, v0, v1, y0, top, metal, seed, glass, lean=(lean_deg, lean_brg),
                  sheen=warm if tint == "warm" else sheen)     # the Gates tower's steel takes the low sun's gold
     for u, v, w, d, top, lu, lv in STATA_BOXES:

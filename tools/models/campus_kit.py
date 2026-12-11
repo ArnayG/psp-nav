@@ -356,6 +356,24 @@ def outline_parapet(m, poly, y, height, colour, keep=None, thick=0.35, proud=0.1
                        (i[1][0], y1, i[1][1]), colour * 0.92, out=(-ox, 0.0, -oz))
 
 
+def fit_rect(lp, u0, u1, v0, v1, tol=0.8, step=0.5, min_size=4.0):
+    """(u0, u1, v0, v1) pulled in, `step` metres at a time on the two sides meeting at any corner more than `tol`
+    outside the local footprint `lp`, until every corner stands on it. For volumes placed from measured spans
+    (a gable, a block) whose corners would otherwise hang in mid-air where the OSM outline runs inside them."""
+    inside = lp.buffer(tol)
+    for _ in range(80):
+        bad = [(su, sv) for su, sv in ((0, 0), (1, 0), (1, 1), (0, 1))
+               if not inside.contains(Point((u0, u1)[su], (v0, v1)[sv]))]
+        if not bad:
+            break
+        for su, sv in bad:
+            if u1 - u0 > min_size:
+                u0, u1 = (u0 + step, u1) if su == 0 else (u0, u1 - step)
+            if v1 - v0 > min_size:
+                v0, v1 = (v0 + step, v1) if sv == 0 else (v0, v1 - step)
+    return u0, u1, v0, v1
+
+
 def dial(m, x, y, z, r, face_col, facing, rim_col=None, hand_col=DARK, n=12, hands=(10.2, 1.0)):
     """A round clock face in the plane z = const (local or zone coords) facing +z (facing 1) or -z (-1): an n-gon
     face, a rim ring in `rim_col` round it and the two hands (`hands` = (hour, minute) on a 12-hour dial).

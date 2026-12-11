@@ -54,3 +54,18 @@ def test_harper_range_and_towers_on_their_own_walls():
 
 def test_bascom_pavilion_clipped_to_the_footprint():
     assert floating("uw-madison.bascom", BASCOM, 18.0, 0.0) <= TOL
+
+
+# a Gothic cross plan, front (tower) at -z: nave, a transept forward of the centre, a chapel ring and a narrow apse
+# (Notre Dame's Basilica: a fixed transept span and the nave gable run on to the back overhung it by 6.2 m)
+BASILICA = [(16.9, 3.6), (16.9, -7.2), (10.1, -7.3), (10.4, -32.9), (4.5, -33.0), (4.5, -39.5), (-4.0, -39.4),
+            (-3.8, -33.0), (-10.3, -32.9), (-10.2, -7.0), (-17.5, -6.9), (-17.5, 3.7), (-10.0, 3.8), (-9.9, 9.5),
+            (-12.5, 9.5), (-14.6, 11.4), (-14.6, 14.4), (-12.8, 16.0), (-14.4, 17.6), (-14.4, 20.6), (-12.5, 22.2),
+            (-12.5, 25.1), (-10.2, 27.2), (-5.4, 27.1), (-5.4, 35.4), (-2.4, 38.5), (2.3, 38.7), (5.7, 35.5),
+            (5.9, 27.3), (10.3, 27.4), (12.7, 25.3), (12.7, 22.2), (14.4, 20.8), (14.6, 17.6), (12.7, 15.7),
+            (14.5, 14.1), (14.6, 11.3), (12.6, 9.0), (10.4, 9.1), (10.4, 3.6)]
+
+
+def test_basilica_gables_on_the_cross_plan():
+    assert floating("notre-dame.basilica", BASILICA, 17.0, 0.0, nave_half_m=11, tower_w_m=9, tower_m=70,
+                    roof_rise_m=10) <= TOL

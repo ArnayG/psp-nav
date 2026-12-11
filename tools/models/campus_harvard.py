@@ -25,7 +25,8 @@ from shapely.geometry.polygon import orient
 
 from campus_buildings import Roof
 from models import prims
-from models.campus_kit import DARK, GLASS, Frame, col, colonnade, footprint_windows, steps, tower, wall_windows
+from models.campus_kit import DARK, GLASS, Frame, col, colonnade, fit_rect, footprint_windows, steps, tower, wall_windows
+from models.campus_princeton import _local
 from zone_common import Mesh, hexrgb
 
 
@@ -289,13 +290,15 @@ def memorial_hall(poly, ground, body_top, params, stone, roof):
     trim = col(params, "stone_colour", "#BCA98F")
     bands = [(fr, hexrgb(c)) for c, fr in POLY_SLATE]
     h = body_top - ground
-    nx0, nx1 = params.get("nave_x_m", [-12.5, 18.0])
-    nz0, nz1 = params.get("nave_z_m", [-11.0, 43.0])
+    # the measured nave and transept spans, each held to the OSM footprint so no gable corner hangs past a wall
+    # (the nave's west corner stood 4.8 m out over the yard, the transept's south end past its arm)
+    lp = _local(f, poly)
+    nx0, nx1, nz0, nz1 = fit_rect(lp, *params.get("nave_x_m", [-12.5, 18.0]), *params.get("nave_z_m", [-11.0, 43.0]))
     ridge = float(params.get("ridge_m", 30.0))
     # the nave (Annenberg Hall) and the Memorial Transept: steep banded slate gables
     _banded_gable(m, nx0, nx1, nz0, nz1, h, ridge, brick, bands, axis="z")
-    tx0, tx1 = params.get("transept_x_m", [-14.5, 21.5])
-    tz0, tz1 = params.get("transept_z_m", [-31.0, -11.0])
+    tx0, tx1, tz0, tz1 = fit_rect(lp, *params.get("transept_x_m", [-14.5, 21.5]),
+                                  *params.get("transept_z_m", [-31.0, -11.0]))
     _banded_gable(m, tx0, tx1, tz0, tz1, h, ridge - 2.0, brick, bands, axis="x")
     # gable-end lancets: the tall traceried windows of the transept ends and the nave's west end
     for s, xx in ((-1, tx0), (1, tx1)):

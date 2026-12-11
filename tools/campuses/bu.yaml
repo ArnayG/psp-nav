@@ -9,10 +9,11 @@ landmarks:
     osm_type: way
     osm_id: 1007090937
     type: model
-    parameters: {model: bc.tower_hall, height_m: 14, roof_rise_m: 6, tower_at_m: [-1, -16], tower_w_m: 3.2, tower_m: 18,
-                 spire_m: 3, pinnacle_m: 2.5, wall_material: limestone_ashlar, wall_colour: "#D2C8B4",
-                 roof_colour: "#5A5E62", trim_colour: "#E2DACA", far_decoration_max: 160}
-    note: "1950 Gothic chapel in Indiana limestone closing Marsh Plaza, its pinnacled gable to the south (3DEP LiDAR 21 m)"
+    parameters: {model: bu.marsh_chapel, height_m: 14, roof_rise_m: 6, front_deg: 180, wall_material: limestone_ashlar,
+                 wall_colour: "#D2C8B4", roof_colour: "#5A5E62", trim_colour: "#E2DACA", body_windows: false,
+                 far_decoration_max: 200}
+    note: "1950 Gothic chapel in Indiana limestone closing Marsh Plaza: its south front's great arch and traceried
+      window, coped gable and two pinnacled turrets (ref 01; 3DEP LiDAR 21 m)"
   - name: "College of Arts and Sciences"
     osm_type: way
     osm_id: 1007090939

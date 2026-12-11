@@ -28,6 +28,15 @@ landmarks:
     parameters: {columns: 4, height_m: 12, portico_w_m: 13, rotation_deg: 126, wall_material: brick_red, wall_colour: "#8C4636",
                  stone_colour: "#ECE8DE"}
     note: "1908 Carnegie library: red brick, a white marble Ionic portico over the Green (Commons photo)"
+  - name: "Carmichael Hall"
+    osm_type: way
+    osm_id: 29714678
+    type: model
+    parameters: {model: tufts.cupola_hall, height_m: 12, roof_rise_m: 4.5, front_deg: 0, cupola_at_m: [-5.3, 0],
+                 cupola_w_m: 3.4, wall_material: brick_red, wall_colour: "#8C4636", roof_colour: "#4A4D52",
+                 trim_colour: "#F1EFE8", far_decoration_max: 160}
+    note: "1954 Georgian Revival dormitory: three brick storeys under slate with a white cornice, the white
+      cupola on the central range (ref 02; OSM height 15.8 m)"
 extra_detail_areas:
   - {name: "The Hill", centre: {lat: 42.4072, lon: -71.1196}, radius_m: 130}
 budgets: {near_triangles: 3000}

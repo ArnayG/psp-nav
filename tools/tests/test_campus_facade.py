@@ -408,3 +408,32 @@ def test_deering_parapet_does_not_float_past_the_stack_block():
     band = P[(P[:, :, 1].min(1) >= 14.99) & (P[:, :, 1].max(1) <= 15.95)]
     assert len(band)
     assert max(poly.distance(Point(v[0], v[2])) for tri in band for v in tri) <= 0.15
+
+
+def test_fit_rect_pulls_hanging_corners_onto_the_footprint():
+    """Gables and blocks placed from measured spans hung their corners in mid-air where the OSM outline runs inside
+    them (Harvard Memorial Hall's nave 4.8 m, MIT Stata's brick blocks 4.4 m; the parapet triage, 2026-12-11)."""
+    from shapely.geometry import Point
+    from models.campus_kit import fit_rect
+    poly = _t_footprint()
+    assert fit_rect(poly, -30, 30, -20, -6) == (-30, 30, -20, -6)        # already on it: untouched
+    u0, u1, v0, v1 = fit_rect(poly, -30, 30, -20, 25)                    # the hall's width carried over the stack block
+    for u in (u0, u1):
+        for v in (v0, v1):
+            assert poly.distance(Point(u, v)) <= 0.8 + 1e-6
+    assert u1 - u0 >= 40.0 and v1 - v0 >= 20.0                           # pulled in, not collapsed
+
+
+def test_memorial_hall_gables_stay_on_a_narrower_footprint():
+    from shapely.geometry import Point, Polygon
+    from models import campus_harvard as hv
+    from zone_common import hexrgb
+    # the default nave/transept spans with the nave's west range 5 m narrower than they assume
+    poly = Polygon([(-14.5, -31), (21.5, -31), (21.5, -11), (18, -11), (18, 43), (-7.5, 43), (-7.5, -11),
+                    (-14.5, -11)])
+    params = {"front_deg": 180, "height_m": 14}
+    m = hv.memorial_hall(poly, 0.0, 14.0, params, hexrgb("#8A4E3E"), hexrgb("#5F646C"))
+    P = np.asarray(m.arrays()[0])
+    band = P[(P[:, :, 1].min(1) >= 13.5) & (P[:, :, 1].max(1) <= 20.0)]
+    assert len(band)
+    assert max(poly.distance(Point(v[0], v[2])) for tri in band for v in tri) <= 1.5

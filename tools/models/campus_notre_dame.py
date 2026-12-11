@@ -15,6 +15,32 @@ from zone_common import Mesh, hexrgb
 GOLD = "#C9A24A"
 
 
+def _half_at(f, poly, z):
+    """The footprint's half width across local x at local z (the piece of the cross line through x = 0, else the
+    nearest piece): min of its left and right reach; 0 where the line misses the footprint."""
+    from shapely.geometry import LineString
+    rx, rz = f.world_dir(1, 0)
+    hit = poly.intersection(LineString([f.to_world(-400.0, z), f.to_world(400.0, z)]))
+    best = None
+    for g in getattr(hit, "geoms", [hit]):
+        if g.is_empty or g.geom_type != "LineString":
+            continue
+        xs = sorted((px - f.cx) * rx + (pz - f.cz) * rz for px, pz in g.coords)
+        a, b = xs[0], xs[-1]
+        gap = 0.0 if a <= 0.0 <= b else min(abs(a), abs(b))
+        if best is None or gap < best[0]:
+            best = (gap, min(-a, b))
+    return max(0.0, best[1]) if best else 0.0
+
+
+def _span_half(f, poly, z0, z1, n=9):
+    """The shallowest half width across local z0..z1 (the uchicago _span_reach idea along x): the outermost of the
+    near-equal narrowest wall runs, so a gable over that span stays on its walls."""
+    hs = [_half_at(f, poly, z0 + 0.5 + (z1 - z0 - 1.0) * k / (n - 1)) for k in range(n)]
+    hs = [h for h in hs if h > 0]
+    return max(h for h in hs if h <= min(hs) + 0.6) if hs else None
+
+
 def main_building(poly, ground, body_top, params, stone, roof):
     f = Frame(poly, params)                           # front_deg 180: the south front on the Main Quad
     brick = col(params, "wall_colour", "#CDB98F")
@@ -58,12 +84,43 @@ def basilica(poly, ground, body_top, params, stone, roof):
     top = float(params.get("tower_m", 70.0))
     m = Mesh()
     tz = -front + tw / 2
-    prims.gable(m, -half, half, tz + tw / 2 - 0.3, back - 0.5, h, h + float(params.get("roof_rise_m", 10.0)), brick,
-                slate, ridge_axis="z")
-    t0, t1 = params.get("transept_m", (back * 0.25, back * 0.65))
-    th = float(params.get("transept_half_m", 17.0))
-    prims.gable(m, -th, th, t0, t1, h, h + float(params.get("roof_rise_m", 10.0)) * 0.95, brick, slate,
-                ridge_axis="x")
+    rise = float(params.get("roof_rise_m", 10.0))
+    # the gables sit on the cross plan's own walls (the parapet audit, 2026-12-11: a fixed transept span and the
+    # nave gable run on to the back overhung the plan's inner corners by up to 6.2 m): the transept where the plan
+    # is widest, the nave/choir gable on the nave's walls ending where the plan narrows to the apse, and the apse
+    # under its own narrower gable
+    nave0 = tz + tw / 2 - 0.3
+    zs = [nave0 + 0.5 * k for k in range(int((back - 0.5 - nave0) / 0.5) + 1)]
+    hs = [_half_at(f, poly, z) for z in zs]
+    wide = max(hs) if hs else 0.0
+    t0 = t1 = None
+    if "transept_m" in params:
+        t0, t1 = params["transept_m"]
+    elif wide >= half + 3.0:
+        k = hs.index(wide)
+        a = b = k
+        while a > 0 and hs[a - 1] >= wide - 0.8:
+            a -= 1
+        while b < len(hs) - 1 and hs[b + 1] >= wide - 0.8:
+            b += 1
+        t0, t1 = zs[a] - 0.25, zs[b] + 0.25
+    hn = min(half, (_span_half(f, poly, nave0, t0 if t0 is not None else back * 0.5) or half) + 0.3)
+    end = back - 0.5
+    for z, hz in zip(zs, hs):           # the choir gable stops where the plan narrows to the apse
+        if z > (t1 if t1 is not None else nave0 + 5.0) and hz < hn - 1.3:
+            end = z - 0.5
+            break
+    prims.gable(m, -hn, hn, nave0, end, h, h + rise, brick, slate, ridge_axis="z")
+    if t0 is not None:
+        th = min(float(params.get("transept_half_m", 99.0)), (_span_half(f, poly, t0, t1) or wide) + 0.3)
+        prims.gable(m, -th, th, t0, t1, h, h + rise * 0.95, brick, slate, ridge_axis="x")
+    if back - end > 3.0:                # the apse: its own walls, a lower gable
+        ah = _half_at(f, poly, end + 1.5)
+        a_end = end + 1.5
+        while a_end + 0.5 < back and _half_at(f, poly, a_end + 0.5) >= ah - 0.6:
+            a_end += 0.5
+        if ah > 1.5:
+            prims.gable(m, -ah - 0.2, ah + 0.2, end - 0.3, a_end, h, h + rise * ah / hn, brick, slate, ridge_axis="z")
     sq_top = top * 0.45                               # the square tower, an octagonal belfry, the spire
     prims.box(m, 0, tz, tw, tw, 0, sq_top, brick)
     for sx in (-1, 1):
