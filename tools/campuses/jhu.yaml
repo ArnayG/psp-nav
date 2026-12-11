@@ -4,12 +4,18 @@
 style_profile: campus_u_jhu
 centre: {lat: 39.329, lon: -76.6205}
 radius_m: 800
+# near tri cap from tools/bench_campus.py --fit jhu: 3500 -> 23.3 ms (3750: 25.8); 24.4 ms once Gilman got its windows, so 3250
+budgets: {near_triangles: 3250}
 landmarks:
   - name: "Gilman Hall"
     osm_type: way
     osm_id: 180508492
-    type: clock_tower
-    parameters: {height_m: 18}
+    type: model
+    parameters: {model: jhu.gilman, height_m: 16, front_deg: 180, roof_rise_m: 5, tower_w_m: 8, tower_m: 40,
+                 tower_from_front_m: 5, window_simplify_m: 1.2, wall_material: brick_red, wall_colour: "#A86E5C",
+                 roof_colour: "#4F555B",
+                 trim_colour: "#EAE7DE", body_windows: false, far_decoration_max: 200}
+    note: "Georgian brick range, slate roof, brick tower turning into a white clock stage, belfry and lantern (ref 01)"
   - name: "Milton S. Eisenhower Library"
     osm_type: way
     osm_id: 180508454
@@ -20,3 +26,25 @@ landmarks:
     osm_id: 134680371
     type: classical_portico
     parameters: {height_m: 13, columns: 6}
+extra_detail_areas:
+  - {name: "Keyser Quad", centre: {lat: 39.3285, lon: -76.6210}, radius_m: 100}
+  - {name: "Decker Quad", centre: {lat: 39.3292, lon: -76.6193}, radius_m: 80}
+osm_edits:
+  # Gilman Hall's 16 OSM building:parts (tower stages, wings) out-height the outline and bury its model's roof,
+  # windows and clock tower: the landmark model stands on the outline alone
+  - {remove: w/1025008793}
+  - {remove: w/1025008794}
+  - {remove: w/1025008795}
+  - {remove: w/1025008796}
+  - {remove: w/1025008797}
+  - {remove: w/1025008798}
+  - {remove: w/1025008799}
+  - {remove: w/1025008800}
+  - {remove: w/1025008801}
+  - {remove: w/1025008802}
+  - {remove: w/1025008803}
+  - {remove: w/1025008804}
+  - {remove: w/1025008805}
+  - {remove: w/1025008806}
+  - {remove: w/1025008807}
+  - {remove: w/1025008808}

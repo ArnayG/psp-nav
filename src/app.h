@@ -140,6 +140,9 @@ int  app_zone_group(int zi);           /* CAT_* of a zone (zone.json "category")
 int  app_zone_airport(int zi, double *lat, double *lon);
 int  app_zone_at(double lat, double lon); /* index of zone whose polygon contains the point, -1 none */
 int  app_zone_by_id(const char *id);      /* -1 if unknown */
+/* Zone holding your real position (the GPS / manual fix), -1 outside every zone or without a fix. Cached:
+ * the polygons are only tested again once the fix moved ~2 m (or the zone list changed). */
+int  app_real_zone(void);
 int  app_region_by_id(const char *id);    /* -1 if unknown */
 int  app_region_at(double lat, double lon);   /* smallest region bbox containing the point, -1 none */
 int  app_region_near(double lat, double lon); /* containing region, else the nearest one, -1 if no regions */

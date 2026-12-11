@@ -53,6 +53,7 @@ TEST_SRC += tests/test_water.c src/world3d/water.c   # water.bin reader, swim / 
 TEST_SRC += tests/test_sway.c   # tree wind sway: segmentation, displacement, morph blend
 TEST_SRC += tests/test_fclip.c src/world3d/fclip.c   # landmark beam / home shaft frustum clip (no mirrored slivers)
 TEST_SRC += tests/test_beam.c src/world3d/beam.c   # landmark beam: above the model, fades out near the camera
+TEST_SRC += tests/test_presence.c src/core/presence.c   # real location vs viewing: badge, return, back to 3D, map TP
 $(BUILD)/test_pspnav: $(TEST_SRC) $(wildcard src/*.h src/*/*.h tests/*.h)
 	@mkdir -p $(BUILD)
 	$(CC) -std=c99 -O1 -g -Wall -Wextra -Wno-unused-parameter -D_POSIX_C_SOURCE=200809L -o $@ $(TEST_SRC) -lm
@@ -126,7 +127,7 @@ stream-tsan: $(BUILD)/test_stream_tsan
 
 .PHONY: stream-tsan
 
-test: $(BUILD)/test_pspnav $(BUILD)/test_recent_modules $(BUILD)/test_audio_queue $(BUILD)/test_hoopgame $(BUILD)/test_audio_driver $(BUILD)/test_ambient $(BUILD)/test_texture_render $(BUILD)/test_stream_worker
+test: $(BUILD)/test_pspnav $(BUILD)/test_recent_modules $(BUILD)/test_audio_queue $(BUILD)/test_hoopgame $(BUILD)/test_audio_driver $(BUILD)/test_ambient $(BUILD)/test_texture_render $(BUILD)/test_stream_worker viewtest
 	PN_MUTE=1 tools/.venv/bin/python tools/make_testdata.py --out $(BUILD)/testdata >/dev/null
 	rm -rf $(BUILD)/testdata_public && cp -R $(BUILD)/testdata $(BUILD)/testdata_public && rm -rf $(BUILD)/testdata_public/private
 	PN_MUTE=1 $(BUILD)/test_pspnav $(BUILD)/testdata data
@@ -139,6 +140,13 @@ test: $(BUILD)/test_pspnav $(BUILD)/test_recent_modules $(BUILD)/test_audio_queu
 	PN_MUTE=1 $(BUILD)/test_ambient $(BUILD)/ambient-test 2>/dev/null   # stderr: plat_log chatter
 	PN_MESH16=0 $(BUILD)/test_texture_render $(BUILD)/coverage-fixtures
 	PN_MESH16=1 $(BUILD)/test_texture_render $(BUILD)/coverage-fixtures
+
+# Real location vs viewing end to end (headless desktop build on the synthetic data): map round trip keeps the
+# 3D spot, Return lands on the fix, visiting asks "travel back?", SELECT far from the fix fades (tests/view_e2e.sh)
+viewtest: $(TARGET)
+	PN_MUTE=1 tools/.venv/bin/python tools/make_testdata.py --out $(BUILD)/viewtest-data >/dev/null
+	sh tests/view_e2e.sh $(TARGET) $(BUILD)/viewtest-data $(BUILD)/viewtest
+.PHONY: viewtest
 
 autotest: $(TARGET)
 	PN_MUTE=1 tools/.venv/bin/python tools/make_testdata.py --out $(BUILD)/autotest-data >/dev/null

@@ -70,6 +70,10 @@ unsigned ui_hud_col(int which);
 #define COL_GPS_CONE      RGBA(30, 120, 230, 90)
 #define COL_TARGET        RGB(140, 21, 21)
 #define COL_OK            RGB(60, 160, 80)
+/* real location vs viewing (core/presence.h): your real position is always the GPS blue; VISITING a place
+ * you are not at is violet, so it never reads as LIVE (green) or a warning (amber) */
+#define COL_REAL          COL_GPS_DOT
+#define COL_VISIT         RGB(104, 78, 168)
 #define COL_WARN          RGB(220, 150, 30)
 #define COL_BAD           RGB(200, 50, 40)
 #define COL_FAV           RGB(222, 158, 20)           /* favourite star (gold) */

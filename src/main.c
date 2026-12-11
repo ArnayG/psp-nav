@@ -1,5 +1,8 @@
-/* PSP Nav: app loop + mode state machine (MAP <-> CAMPUS). */
+/* PSP Nav: app loop + mode state machine (MAP <-> CAMPUS), and the real-location-vs-viewing transitions
+ * (core/presence.h, docs/APP.md "Real location vs viewing"). */
 #include "app.h"
+#include "core/presence.h"
+#include "ui/confirm.h"
 #include "audio/audio_out.h"
 #include "data/textures.h"
 #include "map2d/map.h"
@@ -38,6 +41,35 @@ static int g_map_destination = -1;
 static double g_arrival_lat, g_arrival_lon;
 static TravelOrigin g_picker_origin;
 
+/* ---- real location vs viewing ----
+ * g_spot: the 3D spot you left for the map (CIRCLE / "Back to 3D view" puts you there again, never re-synced).
+ * Going back to your real position is always an explicit action ("Return to my real location", SELECT far
+ * from the fix, the map's TRIANGLE at your location) and runs a labelled fade instead of a hard cut. */
+static ViewSpot g_spot;
+enum { ACT_NONE, ACT_GO_LIVE, ACT_ENTER_REAL, ACT_MAP_REAL };
+enum { ASK_TRAVEL_BACK = 1, ASK_MAP_REAL = 2 };
+#define TR_OUT_S 0.35
+static struct { int act, zone; double out_until, label_until; char label[48]; } g_tr;
+static double g_fade_len = 0.8;
+static int g_ask_zone = -1;
+
+static void fade_in(double len, const char *label) {
+    g_fade_len = len;
+    g_app.fade_until = g_app.now + len;
+    snprintf(g_tr.label, sizeof(g_tr.label), "%s", label ? label : "");
+    g_tr.label_until = label && label[0] ? g_app.fade_until : 0;
+}
+static void transition(int act, int zone, const char *label) {
+    g_tr.act = act;
+    g_tr.zone = zone;
+    g_tr.out_until = g_app.now + TR_OUT_S;
+    snprintf(g_tr.label, sizeof(g_tr.label), "%s", label);
+    g_tr.label_until = g_tr.out_until + 0.6;
+    plat_log("view: transition '%s'", label);
+}
+static int transition_busy(void) { return g_tr.act != ACT_NONE; }
+static void clear_spot(void) { memset(&g_spot, 0, sizeof(g_spot)); map_set_spot(NULL); }
+
 /* Arrive in zone zi without live GPS: free roam at its home (facing the house) or default_spawn. */
 static void arrive_zone(int zi) {
     double la, lo;
@@ -54,7 +86,7 @@ static void arrive_zone(int zi) {
     g_app.mode = MODE_CAMPUS;
     map_set_view(la, lo, 16.5f);          /* the 2D map recentres on that region */
     map_follow(0);
-    g_app.fade_until = g_app.now + 0.8;
+    fade_in(0.8, NULL);
 }
 
 static void arrive(int index) {
@@ -86,7 +118,7 @@ static void arrive(int index) {
     g_map_destination = index;
     g_arrival_lat = lat;
     g_arrival_lon = lon;
-    g_app.fade_until = g_app.now + 0.8;
+    fade_in(0.8, NULL);
 }
 
 static TravelOrigin departure(void) {
@@ -106,12 +138,94 @@ static void start_travel(int index, const TravelOrigin *source) {
     if (!travel_destination(index)) return;
     origin = source ? *source : departure();
     if (g_app.mode == MODE_CAMPUS) world_leave();
+    clear_spot();   /* you travelled on: there is no 3D spot to go back to */
 #ifdef __PSP__
     psp_loading("Loading Travel");
     map_psp_trim();
 #endif
     if (travel_begin(origin.index, origin.lat, origin.lon, index) == 0) g_app.mode = MODE_TRAVEL;
     else { travel_end(); arrive(index); }
+}
+
+/* Enter zone zi in 3D following your real position (the fix is inside it). */
+static void enter_real(int zi, const char *label) {
+    if (g_app.mode == MODE_CAMPUS) world_leave();
+#ifdef __PSP__
+    psp_loading("Loading campus");
+    map_psp_trim();
+#endif
+    g_app.mode = MODE_CAMPUS;
+    g_zone = zi;
+    g_map_destination = -1;
+    world_enter(zi, NULL);
+    fade_in(0.6, label);
+}
+
+static void open_map_from_3d(void) {
+    world_save_spot(&g_spot);
+    world_leave();
+    g_app.mode = MODE_MAP;
+    map_set_spot(&g_spot);
+    if (g_spot.have) {   /* centred on where you are in 3D; your real position keeps its own marker */
+        map_set_view(g_spot.lat, g_spot.lon, 16.0f);
+        map_follow(g_spot.live);
+    } else map_follow(1);
+    fade_in(0.3, NULL);
+}
+
+static void back_to_3d(void) {
+    int live = presence_resume_live(&g_spot, app_real_zone(), g_app.fix.valid);
+    if (!g_spot.have) return;
+#ifdef __PSP__
+    psp_loading("Loading campus");
+    map_psp_trim();
+#endif
+    g_app.mode = MODE_CAMPUS;
+    g_zone = g_spot.zone;
+    g_map_destination = -1;
+    g_app.toast_until = 0;   /* a map toast ("Returning to your location...") is not about the 3D view */
+    world_restore_spot(&g_spot, live);
+    fade_in(0.3, NULL);
+}
+
+/* "Return to my real location" from 3D (START, or SELECT far from the fix). */
+static void return_real(void) {
+    int vz = g_app.mode == MODE_CAMPUS ? g_zone : -1, rz = app_real_zone();
+    char title[64];
+    switch (presence_return_plan(vz, rz, g_app.fix.valid)) {
+    case RET_NOFIX:
+        app_toast("No GPS fix yet - START > GPS source");
+        break;
+    case RET_HERE:
+        transition(ACT_GO_LIVE, vz, "Returning to your location...");
+        break;
+    case RET_ZONE:
+        g_ask_zone = rz;
+        snprintf(title, sizeof(title), "You're in %.48s", g_app.zones[rz].name);
+        confirm_open(title, "Travel back to your real location?", "travel back", "stay here", ASK_TRAVEL_BACK);
+        break;
+    default:
+        confirm_open("You're not on a 3D campus", "Show your real location on the map?", "show me", "stay here", ASK_MAP_REAL);
+    }
+}
+
+static void run_action(int act, int zone) {
+    if (act == ACT_GO_LIVE && g_app.mode == MODE_CAMPUS) world_go_live();
+    else if (act == ACT_ENTER_REAL && zone >= 0) {
+        char label[48];
+        snprintf(label, sizeof(label), "%s", g_tr.label);
+        enter_real(zone, label);
+    }
+    else if (act == ACT_MAP_REAL) {
+        if (g_app.mode == MODE_CAMPUS) {
+            world_save_spot(&g_spot);
+            world_leave();
+            map_set_spot(&g_spot);
+            g_app.mode = MODE_MAP;
+        }
+        if (g_app.fix.valid) map_set_view(g_app.fix.lat, g_app.fix.lon, 16.0f);
+        map_follow(1);
+    }
 }
 
 static int exists(const char *path) {
@@ -374,6 +488,23 @@ int main(int argc, char **argv) {
         smooth_tick(&g_app.fix, g_app.now);   /* the dot moves every frame, not in 5 Hz steps */
         g_app.fix_fresh = g_app.fix.valid && gps_ok();
 
+        if (transition_busy()) {              /* labelled fade: no input until the new view is up */
+            memset(&in, 0, sizeof(in));
+            if (g_app.now >= g_tr.out_until) {
+                int act = g_tr.act;
+                g_tr.act = ACT_NONE;
+                run_action(act, g_tr.zone);
+                g_fade_len = 0.6;
+                g_app.fade_until = g_app.now + g_fade_len;
+                g_tr.label_until = g_app.fade_until;
+            }
+        }
+        if (confirm_active()) {               /* "You're in <zone>. Travel back?" takes the input */
+            int a = confirm_update(&in);
+            memset(&in, 0, sizeof(in));
+            if (a == ASK_TRAVEL_BACK) transition(ACT_ENTER_REAL, g_ask_zone, "Returning to your location...");
+            else if (a == ASK_MAP_REAL) transition(ACT_MAP_REAL, -1, "Returning to your location...");
+        }
         if (travel_pick_active()) {           /* the picker takes the input; the mode below keeps animating */
             int pick = travel_pick_update(&in);
             memset(&in, 0, sizeof(in));
@@ -383,15 +514,28 @@ int main(int argc, char **argv) {
             r = map_update(&in, g_app.dt);
             if (r == MAP_QUIT) g_app.quit = 1;
             else if (r == MAP_TRAVEL) open_travel();
+            else if (r == MAP_BACK3D) back_to_3d();
             else if (r == MAP_TP && map_tp_zone() >= 0) {
-                g_app.mode = MODE_CAMPUS;
-                g_zone = map_tp_zone();
+                int zi = map_tp_zone();
                 snd_play(SFX_TP_WARP, 1.0f, 0.0f, 0.0f);
+                if (map_tp_kind() == TP_REAL) enter_real(zi, "Entering 3D at your location...");
+                else {   /* free roam at the point you are looking at */
+                    double la, lo;
+                    float sp[3] = {0, 0, 0};
+                    char label[64];
+                    map_view_center(&la, &lo);
+                    geo_zone_fwd(&g_app.zones[zi].geo, la, lo, &sp[0], &sp[1]);
 #ifdef __PSP__
-                psp_loading("Loading campus");
-                map_psp_trim();
+                    psp_loading("Loading campus");
+                    map_psp_trim();
 #endif
-                world_enter(g_zone, NULL);
+                    g_app.mode = MODE_CAMPUS;
+                    g_zone = zi;
+                    g_map_destination = -1;
+                    world_enter_ex(zi, sp, WORLD_FREE);
+                    snprintf(label, sizeof(label), "Exploring %.40s", g_app.zones[zi].name);
+                    fade_in(0.6, label);
+                }
             }
             if (g_app.mode == MODE_MAP) {     /* the sim replays the route of the region in view */
                 double la, lo;
@@ -399,19 +543,11 @@ int main(int argc, char **argv) {
                 app_sim_select_zone(app_zone_in_region(app_region_at(la, lo)), 1);
             }
         } else if (g_app.mode == MODE_CAMPUS) {
-            r = world_update(&in, g_app.dt, travel_pick_active());
+            r = world_update(&in, g_app.dt, travel_pick_active() || confirm_active() || transition_busy());
             if (r == WORLD_QUIT) g_app.quit = 1;
             else if (r == WORLD_TRAVEL) open_travel();
-            else if (r == WORLD_TO_MAP) {
-                world_leave();
-                g_app.mode = MODE_MAP;
-                if (g_zone >= 0 && !(g_app.fix.valid && app_zone_at(g_app.fix.lat, g_app.fix.lon) == g_zone)) {
-                    double la, lo;            /* you travelled here: show this place, not the far-away GPS */
-                    app_zone_home(g_zone, &la, &lo);
-                    map_set_view(la, lo, 16.0f);
-                    map_follow(0);
-                } else map_follow(1);
-            }
+            else if (r == WORLD_TO_MAP) open_map_from_3d();
+            else if (r == WORLD_RETURN) return_real();
         } else {
             r = travel_update(&in, g_app.dt);
             if (r == TRAVEL_DONE) {
@@ -431,12 +567,24 @@ int main(int argc, char **argv) {
             else if (g_app.mode == MODE_CAMPUS) world_draw();
             else travel_draw();
             travel_pick_draw();
-            if (g_app.now < g_app.fade_until && g_app.mode != MODE_TRAVEL) {   /* fade in after travel */
-                float a = (float)((g_app.fade_until - g_app.now) / 0.8);
-                d2_begin();
-                d2_rect(0, 0, SCR_W, SCR_H, RGBA(0, 0, 0, (unsigned)((a > 1 ? 1 : a) * 255)));
-                d2_flush();
+            d2_begin();
+            confirm_draw();
+            {   /* fade out (a labelled transition) or in (after travel, a mode switch, the transition) */
+                float a = 0;
+                if (transition_busy()) a = 1.0f - (float)((g_tr.out_until - g_app.now) / TR_OUT_S);
+                else if (g_app.now < g_app.fade_until && g_app.mode != MODE_TRAVEL)
+                    a = (float)((g_app.fade_until - g_app.now) / g_fade_len);
+                if (a > 1) a = 1;
+                if (a > 0) d2_rect(0, 0, SCR_W, SCR_H, RGBA(0, 0, 0, (unsigned)(a * 255)));
+                if (g_tr.label[0] && (transition_busy() || g_app.now < g_tr.label_until)) {
+                    float la = transition_busy() ? 1.0f : (float)((g_tr.label_until - g_app.now) / 0.25);
+                    int w = d2_text_width(g_tr.label, 1) + 24;
+                    if (la > 1) la = 1;
+                    ui_panel((SCR_W - w) / 2, SCR_H / 2 - 11, w, 22, COL_REAL, UI_BAR_BOTTOM | UI_SHADOW, (int)(255 * la));
+                    d2_text_center(SCR_W / 2, SCR_H / 2 - 5, g_tr.label, ui_alpha(COL_TEXT, (int)(255 * la)), 1);
+                }
             }
+            d2_flush();
         }
         plat_frame_end();
     }

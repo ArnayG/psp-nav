@@ -2147,6 +2147,13 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
     churches = []
     building_features = list(campus_buildings.collect_buildings(polys, getattr(osm, "building_relations", ()))) if university else polys
     pins = {(p["osm_type"], int(p["osm_id"])): p for p in Z.cfg.get("landmarks", [])}
+    if university:      # a landmark model draws its whole building: its OSM building:parts would bury it.
+        # Procedural landmarks opt in per entry (`drop_parts: true`) where an sbs shows the parts hiding the decoration
+        building_features, merged_parts = campus_buildings.merge_model_parts(
+            building_features, {k for k, p in pins.items() if p.get("type") == "model" or p.get("drop_parts")})
+        if merged_parts:
+            report["model_parts_dropped"] = [list(k) for k in merged_parts]
+            log(f"landmark models: {len(merged_parts)} building:parts of their buildings dropped")
     keep_facade = campus_config.keep_facade_keys(Z.cfg) if university else set()
     if university:      # surveyed / sim heights, roofs, colours; LiDAR roof fits (tools/campus_sources.py)
         import campus_sources

@@ -61,7 +61,7 @@ void menu_draw(const Menu *m);
  * Rows past OPT_MAX are dropped and counted in `overflow` (logged when the menu opens). */
 #define OPT_MAX 24
 enum { OPT_ACTION, OPT_HEADER, OPT_VALUE };
-typedef struct { int kind, id; char label[24], value[24], note[32]; } OptRow;
+typedef struct { int kind, id; char label[28], value[24], note[32]; } OptRow;
 typedef struct {
     const char *title;
     OptRow rows[OPT_MAX];
@@ -90,6 +90,13 @@ void opt_layout(const OptMenu *m, OptLayout *L);
 
 /* Top status bar: GPS state on the left, `label` on the right side (may be NULL). Height 14 px. */
 void hud_status_bar(const char *label);
+/* The status bar with a presence pill at its right end (badge = "LIVE" / "FREE ROAM" / "VISITING" /
+ * "VIEWING", filled in col, light text) and `label` just left of it. */
+void hud_status_bar_badge(const char *label, const char *badge, uint32_t col);
+uint32_t ui_presence_col(int pres_state);   /* PRES_* (core/presence.h): green / accent / violet */
+/* "You" chip: where you really are, seen from the view. Right-aligned at right_x; a blue arrow at rel_deg
+ * (screen-up = 0, clockwise) when has_arrow, then text ("You 850 ft", "You: Stanford Campus"). */
+void hud_you_chip(float right_x, float y, int has_arrow, float rel_deg, const char *text);
 /* Compass rose: `heading_deg` = direction the view faces (0 = north). */
 void hud_compass(float cx, float cy, float r, float heading_deg);
 /* Go-to arrow badge: rel_deg = bearing to target relative to screen-up. */
@@ -98,6 +105,7 @@ void hud_target(float x, float y, float rel_deg, const char *name, const char *d
 void hud_overlays(void);
 /* Bottom-centre prompt box. */
 void hud_prompt(const char *text, uint32_t accent);
+void hud_prompt_y(const char *text, uint32_t accent, int y);   /* the same box with its top at y */
 
 /* ---- grouped, scrolling lists (landmark list, travel picker) ---- */
 /* Marker icon (ICON_* from app.h): a disk in `col` with a white ring (ring2 != 0: that colour, used for

@@ -55,3 +55,8 @@ osm_edits:
 # and footprints OSM lacks. Archetype walls (building_class) stay off unless the sbs shows them improve.
 naip_roofs: true
 overture_fill: true
+tree_keep_areas:
+  # the Main Green and Lincoln Field / Maxcy Green are canopied lawns (refs 01, 02, 04, 05): keep every near tree
+  # there; the halls round them step their facades down first (tools/build_zone.py campus_budget)
+  - {name: "Main Green", centre: {lat: 41.82640, lon: -71.40275}, radius_m: 75, keep: 1.0}
+  - {name: "Lincoln Field", centre: {lat: 41.82570, lon: -71.40160}, radius_m: 45, keep: 1.0}

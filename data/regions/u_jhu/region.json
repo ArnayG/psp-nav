@@ -1,0 +1,20 @@
+{
+  "id": "u_jhu",
+  "name": "Johns Hopkins University",
+  "format": 1,
+  "bbox": [
+    -76.64372659332479,
+    39.31091256534086,
+    -76.59727340667523,
+    39.347087434659144
+  ],
+  "data_zooms": [
+    12,
+    14,
+    16
+  ],
+  "min_view_zoom": 11,
+  "max_view_zoom": 19,
+  "pak": "tiles.pak",
+  "attribution": "© OpenStreetMap contributors"
+}

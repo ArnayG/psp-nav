@@ -122,7 +122,9 @@ def roof_family(rgb):
     hue = h * 360
     if s > 0.18 and (hue < 28 or hue > 340) and l < 0.7:
         return "red"
-    if s > 0.12 and 140 <= hue <= 200 and l >= 0.3:       # darker teal-grey is shadowed asphalt / slate, not copper
+    # darker teal-grey is shadowed asphalt / slate, not copper; past ~185 deg it is blue-grey metal or slate under
+    # sky light (the 190-200 bin was 860 of 1.8k "copper" roofs over 50 campuses: Alabama's houses went teal)
+    if s > 0.12 and 140 <= hue <= 185 and l >= 0.3:
         return "green"
     if l > 0.62:
         return "white"
@@ -450,6 +452,27 @@ def _keep_campus_tile(family, naip, style):
     return own if warm and s >= 0.05 and l < 0.8 else family
 
 
+def _sunlit_slate(family, naip, style):
+    """On a slate / shingle campus, a neutral *white* NAIP roof is mostly the sun-facing slope of a grey slate or
+    shingle roof (Babson's Georgian halls read 200-215 grey in NAIP and dark slate from the ground), not white metal.
+    Those keep the campus roof, nudged by NAIP's lightness; flat roofs are untouched (flat_roof_colour)."""
+    if family != "white" or style.get("roof_material") not in ("slate_roof", "shingle_arch") or naip.get("rgb") is None:
+        return False
+    _, _, s = colorsys.rgb_to_hls(*np.clip(np.asarray(naip["rgb"], float) / 255.0, 0, 1))
+    return s < 0.08
+
+
+def _nudged(own, material, naip, k=0.4, span=0.08):
+    """The campus's (or the material's) roof colour with a little of the calibrated NAIP lightness."""
+    import campus_buildings
+    import naip as naip_mod
+    base = campus_buildings.colour(own or campus_buildings.COLOURS.get(material, "#626973"), "#626973")
+    h, l, s = colorsys.rgb_to_hls(*np.clip(base, 0, 1))
+    ln = colorsys.rgb_to_hls(*np.clip(np.asarray(naip["colour"], float), 0, 1))[1]
+    l = float(np.clip(l + k * (ln - 0.6), l - span, l + span))
+    return naip_mod.hexcolour(colorsys.hls_to_rgb(h, l, s))
+
+
 def naip_roof_knobs(naip, style):
     """Roof material from the NAIP colour family, roof colours from the calibrated NAIP colour (the pilots' roof win).
     Pitched roofs take the eave band when it is tile / copper (naip_pitched); flat roofs keep the footprint median."""
@@ -457,10 +480,14 @@ def naip_roof_knobs(naip, style):
     pitched = naip_pitched(naip)
     family = roof_family(np.asarray(pitched["rgb"]) / 255.0) if pitched.get("rgb") is not None else None
     family = _keep_campus_tile(family, pitched, style)
-    if family in ROOF_BY_FAMILY:
+    sunlit = _sunlit_slate(family, pitched, style)
+    if sunlit:
+        out["roof_material"] = style["roof_material"]
+    elif family in ROOF_BY_FAMILY:
         out["roof_material"] = ROOF_BY_FAMILY[family]
     if naip.get("colour") is not None:
-        out["roof_colour"] = _naip_roof(pitched, out.get("roof_material") or style.get("roof_material"), style)
+        out["roof_colour"] = (_nudged(style.get("roof_colour"), style["roof_material"], pitched) if sunlit else
+                              _naip_roof(pitched, out.get("roof_material") or style.get("roof_material"), style))
         out["flat_roof_colour"] = _naip_roof(naip, style.get("flat_roof_material") or "membrane_roof")
         out["roof_tone_var"] = 0.03
     return out
@@ -481,11 +508,7 @@ def _naip_roof(naip, material, style=None):
     if fam in CHROMA_ROOFS and CHROMA_ROOFS[fam] == material or material in CHROMA_ROOFS.values() and \
             _keep_campus_tile(fam, naip, style or {}) != fam:
         own = (style or {}).get("roof_colour") if (style or {}).get("roof_material") == material else None
-        base = campus_buildings.colour(own or campus_buildings.COLOURS.get(material, "#A95F44"), "#A95F44")
-        h, l, s = colorsys.rgb_to_hls(*np.clip(base, 0, 1))
-        ln = colorsys.rgb_to_hls(*np.clip(np.asarray(naip["colour"], float), 0, 1))[1]
-        l = float(np.clip(l + 0.4 * (ln - 0.6), l - 0.08, l + 0.08))
-        return naip_mod.hexcolour(colorsys.hls_to_rgb(h, l, s))
+        return _nudged(own, material, naip)
     target = campus_buildings.colour(campus_buildings.COLOURS.get(material or "membrane_roof", "#9C9890"), "#9C9890")
     return naip_mod.hexcolour(naip_mod.blend(naip["colour"], target))
 

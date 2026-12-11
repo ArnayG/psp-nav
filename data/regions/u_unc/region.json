@@ -1,0 +1,20 @@
+{
+  "id": "u_unc",
+  "name": "UNC Chapel Hill",
+  "format": 1,
+  "bbox": [
+    -79.07218232567364,
+    35.892412565340855,
+    -79.02781767432636,
+    35.92858743465914
+  ],
+  "data_zooms": [
+    12,
+    14,
+    16
+  ],
+  "min_view_zoom": 11,
+  "max_view_zoom": 19,
+  "pak": "tiles.pak",
+  "attribution": "© OpenStreetMap contributors"
+}

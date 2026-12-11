@@ -1,5 +1,6 @@
 /* 3D-mode minimap: offscreen-texture vector map + live pins. Design notes in minimap.h. */
 #include "minimap.h"
+#include "../core/presence.h"
 #include "ui.h"
 #include "../app.h"
 #include "../core/mat.h"
@@ -378,6 +379,13 @@ void minimap_draw(const MinimapPose *p, int mode) {
     }
 
     draw_pins(&f, z);
+    if (p->real_on && !p->live) {   /* free roam: where you really are, a GPS-blue dot or a rim arrow */
+        float sx, sy, ang;
+        if (place(&f, p->rx, p->rz, 4, &sx, &sy, &ang)) {
+            tab_disc(sx, sy, 4.2f, 1, RGB(255, 255, 255));
+            tab_disc(sx, sy, 3.0f, 1, COL_REAL);
+        } else edge_arrow(f.cx, f.cy, f.r - 5.5f, ang, COL_REAL);
+    }
 
     {   /* view cone (camera direction) and the player arrow, fixed in the centre */
         float va = (p->view - f.rot) * 0.01745329252f, hw = 0.55f, cr = R * 0.62f;
@@ -395,13 +403,14 @@ void minimap_draw(const MinimapPose *p, int mode) {
     tab_ring(cx, cy, R + 2.6f, R + 3.4f, MM_COL_HAIRLINE);
     tab_ring(cx, cy, R - 0.4f, R + 2.6f, MM_COL_FRAME);
     {
-        const char *lab = p->live ? "LIVE" : "FREE";
+        int pres = p->live ? PRES_LIVE : p->pres;
+        const char *lab = presence_pill(pres);
         /* a small label panel just below the disc, clear of the N marker wherever it rides */
-        int w = p->live ? 44 : 38, x = (int)(cx - w * 0.5f), y = (int)(cy + R + 5);
-        uint32_t bar = p->live ? COL_OK : ui_accent();
+        int tw = d2_text_width(lab, 1), w = pres == PRES_LIVE ? 44 : tw + 10, x = (int)(cx - w * 0.5f), y = (int)(cy + R + 5);
+        uint32_t bar = ui_presence_col(pres);
         ui_panel(x, y, w, 12, bar, UI_BAR_LEFT | UI_SHADOW, 245);
-        if (p->live) { d2_rect(x + 5, y + 4, 4, 4, COL_OK); d2_text(x + 11, y + 2, lab, ui_night_mix(RGB(40, 110, 56), RGB(140, 210, 150)), 1); }
-        else d2_text(x + 4 + (w - 4 - 32) / 2, y + 2, lab, COL_TEXT, 1);
+        if (pres == PRES_LIVE) { d2_rect(x + 5, y + 4, 4, 4, COL_OK); d2_text(x + 11, y + 2, lab, ui_night_mix(RGB(40, 110, 56), RGB(140, 210, 150)), 1); }
+        else d2_text(x + 4 + (w - 4 - tw) / 2, y + 2, lab, pres == PRES_VISIT ? ui_night_mix(COL_VISIT, RGB(190, 170, 240)) : COL_TEXT, 1);
     }
     {
         float nx = cx - f.rs * (R + 1.1f), ny = cy - f.rc * (R + 1.1f);   /* north is at -rot */

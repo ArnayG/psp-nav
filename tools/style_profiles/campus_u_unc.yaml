@@ -1,12 +1,26 @@
-# UNC Chapel Hill: campus-specific look (starter profile; refined in the campus's fidelity pass). Facts only.
+# UNC Chapel Hill: campus-specific look from Google 3D aerials (reference only; facts only).
 # Inherits campus_southern_red_brick; the `campus` block overrides the builder defaults.
+# Distinctive: Georgian and Federal red brick halls with white trim under slate round McCorkle and Polk Places,
+#   the Old Well's white rotunda, Wilson Library's dome, brick walks and a deep oak canopy.
 id: campus_u_unc
 kind: campus_site
 parent: campus_southern_red_brick
 campus:
   wall_material: brick_red
   wall_colour: '#8E4E3C'
+  wall_mix:
+  - {material: brick_red, colour: '#8E4E3C', weight: 0.65}
+  - {material: brick_red, colour: '#9A5844', weight: 0.12}
+  - {material: limestone_ashlar, colour: '#D6D0C2', weight: 0.08}
+  - {material: glass_curtain, colour: '#8FA2AA', weight: 0.15}
   roof_material: slate_roof
   roof_colour: '#4F5458'
   roof_shape: gabled
+  historic_roof_shapes: {hipped: 0.45, gabled: 0.45}
   flat_roof_material: membrane_roof
+  flat_roof_colour: '#9A9893'
+  palette: {lawn: '#6E8B46', park: '#6E8B46', footway: '#9A6E5C', path: '#9A6E5C', flat_roof: '#9A9893'}
+  ground_materials: {footway: brick_paving, path: brick_paving}
+  trees: {shade_oak: 0.5, shade_maple: 0.2, slash_pine: 0.1, shade_lean: 0.2, tall_spruce: 0.0}
+  tree_density_per_ha: 55
+  pitched_max_area_m2: 4500

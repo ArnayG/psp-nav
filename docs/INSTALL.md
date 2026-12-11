@@ -111,9 +111,9 @@ Launch **PSP Nav** from **Game → Memory Stick** on the XMB.
 
 | Where | Controls |
 |---|---|
-| 2D map | Stick: pan. L / R: zoom out / in. ✕: recenter on GPS and follow. △ tap: landmark list. △ hold 0.7 s inside a zone: TP into 3D. □: drop a pin. START: menu. D-pad moves the position when GPS source = Manual. |
+| 2D map | Stick: pan. L / R: zoom out / in. ✕ (or SELECT): my location, pan back to your real position and follow it. ○: back to 3D, exactly where you left it. △ tap: landmark list. △ hold 0.7 s: 3D at your location (while the map follows you) or explore the campus you are looking at. □: drop a pin. START: menu (Back to 3D view, Return to my real location, Travel...). D-pad moves the position when GPS source = Manual. The status bar pill says LIVE (following you) or VIEWING. |
 | Landmark list, Travel picker | L / R: tabs. ↑ / ↓: move. ← / →: page. ✕: go-to target (list) or fly (picker). □: favorite. ○: close. |
-| 3D, all gear | D-pad ← / →: orbit the camera, ↑ / ↓: tilt. L + stick: orbit. △: third / first person. □: next gear (Walk → Bike → Grapple). SELECT: live GPS sync / free roam (re-syncs and goes back to Walk). START: menu (Back to map, Re-sync, Travel..., About / Credits...). |
+| 3D, all gear | D-pad ← / →: orbit the camera, ↑ / ↓: tilt. L + stick: orbit. △: third / first person. □: next gear (Walk → Bike → Grapple). SELECT: live GPS sync / free roam (goes back to Walk; far from your real position it fades with "Returning to your location..."). START: menu (Open map, Return to my real location, Travel..., About / Credits...). The status bar pill says LIVE, FREE ROAM or VISITING, and a blue "You ..." chip under the minimap shows where you really are. |
 | Walk | Stick: walk. R held: sprint. ✕: jump. |
 | Bike | Stick ↑: pedal, ↓: brake and reverse, ← / →: steer. R held: sprint. ✕: hop. |
 | Grapple | Aim at the reticle, hold R: fire and swing. Stick: pump and steer. L held: reel in and climb onto the roof. Release R: let go. ✕: jump; while hanging on the line, zip to the anchor. |
@@ -154,6 +154,7 @@ what happened (a photo of the screen helps), and copy `log.txt` off the stick.
 - [ ] GPS: with GPSemu and the phone hotspot, the status bar shows a fix, and the dot follows you as you walk.
 - [ ] TP: inside Stanford (live GPS, or Manual GPS moved onto campus), hold △ to enter 3D at your position.
 - [ ] Walk in live sync, then SELECT for free roam, then SELECT again to re-sync to your GPS position.
+- [ ] Free roam away, START > Open map (centred on the "3D view" arrow, your "You" dot also shown), then ○: you are back on the same spot in FREE ROAM, not re-synced. START > Return to my real location fades back to you, LIVE.
 - [ ] Bike (□): pedal, steer, sprint and hop. No falling through the ground.
 - [ ] Grapple (□ twice): R swings from a roof edge or tree, L climbs onto a roof, ✕ zips.
 - [ ] Car: walk to a parked car, △ gets in, drive, handbrake drift, △ gets out below 10 km/h. Hitting a walker

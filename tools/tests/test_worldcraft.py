@@ -43,7 +43,8 @@ def test_overture_adds_only_footprints_osm_lacks():
     osm = [feature(1, box(0, 0, 20, 20))]
     records = [rec(box(14, 14, 34, 34), id="a"),             # 9 % covered by OSM: missing -> added
                rec(box(2, 2, 18, 18), id="b"),               # fully covered: already mapped
-               rec(box(100, 100, 120, 115), id="c", height=14.0),
+               rec(box(100, 100, 120, 115), id="c", height=14.0,
+                   datasets=("Microsoft ML Buildings", "USGS Lidar")),
                rec(box(200, 200, 220, 220), id="d", datasets=("OpenStreetMap",)),
                rec(box(300, 300, 320, 320), id="e", datasets=("Google Open Buildings",)),
                rec(box(400, 400, 402, 402), id="f")]          # 4 m2 shed: too small
@@ -54,6 +55,9 @@ def test_overture_adds_only_footprints_osm_lacks():
     assert c["tags"]["height"] == "14.00" and c["tags"]["building"] == "yes" and c["id"] < 0
     assert "_src" not in c["tags"]                       # LiDAR may still measure it
     assert len({f["id"] for f in added}) == 2
+    big_ml = [rec(box(0, 0, 30, 30), id="g", height=6.0)]          # 900 m2, ML-only height: style default instead
+    added, st = overture.gap_fill([], big_ml)
+    assert "height" not in added[0]["tags"] and st["ml_heights_dropped"] == 1
 
 
 def test_overture_heights_only_where_osm_has_none():
@@ -73,9 +77,19 @@ def test_overture_height_of():
     assert overture.height_of({"height": 22.0}) == 22.0
     assert overture.height_of({"height": None, "num_floors": 3}) == pytest.approx(9.6)
     assert overture.height_of({"height": 900.0}) is None
+
     assert overture.useful({"datasets": ["OpenStreetMap", "Microsoft ML Buildings"]})
     assert not overture.useful({"datasets": ["OpenStreetMap"]})
     assert not overture.useful({"datasets": ["Google Open Buildings", "Microsoft ML Buildings"]})
+
+
+def test_overture_ml_heights_only_on_small_footprints():
+    ml = {"height": 6.5, "datasets": ["OpenStreetMap", "Microsoft ML Buildings"]}
+    lidar = {"height": 12.0, "datasets": ["OpenStreetMap", "USGS Lidar"]}
+    assert overture.height_of(ml, 120.0) == 6.5                   # a house: the model is fine
+    assert overture.height_of(ml, 900.0) is None                  # a hall: ~40% low, use the style default
+    assert overture.height_of(lidar, 900.0) == 12.0
+    assert overture.height_of({**ml, "num_floors": 3}, 900.0) == pytest.approx(9.6)
 
 
 # ------------------------------------------------------------------ NAIP
@@ -144,6 +158,8 @@ def test_naip_calibration_tames_saturation():
     assert s < s_in and s <= smax + 1e-3 and lo <= l <= hi           # (4-decimal rounding)
     white = naip.calibrate([250, 250, 250])
     assert max(white) <= hi + 0.01                     # no blown-out membrane roofs
+    near_white = naip.calibrate([238, 239, 244])      # Alabama's white metal roofs after the white balance
+    assert max(near_white) - min(near_white) <= (244 - 238) / 255 + 1e-3      # stays white, not lavender
     gains = naip.white_balance([[200, 205, 230]] * 10 + [[90, 60, 50]] * 20)
     assert gains[2] < 1 and all(0.88 <= g <= 1.12 for g in gains)
 
@@ -275,6 +291,8 @@ def test_naip_chroma_gain_restores_washed_out_years():
     assert BC.roof_family([176, 154, 146]) != "red" and BC.roof_family(naip.stretch([176, 154, 146], g)) == "red"
     assert naip.stretch([150, 150, 150], g) == pytest.approx([150, 150, 150], abs=0.5)     # neutrals stay neutral
     assert BC.roof_family([50, 65, 65]) != "green"                       # shadowed dark roofing is not copper
+    assert BC.roof_family([115, 140, 151]) != "green"                    # blue-grey metal under sky light
+    assert BC.roof_family([110, 160, 140]) == "green"                    # verdigris
 
 
 def test_tile_campus_keeps_tile_under_hazy_naip():
@@ -395,3 +413,15 @@ def test_naip_fetch_registers_tiles(monkeypatch, tmp_path):
     s = naip.sample(m, box(*roof), PROJ, height_m=20)
     assert s["shift_m"] <= 0.7 and s["rgb"] == pytest.approx([180, 90, 70], abs=1)
     assert naip.fetch("t", bbox, offline=True).image.shape == m.image.shape     # cached with its grid
+
+
+def test_sunlit_slate_keeps_campus_slate():
+    import naip
+    slate_campus = {"roof_material": "slate_roof", "roof_colour": "#5D6168", "flat_roof_material": "membrane_roof"}
+    sunlit = {"rgb": [202, 205, 207], "colour": naip.calibrate([202, 205, 207])}       # Babson's Park Manor halls
+    k = BC.naip_roof_knobs(sunlit, slate_campus)
+    assert k["roof_material"] == "slate_roof"
+    l = colorsys.rgb_to_hls(*(np.array([int(k["roof_colour"][i:i + 2], 16) for i in (1, 3, 5)]) / 255))[1]
+    assert abs(l - colorsys.rgb_to_hls(0x5D / 255, 0x61 / 255, 0x68 / 255)[1]) <= 0.081
+    assert BC.naip_roof_knobs(sunlit, {**slate_campus, "roof_material": "clay_tile_roof"})["roof_material"] == "metal_roof"
+

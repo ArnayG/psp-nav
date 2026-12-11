@@ -644,6 +644,19 @@ int app_zone_at(double lat, double lon) {
     return -1;
 }
 
+int app_real_zone(void) {
+    static double la = 1e9, lo = 1e9;
+    static int zi = -1, nz = -1;
+    if (!g_app.fix.valid) return -1;
+    if (nz != g_app.nzones || fabs(g_app.fix.lat - la) > 2e-5 || fabs(g_app.fix.lon - lo) > 2e-5) {   /* ~2 m */
+        la = g_app.fix.lat;
+        lo = g_app.fix.lon;
+        nz = g_app.nzones;
+        zi = app_zone_at(la, lo);
+    }
+    return zi;
+}
+
 int app_zone_by_id(const char *id) {
     int i;
     for (i = 0; id && i < g_app.nzones; i++) if (!strcmp(g_app.zones[i].id, id)) return i;

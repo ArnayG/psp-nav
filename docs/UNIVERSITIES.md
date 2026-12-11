@@ -115,7 +115,10 @@ The absolute near and far limits are 6000 and 700 triangles per chunk.
 The campus radius may be up to 2000 m. A larger radius can require a larger pack
 budget. For an OSM building relation with parts that cover the entire outline, a
 pin on the outline or relation decorates the largest part. A pin on a particular
-part decorates that part.
+part decorates that part. A `type: model` landmark draws its whole building, so
+the builder drops that building's other parts and gives the model the full
+outline. A procedural landmark can opt in to the same with `drop_parts: true`
+when the parts hide its decoration.
 
 A campus style file in `tools/style_profiles/<id>.yaml` can include a `campus`
 mapping with `default_height_m`, `building_heights_m` (keyed by OSM

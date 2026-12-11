@@ -420,7 +420,10 @@ def calibrate(rgb, gains=(1.0, 1.0, 1.0)):
     h, l, s = colorsys.rgb_to_hls(*c)
     lo, hi, smax = palette_range()
     l = lo + (hi - lo) * l                       # compress, keeping order: white membrane stays the lightest
-    s = min(s * SAT_KEEP, smax)
+    # keep the *absolute* chroma (max - min), not HLS saturation: near white, a 2-3 % channel spread is a large HLS
+    # saturation, and carrying it down to the compressed lightness turned Alabama's white metal roofs lavender
+    span = max(1e-6, 1 - abs(2 * l - 1))
+    s = min((float(c.max() - c.min()) / span) * SAT_KEEP, smax)
     return [round(v, 4) for v in colorsys.hls_to_rgb(h, l, s)]
 
 

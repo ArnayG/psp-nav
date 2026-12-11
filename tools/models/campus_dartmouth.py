@@ -25,7 +25,10 @@ def baker(poly, ground, body_top, params, stone, roof):
     rise = float(params.get("roof_rise_m", 5.0))
     zm = Mesh()
     body_roof(zm, poly, body_top, rise, slate, brick, shape="hipped")
-    footprint_windows(zm, poly, ground + 1.2, body_top - 0.8, min_edge=6.0, bay=3.4, storey=(h - 2.0) / 3, w=1.3,
+    # a footprint jogged by pilasters (Gilman's 3 m bays) has no edge long enough: window a simplified outline
+    simp = float(params.get("window_simplify_m", 0.0))
+    wpoly = poly.buffer(0.15, join_style=2).simplify(simp) if simp else poly
+    footprint_windows(zm, wpoly, ground + 1.2, body_top - 0.8, min_edge=6.0, bay=3.4, storey=(h - 2.0) / 3, w=1.3,
                       h=2.4, rows=3, colour=GLASS, arch=0.5, round_arch=True)
     m = Mesh()
     front = f.reach(0, -1)

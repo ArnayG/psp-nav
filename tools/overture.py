@@ -39,6 +39,12 @@ OVERLAP_MAX = 0.30          # an Overture footprint covered more than this by OS
 MIN_AREA_M2 = 20.0          # sheds and slivers: not worth PSP triangles
 MAX_AREA_M2 = 20000.0
 FLOOR_M = 3.2               # campus_buildings.height's storey height
+# Microsoft ML Buildings heights come from imagery and run ~40% low on real campus halls (Babson's three-storey
+# Georgian dorms at 5-7 m; median 7 m vs 12-15 m LiDAR for >400 m2 footprints on 11 campuses). Trust them only
+# for small footprints (houses, garages), where the style default would be too tall anyway.
+ML_DATASET = "Microsoft ML Buildings"
+MEASURED_DATASETS = {"USGS Lidar"}
+ML_HEIGHT_MAX_AREA_M2 = 250.0
 CREDIT = {"name": "Overture Maps Foundation", "toast": "Overture",
           "url": "https://overturemaps.org", "data": "buildings (ODbL / CDLA-Permissive-2.0)"}
 
@@ -96,9 +102,18 @@ def useful(props):
     return bool(datasets) and not datasets <= SKIP_DATASETS and "Google Open Buildings" not in datasets
 
 
-def height_of(props):
-    """Overture height in metres (height, else floors x 3.2) or None."""
+def ml_height(props):
+    """True when the record's `height` can only have come from Microsoft's imagery model."""
+    datasets = set(props.get("datasets") or [])
+    return ML_DATASET in datasets and not datasets & MEASURED_DATASETS
+
+
+def height_of(props, area=None):
+    """Overture height in metres (height, else floors x 3.2) or None. `area` (m2) drops an ML-only height on a
+    footprint of ML_HEIGHT_MAX_AREA_M2 or more."""
     h = props.get("height")
+    if h is not None and area is not None and area >= ML_HEIGHT_MAX_AREA_M2 and ml_height(props):
+        h = None
     if h is not None and math.isfinite(float(h)) and 2.0 <= float(h) <= 250:
         return float(h)
     floors = props.get("num_floors")
@@ -142,13 +157,15 @@ def gap_fill(features, overture, *, next_id=-1_000_000_001):
     osm_polys = [f["xz"] if f["xz"].is_valid else f["xz"].buffer(0) for f in osm]
     tree = shapely.STRtree(osm_polys) if osm_polys else None
     stats = {"records": len(overture), "added": 0, "heights_added": 0, "skipped_osm_or_google": 0,
-             "skipped_overlap": 0, "skipped_size": 0}
+             "skipped_overlap": 0, "skipped_size": 0, "ml_heights_dropped": 0}
     added, fid = [], next_id
     height_done = set()
     for props, g in sorted(overture, key=lambda it: str(it[0].get("id"))):      # deterministic ids
         hits = list(tree.query(g, predicate="intersects")) if tree is not None else []
         covered = sum(g.intersection(osm_polys[i]).area for i in hits) / max(g.area, 1e-6)
-        h = height_of(props)
+        h = height_of(props, g.area)
+        if h is None and props.get("height") is not None:
+            stats["ml_heights_dropped"] += 1
         if h is not None:
             # heights: the OSM parent (not a part) that this Overture footprint matches one-to-one (IoU >= 0.5)
             for i in hits:

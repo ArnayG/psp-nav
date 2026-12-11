@@ -10,8 +10,9 @@
  *   L                grapple: reel the line in; walk/bike: L + stick orbits the camera
  *   d-pad L/R        orbit camera yaw;  d-pad U/D  tilt the view up / down (clamped)
  *   SELECT           toggle LIVE (follow GPS) / FREE ROAM; going back to LIVE re-syncs and resets the gear to Walk
+ *                    (a jump of more than 50 m is the labelled "Return to my real location" transition)
  *   TRIANGLE         third person <-> first person
- *   START            menu: Back to map / Re-sync / Travel / Display / GPS / Controls / Audio / Quit
+ *   START            menu: Open map / Return to my real location / Travel / Display / GPS / Controls / Audio / Quit
  *   TRIANGLE (near a parked car)  get in / get out.  Driving: stick steers, CROSS (or R) throttle,
  *                    SQUARE (or L) brake, then reverse once stopped, CIRCLE handbrake (drive.c)
  *
@@ -41,6 +42,7 @@
 #include "../app.h"
 #include "../audio/audio_out.h"
 #include "../core/mat.h"
+#include "../core/presence.h"
 #include "../ui/ui.h"
 #include "../ui/minimap.h"
 #include "../ui/settings.h"
@@ -86,7 +88,7 @@ static struct {
     float view[16], proj[16], clip[16], planes[6][4];
     float far_m;
     int drawn_chunks, drawn_verts;
-    OptMenu menu;               /* START: Back to map / Re-sync / Travel / settings sections / Quit */
+    OptMenu menu;               /* START: Open map / Return to my real location / Travel / settings sections / Quit */
     int leaving;                /* GPS fix outside the zone while live */
     /* free-roam physics */
     Player P;
@@ -105,6 +107,7 @@ static struct {
     AvatarPreview preview;      /* START > Appearance: dedicated camera facing the avatar (avatar_preview.h) */
     int have_water;             /* water.bin loaded: swimming, wading (water.h) */
     double water_toast_at;      /* last "Can't bike in deep water" toast */
+    int badge_logged;           /* PRES_* + 1 last logged ("view: badge ..."), 0 = none yet */
 } W;
 
 static const char *GEAR_NAME[GEAR_COUNT] = {"Walk", "Bike", "Grapple"};
@@ -215,8 +218,8 @@ static void menu_labels(void) {
     double lat = g_app.cfg.fixed_lat, lon = g_app.cfg.fixed_lon;
     if (W.zone) geo_zone_inv(&W.zone->geo, W.px, W.pz, &lat, &lon);   /* Auto time of day: here */
     opt_clear(&W.menu);
-    opt_action(&W.menu, WM_TO_MAP, "Back to map");
-    opt_action(&W.menu, WM_RESYNC, "Re-sync to GPS");
+    opt_action(&W.menu, WM_TO_MAP, "Open map");
+    opt_action(&W.menu, WM_RESYNC, "Return to my real location");
     opt_action(&W.menu, WM_TRAVEL, "Travel...");
     settings_add(&W.menu, lat, lon, W.first);
     opt_action(&W.menu, WM_CREDITS, "About / Credits...");   /* in the separator's place: 16 rows */
@@ -244,11 +247,77 @@ static void start_free_roam(void) {
 
 /* Live GPS sync only makes sense where you physically are: the fix must be inside this zone. */
 static int live_ok(void) {
-    if (g_app.fix.valid && W.zone && app_zone_at(g_app.fix.lat, g_app.fix.lon) != W.zi) {
-        app_toast("Live GPS unavailable (you're not here)");
+    if (g_app.fix.valid && W.zone && app_real_zone() != W.zi) {
+        char msg[128];
+        int rz = app_real_zone();
+        snprintf(msg, sizeof(msg), "You're %s%s, not here. START > Return to my real location",
+                 rz >= 0 ? "in " : "", rz >= 0 ? g_app.zones[rz].name : "away from this campus");
+        app_toast(msg);
         return 0;
     }
     return 1;
+}
+
+static void apply_gear(int gear);
+
+/* Metres from the avatar to the GPS fix in this zone (-1 without a fix). */
+static float real_dist(void) {
+    float tx, tz;
+    if (!g_app.fix.valid || !W.zone) return -1;
+    gps_target(&tx, &tz);
+    return sqrtf((tx - W.px) * (tx - W.px) + (tz - W.pz) * (tz - W.pz));
+}
+
+int world_zone(void) { return W.active && W.zone ? W.zi : -1; }
+int world_live(void) { return W.active && W.live; }
+
+void world_save_spot(ViewSpot *s) {
+    memset(s, 0, sizeof(*s));
+    if (!W.active || !W.zone) return;
+    s->have = 1;
+    s->zone = W.zi;
+    s->live = W.live;
+    s->gear = W.P.gear;
+    s->first = W.first;
+    s->x = W.px; s->y = W.py; s->z = W.pz;
+    s->yaw = W.yaw;
+    s->cam_yaw = W.cam_yaw;
+    geo_zone_inv(&W.zone->geo, W.px, W.pz, &s->lat, &s->lon);
+    plat_log("view: left zone %s at %.1f,%.1f yaw %.0f (%s)", W.zone->id, W.px, W.pz, W.yaw, W.live ? "live" : "free");
+}
+
+void world_restore_spot(const ViewSpot *s, int live) {
+    float sp[3];
+    if (!s || !s->have) return;
+    if (live) { world_enter(s->zone, NULL); return; }   /* you left it following the GPS: follow it again */
+    sp[0] = s->x; sp[1] = s->z; sp[2] = s->yaw;
+    world_enter_ex(s->zone, sp, WORLD_FREE);
+    if (!W.zone) return;
+    /* exactly where you were: undo the building escape (a roof is inside a footprint) and keep the height */
+    W.px = s->x; W.pz = s->z; W.yaw = s->yaw;
+    if (s->y > ground(s->x, s->z) + 0.3f) W.py = s->y;
+    phys_reset(&W.P, W.px, W.py, W.pz, W.yaw);
+    gather_rings(W.px, W.pz, RING_R);
+    W.cam_yaw = s->cam_yaw;
+    W.first = s->first;
+    W.cam_init = 0;
+    if (s->gear != GEAR_WALK) phys_set_gear(&W.P, s->gear);
+    plat_log("view: back in zone %s at %.1f,%.1f yaw %.0f (free)", W.zone->id, W.px, W.pz, W.yaw);
+}
+
+void world_go_live(void) {
+    if (!W.active || !W.zone) return;
+    if (drive_driving() >= 0) { app_toast("Get out of the car first (" GLYPH_TRIANGLE ")"); return; }
+    if (!g_app.fix.valid) { app_toast("No GPS fix yet"); return; }
+    W.live = 1;
+    W.leaving = 0;
+    apply_gear(GEAR_WALK);
+    resync(1);
+    {
+        float tx, tz;
+        gps_target(&tx, &tz);
+        plat_log("view: live at %.1f,%.1f (GPS fix %.1f,%.1f) in zone %s", W.px, W.pz, tx, tz, W.zone->id);
+    }
 }
 
 void world_enter(int zi, const float *spawn) { world_enter_ex(zi, spawn, 0); }
@@ -731,6 +800,13 @@ int world_update(const Input *in, double dt, int overlay_open) {
     float fdt = (float)dt, oldx = W.px, oldz = W.pz;
     int orbit_stick, gear = W.P.gear;
     if (!W.active) return WORLD_NONE;
+    {   /* the presence badge, logged when it changes (desktop e2e checks: tests/view_e2e.sh) */
+        int pres = presence_state(W.live, W.zone ? W.zi : -1, app_real_zone(), g_app.fix.valid);
+        if (pres + 1 != W.badge_logged) {
+            W.badge_logged = pres + 1;
+            plat_log("view: badge %s", presence_badge(pres));
+        }
+    }
     update_actors(fdt);
     if (W.zone) am_update(W.px, W.py, W.pz, W.speed, fdt);   /* ambient life: simulation time, before any early return */
     if (W.zone) am_squash_player(W.px, W.pz, W.yaw, W.P.gear == GEAR_BIKE ? W.P.bike_v : 0);   /* run-over people go flat */
@@ -752,7 +828,7 @@ int world_update(const Input *in, double dt, int overlay_open) {
         r = opt_update(&W.menu, in, &dir);
         if (r == WM_TO_MAP) { W.menu.open = 0; return WORLD_TO_MAP; }
         if (r == WM_RESYNC && drive_driving() >= 0) app_toast("Get out of the car first (" GLYPH_TRIANGLE ")");
-        else if (r == WM_RESYNC && live_ok()) { W.live = 1; apply_gear(GEAR_WALK); resync(1); W.menu.open = 0; }
+        else if (r == WM_RESYNC) { W.menu.open = 0; return WORLD_RETURN; }   /* main.c: fade, or "travel back?" */
         if (r == WM_TRAVEL) { W.menu.open = 0; return WORLD_TRAVEL; }
         if (r == WM_CREDITS) credits_open();
         if (r == WM_QUIT) return WORLD_QUIT;
@@ -788,6 +864,8 @@ int world_update(const Input *in, double dt, int overlay_open) {
         set_gear(next);
         gear = W.P.gear;
     }
+    if ((in->pressed & BTN_SELECT) && !W.live && live_ok() && real_dist() > 50.0f)
+        return WORLD_RETURN;   /* far from your real spot: the labelled return transition, not a hard cut */
     if ((in->pressed & BTN_SELECT) && (W.live || live_ok())) {
         W.live = !W.live;
         if (W.live) {
@@ -1275,6 +1353,10 @@ static void draw_hints(int gear) {
     else
         h = "R sprint  " GLYPH_CROSS " jump  " GLYPH_SQUARE " gear  " GLYPH_TRIANGLE " view  SELECT live";
     snprintf(buf, sizeof(buf), "%s", h);
+    if (!W.live && g_app.fix.valid && app_real_zone() != W.zi) {   /* visiting: SELECT can't go live here */
+        char *sel = strstr(buf, "SELECT live");
+        if (sel) snprintf(sel, sizeof(buf) - (size_t)(sel - buf), "START menu");
+    }
     d2_text(4, SCR_H - 10, buf, COL_TEXT_LIGHT, 1);
 }
 
@@ -1531,7 +1613,7 @@ static void draw_labels(void) {
     int i, n = 0, na = 0, own = W.zone ? own_campus_lm() : -1;
     if (g_app.cfg.minimap != MINIMAP_OFF) {   /* disc (68 px) + frame + LIVE/FREE tag below it */
         avoid[na][0] = SCR_W - 6 - 2 * MM_SCREEN_R - 10; avoid[na][1] = 0;
-        avoid[na][2] = SCR_W; avoid[na][3] = 14 + 6 + 2 * MM_SCREEN_R + 4 + 16; na++;
+        avoid[na][2] = SCR_W; avoid[na][3] = 14 + 6 + 2 * MM_SCREEN_R + 4 + 16 + (W.live ? 0 : 16); na++;   /* + "You" chip */
     } else {                                  /* compass at (SCR_W - 22, 42), r 13 */
         avoid[na][0] = SCR_W - 40; avoid[na][1] = 0; avoid[na][2] = SCR_W; avoid[na][3] = 60; na++;
     }
@@ -1611,6 +1693,7 @@ void world_draw(void) {
     uint32_t fog = RGB(150, 200, 240), uw_fog = 0;
     char label[96];
     int gear = W.live ? GEAR_WALK : W.P.gear, under = 0;
+    int pres = presence_state(W.live, W.zone ? W.zi : -1, app_real_zone(), g_app.fix.valid);
     float uw_start = 0, uw_end = 0;
     if (W.zone) {
         wr_daylight_sync(W.zone, plat_frame_index());
@@ -1672,22 +1755,44 @@ void world_draw(void) {
     if (W.zone && (under || diving_under())) d2_rect(0, 0, SCR_W, SCR_H, under ? RGBA(24, 110, 120, 60) : RGBA(24, 110, 120, 90));
     landmark_popup_frame(W.menu.open || hg_active());   /* this frame's banner, before labels dodge it */
     if (W.zone) draw_labels();
-    {
+    {   /* status bar: place + the presence pill (LIVE / FREE ROAM / VISITING, core/presence.h) */
         char place[64];
+        const char *badge = presence_badge(pres);
+        int room = SCR_W - 30 - d2_text_width(gps_status(), 1) - d2_text_width(badge, 1) - 16;
         if (W.zone) app_place_name(place, sizeof(place), (int)(W.zone - g_app.zones), W.zone->region);
         else snprintf(place, sizeof(place), "Campus");
-        snprintf(label, sizeof(label), "%s  %s", place, W.live ? "LIVE" : "FREE ROAM");
+        snprintf(label, sizeof(label), "%s", place);
+        if (d2_text_width(label, 1) > room)   /* too long: zone name only */
+            snprintf(label, sizeof(label), "%s", W.zone ? W.zone->name : "Campus");
+        hud_status_bar_badge(label, badge, ui_presence_col(pres));
     }
-    if (d2_text_width(label, 1) > SCR_W - 30 - d2_text_width(gps_status(), 1))   /* too long: zone name only */
-        snprintf(label, sizeof(label), "%s  %s", W.zone ? W.zone->name : "Campus", W.live ? "LIVE" : "FREE");
-    hud_status_bar(label);
     if (W.zone && g_app.cfg.minimap != MINIMAP_OFF) {
-        MinimapPose mp = {W.zi, W.px, W.pz, W.yaw, W.cam_yaw, W.live};
+        MinimapPose mp = {W.zi, W.px, W.pz, W.yaw, W.cam_yaw, W.live, pres, 0, 0, 0};
+        if (pres == PRES_FREE && g_app.fix.valid) { mp.real_on = 1; gps_target(&mp.rx, &mp.rz); }
         minimap_draw(&mp, g_app.cfg.minimap);
     } else hud_compass(SCR_W - 22, 42, 13, W.cam_yaw);
+    if (W.zone && !W.live && g_app.fix.valid && !W.menu.open) {   /* where you really are, under the minimap */
+        char you[48], d[24];
+        float cy = g_app.cfg.minimap != MINIMAP_OFF ? 14 + 6 + 2 * MM_SCREEN_R + 4 + 17 : 60;
+        int rz = app_real_zone();
+        if (pres == PRES_FREE) {
+            float tx, tz;
+            gps_target(&tx, &tz);
+            app_format_dist(real_dist(), d, sizeof(d));
+            snprintf(you, sizeof(you), "You %s", d);
+            hud_you_chip(SCR_W - 4, cy, 1, wrap360(atan2f(tx - W.px, -(tz - W.pz)) / DEG2RAD - W.cam_yaw), you);
+        } else {
+            double la, lo;
+            geo_zone_inv(&W.zone->geo, W.px, W.pz, &la, &lo);
+            app_format_dist(geo_distance_m(la, lo, g_app.fix.lat, g_app.fix.lon), d, sizeof(d));
+            if (rz >= 0) { char nm[24]; ui_fit(nm, sizeof(nm), g_app.zones[rz].name, 150); snprintf(you, sizeof(you), "You: %s", nm); }
+            else snprintf(you, sizeof(you), "You: %s away", d);
+            hud_you_chip(SCR_W - 4, cy, 0, 0, you);
+        }
+    }
     if (W.zone) draw_reticle();
     if (W.live && !g_app.fix.valid) hud_prompt("Waiting for GPS fix...  SELECT: free roam", COL_WARN);
-    else if (W.leaving) hud_prompt("Leaving campus - START for map", ui_accent());
+    else if (W.leaving) hud_prompt("Leaving campus - START > Open map", ui_accent());
     if (W.msg[0]) {
         char l1[60];
         int two = strlen(W.msg) > 58;

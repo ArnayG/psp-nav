@@ -4,19 +4,45 @@
 style_profile: campus_u_unc
 centre: {lat: 35.9105, lon: -79.05}
 radius_m: 800
+# near tri cap from tools/bench_campus.py --fit unc: 3250 -> 23.8 ms worst GE (3500: 25.1 ms)
+budgets: {near_triangles: 3250}
+naip_roofs: true
+overture_fill: true
 landmarks:
   - name: "Morehead-Patterson Bell Tower"
     osm_type: way
     osm_id: 44341889
-    type: bell_tower
-    parameters: {height_m: 52}
+    type: model
+    parameters: {model: unc.bell_tower, height_m: 30, tower_m: 52, wall_material: brick_red, wall_colour: "#8E4E3C",
+                 trim_colour: "#E2DCCD", body_windows: false, far_decoration_max: 120}
+    note: "slender brick campanile, open limestone belfry, white stepped cap, 52 m (OSM height 52.4)"
   - name: "Louis Round Wilson Library"
     osm_type: way
     osm_id: 30677827
     type: dome
-    parameters: {height_m: 20}
+    parameters: {height_m: 18}
   - name: "South Building"
     osm_type: way
     osm_id: 44342886
-    type: clock_tower
-    parameters: {height_m: 14}
+    type: model
+    parameters: {model: unc.south, height_m: 13, front_deg: 0, storeys: 3, roof_rise_m: 4, cupola_w_m: 3.6,
+                 wall_material: brick_red, wall_colour: "#8E4E3C", roof_colour: "#4F5458", trim_colour: "#E6E2D6",
+                 body_windows: false, far_decoration_max: 140}
+  - name: "Old Well"
+    osm_type: way
+    osm_id: 44342795
+    type: model
+    parameters: {model: unc.old_well, height_m: 0.5, column_m: 4.2, wall_material: stucco, wall_colour: "#ECE9E1",
+                 body_windows: false, far_decoration_max: 80}
+    note: "white rotunda of eight columns under a low dome on McCorkle Place (OSM building=roof)"
+extra_detail_areas:
+  - {name: "McCorkle Place", centre: {lat: 35.9130, lon: -79.0510}, radius_m: 110}
+  - {name: "Polk Place", centre: {lat: 35.9105, lon: -79.0500}, radius_m: 100}
+osm_edits:
+  # the Old Well is mapped building=roof, which the builder makes a carport slab with no landmark crown: a plain
+  # building keeps its rotunda model (columns, dome) on the 0.5 m platform
+  - {retag: w/44342795, tags: {building: "yes"}}
+building_overrides:
+  # Old East (1793) and Old West: four-storey stuccoed dormitories, ochre with white trim, under grey hips (ref 02)
+  - {osm: w/44342593, height: 15, roof_shape: hipped, wall_material: stucco, wall_colour: "#D2B47C", roof_colour: "#5A5F63"}
+  - {osm: w/44342744, height: 15, roof_shape: hipped, wall_material: stucco, wall_colour: "#D2B47C", roof_colour: "#5A5F63"}

@@ -110,4 +110,8 @@ tree_free:
            [42.44780, -76.48620], [42.44780, -76.48768], [42.44912, -76.48772], [42.44962, -76.48776],
            [42.45015, -76.48727], [42.45132, -76.48668]]
 # GE perf (bench_campus --fit --fit-window 500, 2026-12-10: 3250 24.0 ms, 3500 24.7): the largest near-triangle cap whose worst spot stays <= 24 ms
-budgets: {near_triangles: 3250}
+budgets: {near_triangles: 3500}   # bench_campus --fit (facades-last trim, NAIP roofs + Overture): 3500
+# WorldCraft (tools/worldcraft.py): NAIP roof colour + material (USGS, public domain); Overture Maps heights
+# and footprints OSM lacks. Archetype walls (building_class) stay off unless the sbs shows them improve.
+naip_roofs: true
+overture_fill: true

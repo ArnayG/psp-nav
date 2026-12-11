@@ -40,7 +40,8 @@ typedef struct {
     ListNav nav;                          /* landmark list: tab = CAT_*, sel/first within the tab */
     int order[LT_COUNT][MAX_LANDMARKS], count[LT_COUNT];   /* LT_FAV, then CAT_* + 1 */
     int tri_down; float tri_time; int tri_consumed;
-    int tp_zone;
+    int tp_zone, tp_kind;     /* presence_map_tp: what holding TRIANGLE enters */
+    ViewSpot spot;            /* the 3D spot you came from (marker, CIRCLE goes back) */
     OptMenu menu;             /* START: Resume / Travel / Display / GPS / Controls / Audio / Quit */
     double scale;             /* px per world unit */
 } MapState;
@@ -181,6 +182,18 @@ int map_view_region(void) {
     return M.arrival_view ? app_region_at(la, lo) : app_region_near(la, lo);
 }
 int map_tp_zone(void) { return M.tp_zone; }
+int map_tp_kind(void) { return M.tp_kind; }
+void map_set_spot(const ViewSpot *s) {
+    if (s && s->have) M.spot = *s;
+    else memset(&M.spot, 0, sizeof(M.spot));
+}
+void map_return_real(void) {
+    if (!g_app.fix.valid) { app_toast("Waiting for GPS fix - START > GPS source"); return; }
+    map_follow(1);
+    app_toast("Returning to your location...");
+    g_app.toast_until = g_app.now + 1.6;
+    plat_log("view: map follows your real location");
+}
 
 /* ---- landmark list ---- */
 static double ref_lat(void) { double la, lo; if (g_app.fix.valid) return g_app.fix.lat; geo_from_tile(M.cx, M.cy, 0, &la, &lo); return la; }
@@ -236,11 +249,12 @@ static void open_list(void) {
 
 /* Holding TRIANGLE outside every zone: say where TP works and how far away it is. */
 static void tp_hint(void) {
-    double la = ref_lat(), lo = ref_lon(), best = -1;
+    double la, lo, best = -1;
     char dist[24], msg[128];
     int zi, k;
     int bz = -1;
     if (g_app.nzones == 0) { app_toast("No 3D zone in data/manifest.json"); return; }
+    map_view_center(&la, &lo);   /* about the place you are looking at */
     for (zi = 0; zi < g_app.nzones; zi++) {   /* distance to the nearest polygon edge, in zone metres */
         const ZoneInfo *z = &g_app.zones[zi];
         float px, pz;
@@ -266,7 +280,7 @@ static void tp_hint(void) {
         return;
     }
     app_format_dist(best, dist, sizeof(dist));
-    snprintf(msg, sizeof(msg), "TP works in %s. You're %s away (START > Travel, or GPS source: Manual)",
+    snprintf(msg, sizeof(msg), "No 3D campus here. %s is %s away: pan there, or START > Travel",
              g_app.zones[bz].name, dist);
     app_toast(msg);
     g_app.toast_until = g_app.now + 5.0;
@@ -304,12 +318,14 @@ static void drop_pin(void) {
 }
 
 /* START menu: actions around the shared settings sections (src/ui/settings.c). */
-enum { MI_RESUME, MI_TRAVEL, MI_CREDITS, MI_QUIT };
+enum { MI_RESUME, MI_TRAVEL, MI_CREDITS, MI_QUIT, MI_BACK3D, MI_REAL };
 
 static void update_menu_items(void) {
     OptMenu *m = &M.menu;
     opt_clear(m);
     opt_action(m, MI_RESUME, "Resume");
+    if (M.spot.have) opt_action(m, MI_BACK3D, "Back to 3D view");
+    opt_action(m, MI_REAL, "Return to my real location");
     opt_action(m, MI_TRAVEL, "Travel...");
     settings_add(m, ref_lat(), ref_lon(), g_app.cfg.camera_first);
     opt_action(m, MI_CREDITS, "About / Credits...");
@@ -320,6 +336,8 @@ static void update_menu_items(void) {
 /* Apply one START-menu pick; returns a MAP_* result (MAP_NONE to stay on the map). */
 static int menu_pick(int id, int dir) {
     if (id == MI_RESUME) M.menu.open = 0;
+    else if (id == MI_BACK3D) { M.menu.open = 0; return MAP_BACK3D; }
+    else if (id == MI_REAL) { M.menu.open = 0; map_return_real(); }
     else if (id == MI_TRAVEL) { M.menu.open = 0; return MAP_TRAVEL; }
     else if (id == MI_CREDITS) { credits_clear(); credits_open(); }   /* the map's sources, not the last zone's */
     else if (id == MI_QUIT) return MAP_QUIT;
@@ -359,8 +377,12 @@ int map_update(const Input *in, double dt) {
     if (in->pressed & BTN_START) { update_menu_items(); opt_open(&M.menu); M.tri_down = 0; return MAP_NONE; }
 
     /* TP / list on triangle */
-    zone = g_app.fix.valid && g_app.fix_fresh ? app_zone_at(g_app.fix.lat, g_app.fix.lon) : -1;   /* no TP on a stale fix */
-    if (M.arrival_view) zone = -1;   /* map-only arrival: the GPS zone isn't where you are looking */
+    {   /* TRIANGLE enters your real position when the map follows you, else the zone you are looking at */
+        double la, lo;
+        map_view_center(&la, &lo);
+        M.tp_kind = presence_map_tp(M.follow && g_app.fix.valid, g_app.fix_fresh, app_real_zone(), app_zone_at(la, lo),
+                                    M.arrival_view, &zone);
+    }
     M.tp_zone = zone;
     if (M.list_open) {
         int c[LT_COUNT], off = g_app.target >= 0;   /* row 0 = clear target while one is set */
@@ -412,10 +434,14 @@ int map_update(const Input *in, double dt) {
     }
 
     if (in->pressed & BTN_SQUARE) drop_pin();
-    if (in->pressed & BTN_CROSS) {
-        map_follow(1);
-        if (!g_app.fix.valid) app_toast("Waiting for GPS fix");
+    if (in->pressed & (BTN_CROSS | BTN_SELECT)) {   /* my real location (SELECT = live, as in 3D) */
+        double wx, wy;
+        if (g_app.fix.valid) world_of(g_app.fix.lat, g_app.fix.lon, &wx, &wy);
+        if (g_app.fix.valid && !M.follow && (fabs(wx - M.cx) + fabs(wy - M.cy)) * M.scale > 40) map_return_real();
+        else map_follow(1);
+        if (!g_app.fix.valid) app_toast("Waiting for GPS fix - START > GPS source");
     }
+    if ((in->pressed & BTN_CIRCLE) && M.spot.have) return MAP_BACK3D;   /* back to the 3D spot you left */
     if (in->held & BTN_L) M.zoom -= 1.6f * (float)dt;
     if (in->held & BTN_R) M.zoom += 1.6f * (float)dt;
     if (M.zoom < zmin()) M.zoom = zmin();
@@ -650,6 +676,94 @@ static void draw_gps(void) {
     d2_circle(sx, sy, 5, g_app.fix_fresh ? COL_GPS_DOT : RGB(150, 150, 150));   /* grey = last known position */
 }
 
+/* Map area that stays clear of the status bar, the hint bar and the scale bar. */
+#define VIEW_X0 10.0f
+#define VIEW_Y0 24.0f
+#define VIEW_X1 (SCR_W - 10.0f)
+#define VIEW_Y1 (SCR_H - 70.0f)   /* above the TP prompt */
+#define PROMPT_Y (SCR_H - 60)       /* the TP prompt, clear of the scale bar and the hint bar */
+
+/* The 3D spot you came from: an accent arrow facing where you faced, labelled "3D view". */
+static void draw_spot(void) {
+    float sx, sy, rx = -1e9f, ry = -1e9f;
+    uint32_t acc = ui_accent();
+    if (!M.spot.have) return;
+    ll_screen(M.spot.lat, M.spot.lon, &sx, &sy);
+    if (g_app.fix.valid) ll_screen(g_app.fix.lat, g_app.fix.lon, &rx, &ry);
+    if ((sx - rx) * (sx - rx) + (sy - ry) * (sy - ry) < 12 * 12) return;   /* on your real position: the dot says it */
+    if (sx < -20 || sy < -20 || sx > SCR_W + 20 || sy > SCR_H + 20) return;
+    d2_circle(sx, sy, 9, RGBA(255, 255, 255, 230));
+    d2_arrow(sx, sy, 8.5f, M.spot.yaw, acc);
+    d2_text_halo(sx - 10 - d2_text_width("3D view", 1), sy - 4, "3D view", acc, COL_LABEL_HALO, 1);   /* left: You is right */
+}
+static void reserve_markers(void) {   /* keep landmark labels off the You / 3D view markers (drawn on top later) */
+    float sx, sy;
+    if (g_app.fix.valid) {
+        ll_screen(g_app.fix.lat, g_app.fix.lon, &sx, &sy);
+        place_rect(sx - 8, sy - 8, sx + 12 + d2_text_width(M.spot.have ? "You / 3D view" : "You", 1), sy + 8);
+    }
+    if (M.spot.have) {
+        ll_screen(M.spot.lat, M.spot.lon, &sx, &sy);
+        place_rect(sx - 12 - d2_text_width("3D view", 1), sy - 10, sx + 10, sy + 10);
+    }
+}
+
+/* "You" beside your real position; off screen, a blue arrow on the edge pointing at it with the distance. */
+static void draw_you(void) {
+    float sx, sy, cx = SCR_W / 2.0f, cy = MAP_CY, dx, dy, k = 1;
+    char d[24], buf[40];
+    double la, lo;
+    if (!g_app.fix.valid) return;
+    ll_screen(g_app.fix.lat, g_app.fix.lon, &sx, &sy);
+    if (sx >= VIEW_X0 - 12 && sx <= VIEW_X1 + 12 && sy >= VIEW_Y0 - 12 && sy <= SCR_H - 30) {
+        float px, py;
+        int both = 0;   /* the 3D spot is right on you (draw_spot skipped it): say so here */
+        if (M.spot.have && !M.spot.live) {
+            ll_screen(M.spot.lat, M.spot.lon, &px, &py);
+            both = (px - sx) * (px - sx) + (py - sy) * (py - sy) < 12 * 12;
+        }
+        d2_text_halo(sx + 10, sy - 4, both ? "You / 3D view" : "You", COL_REAL, COL_LABEL_HALO, 1);
+        return;
+    }
+    dx = sx - cx; dy = sy - cy;
+    if (dx > 0 && cx + dx * k > VIEW_X1) k = (VIEW_X1 - cx) / dx;
+    if (dx < 0 && cx + dx * k < VIEW_X0) k = (VIEW_X0 - cx) / dx;
+    if (dy > 0 && cy + dy * k > VIEW_Y1) k = (VIEW_Y1 - cy) / dy;
+    if (dy < 0 && cy + dy * k < VIEW_Y0) k = (VIEW_Y0 - cy) / dy;
+    sx = cx + dx * k; sy = cy + dy * k;
+    {
+        float ang = atan2f(dx, -dy) * 57.29578f;
+        int w;
+        map_view_center(&la, &lo);
+        app_format_dist(geo_distance_m(la, lo, g_app.fix.lat, g_app.fix.lon), d, sizeof(d));
+        snprintf(buf, sizeof(buf), "You %s", d);
+        w = d2_text_width(buf, 1);
+        d2_arrow(sx, sy, 8.0f, ang, RGB(255, 255, 255));
+        d2_arrow(sx, sy, 6.0f, ang, COL_REAL);
+        /* the label sits inward of the arrow, inside the screen */
+        {
+            float lx = dx > 0 ? sx - w - 10 : sx + 10, ly = sy + (dy > 0 ? -16 : 8);
+            if (lx < 4) lx = 4;
+            if (lx + w > SCR_W - 4) lx = SCR_W - 4 - w;
+            ui_panel(lx - 4, ly - 2, w + 8, 12, COL_REAL, UI_BAR_LEFT | UI_SHADOW, 235);
+            d2_text(lx, ly, buf, RGB(20, 80, 170), 1);
+            place_rect(lx - 4, ly - 2, lx + w + 4, ly + 10);
+        }
+    }
+}
+
+/* Bottom hint bar: the same dark strip as in 3D. */
+static void draw_hints(void) {
+    char h[96];
+    d2_rect(0, SCR_H - 12, SCR_W, 12, COL_PANEL_DARK);
+    snprintf(h, sizeof(h), "%s" GLYPH_CROSS " my location  " GLYPH_TRIANGLE " list  " GLYPH_SQUARE " pin  L/R zoom  START menu",
+             M.spot.have ? GLYPH_CIRCLE " back to 3D  " : "");
+    if (d2_text_width(h, 1) > SCR_W - 6)
+        snprintf(h, sizeof(h), "%s" GLYPH_CROSS " my location  " GLYPH_TRIANGLE " list  " GLYPH_SQUARE " pin  START menu",
+                 M.spot.have ? GLYPH_CIRCLE " back to 3D  " : "");
+    d2_text(4, SCR_H - 10, h, COL_TEXT_LIGHT, 1);
+}
+
 static void draw_target_line(void) {
     const Landmark *t;
     float x0, y0, x1, y1, dx, dy, len, s;
@@ -726,11 +840,11 @@ static void draw_scale_bar(void) {
     if (px <= 0) return;
     if (g_app.cfg.metric) { if (v >= 1000) snprintf(buf, sizeof(buf), "%g km", v / 1000); else snprintf(buf, sizeof(buf), "%g m", v); }
     else { if (v >= 2640) snprintf(buf, sizeof(buf), "%g mi", v / 5280); else snprintf(buf, sizeof(buf), "%g ft", v); }
-    d2_rect(4, SCR_H - 22, px + 8, 18, RGBA(255, 255, 255, 170));
-    d2_rect(8, SCR_H - 9, px, 2, COL_TEXT);
-    d2_rect(8, SCR_H - 13, 2, 6, COL_TEXT);
-    d2_rect(8 + px - 2, SCR_H - 13, 2, 6, COL_TEXT);
-    d2_text(10, SCR_H - 20, buf, COL_TEXT, 1);
+    d2_rect(4, SCR_H - 34, px + 8, 18, RGBA(255, 255, 255, 170));   /* above the hint bar */
+    d2_rect(8, SCR_H - 21, px, 2, COL_TEXT);
+    d2_rect(8, SCR_H - 25, 2, 6, COL_TEXT);
+    d2_rect(8 + px - 2, SCR_H - 25, 2, 6, COL_TEXT);
+    d2_text(10, SCR_H - 32, buf, COL_TEXT, 1);
 }
 
 static void draw_list(void) {
@@ -839,10 +953,14 @@ void map_draw(void) {
         ll_screen(g_app.fix.lat, g_app.fix.lon, &sx, &sy);
         place_rect(sx - 8, sy - 8, sx + 8, sy + 8);
     }
-    if (M.tp_zone >= 0) place_rect(60, SCR_H - 50, SCR_W - 60, SCR_H - 24);   /* keep the TP prompt clear */
+    place_rect(0, SCR_H - 36, SCR_W, SCR_H);   /* hint bar, scale bar, attribution */
+    if (M.tp_zone >= 0) place_rect(60, PROMPT_Y - 4, SCR_W - 60, PROMPT_Y + 22);   /* keep the TP prompt clear */
+    reserve_markers();
     if (g_app.target >= 0) place_rect(SCR_W - 200, 16, SCR_W, 50);           /* go-to badge */
     draw_landmarks();
     draw_labels();
+    draw_spot();   /* real vs viewing, on top: the 3D spot you came from, and You (or an edge arrow to you) */
+    draw_you();
 
     /* HUD */
     {   /* zone (if the view centre or the fix is in one) and region names, zoom, follow */
@@ -852,11 +970,16 @@ void map_draw(void) {
         zi = app_zone_at(la, lo);
         if (zi < 0 && M.follow && g_app.fix.valid) zi = app_zone_at(g_app.fix.lat, g_app.fix.lon);
         char place[96];
-        snprintf(buf, sizeof(buf), "%s  z%.1f%s", app_place_name(place, sizeof(place), zi, ri), M.zoom, M.follow ? " FOLLOW" : "");
-        if (d2_text_width(buf, 1) > SCR_W - 30 - d2_text_width(gps_status(), 1))   /* too long: drop the zone */
-            snprintf(buf, sizeof(buf), "%s  z%.1f%s", ri >= 0 ? g_app.regions[ri].name : "", M.zoom, M.follow ? " F" : "");
+        int live = M.follow && g_app.fix.valid;
+        const char *badge = live ? "LIVE" : "VIEWING";
+        int room = SCR_W - 30 - d2_text_width(gps_status(), 1) - d2_text_width(badge, 1) - 16;
+        snprintf(buf, sizeof(buf), "%s  z%.1f", app_place_name(place, sizeof(place), zi, ri), M.zoom);
+        if (d2_text_width(buf, 1) > room) snprintf(buf, sizeof(buf), "%s", place);   /* too long: drop the zoom */
+        if (d2_text_width(buf, 1) > room)   /* still too long: drop the zone */
+            snprintf(buf, sizeof(buf), "%s  z%.1f", ri >= 0 ? g_app.regions[ri].name : "", M.zoom);
+        if (d2_text_width(buf, 1) > room) ui_fit(buf, sizeof(buf), ri >= 0 ? g_app.regions[ri].name : "", room);
+        hud_status_bar_badge(buf, badge, live ? COL_OK : ui_accent());
     }
-    hud_status_bar(buf);
     if (g_app.target >= 0) {
         const Landmark *t = &g_app.lm[g_app.target];
         char dist[16];
@@ -869,12 +992,16 @@ void map_draw(void) {
         int ri = map_view_region();
         const char *attr = ri >= 0 ? g_app.regions[ri].attribution : "\xc2\xa9 OpenStreetMap contributors";
         int w = d2_text_width(attr, 1);
-        d2_rect(SCR_W - w - 8, SCR_H - 12, w + 8, 12, RGBA(255, 255, 255, 180));
-        d2_text(SCR_W - w - 4, SCR_H - 10, attr, COL_TEXT_DIM, 1);
+        d2_rect(SCR_W - w - 8, SCR_H - 24, w + 8, 12, RGBA(255, 255, 255, 180));
+        d2_text(SCR_W - w - 4, SCR_H - 22, attr, COL_TEXT_DIM, 1);
     }
+    draw_hints();
     if (M.tp_zone >= 0 && !M.list_open && !M.menu.open) {
-        snprintf(buf, sizeof(buf), "Hold " GLYPH_TRIANGLE " to TP into %s", g_app.zones[M.tp_zone].name);
-        hud_prompt(buf, ui_accent());
+        char nm[40];
+        ui_fit(nm, sizeof(nm), g_app.zones[M.tp_zone].name, 200);
+        if (M.tp_kind == TP_REAL) snprintf(buf, sizeof(buf), "Hold " GLYPH_TRIANGLE " for 3D at your location");
+        else snprintf(buf, sizeof(buf), "Hold " GLYPH_TRIANGLE " to explore %s in 3D", nm);
+        hud_prompt_y(buf, ui_accent(), PROMPT_Y);
         if (M.tri_down && M.tri_time > 0.05f) {
             float f = M.tri_time / TP_HOLD_S;
             d2_circle(SCR_W / 2, SCR_H / 2 - 10, 24, RGBA(255, 255, 255, 170));

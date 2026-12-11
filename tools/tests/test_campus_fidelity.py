@@ -237,3 +237,29 @@ def test_ambient_floor_lifts_only_sun_averted_faces(monkeypatch):
     monkeypatch.setattr(zone_common, "AMBIENT_FLOOR", 0.72)
     assert zone_common.shade(north)[0] == pytest.approx(0.72)
     assert zone_common.shade(roof[:, ::-1] if zone_common.tri_normals(roof)[0, 1] < 0 else roof)[0] == pytest.approx(base_r)
+
+
+def test_landmark_model_swallows_its_building_parts():
+    """A landmark model draws its whole building, so the OSM building:parts of that building go (JHU Gilman's
+    16 parts buried its model) and the pinned record grows back to the full outline. Other buildings keep theirs."""
+    whole, east = box(0, 0, 20, 10), box(10, 0, 20, 10)
+    west, tower = box(0, 0, 10, 10), box(4, 4, 6, 6)
+
+    def rec(kind, ident, xz, **extra):
+        return dict(kind=kind, id=ident, xz=xz, tags={"building": "yes"}, **extra)
+    # parent kept as remainder polygon (outline set) + two parts; pin is the parent
+    remainder = [rec("way", 1, west.difference(tower), outline=whole),
+                 rec("way", 2, east, parent=("way", 1), base_outline=whole),
+                 rec("way", 3, tower, parent=("way", 1), base_outline=whole)]
+    # parent replaced by its largest part (aliases), plus a sibling part; pin is the relation
+    replaced = [rec("way", 12, west, parent=("relation", 10), base_outline=whole, aliases=[("relation", 10)]),
+                rec("way", 13, east, parent=("relation", 10), base_outline=whole)]
+    other = [rec("way", 20, box(50, 0, 60, 10)), rec("way", 21, box(50, 0, 55, 5), parent=("way", 20))]
+    out, dropped = B.merge_model_parts(remainder + replaced + other, {("way", 1), ("relation", 10)})
+    assert sorted(dropped) == [("way", 2), ("way", 3), ("way", 13)]
+    by_key = {B.osm_key(f): f for f in out}
+    assert set(by_key) == {("way", 1), ("way", 12), ("way", 20), ("way", 21)}
+    for key in (("way", 1), ("way", 12)):
+        assert by_key[key]["xz"].equals(whole) and by_key[key]["outline"].equals(whole)
+    assert by_key[("way", 21)]["xz"].equals(other[1]["xz"])
+    assert B.merge_model_parts(other, set()) == (other, [])

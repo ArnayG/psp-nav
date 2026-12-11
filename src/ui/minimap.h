@@ -19,6 +19,9 @@ typedef struct {
     float facing;    /* direction the player/car faces */
     float view;      /* camera heading: heading-up rotates the map by this */
     int live;        /* 1 = live GPS, 0 = free roam (indicator in the frame) */
+    int pres;        /* PRES_* (core/presence.h): the pill under the disc says LIVE / FREE / VISIT */
+    int real_on;     /* your real (GPS) position is in this zone: a blue dot, or a blue rim arrow off the disc */
+    float rx, rz;    /* that position, zone metres */
 } MinimapPose;
 
 /* Draw during the 2D HUD pass (between d2_begin and d2_flush): flushes the d2 batch, may refresh the

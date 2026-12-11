@@ -1,4 +1,5 @@
 #include "ui.h"
+#include "../core/presence.h"
 #include "../core/utf8.h"
 #include "../app.h"
 #include "../audio/audio_out.h"
@@ -169,6 +170,31 @@ void hud_status_bar(const char *label) {
     if (label) d2_text(SCR_W - 6 - d2_text_width(label, 1), 3, label, COL_TEXT, 1);
 }
 
+void hud_status_bar_badge(const char *label, const char *badge, uint32_t col) {
+    int bw = badge && badge[0] ? d2_text_width(badge, 1) + 10 : 0, bx = SCR_W - 3 - bw;
+    hud_status_bar(NULL);
+    if (bw) {
+        ui_panel(bx, 1, bw, 11, col, UI_BAR_BOTTOM, 255);
+        d2_rect(bx + 1, 1, bw - 2, 9, col);
+        d2_text(bx + 5, 2, badge, COL_TEXT_LIGHT, 1);
+    }
+    if (label && label[0]) d2_text(bx - (bw ? 6 : 3) - d2_text_width(label, 1), 3, label, COL_TEXT, 1);
+}
+
+uint32_t ui_presence_col(int st) {
+    return st == PRES_LIVE ? COL_OK : st == PRES_VISIT ? COL_VISIT : ui_accent();
+}
+
+void hud_you_chip(float right_x, float y, int has_arrow, float rel_deg, const char *text) {
+    int tw = d2_text_width(text, 1), w = tw + 10 + (has_arrow ? 14 : 0), x = (int)(right_x - w);
+    ui_panel(x, y, w, 13, COL_REAL, UI_BAR_LEFT | UI_SHADOW, 240);
+    if (has_arrow) {
+        d2_arrow(x + 10, y + 6.5f, 5.5f, rel_deg, RGB(255, 255, 255));
+        d2_arrow(x + 10, y + 6.5f, 4.0f, rel_deg, COL_REAL);
+    }
+    d2_text(x + 6 + (has_arrow ? 13 : 0), y + 3, text, ui_night_mix(RGB(20, 80, 170), RGB(150, 190, 250)), 1);
+}
+
 void hud_compass(float cx, float cy, float r, float heading) {
     float a = -heading * 3.14159265f / 180.0f;
     float nx = sinf(a), ny = -cosf(a);
@@ -194,8 +220,9 @@ void hud_target(float x, float y, float rel, const char *name, const char *dist)
     d2_text(x - w + 26, y + 17, dist, acc, 1);
 }
 
-void hud_prompt(const char *text, uint32_t accent) {
-    int w = d2_text_width(text, 1) + 20, x = (SCR_W - w) / 2, y = SCR_H - 46;
+void hud_prompt(const char *text, uint32_t accent) { hud_prompt_y(text, accent, SCR_H - 46); }
+void hud_prompt_y(const char *text, uint32_t accent, int y) {
+    int w = d2_text_width(text, 1) + 20, x = (SCR_W - w) / 2;
     ui_panel(x, y, w, 20, accent, UI_BAR_BOTTOM | UI_SHADOW, 255);
     d2_text(x + 10, y + 5, text, COL_TEXT, 1);
 }

@@ -349,6 +349,21 @@ void plat_frame_end(void) {
     t1 = plat_time();
     prof_add_time(PROF_GPU, t1 - t0);
     g_frame++;
+    if (g_shot && getenv("PN_SHOTS")) {   /* PN_SHOTS="60,240": also capture <shot>_<frame>.png at those frames */
+        const char *e = getenv("PN_SHOTS");
+        while (*e) {
+            int f = atoi(e);
+            if (f == g_frame) {
+                char path[512];
+                const char *dot = strrchr(g_shot, '.');
+                int stem = dot ? (int)(dot - g_shot) : (int)strlen(g_shot);
+                snprintf(path, sizeof(path), "%.*s_%04d.png", stem, g_shot, f);
+                screenshot(path);
+            }
+            while (*e && *e != ',') e++;
+            if (*e == ',') e++;
+        }
+    }
     if (g_max_frames > 0 && g_frame >= g_max_frames) {
         if (g_shot) screenshot(g_shot);
         g_running = 0;

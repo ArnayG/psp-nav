@@ -55,9 +55,11 @@
     "u_brown",
     "u_dartmouth",
     "u_caltech",
+    "u_jhu",
     "u_notre-dame",
     "u_washu",
     "u_emory",
+    "u_unc",
     "u_usc"
   ],
   "zones": [
@@ -116,9 +118,11 @@
     "u_brown",
     "u_dartmouth",
     "u_caltech",
+    "u_jhu",
     "u_notre-dame",
     "u_washu",
     "u_emory",
+    "u_unc",
     "u_usc"
   ]
 }

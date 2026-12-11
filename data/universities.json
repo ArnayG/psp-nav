@@ -1115,7 +1115,9 @@
       "airport_ll": [
         38.8521,
         -77.0377
-      ]
+      ],
+      "region": "u_jhu",
+      "zone": "u_jhu"
     },
     {
       "id": "notre-dame",
@@ -1193,7 +1195,9 @@
       "airport_ll": [
         35.8776,
         -78.7875
-      ]
+      ],
+      "region": "u_unc",
+      "zone": "u_unc"
     },
     {
       "id": "usc",

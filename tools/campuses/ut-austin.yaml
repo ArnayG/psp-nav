@@ -89,4 +89,8 @@ osm_edits:
 # The Texas Capitol (30.2747, -97.7404) is 1.27 km south of the centre: outside the 900 m zone and its chunk grid
 # (z <= 1024 m), and past the 220 m fog, so it can't be on this zone's skyline; no stand-in is placed.
 # GE budget: the near-triangle cap from bench_campus --fit (the densest chunks stay <= 24 ms)
-budgets: {near_triangles: 2750}   # bench_campus --fit 2026-12-09 (<= 24 ms GE)
+budgets: {near_triangles: 3000}   # bench_campus --fit (facades-last trim, NAIP roofs + Overture): 3000
+# WorldCraft (tools/worldcraft.py): NAIP roof colour + material (USGS, public domain); Overture Maps heights
+# and footprints OSM lacks. Archetype walls (building_class) stay off unless the sbs shows them improve.
+naip_roofs: true
+overture_fill: true

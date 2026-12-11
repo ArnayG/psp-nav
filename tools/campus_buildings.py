@@ -107,6 +107,31 @@ def collect_buildings(polys, relations=()):
             yield feature
 
 
+def merge_model_parts(features, model_keys):
+    """A campus landmark model (yaml `type: model`) draws its whole building: the OSM building:parts of that
+    building would out-height or overlap it and bury its roof, windows and towers (JHU Gilman Hall's 16 parts).
+    The pinned record stands on the building's full outline and the building's other parts are dropped.
+    features: collect_buildings output; model_keys: {(osm_type, id)} of the model pins.
+    -> (features, [dropped part keys])"""
+    model_keys = set(model_keys)
+    owners = set()                        # outline keys of the buildings a model is pinned on
+    for f in features:
+        refs = {osm_key(f), *map(tuple, f.get("aliases", []))}
+        if refs & model_keys:
+            owners.add(tuple(f["parent"]) if "parent" in f else osm_key(f))
+    out, dropped = [], []
+    for f in features:
+        refs = {osm_key(f), *map(tuple, f.get("aliases", []))}
+        if refs & model_keys:
+            whole = f.get("outline") if "outline" in f else f.get("base_outline", f["xz"])
+            out.append(dict(f, xz=whole, outline=whole))
+        elif "parent" in f and tuple(f["parent"]) in owners:
+            dropped.append(osm_key(f))
+        else:
+            out.append(f)
+    return out, dropped
+
+
 def height(tags, style, measured=None):
     if measured is not None:
         return measured
