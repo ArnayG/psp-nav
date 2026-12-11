@@ -62,6 +62,10 @@ osm_edits:
   # Ackerman / Kerckhoff: the patio and the passage between them are concrete, not grass (Street View 04)
   - {area: {"area:highway": pedestrian, surface: concrete}, ring: [[34.07095, -118.44465], [34.07095, -118.44330],
      [34.07005, -118.44330], [34.07005, -118.44465]], note: "Ackerman / Kerckhoff patio and Westwood Plaza north"}
+  # the Ackerman-Kerckhoff footbridge: OSM maps it as a 25.9 m building from the ground, a wall across the passage;
+  # Street View 04 shows an open walk under a glazed bridge at the second floor
+  - {retag: w/422876519, tags: {building: bridge, min_height: "6.5", height: "10.5", "roof:shape": flat, "building:material": concrete,
+                                 "building:colour": "#D8D5CE"}}
   # Janss Steps: a 16 m brick flight, not a footway line
   - {retag: w/179397901, tags: {width: 15, surface: brick}}
   - {retag: w/1528954541, tags: {width: 15, surface: brick}}

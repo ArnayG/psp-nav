@@ -1990,7 +1990,11 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
     OCM_FAR = OCM.landmark_far_meshes(T, polys) if OCM is not None else {}
     cached_meshes = {}
     if lidar_buildings:
-        for f in bld_feats:
+        # building:parts in the LiDAR cache are drawn (their outline's shell leaves their footprint out):
+        # their fitted shell, or an extrusion where the fit was not usable.
+        part_feats = [f for f in polys if "building" not in f["tags"] and f["tags"].get("building:part", "no") != "no"
+                      and f["id"] not in removed_ids and f["xz"].intersects(bbox_poly)]
+        for f in bld_feats + part_feats:
             if f["tags"].get("building") in ("roof", "carport"):
                 continue
             mesh = building_cache.load(f)
@@ -2239,9 +2243,12 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
                 report.setdefault("courtyard_pins", []).append(list(key))
                 built_pins.add(key)
                 continue
-        elif "building" not in tg or f["id"] in removed_ids:
+        elif ("building" not in tg and not (lidar_buildings and building_cache.key(f) in building_cache.entries)) \
+                or f["id"] in removed_ids:
             continue
         cache_mesh = cached_meshes.get(building_cache.key(f)) if lidar_buildings else None
+        if lidar_buildings and building_cache.key(f) in building_cache.covered:
+            continue
         modelled_house = sub is not None and f["id"] in sub.osm_house_ids
         if modelled_house and cache_mesh is None:
             continue
@@ -2379,9 +2386,16 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
             pieces = list(cache_buildings.chunk_meshes(tris, uv, faces, Z, chunks))
             if pieces:
                 refs, owner = [], {}
+                # Walls collide to the eave, but at least a storey above the highest ground at the outline
+                # (a low eave on a slope, a building cut into a hill), never above the drawn ridge.
+                edge = shapely.get_coordinates(shapely.segmentize(g.buffer(0.8).boundary, 2.0))
+                uphill = max(float(T.y_at(float(x), float(z))) for x, z in edge)
+                ridge_y = float(tris[..., 1].max())
+                # A shed lower than a step above the ground keeps a low wall so it still blocks the player.
+                wall_top = max(eave, min(ridge_y, uphill + 2.5) if ridge_y >= uphill + 2.2 else uphill + 2.2)
                 for p in parts:
                     for cp in solid_minus_passages(p, passages):
-                        colliders_for(chunks, Z, cp, eave, track=refs)
+                        colliders_for(chunks, Z, cp, wall_top, track=refs)
                 add_roof_colliders(chunks, Z, tris[faces == 1], [(refs, eave)], owner, include_flat=True)
                 for ck, pts, piece_uv, labels in pieces:
                     P, C, tex = cache_buildings.near(pts, piece_uv, labels, rgb)

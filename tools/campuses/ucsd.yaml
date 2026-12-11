@@ -9,8 +9,10 @@ landmarks:
   - name: "Geisel Library"
     osm_type: way
     osm_id: 159385495
-    type: modern_glass_box
-    parameters: {height_m: 30, storeys: 8, inverted_ziggurat: true, cladding: concrete_glass, wall_colour: "#C8C2B6"}
+    type: model
+    parameters: {model: ucsd.geisel, height_m: 0.5, tower_m: 30, wall_material: concrete, wall_colour: "#C8C2B6",
+                 trim_colour: "#CFC8BA", glass_colour: "#4C5F6B", body_windows: false, far_decoration_max: 220}
+    note: "Pereira (1970): eight storeys, a narrow base and pier under five tower floors stepping out to the sixth and back in, splayed concrete columns"
   - name: "Price Center"
     osm_type: way
     osm_id: 31819709

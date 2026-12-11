@@ -218,3 +218,36 @@ def test_tall_compact_roof_on_a_wide_building():
     assert entry["roof_type"] == "tiered"
     assert entry["ridge_h"] == pytest.approx(51., abs=0.65)
     assert entry["eave_h"] == pytest.approx(6., abs=0.25)
+
+
+def test_outline_keeps_only_the_footprint_outside_its_parts():
+    from zone_common import Proj
+    from lidarmethod.buildings import _without_parts
+    proj = Proj(0., 0.)
+
+    def feature(fid, xz, tags):
+        lat, lon = proj.inv(*np.asarray(xz.exterior.coords).T)
+        return {"kind": "way", "id": fid, "tags": tags, "geom": Polygon(np.column_stack((lon, lat)))}
+
+    ring = feature(1, box(0, 0, 60, 40), {"building": "university"})
+    tower = feature(2, box(5, 5, 25, 25), {"building:part": "yes"})
+    alone = feature(3, box(100, 0, 110, 10), {"building": "yes"})
+    covered = feature(4, box(200, 0, 210, 10), {"building": "yes"})
+    west = feature(5, box(200, 0, 205, 10), {"building:part": "yes"})
+    east = feature(6, box(205, 0, 210, 10), {"building:part": "yes"})
+    out = {f["id"]: f for f in _without_parts([ring, tower, alone, covered, west, east], proj)}
+    assert out[1]["xz_minus_parts"].area == pytest.approx(60 * 40 - 20 * 20, rel=0.01)
+    assert "xz_minus_parts" not in out[2] and "xz_minus_parts" not in out[3]
+    assert out[4]["xz_minus_parts"].is_empty
+
+
+def test_zero_area_ears_are_oriented_to_close_the_shell():
+    from lidarmethod.buildings import _orient_slivers, _welded_closed
+    # A tetrahedron's base split at a point on one edge: the collinear ear has no normal of its own.
+    a, b, c, d, m = (np.array(p, float) for p in ((0, 0, 0), (4, 0, 0), (0, 0, 4), (1, 3, 1), (2, 0, 0)))
+    tris = np.array([[a, m, d], [m, b, d], [b, c, d], [c, a, d], [a, c, b], [a, b, m]], dtype=np.float32)
+    tris[5] = tris[5][::-1]                  # the ear's winding starts wrong
+    assert not _welded_closed(tris)
+    flip = _orient_slivers(tris)
+    tris[flip] = tris[flip][:, ::-1]
+    assert flip.tolist() == [False] * 5 + [True] and _welded_closed(tris)

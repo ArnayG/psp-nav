@@ -163,7 +163,7 @@
   "default_spawn": [
     0.55264158998198,
     6.0152730115420665,
-    115.0
+    255.0
   ],
   "attribution": "© OpenStreetMap contributors (ODbL); elevation: USGS 3DEP (public domain); USGS 3DEP surface heights (public domain)",
   "style": "campus",
@@ -189,10 +189,12 @@
     -121.75099365306102
   ],
   "credits": {
-    "toast": "Data: OpenStreetMap, USGS 3DEP",
+    "toast": "Data: OpenStreetMap, USGS 3DEP, Overture",
     "lines": [
       "Map data: OpenStreetMap contributors (ODbL)",
-      "Elevation: USGS 3DEP (public domain)"
+      "Elevation: USGS 3DEP (public domain)",
+      "Overture Maps Foundation (https://overturemaps.org): buildings (ODbL / CDLA-Permissive-2.0)",
+      "USDA NAIP imagery via USGS The National Map (https://apps.nationalmap.gov): roof colours (public domain)"
     ]
   }
 }

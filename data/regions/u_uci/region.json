@@ -1,0 +1,20 @@
+{
+  "id": "u_uci",
+  "name": "UC Irvine",
+  "format": 1,
+  "bbox": [
+    -117.86428165376583,
+    33.62791256534086,
+    -117.82111834623416,
+    33.664087434659145
+  ],
+  "data_zooms": [
+    12,
+    14,
+    16
+  ],
+  "min_view_zoom": 11,
+  "max_view_zoom": 19,
+  "pak": "tiles.pak",
+  "attribution": "© OpenStreetMap contributors"
+}

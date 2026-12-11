@@ -38,3 +38,7 @@ landmarks:
     note: "2002, sandstone walls and a glass lobby; the 31 m fly tower is in its building:parts (3DEP LiDAR)"
 extra_detail_areas:
   - {name: "The Quad", centre: {lat: 38.5415, lon: -121.7500}, radius_m: 130}
+# WorldCraft (tools/worldcraft.py): NAIP roof colour + material (USGS, public domain); Overture Maps heights
+# and footprints OSM lacks. Archetype walls (building_class) stay off unless the sbs shows them improve.
+naip_roofs: true
+overture_fill: true

@@ -116,9 +116,13 @@ class BuildingCache:
         self.log = log
         self.entries = {}
         self.invalid = 0
+        self.building_class = True
+        self.covered = set()
         try:
             manifest = json.loads((self.path / "manifest.json").read_text())
             entries = manifest.get("buildings", manifest.get("entries"))
+            self.building_class = manifest.get("building_class", True)
+            self.covered = set(manifest.get("covered_by_parts", ()))
             if isinstance(entries, dict):
                 self.entries = entries
             elif isinstance(entries, list):
@@ -140,8 +144,13 @@ class BuildingCache:
             return None
         try:
             row = self.entries[key]
-            # Unmeasured roofs (no usable returns) keep the procedural extrusion with its facade detail.
-            if row.get("fallback") and not row.get("pts_per_m2"):
+            # Unmeasured roofs (no or too few returns, under trees) keep the procedural extrusion. Without a
+            # building class every row is flagged fallback; trust the fit by its residual quality instead.
+            density = row.get("pts_per_m2") or 0
+            if not self.building_class:
+                if density < 1 or row.get("quality", 0) < 0.45:
+                    return None
+            elif row.get("fallback") and density < 5:
                 return None
             with np.load(self.path / "buildings" / f"{key}.npz", allow_pickle=False) as data:
                 verts, faces, uv, parts = (data[k] for k in ("verts", "faces", "uv", "part"))

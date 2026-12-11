@@ -661,6 +661,43 @@ def _label_partition(poly, xz, y, planes):
     return Roof("complex", cleaned, _rms(prediction - y), False)
 
 
+def _tiles(poly, xz, y, baseline, fallback_top, tagged, size=40.):
+    """Very large footprints (the Main Quad's ring of buildings) carry more facets than one segmentation
+    resolves: fit footprint-aligned tiles independently and keep their patches side by side."""
+    import shapely
+    basis = axes(poly)
+    coords = shapely.get_coordinates(poly.boundary)
+    local = coords @ basis.T
+    lo, hi = local.min(axis=0), local.max(axis=0)
+    n = np.maximum(1, np.round((hi - lo) / size)).astype(int)
+    step = (hi - lo) / n
+    patches, kinds, squares, count = [], {}, 0., 0
+    for i in range(n[0]):
+        for j in range(n[1]):
+            a, b = lo + step * [i, j], lo + step * [i + 1, j + 1]
+            corners = np.array([[a[0], a[1]], [b[0], a[1]], [b[0], b[1]], [a[0], b[1]]]) @ basis
+            for region in polygons(poly.intersection(Polygon(corners))):
+                if region.area < 4:
+                    continue
+                own = contains_xy(region, *xz.T)
+                if own.sum() < 12:
+                    default = fallback_top if not len(y) else float(np.percentile(y, 50))
+                    patches.append((region, np.array([0., 0., default]), 1))
+                    kinds["flat"] = kinds.get("flat", 0.) + region.area
+                    continue
+                local_roof = fit(region, xz[own], y[own], baseline=baseline, fallback_top=fallback_top,
+                                 tagged=tagged, allow_wings=False, allow_tower=False)
+                patches.extend(local_roof.patches)
+                kinds[local_roof.kind] = kinds.get(local_roof.kind, 0.) + region.area
+                squares += local_roof.rms ** 2 * own.sum()
+                count += own.sum()
+    if count < 0.8 * len(y) or len(patches) < 2:
+        return None
+    kind = max(kinds, key=kinds.get)
+    return Roof(kind if kinds[kind] >= 0.68 * poly.area else "complex", patches,
+                float(np.sqrt(squares / count)), False)
+
+
 def _wings(poly, xz, y, baseline, fallback_top, tagged):
     """Resolve large concave footprints into a few roof wings with independent fits."""
     if poly.area < 480 or poly.area / poly.minimum_rotated_rectangle.area > 0.76:
@@ -745,6 +782,7 @@ def fit(poly, xz, y, *, baseline, fallback_top, tagged=None, roof_h=None, total_
     # Bound fitting cost on unusually dense footprints while sampling all scan lines.
     # Large footprints keep ~3 returns/m² (up to 6000) so each wing's facets stay resolvable.
     cap = int(np.clip(3 * poly.area, 2400, 6000))
+    xz_all, y_all = xz, y
     if len(y) > cap:
         ids = np.random.default_rng(43).choice(len(y), cap, replace=False)
         xz, y, xy = xz[ids], y[ids], xy[ids]
@@ -834,6 +872,10 @@ def fit(poly, xz, y, *, baseline, fallback_top, tagged=None, roof_h=None, total_
         wing_roof = _wings(poly, xz, y, baseline, fallback_top, tagged)
         if wing_roof:
             consider(wing_roof.kind, wing_roof.rms, 0.23, lambda: wing_roof.patches)
+    if allow_wings and poly.area >= 8000 and len(y) >= 2000 and score > 0.45:
+        tiled = _tiles(poly, xz_all, y_all, baseline, fallback_top, tagged)
+        if tiled:
+            consider(tiled.kind, tiled.rms, 0.20, lambda: tiled.patches)
 
     if total_h is not None:
         ridge = max(np.max(affine(np.asarray(p.exterior.coords)) @ plane) for p, plane, _ in best.patches)

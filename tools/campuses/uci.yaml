@@ -1,22 +1,43 @@
 # UC Irvine (California). Public; schema in docs/UNIVERSITIES.md, style profiles in tools/style_profiles/
-# (docs/CAMPUS_STYLES.md). Facts only: OSM ids from Overpass, heights from public descriptions.
-# Irvine: William Pereira's white concrete ring of 1960s halls (sculpted sun screens, pilotis) round circular Aldrich Park.
+# (docs/CAMPUS_STYLES.md). Facts only: OSM ids from Overpass, heights from public descriptions and 3DEP LiDAR.
+# Irvine: William Pereira's ring of 1960s precast halls in warm tan concrete (deep sun screens, pilotis) round
+# circular Aldrich Park; Langson Library, Rowland Hall and the Social Science Tower on the Ring Mall.
 style_profile: campus_u_uci
-centre: {lat: 33.646, lon: -117.8427}
+centre: {lat: 33.6460, lon: -117.8427}
 radius_m: 750
+# near tri cap from tools/bench_campus.py --fit uci: 3250 -> 22.4 ms worst GE (3500: 26.3 ms)
+budgets: {near_triangles: 3250}
 landmarks:
   - name: "Langson Library"
     osm_type: way
     osm_id: 171169252
-    type: modern_glass_box
-    parameters: {height_m: 22}
+    type: model
+    parameters: {model: uci.pereira, height_m: 17, storeys: 4, fin_bay_m: 2.4, fin_depth_m: 1.2, slab_depth_m: 1.5,
+                 wall_material: concrete_board, wall_colour: "#CDBB9C", trim_colour: "#DCCBAE", far_decoration_max: 160}
+    note: "Pereira (1965): four storeys under a deep fascia, sun-screen fins over the upper floors (3DEP LiDAR 16-19 m)"
+  - name: "Rowland Hall"
+    osm_type: way
+    osm_id: 157979880
+    type: model
+    parameters: {model: uci.pereira, height_m: 26, storeys: 6, fin_bay_m: 2.2, fin_depth_m: 1.0, slab_depth_m: 1.1,
+                 wall_material: concrete_board, wall_colour: "#C9B798", trim_colour: "#DCCBAE", far_decoration_max: 160}
+    note: "Physical sciences (Pereira): six tan precast storeys of deep window slots over an open ground floor (3DEP 26-30 m)"
+  - name: "Social Science Tower"
+    osm_type: way
+    osm_id: 157979887
+    type: model
+    parameters: {model: uci.pereira, height_m: 29, storeys: 7, fin_bay_m: 2.2, fin_depth_m: 1.0, slab_depth_m: 1.1,
+                 wall_material: concrete_board, wall_colour: "#C9B798", trim_colour: "#DCCBAE", far_decoration_max: 160}
+    note: "Pereira's seven-storey slab on the Ring Mall (3DEP 29-31 m)"
   - name: "Engineering Tower"
     osm_type: way
     osm_id: 157979856
     type: modern_glass_box
-    parameters: {height_m: 38}
-  - name: "Social Science Tower"
-    osm_type: way
-    osm_id: 157979887
-    type: modern_glass_box
-    parameters: {height_m: 24}
+    parameters: {height_m: 36, wall_material: concrete_board, wall_colour: "#D3C1A2"}
+    note: "tan precast tower with glass bays (3DEP LiDAR 35-38 m)"
+extra_detail_areas:
+  - {name: "Aldrich Park", centre: {lat: 33.6460, lon: -117.8427}, radius_m: 160}
+# WorldCraft (tools/worldcraft.py): NAIP roof colour + material (USGS, public domain); Overture Maps heights
+# and footprints OSM lacks. Archetype walls (building_class) stay off unless the sbs shows them improve.
+naip_roofs: true
+overture_fill: true

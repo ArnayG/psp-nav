@@ -26,7 +26,9 @@ GRID = 0.0001
 
 
 def triangle_budget(area, hero=False):
-    return 1500 if hero else 60 if area < 100 else 150 if area < 300 else 400 if area < 1000 else 800 if area < 4000 else 1500
+    if hero:
+        return int(np.clip(area / 3.5, 1500, 5000))
+    return 60 if area < 100 else 150 if area < 300 else 400 if area < 1000 else 800 if area < 4000 else 1500
 
 
 def _ring_edges(poly):
@@ -88,6 +90,37 @@ def _height(plane, point):
     return float(plane[:2] @ point + plane[2])
 
 
+def _orient_slivers(triangles, eps=1e-4):
+    """Zero-area ears (three collinear ring points, e.g. a crossing inserted on a seam) have no normal to
+    orient by. Give each the winding that closes the edges around it. -> mask of triangles to reverse."""
+    normals = np.cross(triangles[:, 1] - triangles[:, 0], triangles[:, 2] - triangles[:, 0])
+    longest = np.max([np.sum((triangles[:, i] - triangles[:, (i + 1) % 3]) ** 2, axis=1) for i in range(3)], axis=0)
+    sliver = np.linalg.norm(normals, axis=1) < eps * np.maximum(longest, 1e-6)
+    flip = np.zeros(len(triangles), bool)
+    if not sliver.any():
+        return flip
+    points = np.rint(triangles.reshape(-1, 3) / GRID).astype(np.int64)
+    _, indexes = np.unique(points, return_inverse=True, axis=0)
+    f = indexes.reshape(-1, 3)
+    balance = defaultdict(int)
+    for a, b in np.column_stack((f[~sliver].ravel(), f[~sliver][:, [1, 2, 0]].ravel())):
+        balance[(min(a, b), max(a, b))] += 1 if a < b else -1
+    for i in np.flatnonzero(sliver):
+        best = None
+        for reverse, ring in ((False, f[i]), (True, f[i][::-1])):
+            change = {}
+            for a, b in zip(ring, np.roll(ring, -1)):
+                key = (min(a, b), max(a, b))
+                change[key] = change.get(key, 0) + (1 if a < b else -1)
+            cost = sum(abs(balance[k] + d) - abs(balance[k]) for k, d in change.items())
+            if best is None or cost < best[0]:
+                best = (cost, reverse, change)
+        flip[i] = best[1]
+        for k, d in best[2].items():
+            balance[k] += d
+    return flip
+
+
 def _welded_closed(triangles):
     points = np.rint(triangles.reshape(-1, 3) / GRID).astype(np.int64)
     _, indexes = np.unique(points, return_inverse=True, axis=0)
@@ -96,7 +129,9 @@ def _welded_closed(triangles):
     undirected = np.sort(edges, axis=1)
     unique, reverse, count = np.unique(undirected, return_counts=True, return_inverse=True, axis=0)
     signs = np.where(edges[:, 0] < edges[:, 1], 1, -1)
-    return (not np.any(unique[:, 0] == unique[:, 1]) and np.all(count == 2)
+    # Closed: every edge is used an even number of times with balanced directions. Four uses happen where
+    # two step walls cross at one corner (cells alternating high and low around it); the shell stays closed.
+    return (not np.any(unique[:, 0] == unique[:, 1]) and np.all(count % 2 == 0)
             and not np.any(np.bincount(reverse, weights=signs)))
 
 
@@ -264,6 +299,9 @@ def _mesh_exact(poly, patches, ground, bottom):
         return None
     tris = np.concatenate(chunks).astype(np.float32)
     parts = np.concatenate(labels)
+    uv = np.concatenate(uv_parts).astype(np.float32)
+    flip = _orient_slivers(tris)
+    tris[flip], uv[flip] = tris[flip][:, ::-1], uv[flip][:, ::-1]
     normals = np.cross(tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0])
     # A sliver where three roof planes nearly meet can come out on edge after height snapping: harmless
     # while it has no visible area (the shell stays closed), fatal when it does.
@@ -273,7 +311,6 @@ def _mesh_exact(poly, patches, ground, bottom):
         return None
     eave, lengths = np.asarray(sorted(eaves)).T
     edge_height = float(eave[np.searchsorted(np.cumsum(lengths), 0.2 * lengths.sum())])
-    uv = np.concatenate(uv_parts).astype(np.float32)
     xyuv = np.column_stack((tris.reshape(-1, 3), uv.reshape(-1, 2)))
     unique, faces = np.unique(xyuv, axis=0, return_inverse=True)
     return {"verts": unique[:, :3], "faces": faces.reshape(-1, 3).astype(np.int32),
@@ -329,7 +366,7 @@ def _fit_quality(roof, returns, scale):
     return float(np.clip(1. - np.sqrt(np.mean(np.square(residual))) / scale, 0., 1.)) if residual else 0.
 
 
-def fit_building(footprint, xyz, cls, ground, tags, *, hero=False):
+def fit_building(footprint, xyz, cls, ground, tags, *, hero=False, building_class=True):
     area = footprint.area
     budget = triangle_budget(area, hero)
     tagged = SHAPES.get(tags.get("roof:shape", "").lower())
@@ -343,6 +380,10 @@ def fit_building(footprint, xyz, cls, ground, tags, *, hero=False):
         default_h = min(default_h, float(np.interp(area, [0., 30., 65., 130., 250.], [2.8, 3.5, 4.6, 6.2, 9.])))
     fallback_top = ground + default_h
     data, density, unclassified = select_returns(footprint, xyz, cls, ground)
+    if unclassified and building_class and density < 2:
+        # A survey with a building class that saw almost none here (a shed under trees, a newer building):
+        # the remaining elevated returns are canopy, so the default height is the better guess.
+        data, density = data[:0], 0.
     if minimum and minimum < (np.percentile(data[:, 1], 10) - ground if len(data) else fallback_top - ground) - 0.3:
         bottom = ground + minimum
     else:
@@ -479,12 +520,46 @@ def _init_worker(points_root):
 def _fit_task(task):
     bid, wkb, ground, tags, hero = task
     geom = shapely.from_wkb(wkb)
-    xyz, classes = _WORKER["tiles"].query(geom.bounds)
+    tiles = _WORKER["tiles"]
+    xyz, classes = tiles.query(geom.bounds)
     try:
-        mesh, entry = fit_building(geom, xyz, classes, ground, tags, hero=hero)
+        mesh, entry = fit_building(geom, xyz, classes, ground, tags, hero=hero,
+                                   building_class=bool((tiles.meta.get("classes") or {}).get("6", 1)))
     except (ValueError, shapely.errors.GEOSException) as error:
         return bid, None, str(error)
     return bid, mesh, entry
+
+
+def _without_parts(features, proj):
+    """An outline whose building:parts are fitted on their own keeps only the rest of its footprint (the Main
+    Quad's arcades and ranges around its corner buildings and Memorial Church), so the shells do not overlap."""
+    def xz(f):
+        geom = shapely.transform(f["geom"], lambda a: np.column_stack(proj.fwd(a[:, 1], a[:, 0])))
+        return shapely.union_all(list(polygons(shapely.make_valid(geom))))
+
+    parts = [f for f in features if "building:part" in f["tags"] and "building" not in f["tags"]
+             and f["tags"]["building:part"] != "no"]
+    if not parts:
+        return features
+    part_geoms = [xz(f) for f in parts]
+    part_ids = {id(f) for f in parts}
+    tree = shapely.STRtree(part_geoms)
+    out = []
+    for f in features:
+        tags = f["tags"]
+        if tags.get("building") in (None, "no") or id(f) in part_ids:
+            out.append(f)
+            continue
+        outline = xz(f)
+        inside = [part_geoms[i] for i in tree.query(outline, predicate="intersects")
+                  if part_geoms[i].intersection(outline).area >= 0.8 * part_geoms[i].area]
+        if inside and sum(g.area for g in inside) >= 0.1 * outline.area:
+            rest = shapely.union_all(list(polygons(
+                outline.difference(shapely.union_all(inside).buffer(0.05)))), grid_size=GRID)
+            rest = shapely.union_all([p for p in polygons(rest) if p.area >= 4.0])
+            f = dict(f, xz_minus_parts=rest)
+        out.append(f)
+    return out
 
 
 def build_zone_cache(root, cfg, features, dem, tiles, mosaic=None, log=print, jobs=None):
@@ -503,6 +578,7 @@ def build_zone_cache(root, cfg, features, dem, tiles, mosaic=None, log=print, jo
     with cache_lock(manifest), TemporaryDirectory(dir=root, prefix=".buildings-") as staging:
         pending_dir = Path(staging)
         tasks, extra = [], {}
+        features, covered = _without_parts(features, proj), []
         for f in sorted(features, key=lambda f: (f["kind"], f["id"])):
             tags = f["tags"]
             building = tags.get("building", tags.get("building:part"))
@@ -512,8 +588,13 @@ def build_zone_cache(root, cfg, features, dem, tiles, mosaic=None, log=print, jo
             if not f["geom"].intersects(extent):
                 continue
             bid = ("w" if f["kind"] == "way" else "r") + str(f["id"])
-            geom = shapely.transform(f["geom"], lambda a: np.column_stack(proj.fwd(a[:, 1], a[:, 0])))
-            geom = shapely.union_all(list(polygons(shapely.make_valid(geom))))
+            geom = f.get("xz_minus_parts")
+            if geom is not None and geom.is_empty:
+                covered.append(("w" if f["kind"] == "way" else "r") + str(f["id"]))
+                continue
+            if geom is None:
+                geom = shapely.transform(f["geom"], lambda a: np.column_stack(proj.fwd(a[:, 1], a[:, 0])))
+                geom = shapely.union_all(list(polygons(shapely.make_valid(geom))))
             if not geom.area > 0.5:
                 continue
             ground = min_ground(geom, dem, proj, y_ref)
@@ -549,8 +630,12 @@ def build_zone_cache(root, cfg, features, dem, tiles, mosaic=None, log=print, jo
         result = {"version": VERSION, "origin": list(cfg["origin"]), "y_ref_m": y_ref,
                   "bbox": list(cfg["bbox"]), "point_density_m2": tiles.meta["points_per_m2"],
                   "partial_points": bool(tiles.meta.get("partial")),
+                  # False for surveys without a building class (fits use elevated unclassified returns).
+                  "building_class": bool((tiles.meta.get("classes") or {}).get("6", 1)),
                   "roof_colour_source": "NAIP" if mosaic else "neutral default",
-                  "buildings": entries, "failures": failures}
+                  "buildings": entries, "failures": failures,
+                  # Outlines drawn entirely by their building:parts: not extruded either.
+                  "covered_by_parts": sorted(covered)}
         building_dir = root / "buildings"
         building_dir.mkdir(exist_ok=True)
         with atomic_path(manifest) as pending:

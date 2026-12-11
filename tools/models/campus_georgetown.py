@@ -19,7 +19,7 @@ import numpy as np
 from shapely.geometry import Point, Polygon
 
 from models import prims
-from models.campus_kit import DARK, GLASS, Frame, col, footprint_windows
+from models.campus_kit import CLOCK_GLOW, DARK, GLASS, Frame, col, footprint_windows, night
 from models.campus_princeton import _local, hip, lancets
 from zone_common import Mesh
 
@@ -117,6 +117,7 @@ def healy(poly, ground, body_top, params, stone, roof):
     prims.box(m, tx, tz, 0.25, 0.25, spire, spire + 2.5, trim)                 # finial / cross
     prims.box(m, tx, tz, 1.4, 0.25, spire + 1.4, spire + 1.7, trim)
     lw, lh = tw * 0.42, 5.0
+    glow = Mesh()
     for (dx, dz) in ((0, -1), (0, 1), (-1, 0), (1, 0)):
         cx, cz = tx + dx * (r - 0.8), tz + dz * (r - 0.8)
         if dz:
@@ -130,11 +131,14 @@ def healy(poly, ground, body_top, params, stone, roof):
         cy, cr = shaft + lh * 0.5, lw * 0.32                                     # the clock face
         ox, oz = cx + dx * 1.27, cz + dz * 1.27
         ring = [(math.cos(a) * cr, math.sin(a) * cr) for a in np.linspace(0, 2 * math.pi, 11)]
+        gx, gz = ox + dx * 0.05, oz + dz * 0.05                                  # night: the dial lit from behind
         for (ua, va), (ub, vb) in zip(ring[:-1], ring[1:]):
             if dz:
                 m.tri((ox, cy, oz), (ox + ub, cy + vb, oz), (ox + ua, cy + va, oz), trim * 1.2, out=(0, 0, dz))
+                glow.tri((gx, cy, gz), (gx + ub, cy + vb, gz), (gx + ua, cy + va, gz), CLOCK_GLOW, out=(0, 0, dz))
             else:
                 m.tri((ox, cy, oz), (ox, cy + vb, oz + ub), (ox, cy + va, oz + ua), trim * 1.2, out=(dx, 0, 0))
+                glow.tri((gx, cy, gz), (gx, cy + vb, gz + ub), (gx, cy + va, gz + ua), CLOCK_GLOW, out=(dx, 0, 0))
     for sx in (-1, 1):
         for sz in (-1, 1):
             prims.frustum(m, tx + sx * (tw / 2 - 0.2), tz + sz * (tw / 2 - 0.2), 0.75, 0.0, shaft - 0.5, shaft + 7.0,
@@ -179,7 +183,7 @@ def healy(poly, ground, body_top, params, stone, roof):
     # four storeys of round-headed windows on the extruded body
     footprint_windows(out, poly, ground + 1.6, body_top - 1.4, min_edge=4.0, bay=3.4, storey=4.0, w=1.4, h=2.5,
                       colour=GLASS * 0.8, rows=4, arch=0.7, round_arch=True)
-    return out
+    return night(out, f.place(glow, ground))
 
 
 # --- Dahlgren Chapel ---------------------------------------------------------------------------------------------

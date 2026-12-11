@@ -43,3 +43,7 @@ extra_detail_areas:
 building_overrides:
   # Judson Memorial Church (McKim, Mead & White, 1892): yellow Roman brick with terracotta trim
   - {osm: w/248166298, wall_material: brick_buff, wall_colour: "#C9A266"}
+# WorldCraft (tools/worldcraft.py): NAIP roof colour + material (USGS, public domain); Overture Maps heights
+# and footprints OSM lacks. Archetype walls (building_class) stay off unless the sbs shows them improve.
+naip_roofs: true
+overture_fill: true

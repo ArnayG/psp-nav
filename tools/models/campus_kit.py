@@ -16,6 +16,8 @@ in zone coordinates, or a structure's, in its local metres): `glow` is a Mesh of
 over the night scene (the SUB_EMISSIVE overlay Hoover's floodlights use: lit signs, clock faces, lanterns), and
 `lights` lists extra lights.bin points `(kind, x, y, z)` (kind from zone_lights.KINDS; y relative to the model's
 ground for structures, absolute for landmarks). The builder also puts a "flood" light at the foot of every glow wash.
+Helpers: `glow_from` (relight a model's own dial / window triangles by colour), `wash` / `wash_box` (floodlit
+uplight washes, WASHES warm / orange / gold), `glow_quad`.
 """
 import math
 
@@ -41,6 +43,56 @@ def night(mesh, glow=None, lights=()):
     if lights:
         mesh.night_lights = [tuple(lt) for lt in lights]
     return mesh
+
+
+# night overlay colours (additive: black adds nothing). Washes are (hot foot, top) pairs like Hoover's floodlights.
+WASHES = {"warm": ("#C9B794", "#4A4436"), "orange": ("#D2783A", "#4A2A14"), "gold": ("#C8955C", "#4A3720")}
+CLOCK_GLOW = hexrgb("#C2AE7E")        # a backlit clock dial
+WINDOW_GLOW = hexrgb("#B98A4C")       # stained glass lit from inside
+
+
+def glow_from(glow, mesh, match, colour, lift=0.05, tol=0.012):
+    """Copy the triangles of `mesh` painted `match` (a clock's ivory dial, a chapel's GLASS) into `glow`, lifted
+    `lift` m along their normals, in `colour`. Returns the triangle count."""
+    P, C, _ = mesh.arrays()
+    if not len(P):
+        return 0
+    sel = np.all(np.abs(C - np.asarray(match, float)) < tol, axis=(1, 2))
+    if not sel.any():
+        return 0
+    Q = P[sel]
+    N = np.cross(Q[:, 1] - Q[:, 0], Q[:, 2] - Q[:, 0])
+    N /= np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-9)
+    for t, n in zip(Q + N[:, None, :] * lift, N):
+        glow.tri(*t, colour, out=tuple(n))
+    return int(sel.sum())
+
+
+def wash(glow, a, b, y0, y1, out, kind="warm", lift=0.09):
+    """A floodlit wash on the wall from a to b ((x, z) foot corners): bright at the foot centre, fading to the
+    top at y1 and to nothing at the foot corners (two triangles, per-vertex colour)."""
+    hot, base = (hexrgb(c) for c in WASHES.get(kind, WASHES["warm"]))
+    rim = np.zeros(3)
+    on = math.hypot(*out) or 1.0
+    ox, oz = out[0] / on * lift, out[1] / on * lift
+    A = (a[0] + ox, y0, a[1] + oz)
+    B = (b[0] + ox, y0, b[1] + oz)
+    M0 = ((a[0] + b[0]) / 2 + ox, y0, (a[1] + b[1]) / 2 + oz)
+    M1 = (M0[0], y1, M0[2])
+    nrm = np.array((out[0] / on, 0.0, out[1] / on))
+    for tri_, cols in (((A, M0, M1), (rim, hot, base)), ((M0, B, M1), (hot, rim, base))):
+        p = np.asarray(tri_, float)
+        if np.dot(np.cross(p[1] - p[0], p[2] - p[0]), nrm) < 0:   # wind it ourselves: Mesh.tri's flip keeps
+            p, cols = p[[0, 2, 1]], (cols[0], cols[2], cols[1])   # the colours in the old vertex order
+        glow.tri(*p, np.array(cols))
+
+
+def wash_box(glow, cx, cz, w, d, y0, y1, kind="warm", spread=1.0):
+    """wash() on the four faces of an axis-aligned local box (a tower shaft), each `spread` x its face wide."""
+    hw, hd = w / 2 * spread, d / 2 * spread
+    for a, b, o in (((cx - hw, cz - d / 2), (cx + hw, cz - d / 2), (0, -1)), ((cx + hw, cz + d / 2), (cx - hw, cz + d / 2), (0, 1)),
+                    ((cx - w / 2, cz + hd), (cx - w / 2, cz - hd), (-1, 0)), ((cx + w / 2, cz - hd), (cx + w / 2, cz + hd), (1, 0))):
+        wash(glow, a, b, y0, y1, o, kind)
 
 
 def glow_quad(glow, a, b, c, d, colour, out, lift=0.04):
