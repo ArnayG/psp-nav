@@ -1,0 +1,30 @@
+# Stony Brook University: campus-specific look from public photos (reference only; facts only).
+# Inherits campus_midcentury_modern_concrete; the `campus` block overrides the builder defaults.
+# Distinctive: the 1960s-70s Academic Mall of buff and red brick and board-formed concrete (Melville Library,
+#   the Staller Center, Javits), the Charles B. Wang Center's pagoda pavilion and lake, the Health Sciences
+#   Center towers on the east skyline, Long Island oak and pine woods between the quads.
+id: campus_u_stony-brook
+kind: campus_site
+parent: campus_midcentury_modern_concrete
+campus:
+  wall_material: brick_buff
+  wall_colour: '#B9A383'
+  wall_mix:
+  - {material: brick_buff, colour: '#B9A383', weight: 0.35}
+  - {material: concrete, colour: '#B3AEA5', weight: 0.3}
+  - {material: brick_red, colour: '#8E5040', weight: 0.2}
+  - {material: glass_curtain, colour: '#7A8C96', weight: 0.15}
+  roof_material: metal_roof
+  roof_colour: '#6E7276'
+  roof_shape: flat
+  flat_roof_material: membrane_roof
+  flat_roof_colour: '#9A9892'
+  trim_colour: '#D2CCC0'
+  palette: {lawn: '#5E8A44', park: '#5E8A44', footway: '#A8A49C', path: '#A8A49C', plaza: '#B0AAA0', flat_roof: '#9A9892'}
+  ground_materials: {footway: concrete_slab, path: concrete_slab, plaza: concrete_slab}
+  trees: {shade_oak: 0.5, shade_maple: 0.25, tall_spruce: 0.25, live_oak: 0, palm: 0}
+  wall_aliases: {brick: brick_buff, concrete: concrete, stone: precast_panel}
+vegetation:
+  density_per_ha: 18
+  tree_mix: {broadleaf: 0.5, conifer: 0.3, shade_maple: 0.1, shade_oak: 0.1}
+  species_note: Long Island oak and pitch-pine woods

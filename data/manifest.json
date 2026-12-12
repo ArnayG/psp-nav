@@ -81,7 +81,8 @@
     "u_ncsu",
     "u_penn-state",
     "u_pitt",
-    "u_brandeis"
+    "u_brandeis",
+    "u_stony-brook"
   ],
   "zones": [
     "stanford",
@@ -165,6 +166,7 @@
     "u_ncsu",
     "u_penn-state",
     "u_pitt",
-    "u_brandeis"
+    "u_brandeis",
+    "u_stony-brook"
   ]
 }

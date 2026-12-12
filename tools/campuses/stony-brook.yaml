@@ -1,0 +1,24 @@
+# Stony Brook University (New York). Public; schema in docs/UNIVERSITIES.md, style profiles in
+# tools/style_profiles/ (docs/CAMPUS_STYLES.md). Facts only: OSM ids from the Geofabrik New York extract,
+# heights from public descriptions and USGS 3DEP LiDAR.
+# Stony Brook, Long Island: the Academic Mall between Melville Library and the Staller Center, the Charles B. Wang
+# Center's pagoda pavilion, the Health Sciences Center towers on the east skyline, oak and pine woods.
+style_profile: campus_u_stony-brook
+centre: {lat: 40.9130, lon: -73.1210}
+radius_m: 750
+landmarks:
+  - name: "Charles B. Wang Center"
+    osm_type: way
+    osm_id: 60911998
+    type: pagoda
+    parameters: {height_m: 12}
+  - name: "Frank Melville Jr. Memorial Library"
+    osm_type: way
+    osm_id: 54723529
+    type: modern_glass_box
+    parameters: {height_m: 20, cladding: dark_glass}
+  - name: "Staller Center for the Arts"
+    osm_type: way
+    osm_id: 54721788
+    type: modern_glass_box
+    parameters: {height_m: 18, cladding: dark_glass}

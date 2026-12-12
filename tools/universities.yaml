@@ -681,3 +681,11 @@ universities:
     lat: 42.3665
     lon: -71.2590
     colors: ["#003478", "#FFFFFF"]
+  - id: stony-brook
+    listed: false
+    name: "Stony Brook University"
+    where: "New York"
+    abbr: "SBU"
+    lat: 40.9135
+    lon: -73.1225
+    colors: ["#990000", "#828282"]

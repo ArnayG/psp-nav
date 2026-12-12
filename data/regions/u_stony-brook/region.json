@@ -1,0 +1,20 @@
+{
+  "id": "u_stony-brook",
+  "name": "Stony Brook University",
+  "format": 1,
+  "bbox": [
+    -73.14477412618174,
+    40.89491256534085,
+    -73.09722587381825,
+    40.93108743465914
+  ],
+  "data_zooms": [
+    12,
+    14,
+    16
+  ],
+  "min_view_zoom": 11,
+  "max_view_zoom": 19,
+  "pak": "tiles.pak",
+  "attribution": "© OpenStreetMap contributors"
+}
