@@ -1,0 +1,26 @@
+# Case Western Reserve University: campus-specific look from public photos (reference only; facts only).
+# Inherits campus_collegiate_gothic; the `campus` block overrides the builder defaults.
+# Distinctive: buff Berea sandstone Victorian and Collegiate Gothic halls on the Mather Quad, red-brick and limestone
+#   residence and lab buildings, concrete and glass research blocks, slate roofs, the Wade Park lagoon's lawns.
+id: campus_u_case-western
+kind: campus_site
+parent: campus_collegiate_gothic
+campus:
+  wall_material: sandstone_ashlar
+  wall_colour: '#B5A486'
+  wall_mix:
+  - {material: sandstone_ashlar, colour: '#B5A486', weight: 0.25}
+  - {material: gothic_rubble, colour: '#A89A80', weight: 0.15}
+  - {material: brick_red, colour: '#8A4C3C', weight: 0.25}
+  - {material: limestone_ashlar, colour: '#D2CBBC', weight: 0.1}
+  - {material: concrete, colour: '#ABA79F', weight: 0.15}
+  - {material: glass_curtain, colour: '#8FA2AA', weight: 0.1}
+  wall_mottle: {amp: 0.06, warm: 0.05, scale_m: 3.5}
+  roof_material: slate_roof
+  roof_colour: '#54585C'
+  roof_shape: gabled
+  flat_roof_material: membrane_roof
+  flat_roof_colour: '#8F8D88'
+  palette: {lawn: '#5E8A44', park: '#5E8A44', footway: '#A3A19B', path: '#A3A19B', plaza: '#A8A39A', flat_roof: '#8F8D88'}
+  ground_materials: {footway: concrete_slab, path: concrete_slab}
+  trees: {shade_oak: 0.45, shade_maple: 0.4, tall_spruce: 0.15}

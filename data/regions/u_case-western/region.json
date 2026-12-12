@@ -1,0 +1,20 @@
+{
+  "id": "u_case-western",
+  "name": "Case Western Reserve University",
+  "format": 1,
+  "bbox": [
+    -81.63199040295765,
+    41.487412565340854,
+    -81.58400959704235,
+    41.52358743465914
+  ],
+  "data_zooms": [
+    12,
+    14,
+    16
+  ],
+  "min_view_zoom": 11,
+  "max_view_zoom": 19,
+  "pak": "tiles.pak",
+  "attribution": "© OpenStreetMap contributors"
+}

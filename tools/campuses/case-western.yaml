@@ -1,0 +1,38 @@
+# Case Western Reserve University (Ohio). Public; schema in docs/UNIVERSITIES.md, style profiles in
+# tools/style_profiles/ (docs/CAMPUS_STYLES.md). Facts only: OSM ids from the Geofabrik Ohio extract, heights from
+# public descriptions and USGS 3DEP LiDAR.
+# University Circle in Cleveland: the Mather and Case quads, Adelbert Hall's sandstone, Amasa Stone Chapel's Gothic
+# tower over Wade Park, brick and stone halls and modern labs.
+style_profile: campus_u_case-western
+centre: {lat: 41.5055, lon: -81.6080}
+radius_m: 700
+landmarks:
+  - name: "Amasa Stone Chapel"
+    osm_type: way
+    osm_id: 108445644
+    type: model
+    parameters: {model: lehigh.packer_church, height_m: 13, front_deg: 312, roof_rise_m: 8, tower_at_m: [-17.5, 4.4],
+                 tower_w_m: 8, tower_m: 31, pinnacle_m: 6, wall_material: limestone_ashlar, wall_colour: "#A8A190",
+                 trim_colour: "#C9C1AE", roof_colour: "#565B5E", far_decoration_max: 220, body_windows: false}
+    note: "1911 Gothic Revival chapel (Henry Vaughan) in grey-buff limestone under slate, its square west tower
+      crowned by a battlement and tall corner pinnacles; 3DEP LiDAR: ridge about 20 m, pinnacles about 37 m
+      (Commons photo from Wade Park, ref 01)"
+  - name: "Severance Hall"
+    osm_type: way
+    osm_id: 108400841
+    type: classical_portico
+    parameters: {columns: 6, height_m: 24, rotation_deg: 195, portico_w_m: 20, wall_material: limestone_ashlar,
+                 wall_colour: "#D2C9B6", stone_colour: "#DDD5C3", roof_colour: "#B8AE9C"}
+    note: "1931 Classical Revival and Art Deco concert hall (Walker and Weeks) in limestone: a six-column Ionic
+      portico and pediment on a podium, the elongated octagon of the auditorium behind; 3DEP LiDAR: about 25 m
+      (Commons photo, ref 02)"
+extra_detail_areas:
+  - {name: "Mather Quad and the chapel", centre: {lat: 41.5045, lon: -81.6085}, radius_m: 150}
+budgets: {near_triangles: 3250}   # bench_campus --fit: 2750 19.9, 3000 21.6, 3250 23.3, 3500 24.3 ms
+# near_cap_areas: GE hot-spot disks from the full-zone sweep (tools/bench_campus.py case-western --sweep):
+# 100 m disks at the chunk centres over 24 ms, cap x (23.8/ms)^1.5 (docs/UNIVERSITIES.md)
+near_cap_areas:
+  - {centre: [41.506079, -81.608768], radius_m: 100, cap: 3050}   # spot -64,-64, 24.7 ms
+  - {centre: [41.501448, -81.607232], radius_m: 100, cap: 3050}   # spot 64,448, 24.6 ms
+  - {centre: [41.511867, -81.605697], radius_m: 100, cap: 3150}   # spot 192,-704, 24.2 ms
+  - {centre: [41.503764, -81.605697], radius_m: 100, cap: 3150}   # spot 192,192, 24.2 ms

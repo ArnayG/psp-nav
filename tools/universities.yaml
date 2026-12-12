@@ -601,3 +601,11 @@ universities:
     lat: 36.1335
     lon: -80.2775
     colors: ["#9E7E38", "#000000"]
+  - id: case-western
+    listed: false
+    name: "Case Western Reserve University"
+    where: "Ohio"
+    abbr: "CWRU"
+    lat: 41.5040
+    lon: -81.6080
+    colors: ["#0A304E", "#626262"]

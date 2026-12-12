@@ -71,7 +71,8 @@
     "u_maryland",
     "u_rochester",
     "u_lehigh",
-    "u_wake-forest"
+    "u_wake-forest",
+    "u_case-western"
   ],
   "zones": [
     "stanford",
@@ -145,6 +146,7 @@
     "u_maryland",
     "u_rochester",
     "u_lehigh",
-    "u_wake-forest"
+    "u_wake-forest",
+    "u_case-western"
   ]
 }

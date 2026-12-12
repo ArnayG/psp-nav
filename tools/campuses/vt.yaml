@@ -34,3 +34,7 @@ budgets: {near_triangles: 3500}   # GE headroom: densest chunk / street view <= 
 # and footprints OSM lacks. Archetype walls (building_class) stay off unless the sbs shows them improve.
 naip_roofs: true
 overture_fill: true
+# near_cap_areas: GE hot-spot disks from the full-zone sweep (tools/bench_campus.py vt --sweep, 2026-12-11): S1's method,
+# 100 m disks at the chunk centres over 24 ms, cap x (23.8/ms)^1.5 (docs/UNIVERSITIES.md)
+near_cap_areas:
+  - {centre: [37.230094, -80.427254], radius_m: 100, cap: 3250}   # spot -448,-320, 24.8 ms

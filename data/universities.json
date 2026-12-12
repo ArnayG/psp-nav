@@ -1438,6 +1438,26 @@
       ],
       "region": "u_wake-forest",
       "zone": "u_wake-forest"
+    },
+    {
+      "id": "case-western",
+      "name": "Case Western Reserve University",
+      "where": "Ohio",
+      "abbr": "CWRU",
+      "lat": 41.504,
+      "lon": -81.608,
+      "colors": [
+        "#0A304E",
+        "#626262"
+      ],
+      "listed": false,
+      "airport": "PIT",
+      "airport_ll": [
+        40.4915,
+        -80.2329
+      ],
+      "region": "u_case-western",
+      "zone": "u_case-western"
     }
   ]
 }
