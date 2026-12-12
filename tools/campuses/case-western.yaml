@@ -31,8 +31,8 @@ landmarks:
     osm_id: 108349160
     type: model
     parameters: {model: case_western.lewis_building, height_m: 17, peak_m: 35, peak_at_m: [-13.0, -13.8],
-                 ribbon_faces: [90, 180], ribbon_m: 11, wall_material: brick_red, wall_colour: "#8E4A3A",
-                 steel_colour: "#C3C8CC", far_decoration_max: 240}
+                 steel_faces: [90, 180], sheet_m: 9, wall_material: brick_red, wall_colour: "#8E4A3A",
+                 steel_colour: "#C9CDD2", glass_colour: "#8FA2AA", far_decoration_max: 240}
     note: "2002 Frank Gehry building for the Weatherhead School of Management: red-brick office blocks under curling
       stainless-steel ribbons that peel off the walls and roll over the roofs; 3DEP LiDAR: brick about 18 m, the
       steel to about 35 m over the south-west corner (Commons photo, ref 03)"
