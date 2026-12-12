@@ -66,7 +66,8 @@
     "u_uci",
     "u_bc",
     "u_tufts",
-    "u_bu"
+    "u_bu",
+    "u_rutgers"
   ],
   "zones": [
     "stanford",
@@ -135,6 +136,7 @@
     "u_uci",
     "u_bc",
     "u_tufts",
-    "u_bu"
+    "u_bu",
+    "u_rutgers"
   ]
 }

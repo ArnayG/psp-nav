@@ -1,0 +1,26 @@
+# Rutgers University-New Brunswick: campus-specific look from public photos (reference only; facts only).
+# Inherits campus_georgian_red_brick; the `campus` block overrides the builder defaults.
+# Distinctive: the 1809 brownstone Old Queens with its white cupola, brownstone and red-brick halls round Voorhees
+#   Mall and the Old Queens lawn, Kirkpatrick Chapel's brownstone Gothic Revival, grey slate roofs, big oaks and
+#   elms, brick and concrete walks; denser brick and concrete student blocks along College Avenue.
+id: campus_u_rutgers
+kind: campus_site
+parent: campus_georgian_red_brick
+campus:
+  wall_material: brick_red
+  wall_colour: '#8E4A3A'
+  wall_mix:
+  - {material: brick_red, colour: '#8E4A3A', weight: 0.45}
+  - {material: brick_red, colour: '#7C4234', weight: 0.12}
+  - {material: gothic_rubble, colour: '#7A5446', weight: 0.13}
+  - {material: limestone_ashlar, colour: '#CFC6B6', weight: 0.08}
+  - {material: concrete, colour: '#AAA59C', weight: 0.22}
+  roof_material: slate_roof
+  roof_colour: '#4C4F55'
+  roof_shape: hipped
+  flat_roof_material: membrane_roof
+  flat_roof_colour: '#8C8A85'
+  trim_colour: '#F0EDE6'
+  palette: {lawn: '#5F8A45', park: '#5F8A45', footway: '#A6A39C', path: '#A6A39C', plaza: '#A9A296', flat_roof: '#8C8A85'}
+  ground_materials: {footway: concrete_slab, path: concrete_slab, plaza: brick_paving}
+  trees: {shade_oak: 0.5, shade_maple: 0.35, tall_spruce: 0.15}

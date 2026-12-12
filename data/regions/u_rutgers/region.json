@@ -1,0 +1,20 @@
+{
+  "id": "u_rutgers",
+  "name": "Rutgers University",
+  "format": 1,
+  "bbox": [
+    -74.47112697086469,
+    40.481412565340854,
+    -74.42387302913532,
+    40.51758743465914
+  ],
+  "data_zooms": [
+    12,
+    14,
+    16
+  ],
+  "min_view_zoom": 11,
+  "max_view_zoom": 19,
+  "pak": "tiles.pak",
+  "attribution": "© OpenStreetMap contributors"
+}

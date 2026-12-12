@@ -1,0 +1,27 @@
+# Rutgers University-New Brunswick (New Jersey). Public; schema in docs/UNIVERSITIES.md, style profiles in
+# tools/style_profiles/ (docs/CAMPUS_STYLES.md). Facts only: OSM ids from the Geofabrik New Jersey extract, heights
+# from public descriptions and USGS 3DEP LiDAR.
+# College Avenue campus: Old Queens' brownstone and cupola, Voorhees Mall, Kirkpatrick Chapel, the Raritan below.
+style_profile: campus_u_rutgers
+centre: {lat: 40.4995, lon: -74.4475}
+radius_m: 700
+landmarks:
+  - name: "Old Queens"
+    osm_type: way
+    osm_id: 251382204
+    type: model
+    parameters: {model: brown.university_hall, height_m: 13, storeys: 3, roof_rise_m: 4, front_deg: 180,
+                 pavilion_w_m: 12, cupola_w_m: 4.5, wall_material: sandstone_ashlar, wall_colour: "#7C4C3C",
+                 roof_colour: "#4C4F55", trim_colour: "#F0EDE6", far_decoration_max: 220}
+    note: "1809-1823 Federal brownstone (John McComb Jr.), three storeys under a hipped slate roof with its white
+      belfry cupola at the crown (public description; OSM start_date)"
+  - name: "Kirkpatrick Chapel"
+    osm_type: way
+    osm_id: 251381943
+    type: model
+    parameters: {model: cornell.sage_chapel, height_m: 9, tower_m: 1.5, wall_material: gothic_rubble,
+                 wall_colour: "#6E4A3E", roof_colour: "#4F5654", far_decoration_max: 160}
+    note: "1873 Gothic Revival chapel in brownstone (Henry Hardenbergh), steep slate gable (public description)"
+extra_detail_areas:
+  - {name: "Queens Campus and Voorhees Mall", centre: {lat: 40.4993, lon: -74.4466}, radius_m: 130}
+budgets: {near_triangles: 3000}   # bench_campus --fit: 2750 20.3, 3000 22.4, 3250 24.1 ms

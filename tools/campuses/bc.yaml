@@ -17,10 +17,10 @@ landmarks:
     osm_type: way
     osm_id: 29812427
     type: model
-    parameters: {model: bc.tower_hall, height_m: 15, roof_rise_m: 6, tower_at_m: [5.6, 21.7], tower_w_m: 11.5, tower_m: 33,
+    parameters: {model: bc.bapst, height_m: 15, roof_rise_m: 6, tower_at_m: [5.6, 21.7], tower_w_m: 11.5, tower_m: 33,
                  pinnacle_m: 3.4, wall_material: gothic_rubble, wall_colour: "#8E877C", roof_colour: "#56645E",
-                 trim_colour: "#C4C0B4", far_decoration_max: 200}
-    note: "Bapst Library (1928): granite Gothic, its tower at the north end (3DEP LiDAR 36 m)"
+                 trim_colour: "#C4C0B4", far_decoration_max: 200, body_windows: false}
+    note: "Bapst Library (1928): granite Gothic, its tower at the north end (3DEP LiDAR 36 m); the south entrance bay's carved pointed portal and steps (Commons photo)"
   - name: "Devlin Hall"
     osm_type: way
     osm_id: 29890053

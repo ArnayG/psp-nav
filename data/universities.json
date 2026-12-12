@@ -1338,6 +1338,26 @@
       ],
       "region": "u_bu",
       "zone": "u_bu"
+    },
+    {
+      "id": "rutgers",
+      "name": "Rutgers University",
+      "where": "New Jersey",
+      "abbr": "",
+      "lat": 40.4995,
+      "lon": -74.4475,
+      "colors": [
+        "#CC0033",
+        "#000000"
+      ],
+      "listed": false,
+      "airport": "EWR",
+      "airport_ll": [
+        40.6925,
+        -74.1687
+      ],
+      "region": "u_rutgers",
+      "zone": "u_rutgers"
     }
   ]
 }

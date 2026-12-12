@@ -561,3 +561,11 @@ universities:
     lat: 42.3503
     lon: -71.105
     colors: ["#CC0000", "#FFFFFF"]
+  - id: rutgers
+    listed: false
+    name: "Rutgers University"
+    where: "New Jersey"
+    abbr: ""
+    lat: 40.4995
+    lon: -74.4475
+    colors: ["#CC0033", "#000000"]
