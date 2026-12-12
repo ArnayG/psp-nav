@@ -1,0 +1,20 @@
+{
+  "id": "u_wake-forest",
+  "name": "Wake Forest University",
+  "format": 1,
+  "bbox": [
+    -80.29974519177146,
+    36.115412565340854,
+    -80.25525480822854,
+    36.15158743465914
+  ],
+  "data_zooms": [
+    12,
+    14,
+    16
+  ],
+  "min_view_zoom": 11,
+  "max_view_zoom": 19,
+  "pak": "tiles.pak",
+  "attribution": "© OpenStreetMap contributors"
+}

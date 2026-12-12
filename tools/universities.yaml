@@ -593,3 +593,11 @@ universities:
     lat: 40.6066
     lon: -75.3780
     colors: ["#653600", "#FFFFFF"]
+  - id: wake-forest
+    listed: false
+    name: "Wake Forest University"
+    where: "North Carolina"
+    abbr: "WFU"
+    lat: 36.1335
+    lon: -80.2775
+    colors: ["#9E7E38", "#000000"]

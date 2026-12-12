@@ -1,0 +1,40 @@
+# Wake Forest University (North Carolina). Public; schema in docs/UNIVERSITIES.md, style profiles in
+# tools/style_profiles/ (docs/CAMPUS_STYLES.md). Facts only: OSM ids from the Geofabrik North Carolina extract,
+# heights from public descriptions and USGS 3DEP LiDAR.
+# Reynolda Campus in Winston-Salem (1956): Georgian red-brick halls with white trim round Hearn Plaza, closed by
+# Wait Chapel's portico and tall white steeple, Reynolda Hall facing it across the plaza.
+style_profile: campus_u_wake-forest
+centre: {lat: 36.1335, lon: -80.2775}
+radius_m: 600
+landmarks:
+  - name: "Wait Chapel"
+    osm_type: way
+    osm_id: 31267355
+    type: model
+    parameters: {model: wake_forest.wait_chapel, height_m: 22, roof_shape: hipped, shaft_m: 39, front_deg: 144, roof_rise_m: 8, columns: 6,
+                 portico_w_m: 18, tower_w_m: 9, tower_from_front_m: 9.7, steeple_m: 70, wall_material: brick_red,
+                 wall_colour: "#9A5440", trim_colour: "#F0EDE6", roof_colour: "#4F5458", spire_colour: "#5E9A7E",
+                 far_decoration_max: 240, body_windows: false}
+    note: "1956 Georgian Revival chapel (Jens Fredrick Larson) closing Hearn Plaza: red brick, white portico and
+      pediment, the brick tower with white quoins, white clock stage, octagonal belfry and green copper spire;
+      3DEP LiDAR: auditorium ridge about 29 m, the spire about 66 m over the plaza (Commons photo, ref 01)"
+  - name: "Reynolda Hall"
+    osm_type: way
+    osm_id: 31269041
+    type: model
+    parameters: {model: wake_forest.reynolda_hall, height_m: 20, front_ground_m: 4.2, front_deg: 323, roof_rise_m: 3.5, columns: 6,
+                 portico_w_m: 22, base_m: 4.5, wall_material: brick_red, wall_colour: "#9A5440",
+                 trim_colour: "#F0EDE6", base_colour: "#D8D2C4", roof_colour: "#6E9A86", far_decoration_max: 220,
+                 body_windows: false}
+    note: "1956 Georgian Revival (Larson) facing the chapel across Hearn Plaza: red brick, green copper roofs, the
+      six-column white portico on a rusticated limestone base of three arches with twin flights of steps;
+      3DEP LiDAR: eaves about 14-19 m (Commons photo, ref 02)"
+extra_detail_areas:
+  - {name: "Hearn Plaza", centre: {lat: 36.1343, lon: -80.2782}, radius_m: 150}
+budgets: {near_triangles: 3250}   # bench_campus --fit: 2750 19.4, 3000 22.0, 3250 22.8, 3500 25.3 ms
+# near_cap_areas: GE hot-spot disks from the full-zone sweep (tools/bench_campus.py wake-forest --sweep):
+# 100 m disks at the chunk centres over 24 ms, cap x (23.8/ms)^1.5 (docs/UNIVERSITIES.md)
+near_cap_areas:
+  - {centre: [36.128291, -80.279636], radius_m: 100, cap: 3050}   # spot -192,576, 24.7 ms
+  - {centre: [36.129448, -80.278212], radius_m: 100, cap: 3150}   # spot -64,448, 24.2 ms
+  - {centre: [36.132921, -80.278212], radius_m: 100, cap: 3150}   # spot -64,64, 24.1 ms

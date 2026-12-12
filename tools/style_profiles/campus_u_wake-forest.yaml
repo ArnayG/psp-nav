@@ -1,0 +1,24 @@
+# Wake Forest University: campus-specific look from public photos (reference only; facts only).
+# Inherits campus_southern_red_brick; the `campus` block overrides the builder defaults.
+# Distinctive: uniform 1950s Georgian Revival in a warm Old Salem red brick with white-painted cornices, columns and
+#   window trim, grey slate hips, brick walks and the magnolias and oaks of Hearn Plaza.
+id: campus_u_wake-forest
+kind: campus_site
+parent: campus_southern_red_brick
+campus:
+  wall_material: brick_red
+  wall_colour: '#9A5440'
+  wall_mix:
+  - {material: brick_red, colour: '#9A5440', weight: 0.6}
+  - {material: brick_red, colour: '#8A4A3A', weight: 0.2}
+  - {material: concrete, colour: '#B2ADA4', weight: 0.12}
+  - {material: glass_curtain, colour: '#8FA2AA', weight: 0.08}
+  roof_material: slate_roof
+  roof_colour: '#4F5458'
+  roof_shape: hipped
+  flat_roof_material: membrane_roof
+  flat_roof_colour: '#8C8A85'
+  trim_colour: '#F0EDE6'
+  palette: {lawn: '#5F8A45', park: '#5F8A45', footway: '#A86F62', path: '#A6A39C', plaza: '#A86F62', flat_roof: '#8C8A85'}
+  ground_materials: {footway: brick_paving, path: concrete_slab, plaza: brick_paving}
+  trees: {shade_oak: 0.5, shade_maple: 0.3, tall_spruce: 0.2}

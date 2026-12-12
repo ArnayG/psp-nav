@@ -1418,6 +1418,26 @@
       ],
       "region": "u_lehigh",
       "zone": "u_lehigh"
+    },
+    {
+      "id": "wake-forest",
+      "name": "Wake Forest University",
+      "where": "North Carolina",
+      "abbr": "WFU",
+      "lat": 36.1335,
+      "lon": -80.2775,
+      "colors": [
+        "#9E7E38",
+        "#000000"
+      ],
+      "listed": false,
+      "airport": "CLT",
+      "airport_ll": [
+        35.214,
+        -80.9431
+      ],
+      "region": "u_wake-forest",
+      "zone": "u_wake-forest"
     }
   ]
 }
