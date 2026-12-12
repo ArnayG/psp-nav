@@ -142,8 +142,10 @@ def build(out_root=HERE):
         im.save(os.path.join(d, f"{name}.png"), optimize=True)
         # tint reference = the masonry texel, not the tile mean: the wall around the windows then matches the
         # building's plain wall tile, and the glass stays dark (vertex = light * wall colour / WALL)
+        # fit: bays (zone_common.face_fit_uv): whole bays x storeys over each wall face; buildings pass their own bay
+        # spacing and storey height (FacadeStyle), bay_m / storey_m are the defaults
         mats.append({"id": mid, "name": name, "file": f"{name}.png", "size": [N, N], "palette": 16, "tile_m": 3.0,
-                     "per_quad": True, "tint": True, "mean_rgb": [WALL] * 3,
+                     "per_quad": True, "fit": "bays", "bay_m": 3.0, "storey_m": 3.6, "tint": True, "mean_rgb": [WALL] * 3,
                      "note": globals()[name].__doc__.strip().split("\n")[0] + " (uv: bays x storeys over the wall quad)"})
     with open(os.path.join(d, "materials.yaml"), "w") as f:
         f.write(T.HEADER.format(set=SET).replace("tools/textures/make_tiles.py", "tools/textures/make_facade_tiles.py"))

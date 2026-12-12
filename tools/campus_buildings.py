@@ -11,7 +11,7 @@ import yaml
 
 import building_class
 import campus_config
-from zone_common import earcut_polygon, orient, pack_abgr, shade
+from zone_common import earcut_polygon, face_fit_uv, fit_metres, orient, pack_abgr, shade
 from zone_osm import iter_polygons
 from zone_style import parse_len
 
@@ -515,16 +515,22 @@ def texture_arrays(points, colours, two_sided, material, *, roof=False, quads=Fa
         slope /= np.maximum(np.linalg.norm(slope, axis=1, keepdims=True), 1e-8)
         v = np.einsum("nvi,ni->nv", points, slope)
     uv = np.stack([u, v], axis=-1) / material["tile_m"]
-    if quads:
+    fit = None
+    if quads and v_spacing is not None:     # level-1 bay tiles: the building's own bay width and storey
+        fit = (window_spacing or material["tile_m"], v_spacing)
+    elif not roof and material.get("fit") == "bays":   # curtain-wall panels on a plain wall
+        fit = fit_metres(material)
+    if fit is not None:
+        # whole bays x storeys over each wall FACE (zone_common.face_fit_uv), not per triangle: a face split by a gable,
+        # a stepped base or a party-wall cut keeps one mapping, and no window is cut at a corner, the plinth or eave
+        uv = face_fit_uv(points, *fit)
+    elif quads:
         low, high = uv.min(axis=1, keepdims=True), uv.max(axis=1, keepdims=True)
         uv = (uv - low) / np.maximum(high - low, 1e-8)
         if window_spacing is not None:
             width = (high[:, 0, 0] - low[:, 0, 0]) * material["tile_m"]
             repeats = np.maximum(1, np.rint(width / window_spacing))
             uv[..., 0] *= repeats[:, None]
-        if v_spacing is not None:       # bay tiles: one storey per repeat
-            height = (high[:, 0, 1] - low[:, 0, 1]) * material["tile_m"]
-            uv[..., 1] *= np.maximum(1, np.rint(height / v_spacing))[:, None]
     # The binary format allows at most 127 repeats along a single triangle.
     fits = (np.ptp(uv, axis=1) < 126).all(axis=1)
     light = shade(points)

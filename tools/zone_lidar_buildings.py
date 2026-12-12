@@ -13,7 +13,7 @@ from zipfile import BadZipFile
 
 import numpy as np
 
-from zone_common import hexrgb, material_id, materials, pack_abgr, shade
+from zone_common import face_frames, hexrgb, material_id, materials, pack_abgr, shade
 
 CACHE = Path(__file__).resolve().parent / "cache" / "lidarmethod"
 MATERIAL_NAMES = ("bay_georgian", "bay_classical", "bay_modern", "bay_brutalist", "siding_lap", "stucco",
@@ -358,11 +358,42 @@ class BuildingCache:
                 spec, front = self._house_spec(key, feature)
                 if spec is not None:
                     look = residential_look(look, spec, front)
-            return verts[faces], uv[faces], parts, look, eave
+            tris = verts[faces]
+            return tris, fit_walls(tris, uv[faces], parts, look), parts, look, eave
         except (OSError, ValueError, TypeError, KeyError, AttributeError, BadZipFile, EOFError) as exc:
             self.invalid += 1
             self.log(f"{key}: ignoring LiDAR building cache: {exc}")
             return None
+
+
+def fit_walls(tris, uv, parts, look):
+    """Whole-shell UVs (n,3,3) for chunk_meshes: columns 0-1 the cache's metres, except on the walls of a bay-tiled
+    look, which get them refitted per wall FACE (zone_common.face_frames) so each face spans whole bays (look.bay_m)
+    across and whole storeys (look.storey_m) from its base to its eave; near() then repeats them without any per-
+    triangle normalisation, so a wall cut at a chunk edge keeps one mapping and no window is cut at a corner or eave.
+    Column 2 is 1 on the faces big enough for the bay tile (a full storey and most of a bay, standing on the
+    ground), 0 elsewhere: constant over a face, so it survives the chunk clipping."""
+    out = np.concatenate([np.asarray(uv, float), np.zeros(uv.shape[:2] + (1,))], axis=2)
+    walls = np.flatnonzero(parts == 0)
+    if not len(walls) or not materials()[look.wall].get("per_quad", False):
+        return out
+    P = np.asarray(tris[walls], float)
+    ids, u, frame = face_frames(P, min_rise=0.25 * look.storey_m)
+    keep = ids >= 0
+    u0, width, y0, top = frame.T
+    height = top - y0
+    base = np.full(len(walls), np.inf)        # the face's lowest point above the ground (cache v = metres up)
+    for f in np.unique(ids[keep]):
+        sel = ids == f
+        base[sel] = uv[walls[sel], :, 1].min()
+    full = keep & (height >= look.storey_m * 0.8) & (width >= look.bay_m * 0.7) & (base < 0.5)
+    nb = np.maximum(1, np.rint(width / look.bay_m))
+    ns = np.maximum(1, np.rint(height / look.storey_m))
+    w = walls[full]
+    out[w, :, 0] = (u[full] - u0[full, None]) / width[full, None] * (nb[full] * look.bay_m)[:, None]
+    out[w, :, 1] = (P[full][..., 1] - y0[full, None]) / height[full, None] * (ns[full] * look.storey_m)[:, None]
+    out[w, :, 2] = 1.0
+    return out
 
 
 def clip_edge(polygon, axis, edge, sign):
@@ -437,7 +468,11 @@ def near(tris, uv, parts, look):
     """-> (plain P, plain C, (P, C, UV repeats, material ids)) for one chunk piece of a cached shell.
     The bottom cap is dropped: it lies on the terrain and is never seen."""
     keep = parts != 3
+    if uv.shape[-1] < 3:        # cache metres not yet fitted over the whole shell (fit_walls): fit this piece
+        uv = fit_walls(tris, uv, parts, look)
     tris, uv, parts = tris[keep], uv[keep], parts[keep]
+    fitted = uv[:, 0, 2] > 0.5
+    uv = uv[..., :2]
     mats = materials()
     names = np.empty(len(tris), dtype=object)
     names[parts == 2] = look.trim
@@ -448,10 +483,9 @@ def near(tris, uv, parts, look):
     walls = np.flatnonzero(parts == 0)
     bay = mats[look.wall].get("per_quad", False)
     if len(walls) and bay:
-        # Gable ends and other faces too small for a full storey keep the plain wall material.
-        height = np.ptp(uv[walls, :, 1], axis=1)
-        width = np.ptp(uv[walls, :, 0], axis=1)
-        full = (height >= look.storey_m * 0.8) & (width >= look.bay_m * 0.7) & (uv[walls, :, 1].min(axis=1) < 0.5)
+        # Faces too small for a full storey and most of a bay (judged per whole face by fit_walls, so a wall cut at a
+        # chunk edge does not change tile) and faces off the ground keep the plain wall material.
+        full = fitted[walls]
         names[walls[full]] = look.wall
         names[walls[~full]] = look.plain_wall
     else:
@@ -494,10 +528,8 @@ def near(tris, uv, parts, look):
             repeats[sel, :, 0] = (side - lo) / span
             repeats[sel, :, 1] = 1.0 - uv[sel, :, 1] / max(float(uv[sel, :, 1].max()), 1e-6)
         elif spec.get("per_quad"):
-            width = np.ptp(uv[sel, :, 0], axis=1, keepdims=True)
-            bays = np.maximum(1, np.rint(width / look.bay_m))
-            u0 = uv[sel, :, 0].min(axis=1, keepdims=True)
-            repeats[sel, :, 0] = (uv[sel, :, 0] - u0) / np.maximum(width, 1e-6) * bays
+            # fit_walls metres: each face spans whole bays across and whole storeys from its base to its eave
+            repeats[sel, :, 0] = uv[sel, :, 0] / look.bay_m
             repeats[sel, :, 1] = 1.0 - uv[sel, :, 1] / look.storey_m
         else:
             repeats[sel] = uv[sel] / float(spec["tile_m"])

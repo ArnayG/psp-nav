@@ -303,9 +303,143 @@ class Mesh:
                 sel = tex[M[tex] == mid]
                 spec = mats[int(mid)]
                 lit[sel] = np.clip(lit[sel] / np.maximum(spec["mean_rgb"], 0.05), 0.0, 1.0)
+                if spec.get("fit") == "bays":   # window bays / curtain-wall panels: whole bays x storeys per face
+                    UV[sel] = face_fit_uv(P[sel], *fit_metres(spec))
+                    continue
                 UV[sel] = planar_uv(P[sel], G[sel], float(spec["tile_m"]), bool(spec.get("per_quad")),
                                     str(spec["name"]).startswith("garage"))
         return P, pack_abgr(lit), UV, M
+
+
+def fit_metres(spec):
+    """(bay_m, storey_m) of a `fit: bays` material (tools/textures/*/materials.yaml), defaulting to its tile_m."""
+    tile = float(spec["tile_m"])
+    return float(spec.get("bay_m", tile)), float(spec.get("storey_m", tile))
+
+
+FIT_MAX_REPEATS = 120   # the binary allows <= 127 repeats along one triangle
+
+
+def _touching(lo, hi, block=1024):
+    """Connected components of boxes (k,2) lo..hi that overlap: -> a component label per box (min-label
+    propagation with pointer jumping)."""
+    k = len(lo)
+    lab = np.arange(k)
+    whole = k <= 2 * block
+    touch = ((lo[:, None] <= hi[None]) & (hi[:, None] >= lo[None])).all(axis=2) if whole else None
+    while True:
+        new = lab.copy()
+        for b0 in range(0, k, block):
+            sl = slice(b0, min(k, b0 + block))
+            t = touch[sl] if whole else ((lo[sl, None] <= hi[None]) & (hi[sl, None] >= lo[None])).all(axis=2)
+            new[sl] = np.minimum(new[sl], np.where(t, lab[None, :], k).min(axis=1))
+        new = new[new]
+        if np.array_equal(new, lab):
+            return lab
+        lab = new
+
+
+def wall_faces(P, angle_tol=0.01, plane_tol=0.05, gap=0.05):
+    """Face ids (n,) of triangles P (n,3,3): one id per wall face, i.e. triangles that are coplanar (horizontal normals
+    within angle_tol rad, planes within plane_tol m) and touch in that plane (their (along-wall, y) boxes overlap or
+    come within `gap` m). However a face was split (two triangles of a quad, a gable fan, a terrain-stepped base, a
+    party-wall cut), its pieces share an id; separate stretches of one plane (across a passage) do not.
+    Near-horizontal triangles get -1. -> (ids (n,), u (n,3) metres along the wall, rightwards seen from outside)."""
+    n = len(P)
+    ids = np.full(n, -1, np.int64)
+    u = np.zeros((n, 3))
+    if n == 0:
+        return ids, u
+    nrm = np.cross(P[:, 1] - P[:, 0], P[:, 2] - P[:, 0])
+    hz = np.linalg.norm(nrm[:, [0, 2]], axis=1)
+    wall = hz > 0.15 * np.maximum(np.linalg.norm(nrm, axis=1), 1e-12)
+    if not wall.any():
+        return ids, u
+    w = np.flatnonzero(wall)
+    nh = nrm[w][:, [0, 2]] / hz[w, None]
+    ang = np.arctan2(nh[:, 1], nh[:, 0])
+    # normal clusters: sort the angles, rotate the largest gap to the wrap, break on gaps (and spans) > angle_tol
+    order = np.argsort(ang)
+    a = ang[order]
+    gaps = np.diff(np.r_[a, a[0] + 2 * np.pi])
+    cut = int(np.argmax(gaps)) + 1
+    order = np.r_[order[cut:], order[:cut]]
+    a = np.unwrap(ang[order])
+    next_id = 0
+    start = 0
+    for i in range(1, len(order) + 1):
+        if i < len(order) and a[i] - a[i - 1] <= angle_tol and a[i] - a[start] <= 4 * angle_tol:
+            continue
+        grp = w[order[start:i]]
+        start = i
+        mean = nh[np.searchsorted(w, grp)].mean(axis=0)
+        mean /= max(float(np.linalg.norm(mean)), 1e-12)
+        tx, tz = mean[1], -mean[0]                     # cross(up, normal): rightwards for a viewer outside
+        d = P[grp][:, :, [0, 2]].mean(axis=1) @ mean
+        uu = P[grp][:, :, 0] * tx + P[grp][:, :, 2] * tz
+        u[grp] = uu
+        po = np.argsort(d)
+        ds = d[po]
+        s0 = 0
+        for j in range(1, len(po) + 1):
+            if j < len(po) and ds[j] - ds[j - 1] <= plane_tol and ds[j] - ds[s0] <= 4 * plane_tol:
+                continue
+            plane = po[s0:j]
+            s0 = j
+            # touching pieces: connected components of overlapping (u, y) boxes
+            lo = np.stack([uu[plane].min(axis=1), P[grp[plane]][:, :, 1].min(axis=1)], axis=1) - gap
+            hi = np.stack([uu[plane].max(axis=1), P[grp[plane]][:, :, 1].max(axis=1)], axis=1) + gap
+            _, local = np.unique(_touching(lo, hi), return_inverse=True)
+            ids[grp[plane]] = next_id + local
+            next_id += int(local.max()) + 1
+    return ids, u
+
+
+def face_fit_uv(P, bay_m, storey_m, max_repeats=FIT_MAX_REPEATS, faces=None):
+    """Tile repeats (n,3,2) that fit a window-bay tile to each whole wall face (wall_faces): round(W / bay_m) bays across
+    (at least 1) from u = 0 on the face's left edge, and round(H / storey_m) storeys up anchored on the face's base, so
+    no window is cut at a corner, the ground or the eave (each face stretches a little instead). H runs from the face's
+    lowest point to the higher of its two side edges' tops (the eave): a gable above it carries on the storey rhythm.
+    v = 0 is the tile's top row, so v is a whole number at the base and at the eave. Near-horizontal triangles keep
+    world-planar repeats of bay_m."""
+    P = np.asarray(P, np.float64)
+    ids, u, frame = face_frames(P, faces, min_rise=0.25 * storey_m)
+    out = planar_uv(P, np.zeros(len(P), np.int64), bay_m) if (ids < 0).any() else np.zeros(P.shape[:2] + (2,))
+    w = ids >= 0
+    if not w.any():
+        return out
+    u0, width, y0, top = frame[w].T
+    height = top - y0
+    nb = np.clip(np.rint(width / bay_m), 1, max_repeats)
+    ns = np.clip(np.rint(height / storey_m), 1, max_repeats)
+    out[w, :, 0] = (u[w] - u0[:, None]) / width[:, None] * nb[:, None]
+    out[w, :, 1] = (top[:, None] - P[w][..., 1]) / height[:, None] * ns[:, None]
+    return out
+
+
+def face_frames(P, faces=None, min_rise=0.0):
+    """Per triangle, its wall face's frame (wall_faces): -> (ids (n,), u (n,3), frame (n,4) = face u0, width, base y,
+    eave y). The eave is the higher of the face's two side edges' tops: a gable's slope rises above it, and where a
+    stretch of the face is lower (a neighbour's roof covers its top, a lower wing's eave) that stretch ends part-way up
+    a storey, as if hidden, while the main height keeps whole storeys. A face whose side edges reach less than
+    min_rise above its base uses its own top. Rows of near-horizontal triangles are 0."""
+    P = np.asarray(P, np.float64)
+    ids, u = wall_faces(P) if faces is None else faces
+    frame = np.zeros((len(P), 4))
+    y = P[..., 1]
+    walls = np.flatnonzero(ids >= 0)
+    walls = walls[np.argsort(ids[walls], kind="stable")]
+    for sel in np.split(walls, np.flatnonzero(np.diff(ids[walls])) + 1) if len(walls) else ():
+        uu, yy = u[sel], y[sel]
+        u0, u1 = float(uu.min()), float(uu.max())
+        y0 = float(yy.min())
+        width = max(u1 - u0, 1e-6)
+        edge = max(0.05, 0.002 * width)
+        top = max(float(yy[np.abs(uu - e) <= edge].max()) for e in (u0, u1))
+        if top - y0 < max(min_rise, 1e-3):     # no side edge reaches up (a sliver): the face's own top
+            top = float(yy.max())
+        frame[sel] = (u0, width, y0, max(top, y0 + 1e-6))
+    return ids, u, frame
 
 
 def planar_uv(P, G, tile_m, per_quad=False, repeat_u=False):

@@ -15,6 +15,9 @@
 #               vertex = baked_light * target_colour / mean_rgb   (clamped to 1)
 #             so the textured average matches the target colour; false: vertex = baked_light (grey)
 #   mean_rgb  average tile colour (0..1), for the tint normalisation above and for far LOD colours
+#   fit       bays: a window-bay / curtain-panel tile fitted to each whole wall face (zone_common.face_fit_uv):
+#             round(width / bay_m) bays across and round(height / storey_m) storeys from the face's base to its
+#             eave, so no window is cut at a corner, the ground or the eave; absent: continuous world tiling
 set: suburb
 materials:
 - id: 1

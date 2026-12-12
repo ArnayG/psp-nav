@@ -1625,9 +1625,10 @@ def wall_tex(m, rec):
 
 
 def bay_uv(rec, max_repeats=120):
-    """After split_tex: the bay-tiled wall quads (wall_tex) get u = bays (st.spacing) and v = storeys (st.floor_h)
-    over each quad, as campus_buildings.texture_arrays lays the campus bay tiles (bake_tex's per-quad UVs span 0..1)."""
-    from zone_common import material_id
+    """After split_tex: the bay-tiled wall quads (wall_tex) get whole bays (st.spacing) across and whole storeys
+    (st.floor_h) up over each wall FACE (zone_common.face_fit_uv, as campus_buildings.texture_arrays lays the campus
+    bay tiles): a quad cut by a covered stretch or a neighbour keeps one mapping, no window cut at a corner or eave."""
+    from zone_common import face_fit_uv, material_id
     T, tile = rec.get("T"), (rec.get("ocm") or {}).get("bay_tile")
     if not T or not tile:
         return 0
@@ -1635,18 +1636,8 @@ def bay_uv(rec, max_repeats=120):
     sel = np.flatnonzero(M == material_id(tile))
     if not len(sel):
         return 0
-    p = np.asarray(P[sel], np.float64)
-    nrm = np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0])
-    hz = np.linalg.norm(nrm[:, [0, 2]], axis=1)
-    tang = np.column_stack([-nrm[:, 2], nrm[:, 0]]) / np.maximum(hz[:, None], 1e-8)
-    uv = np.stack([np.einsum("nvi,ni->nv", p[..., [0, 2]], tang), -p[..., 1]], axis=-1)
-    lo, hi = uv.min(axis=1, keepdims=True), uv.max(axis=1, keepdims=True)
-    size = (hi - lo)[:, 0]
-    uv = (uv - lo) / np.maximum(hi - lo, 1e-8)
     st = rec["st"]
-    uv[..., 0] *= np.clip(np.rint(size[:, 0] / st.spacing), 1, max_repeats)[:, None]
-    uv[..., 1] *= np.clip(np.rint(size[:, 1] / st.floor_h), 1, max_repeats)[:, None]
-    UV[sel] = uv
+    UV[sel] = face_fit_uv(np.asarray(P[sel], np.float64), st.spacing, st.floor_h, max_repeats=max_repeats)
     return len(sel)
 
 

@@ -559,6 +559,8 @@ META = {
     "slate_roof": (2.0, True, False, "staggered rectangular slate courses"),
     "metal_roof": (1.6, True, False, "standing seam metal roof"),
 }
+# panel tiles fitted per wall face (whole panels, none cut at a corner or the eave): see `fit` in HEADER
+FIT = {"glass_curtain": {"fit": "bays", "bay_m": 2.4, "storey_m": 2.4}}
 SETS = {
     "suburb": ["brick_red", "brick_buff", "siding_lap", "shingle_arch", "stucco", "ledgestone", "window_colonial",
                "shutter", "garage_raised_panel", "garage_carriage", "concrete", "asphalt", "grass", "mulch", "pavers",
@@ -585,6 +587,9 @@ HEADER = """\
 #               vertex = baked_light * target_colour / mean_rgb   (clamped to 1)
 #             so the textured average matches the target colour; false: vertex = baked_light (grey)
 #   mean_rgb  average tile colour (0..1), for the tint normalisation above and for far LOD colours
+#   fit       bays: a window-bay / curtain-panel tile fitted to each whole wall face (zone_common.face_fit_uv):
+#             round(width / bay_m) bays across and round(height / storey_m) storeys from the face's base to its
+#             eave, so no window is cut at a corner, the ground or the eave; absent: continuous world tiling
 """
 
 
@@ -604,7 +609,7 @@ def build(out_root=HERE):
             mean = np.asarray(im.convert("RGB"), dtype=np.float64).reshape(-1, 3).mean(axis=0) / 255.0
             tile_m, tint, per_quad, note = META[name]
             mats.append({"id": IDS[name], "name": name, "file": f"{name}.png", "size": list(im.size), "palette": 16,
-                         "tile_m": tile_m, "per_quad": per_quad, "tint": tint,
+                         "tile_m": tile_m, "per_quad": per_quad, **FIT.get(name, {}), "tint": tint,
                          "mean_rgb": [round(float(c), 3) for c in mean], "note": note})
         with open(os.path.join(d, "materials.yaml"), "w") as f:
             f.write(HEADER.format(set=set_name))

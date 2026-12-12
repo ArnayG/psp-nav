@@ -78,7 +78,10 @@ def render_view(v, zone_dir, out_path, near_m=None):
     if near_m is not None:
         pz.NEAR_M = near_m
     try:
-        P, C, _, mats, uv = pz.gather(nearby, rect=rect, eye=eye, cs=cs, textured=True)
+        # the day panels leave out the night layers (emissive washes and dials, lit panes): the app adds them only
+        # after dusk, and drawn opaque they painted floodlight fans over Harkness Tower's stages
+        day = tuple(k for k in range(1, 10) if k not in (pnfmt.SUB_EMISSIVE, pnfmt.SUB_WINDOW))
+        P, C, _, mats, uv = pz.gather(nearby, rect=rect, eye=eye, cs=cs, textured=True, kinds=day)
     finally:
         pz.NEAR_M = old
     textures = pz.load_preview_textures()
