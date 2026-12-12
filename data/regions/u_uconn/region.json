@@ -1,0 +1,20 @@
+{
+  "id": "u_uconn",
+  "name": "University of Connecticut",
+  "format": 1,
+  "bbox": [
+    -72.27710334722032,
+    41.789912565340856,
+    -72.22889665277968,
+    41.826087434659144
+  ],
+  "data_zooms": [
+    12,
+    14,
+    16
+  ],
+  "min_view_zoom": 11,
+  "max_view_zoom": 19,
+  "pak": "tiles.pak",
+  "attribution": "© OpenStreetMap contributors"
+}

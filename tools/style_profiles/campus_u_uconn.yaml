@@ -1,0 +1,25 @@
+# UConn: campus-specific look from public photos (reference only; facts only).
+# Inherits campus_georgian_red_brick; the `campus` block overrides the builder defaults.
+# Distinctive: 1920s-30s Colonial Revival red brick with white wood cupolas, porticoes and cornices round
+#   Fairfield Way, later concrete and glass science and library blocks, slate-grey roofs, wide lawns and
+#   concrete walks under maples and oaks.
+id: campus_u_uconn
+kind: campus_site
+parent: campus_georgian_red_brick
+campus:
+  wall_material: brick_red
+  wall_colour: '#8C4636'
+  wall_mix:
+  - {material: brick_red, colour: '#8C4636', weight: 0.55}
+  - {material: brick_red, colour: '#7A3E31', weight: 0.15}
+  - {material: concrete, colour: '#B4AFA6', weight: 0.2}
+  - {material: glass_curtain, colour: '#7F95A0', weight: 0.1}
+  roof_material: slate_roof
+  roof_colour: '#4C5156'
+  roof_shape: hipped
+  flat_roof_material: membrane_roof
+  flat_roof_colour: '#8E8C87'
+  trim_colour: '#F0EDE6'
+  palette: {lawn: '#5E8A44', park: '#5E8A44', footway: '#AAA69E', path: '#A6A39C', plaza: '#B0ACA3', flat_roof: '#8E8C87'}
+  ground_materials: {footway: concrete_slab, path: concrete_slab, plaza: concrete_slab}
+  trees: {shade_maple: 0.5, shade_oak: 0.35, tall_spruce: 0.15}

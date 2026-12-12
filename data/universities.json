@@ -1518,6 +1518,26 @@
       ],
       "region": "u_william-mary",
       "zone": "u_william-mary"
+    },
+    {
+      "id": "uconn",
+      "name": "University of Connecticut",
+      "where": "Connecticut",
+      "abbr": "UConn",
+      "lat": 41.808,
+      "lon": -72.253,
+      "colors": [
+        "#000E2F",
+        "#E4002B"
+      ],
+      "listed": false,
+      "airport": "BDL",
+      "airport_ll": [
+        41.9389,
+        -72.6832
+      ],
+      "region": "u_uconn",
+      "zone": "u_uconn"
     }
   ]
 }

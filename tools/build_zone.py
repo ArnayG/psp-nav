@@ -293,6 +293,8 @@ def make_building(rec, roof_parts=None):
         rec["st"].hidden = hidden
         rec["st"].hidden_y = (rec.get("hidden_y") or {}).get(pi)
         rec["st"].passage_open = rec.get("passage_open")
+        if rec.get("bay0"):         # campus_budget's last facade step: level 0 with the bay tile (zone_buildings)
+            rec["st"].bay_level0 = True
         bm, walk, eave = detailed_building(p, rec["base_y"], rec["top_y"], rec["st"], rec["roof_col"], rec["roof"],
                                            level=rec["level"], rooftop_box=rec["boxes"], passages=rec.get("passages"), night=night,
                                            roof_factory=roof_factory, roof_triangles=roof_triangles,
@@ -349,7 +351,7 @@ def make_building(rec, roof_parts=None):
             trim_colour=rec["st"].trim if fac is not None else None,
             base_colour=fac.get("base_col") if fac is not None else None,
             plain_colours=campus_facade.PLAIN_COLOURS if fac is not None else (),
-            bay_colour=getattr(rec["st"], "bay", None) if rec["level"] == 1 else None,
+            bay_colour=getattr(rec["st"], "bay", None) if rec["level"] == 1 or rec.get("bay0") else None,
             bay_spacing=rec["st"].spacing, bay_floor=rec["st"].floor_h)
         rec["textured"], rec["textured_mask"] = textured, used
     elif ocm is not None:
@@ -728,6 +730,8 @@ def campus_budget(cd, cap, repaint=None, *, simplify_fixed=True):
                 orig.setdefault(id(rec), rec["level"])
                 if target == 2:
                     rec["keep_entrances"] = True      # 3 -> 2 drops reveals and trim, not doors and porticos
+                if target == 0:
+                    rec["bay0"] = True    # 1 -> 0 keeps the bay tile on the long walls: same quads as plain
                 rec["level"] = target
                 rec["P"], rec["C"], _ = make_building(rec)
                 if not over():
@@ -3477,6 +3481,8 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
         final_levels = collections.Counter(r["level"] for cd in chunks.values() for r in cd.bld if r.get("facade"))
         log(f"campus facade levels after the budget fit: {dict(sorted(final_levels.items()))}")
         report["facade_levels"] = {str(k): v for k, v in sorted(final_levels.items())}
+        report["facade_level0_bays"] = sum(1 for cd in chunks.values() for r in cd.bld      # level 0 with windows
+                                           if r.get("facade") and r["level"] == 0 and r.get("bay0"))
     prop_colliders.prune(chunks)
     pending, spare = {}, {}                 # encoded after the lighting bake
     for (cx, cz), cd in chunks.items():

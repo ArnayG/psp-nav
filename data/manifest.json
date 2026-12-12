@@ -75,7 +75,8 @@
     "u_case-western",
     "u_fsu",
     "u_umn",
-    "u_william-mary"
+    "u_william-mary",
+    "u_uconn"
   ],
   "zones": [
     "stanford",
@@ -153,6 +154,7 @@
     "u_case-western",
     "u_fsu",
     "u_umn",
-    "u_william-mary"
+    "u_william-mary",
+    "u_uconn"
   ]
 }

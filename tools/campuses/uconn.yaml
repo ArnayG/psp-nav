@@ -1,0 +1,46 @@
+# University of Connecticut (Connecticut). Public; schema in docs/UNIVERSITIES.md, style profiles in tools/style_profiles/
+# (docs/CAMPUS_STYLES.md). Facts only: OSM ids from the Geofabrik Connecticut extract, heights from public descriptions
+# and USGS 3DEP LiDAR.
+# Storrs: the Colonial Revival red-brick core round Fairfield Way and the Student Union Mall, the Wilbur Cross
+# Building's portico and cupola, the Homer Babbidge Library, and Mirror Lake to the south.
+style_profile: campus_u_uconn
+centre: {lat: 41.8080, lon: -72.2530}
+radius_m: 700
+landmarks:
+  - name: "Storrs Congregational Church"
+    osm_type: way
+    osm_id: 234848213
+    type: model
+    parameters: {model: uconn.congregational, height_m: 10, front_deg: 135, roof_rise_m: 5.5, portico_d_m: 3.5,
+                 portico_w_m: 11, tower_w_m: 5.6, shaft_m: 5.5, spire_top_m: 40, wall_material: brick_red,
+                 wall_colour: "#8E4636", trim_colour: "#ECE9E1", roof_colour: "#4E5257", far_decoration_max: 200,
+                 body_windows: false}
+    note: "1929 Colonial Revival meeting house at the head of the campus on Storrs Road: brick under a gable roof,
+      a white four-column Corinthian portico and pediment, the brick clock tower behind it rising through white
+      belfry and lantern stages to a spire; 3DEP LiDAR: about 40 m at the spire (Commons photo, ref 01)"
+  - name: "Harry A. Gampel Pavilion"
+    osm_type: way
+    osm_id: 31432673
+    type: model
+    parameters: {model: uconn.gampel, height_m: 13, dome_top_m: 38.5, fascia_m: 2.4, entry_m: 3.6,
+                 wall_material: concrete, wall_colour: "#B4ADA2", roof_colour: "#E9EBEA", far_decoration_max: 260,
+                 body_windows: false}
+    note: "1990 arena, the Huskies' home court: a concrete ring wall about 114 m across under a deep fascia band and
+      a low white geodesic dome; 3DEP LiDAR: about 38.5 m at the crown (Commons photo, ref 02)"
+  - name: "Wilbur Cross Building"
+    osm_type: way
+    osm_id: 31529222
+    type: model
+    parameters: {model: uconn.wilbur_cross, height_m: 12, roof_rise_m: 4.0, base_m: 2.8, cupola_at_m: [15.9, 12.1],
+                 cupola_w_m: 5.0, wall_material: brick_red, wall_colour: "#93493A", stone_colour: "#CFC6B2",
+                 trim_colour: "#ECE9E1", roof_colour: "#5B5E66", far_decoration_max: 220, body_windows: false}
+    note: "1939 Colonial Revival library, now student services: red brick on a limestone base storey, tall
+      round-headed windows, a hipped slate roof, and a white lantern cupola with a gilded dome on a brick base;
+      3DEP LiDAR: about 32 m at the cupola, north-east of the middle (Commons photo, ref 03)"
+extra_detail_areas:
+  - {name: "Fairfield Way and the Wilbur Cross lawn", centre: {lat: 41.8088, lon: -72.2520}, radius_m: 160}
+budgets: {near_triangles: 3000}   # bench_campus --fit: 2750 21.2, 3000 22.1, 3250 25.0, 3500 24.6 ms
+# near_cap_areas: GE hot-spot disks from the full-zone sweep (tools/bench_campus.py uconn --sweep):
+# 100 m disks at the chunk centres over 24 ms, cap x (23.8/ms)^1.5 (docs/UNIVERSITIES.md)
+near_cap_areas:
+  - {centre: [41.812052, -72.258399], radius_m: 100, cap: 2750}   # spot -448,-448, 24.6 ms (24.1 at 2850)

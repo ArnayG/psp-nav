@@ -633,3 +633,11 @@ universities:
     lat: 37.2730
     lon: -76.7095
     colors: ["#115740", "#B9975B"]
+  - id: uconn
+    listed: false
+    name: "University of Connecticut"
+    where: "Connecticut"
+    abbr: "UConn"
+    lat: 41.8080
+    lon: -72.2530
+    colors: ["#000E2F", "#E4002B"]

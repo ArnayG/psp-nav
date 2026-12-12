@@ -572,3 +572,25 @@ def test_preview_textures_cover_every_world_material():
     tiles = preview_zone.load_preview_textures()
     assert {m["id"] for m in world["materials"]} <= set(tiles)
     assert any(m["name"].startswith("bay_") for m in world["materials"])
+
+
+def test_budget_level0_keeps_the_bay_tile_at_the_plain_wall_cost():
+    """campus_budget's last facade step (1 -> 0) flags the building `bay0`: its long walls keep the level-1 bay
+    tile (windows painted in the texture) at exactly the triangles of a plain wall, so a chunk cut to level 0
+    no longer shows blank boxes; short jogs stay plain as before."""
+    import zone_detail
+    poly = Polygon([(0, 0), (40, 0), (40, 14), (22, 14), (22, 15.5), (0, 15.5)])
+
+    def mesh(level, bay0):
+        st = zone_detail.facade_style("campus", np.array([0.6, 0.35, 0.28]), 1, 4)
+        st.bay = campus_facade.bay_colour(st.wall)
+        st.bay_level0 = bay0
+        P, C, _ = zb.detailed_building(poly, 0.0, 14.0, st, np.array([0.4, 0.4, 0.4]), "flat", level=level)[0].arrays()
+        return len(P), int(np.all(np.isclose(C, st.bay, atol=1e-3), axis=(1, 2)).sum())
+
+    plain, bay0, level1 = mesh(0, False), mesh(0, True), mesh(1, False)
+    assert plain[1] == 0 and bay0[1] > 0
+    assert plain[0] == bay0[0] == level1[0]
+    import inspect
+    src = inspect.getsource(build_zone.campus_budget)
+    assert 'rec["bay0"] = True' in src
