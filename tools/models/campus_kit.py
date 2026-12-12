@@ -472,14 +472,15 @@ def wall_gables(poly, eave, ridge, wall_col, roof_col, glass, spacing=11.0, widt
     brick gable bays every few windows), laid out like campus_buildings.Roof (ridge along the long axis, or across
     it with across=True). Each is a wall triangle flush with the facade from the eave to a steep apex, with a
     window in it, and two roof slopes running back from the facade into the main slope (the valley lines lie on
-    it): 5 triangles. None on a footprint that is not boxy, on a shallow roof, or along an eave whose mid-point
-    lies in one of `skip` (party walls). Returns a Mesh."""
+    it): 5 triangles. None on a footprint far from boxy, on a shallow roof, along an eave whose mid-point lies in
+    one of `skip` (party walls), or where the wall is not on the eave line (a notch or a wing on a ragged range,
+    whose roof stands above the eave there). Returns a Mesh."""
     import shapely
     from zone_common import Mesh as _Mesh
     m = _Mesh()
     rect = poly.minimum_rotated_rectangle
     rise = ridge - eave
-    if rect.geom_type != "Polygon" or poly.area < 0.85 * rect.area or rise < 2.0:
+    if rect.geom_type != "Polygon" or poly.area < 0.6 * rect.area or rise < 2.0:
         return m
     axis, cross = axes(poly)
     if across:
@@ -491,37 +492,59 @@ def wall_gables(poly, eave, ridge, wall_col, roof_col, glass, spacing=11.0, widt
     half = (high - low) / 2
     end_in = 3.0
     n = int((a1 - a0 - 2 * end_in) // spacing)
+    if n < 1 and a1 - a0 >= width + 2 * end_in - 0.5:   # a short unit between party walls: one gable, centred
+        n = 1
     if half < 3.0 or n < 1:
         return m
     slope = rise / half
     gh = min(width * 0.8, rise * 0.9)                     # steeper than the main roof, below its ridge
-    d = gh / slope                                        # where the gable ridge runs into the main slope
 
     def P(a, c, y):
         x, z = axis * a + cross * c
         return (float(x), float(y), float(z))
 
     span = (a1 - a0 - 2 * end_in) / n
+    ring = poly.exterior
+    tol = max(1.6, half * 0.5)                            # how far a wall may sit in from the eave line
+
+    def wall(a, edge, side):
+        """Cross position of the wall at `a` on this side, if it lies within `tol` of the eave line."""
+        hit = ring.intersection(shapely.LineString([P(a, edge + side, 0)[::2], P(a, edge - side * tol, 0)[::2]]))
+        cs = [float(c) for q in getattr(hit, "geoms", [hit]) if not q.is_empty for c in np.asarray(q.coords) @ cross]
+        return (max(cs) if side > 0 else min(cs)) if cs else None
+
     for side in (-1.0, 1.0):
         edge = high if side > 0 else low
-        ex, ez = axis * ((a0 + a1) / 2) + cross * edge
-        if any(g is not None and shapely.intersects_xy(g.buffer(0.3), float(ex), float(ez)) for g in skip):
-            continue
         out = (float(cross[0] * side), 0.0, float(cross[1] * side))
-        cf = edge + side * 0.04
         for k in range(n):
             a = a0 + end_in + (k + 0.5) * span
             l, r = (a - width / 2, a + width / 2) if side > 0 else (a + width / 2, a - width / 2)
-            m.tri(P(l, cf, eave - 0.05), P(r, cf, eave - 0.05), P(a, cf, eave + gh), wall_col, out=out)
-            for e in (l, r):
+            cl, ca, cr = (wall(e, edge, side) for e in (l, a, r))
+            if cl is None or ca is None or cr is None or abs(ca - (cl + cr) / 2) > 0.3:
+                continue                                  # a notch, a corner or a jog under this gable
+            ex, ez = axis * a + cross * ca
+            if any(g is not None and shapely.intersects_xy(g.buffer(0.3), float(ex), float(ez)) for g in skip):
+                continue                                  # a party wall
+            # a wall set in from the eave line (a ragged range under one roof) meets the roof that much higher
+            # up the slope: the gable rises from there, its apex kept below the ridge
+            yl, ya, yr = (eave + side * (edge - c) * slope for c in (cl, ca, cr))
+            top = min(ya + gh, ridge - 0.6)
+            if top - max(yl, yr) < 1.5:
+                continue
+            cb = edge - side * (top - eave) / slope           # where its ridge runs into the main slope
+            if not poly.contains(shapely.LineString([P(a, ca - side * 0.3, 0)[::2], P(a, cb - side * 0.3, 0)[::2]])):
+                continue
+            fl, fa, fr = (c + side * 0.04 for c in (cl, ca, cr))
+            m.tri(P(l, fl, yl - 0.05), P(r, fr, yr - 0.05), P(a, fa, top), wall_col, out=out)
+            for e, fe, ye in ((l, fl, yl), (r, fr, yr)):
                 o = (float(axis[0] * (e - a)), 1.0, float(axis[1] * (e - a)))
-                m.tri(P(e, cf + side * 0.25, eave - 0.12), P(a, cf + side * 0.25, eave + gh + 0.1),
-                      P(a, edge - side * d, eave + gh), roof_col, out=o)
-            ww, wh = width * 0.26, gh * 0.42
+                m.tri(P(e, fe + side * 0.25, ye - 0.12), P(a, fa + side * 0.25, top + 0.1), P(a, cb, top),
+                      roof_col, out=o)
+            ww, wh = width * 0.26, (top - ya) * 0.42
             ll, rr = (a - ww / 2, a + ww / 2) if side > 0 else (a + ww / 2, a - ww / 2)
-            y0 = eave + gh * 0.14
-            m.quad(P(ll, cf + side * 0.03, y0), P(rr, cf + side * 0.03, y0), P(rr, cf + side * 0.03, y0 + wh),
-                   P(ll, cf + side * 0.03, y0 + wh), glass, out=out)
+            y0 = ya + (top - ya) * 0.14
+            m.quad(P(ll, fa + side * 0.03, y0), P(rr, fa + side * 0.03, y0), P(rr, fa + side * 0.03, y0 + wh),
+                   P(ll, fa + side * 0.03, y0 + wh), glass, out=out)
     return m
 
 

@@ -457,3 +457,20 @@ def test_wall_gables_rise_from_the_long_walls_and_meet_the_roof():
     half = np.asarray(wall_gables(poly, 13.0, 20.0, hexrgb("#845046"), hexrgb("#6E777B"), hexrgb("#30363C"),
                                   skip=[party]).arrays()[0])
     assert len(half) == len(P) // 2 and half[:, :, 2].max() < 0.5
+
+
+def test_wall_gables_skip_notches_on_a_ragged_range_and_fit_a_short_unit():
+    """A Penn Quad range with a deep notch in one long wall: gables only where the wall is on the eave line, none
+    in the notch (the roof stands above the eave there); a short unit between party walls still gets one."""
+    from shapely.geometry import Polygon
+    from models.campus_kit import wall_gables
+    from zone_common import hexrgb
+    cols = (hexrgb("#845046"), hexrgb("#6E777B"), hexrgb("#30363C"))
+    ragged = Polygon([(-30, -7), (30, -7), (30, 7), (12, 7), (12, 1), (-12, 1), (-12, 7), (-30, 7)])
+    assert ragged.area < 0.85 * ragged.minimum_rotated_rectangle.area
+    P = np.asarray(wall_gables(ragged, 13.0, 20.0, *cols).arrays()[0])
+    assert len(P) == (4 + 2) * 5                             # four on the straight wall, two beside the notch
+    north = P[P[:, :, 2].mean(axis=1) > 0]
+    assert len(north) and (np.abs(north[:, :, 0]) > 12 - 0.01).all()
+    short = Polygon([(0, -7), (12, -7), (12, 7), (0, 7)])
+    assert len(np.asarray(wall_gables(short, 13.0, 20.0, *cols).arrays()[0])) == 2 * 5
