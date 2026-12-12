@@ -14,7 +14,7 @@ landmarks:
     type: model
     parameters: {model: harvard.memorial_church, body_windows: false, height_m: 12, front_deg: 180, wall_material: brick_red,
                  wall_colour: "#8C4F40", roof_colour: "#80858C", steeple_colour: "#F0EEE8", portico_colour: "#B4B1A7",
-                 spire_top_m: 52.4}
+                 spire_top_m: 52.4, portico_column_r_m: 0.98}
     note: "red brick under a grey slate hip; grey four-column Doric portico on the south flank, brick tower behind it with the white steeple (172 ft)"
   - name: "Widener Library"
     osm_type: way

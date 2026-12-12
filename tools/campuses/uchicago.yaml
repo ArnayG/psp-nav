@@ -109,3 +109,8 @@ budgets: {near_triangles: 3250}   # bench_campus --fit (facades-last trim, NAIP 
 # and footprints OSM lacks. Archetype walls (building_class) stay off unless the sbs shows them improve.
 naip_roofs: true
 overture_fill: true
+# near_cap_areas: GE hot-spot disks from the full-zone sweep (tools/bench_campus.py uchicago --sweep, 2026-12-12): S1's method,
+# 100 m disks at the chunk centres over 24 ms, cap x (23.8/ms)^1.5 (docs/UNIVERSITIES.md)
+near_cap_areas:
+  - {centre: [41.783791, -87.604898], radius_m: 100, cap: 3150}   # spot -448,576, 24.2 ms
+  - {centre: [41.788421, -87.597187], radius_m: 100, cap: 3150}   # spot 192,64, 24.2 ms

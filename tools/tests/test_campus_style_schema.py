@@ -107,3 +107,22 @@ def test_profile_files_unchanged_by_validation():
     data = yaml.safe_load((TOOLS / "style_profiles" / "campus_collegiate_gothic.yaml").read_text())
     assert "walls" in data and "mansard" in data["roof_shapes"]
     C.load_style("campus_collegiate_gothic")
+
+
+@pytest.mark.parametrize("wall", ["metal", "metal_panel", "brick_rde"])
+def test_unknown_landmark_wall_material_fails_loudly(tmp_path, wall):
+    """A landmark wall_material that is not a texture name used to leave the campus brick on silently."""
+    (tmp_path / "x.yaml").write_text(
+        "landmarks:\n  - {name: Museum, osm_type: way, osm_id: 1, type: model,\n"
+        f"     parameters: {{model: x.y, wall_material: {wall}}}}}\n")
+    with pytest.raises(ValueError) as err:
+        C.campus_row({"id": "x"}, tmp_path)
+    message = str(err.value)
+    assert repr(wall) in message and "'Museum'" in message and "metal_roof" in message and "brick_red" in message
+
+
+def test_texture_landmark_wall_material_loads(tmp_path):
+    (tmp_path / "x.yaml").write_text(
+        "landmarks:\n  - {name: Museum, osm_type: way, osm_id: 1, type: model,\n"
+        "     parameters: {model: x.y, wall_material: metal_roof}}\n")
+    assert C.campus_row({"id": "x"}, tmp_path)["landmarks"][0]["parameters"]["wall_material"] == "metal_roof"

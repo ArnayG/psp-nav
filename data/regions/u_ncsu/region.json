@@ -1,0 +1,20 @@
+{
+  "id": "u_ncsu",
+  "name": "NC State University",
+  "format": 1,
+  "bbox": [
+    -78.68964752775595,
+    35.76791256534086,
+    -78.64535247224406,
+    35.804087434659145
+  ],
+  "data_zooms": [
+    12,
+    14,
+    16
+  ],
+  "min_view_zoom": 11,
+  "max_view_zoom": 19,
+  "pak": "tiles.pak",
+  "attribution": "© OpenStreetMap contributors"
+}

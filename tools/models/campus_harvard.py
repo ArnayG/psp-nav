@@ -241,7 +241,9 @@ def memorial_church(poly, ground, body_top, params, stone, roof):
     ph = float(params.get("portico_column_m", 9.0))
     base = 1.2
     zc = -front - pd + 1.1
-    colonnade(m, tx - pw / 2 + 1.3, tx + pw / 2 - 1.3, zc, 4, 0.74, base, base + ph, doric)
+    cr = float(params.get("portico_column_r_m", 0.74))       # the column radius (the real shafts are stout)
+    ci = 1.3 + max(0.0, cr - 0.74)
+    colonnade(m, tx - pw / 2 + ci, tx + pw / 2 - ci, zc, 4, cr, base, base + ph, doric)
     prims.box(m, tx, -front - pd / 2, pw + 0.6, pd, base + ph, base + ph + 1.7, doric * 1.05)
     prims.gable(m, tx - pw / 2 - 0.3, tx + pw / 2 + 0.3, -front - pd - 0.2, -front, base + ph + 1.7,
                 base + ph + 1.7 + pw * 0.26, doric * 1.08, slate, ridge_axis="z")

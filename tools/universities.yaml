@@ -649,3 +649,11 @@ universities:
     lat: 42.7300
     lon: -84.4815
     colors: ["#18453B", "#FFFFFF"]
+  - id: ncsu
+    listed: false
+    name: "NC State University"
+    where: "North Carolina"
+    abbr: "NC State"
+    lat: 35.7860
+    lon: -78.6675
+    colors: ["#CC0000", "#000000"]

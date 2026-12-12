@@ -80,7 +80,7 @@ building_overrides:
   # gives back this colour), so what darkened it is the light on the sun-averted fronts (ambient_floor 0.72): the
   # target sits lighter than the sunlit photo brick to read as it in the shade
   - {osm: w/139759953, height: 17, wall_material: brick_red, wall_colour: "#C27A60", roof_shape: gabled, roof_colour: "#7FA39B", note: "Farnam Hall: red brick, copper roof"}
-  - {osm: w/139759938, height: 17, wall_material: brick_red, wall_colour: "#C27A60", roof_shape: gabled, roof_colour: "#5D6268", note: "Lawrance Hall: red brick, slate with dormers"}
+  - {osm: w/139759938, height: 21, roof_height: 5.5, wall_material: brick_red, wall_colour: "#C27A60", roof_shape: gabled, roof_colour: "#5D6268", note: "Lawrance Hall: four full storeys of red brick under slate with dormers (view 04; the 45-degree gable over its depth had eaten two)"}
   - {osm: w/230503538, height: 15, wall_material: brick_red, wall_colour: "#C27A60", roof_shape: gabled, roof_colour: "#5D6268", note: "Welch Hall"}
   - {osm: w/139759943, height: 15, wall_material: brick_red, wall_colour: "#C27A60", roof_shape: gabled, roof_colour: "#5D6268", note: "McClellan Hall"}
   - {osm: w/139759948, height: 12, wall_material: brick_red, wall_colour: "#9A5A48", roof_shape: gabled, roof_colour: "#5D6268", note: "Connecticut Hall (1752): Georgian red brick"}

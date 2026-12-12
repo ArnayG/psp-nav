@@ -1,0 +1,25 @@
+# NC State: campus-specific look from public photos (reference only; facts only).
+# Inherits campus_georgian_red_brick; the `campus` block overrides the builder defaults.
+# Distinctive: red brick everywhere (the Brickyard's paving included), 1900s-20s Colonial and Classical Revival
+#   halls with white or limestone trim and slate or shingle roofs, mid-century brick-and-concrete towers, the
+#   grey granite Belltower, willow oaks and magnolias over lawns, brick walks.
+id: campus_u_ncsu
+kind: campus_site
+parent: campus_georgian_red_brick
+campus:
+  wall_material: brick_red
+  wall_colour: '#8E4836'
+  wall_mix:
+  - {material: brick_red, colour: '#8E4836', weight: 0.6}
+  - {material: brick_red, colour: '#7C3F31', weight: 0.15}
+  - {material: concrete, colour: '#B2ADA4', weight: 0.15}
+  - {material: glass_curtain, colour: '#8FA2AA', weight: 0.10}
+  roof_material: slate_roof
+  roof_colour: '#555A5E'
+  roof_shape: hipped
+  flat_roof_material: membrane_roof
+  flat_roof_colour: '#8E8C87'
+  trim_colour: '#EDE9E0'
+  palette: {lawn: '#5F8A45', park: '#5F8A45', footway: '#A86F62', path: '#A6A39C', plaza: '#A86F62', flat_roof: '#8E8C87'}
+  ground_materials: {footway: brick_paving, path: concrete_slab, plaza: brick_paving}
+  trees: {shade_oak: 0.6, shade_maple: 0.25, tall_spruce: 0.15}

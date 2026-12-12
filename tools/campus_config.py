@@ -53,6 +53,12 @@ def campus_row(row, directory):
             raise ValueError(f"invalid landmark OSM reference in {path}")
         if spec["type"] not in LANDMARK_TYPES:
             raise ValueError(f"unknown landmark type {spec['type']!r} in {path}")
+        wall = (spec.get("parameters") or {}).get("wall_material")
+        if wall is not None and wall not in material_names():
+            # build_zone wears a landmark's wall_material only when it names a texture: anything else (an OSM
+            # word like "metal", a typo) silently left the campus default brick on the landmark (MSU's Broad)
+            raise ValueError(f"unknown landmark wall_material {wall!r} for {spec.get('name', spec['osm_id'])!r} "
+                             f"in {path}; valid texture names: {', '.join(sorted(material_names()))}")
     return result
 
 

@@ -150,6 +150,43 @@ def test_strict_tree_keep_area_pays_with_paint_not_trees(monkeypatch):
     assert build_zone._paint_pays(cd, 5) == 6 and cd.paint == [road]
 
 
+def test_campus_trim_chunk_keeps_its_tallest_trees_over_props(monkeypatch):
+    """zone `campus_trim` (Stanford): a core chunk whose buildings and paint fill the cap gives up its OSM props
+    before its last trees, then keeps its tallest trees up to CAMPUS_TREE_FLOOR triangles with ground paint paying
+    (at least CAMPUS_TREE_PAINT_KEEP of the paint stays). Round Hoover and Green had benches and no near tree."""
+    import build_zone
+    import pnfmt as F
+    tri = np.zeros((1, 3, 3))
+    monkeypatch.setattr(build_zone, "make_building", lambda rec: (np.repeat(tri, 1000, 0), None, None))
+    plaza = np.array([[[0, 0, 0], [20, 0, 0], [0, 0, 20]]], float)
+
+    def chunk():
+        cd = build_zone.ChunkData()
+        cd.bld = [{"level": 0, "P": np.repeat(tri, 1000, 0), "C": None}]              # 1000, nothing left to cut
+        cd.paint = [(F.SUB_GROUND, np.repeat(plaza, 2, 0), None, 1) for _ in range(50)]   # 100
+        cd.props = [(np.repeat(tri, 10, 0), None, 0) for _ in range(8)]                 # 80 OSM props
+        for i in range(20):                                                             # 200: tree i is i + 1 m
+            P = np.repeat(tri, 10, 0).copy()
+            P[0, 1, 1] = 1 + i
+            cd.trees_proc.append((P, None))
+        return cd
+    # university zones: unchanged, the trees are halved away before the last props
+    cd = chunk()
+    build_zone.enforce_budget(cd, 1100, None, simplify_fixed=True, campus=True)
+    assert cd.trees_proc == [] and cd.tri_count() <= 1100
+    # campus_trim: the props go, the 4 tallest trees stay and 40 paint triangles pay for them
+    monkeypatch.setattr(build_zone, "CAMPUS_TRIM", True)
+    cd = chunk()
+    steps = build_zone.enforce_budget(cd, 1100, None, simplify_fixed=True, campus=True)
+    assert "props_before_trees" in steps and "trees_proc_floor_paid" in steps and cd.props == []
+    assert sorted(float(np.ptp(P[..., 1])) for P, _ in cd.trees_proc) == [17, 18, 19, 20]
+    assert len(cd.paint) == 30 and cd.tri_count() <= 1100
+    # lighter: the 10 trees the first thinning left all stay, 40 paint triangles pay for the last 4 of them
+    cd = chunk()
+    steps = build_zone.enforce_budget(cd, 1160, None, simplify_fixed=True, campus=True)
+    assert cd.props == [] and len(cd.trees_proc) == 10 and len(cd.paint) == 30 and cd.tri_count() <= 1160
+
+
 def test_bbox_cut_drops_only_the_cut_chunks():
     import build_zone
     cfg = {"origin": [37.4274, -122.1702], "chunk_size": 128, "bbox": [-122.19, 37.4083, -122.15, 37.4465]}

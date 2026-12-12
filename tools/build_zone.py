@@ -615,6 +615,8 @@ def enforce_budget(cd, cap, repaint, *, simplify_fixed=False, campus=False):
 CAMPUS_TRIM = False       # _build: the zone's `campus_trim` (non-university zones thinned in the campus_budget order)
 SMALL_PAINT_M2 = 30.0     # campus_budget: ground-paint pieces smaller than this go before any facade detail
 TREE_KEEP = 0.5           # campus_budget: near trees keep this share (the tallest) until the facades are spent
+CAMPUS_TREE_FLOOR = 160   # zone `campus_trim`: a full chunk keeps this many tris of its tallest trees (paint pays)
+CAMPUS_TREE_PAINT_KEEP = 0.6    # ... while at least this share of its ground paint triangles stays
 
 
 class PinnedTree(tuple):
@@ -740,7 +742,37 @@ def campus_budget(cd, cap, repaint=None, *, simplify_fixed=True):
             steps.append(f"facade_{target}" + ("_kept" if kept else ""))
     if orig and not over():
         reraise(cd, cap, orig, steps)
+    # zone `campus_trim` (Stanford): the last OSM props (benches, racks, bins) go before the last trees, and then only
+    # the smallest trees, until the chunk fits. Trees went first and were halved past the cap, so 44 core chunks
+    # (round Hoover, Green, Tresidder, the Law School) kept their benches and no near tree of their ~100 dataset trees
+    while CAMPUS_TRIM and over() and cd.props:
+        cd.props = cd.props[::2] if len(cd.props) > 1 else []
+        steps.append("props_before_trees")
     for attr in ("trees_proc", "trees"):    # unpinned trees (all of a plain chunk's) halved away
+        free = [t for t in getattr(cd, attr) if not pinned(t)]
+        if CAMPUS_TRIM and over() and free:
+            kept, _ = _thin_smallest(free, height, excess(), 0.0)
+            keep = {id(t) for t in kept}
+            have = sum(len(t[0]) for t in kept)
+            # a chunk whose buildings, terrain and paint fill the cap still keeps its tallest trees, up to
+            # CAMPUS_TREE_FLOOR triangles: ground paint pays for them (lawn paint over the lawn-tinted terrain
+            # first, roads last; at least CAMPUS_TREE_PAINT_KEEP of the paint stays)
+            back, n = [], have
+            for t in sorted((t for t in free if id(t) not in keep), key=height, reverse=True):
+                if n + len(t[0]) <= CAMPUS_TREE_FLOOR:
+                    back.append(t)
+                    n += len(t[0])
+            setattr(cd, attr, [t for t in getattr(cd, attr) if pinned(t) or id(t) in keep])
+            steps.append(attr + "_fit")
+            if back:        # the paint also pays what the chunk is still over without any tree
+                over_by = max(0, excess())
+                got = _paint_pays(cd, sum(len(t[0]) for t in back) + over_by,
+                                  _paint_floor(cd, 1.0 - CAMPUS_TREE_PAINT_KEEP)) - over_by
+                while back and sum(len(t[0]) for t in back) > got:
+                    back.pop()
+                if back:
+                    getattr(cd, attr).extend(back)
+                    steps.append(attr + "_floor_paid")
         while over() and any(not pinned(t) for t in getattr(cd, attr)):
             free = [t for t in getattr(cd, attr) if not pinned(t)]
             gone = {id(t) for t in (free[1::2] if len(free) > 1 else free)}

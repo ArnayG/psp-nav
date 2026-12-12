@@ -1558,6 +1558,26 @@
       ],
       "region": "u_msu",
       "zone": "u_msu"
+    },
+    {
+      "id": "ncsu",
+      "name": "NC State University",
+      "where": "North Carolina",
+      "abbr": "NC State",
+      "lat": 35.786,
+      "lon": -78.6675,
+      "colors": [
+        "#CC0000",
+        "#000000"
+      ],
+      "listed": false,
+      "airport": "RDU",
+      "airport_ll": [
+        35.8776,
+        -78.7875
+      ],
+      "region": "u_ncsu",
+      "zone": "u_ncsu"
     }
   ]
 }
