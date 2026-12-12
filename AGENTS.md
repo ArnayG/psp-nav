@@ -24,12 +24,13 @@ in `data/`. The user copies `data/` (plus `EBOOT.PBP` when `src/` changes) to `m
   - `scripts/publish-public.sh` runs a privacy check. Run it after every commit and never bypass it.
 - **Git:** GitHub (`ArnayG/psp-nav`, a PUBLIC repo) holds snapshot history only. Older private commits
   contain personal data and must never be pushed.
-  - **The original `ArnayG/psp-nav` is read-only for coding agents.** Work in a private copy
-    (`ArnayG/psp-nav-codex`). Push only there, use one branch per task, and merge to the copy's `main`. Only
-    the user moves work back to the original.
+  - **Work on branches of `ArnayG/psp-nav` from a fresh clone.** Use one branch per task, pushed to GitHub.
+    Merge a branch back into `main` (a PR, then merge) only once it has passed tests, `make`, the gates below
+    for every campus it rebuilds, and a visual check. The result must be clearly better than `main`. Keep
+    `main` always working.
   - **Old checkout `~/Desktop/psp-nav.nosync`:** read-only for coding agents, used only as a source to copy or
     symlink caches, packs and `private/` from. Never commit, push, build or run `scripts/publish-public.sh`
-    there.
+    there, because its old private history must never reach GitHub.
   - **Before every push:** copy `private/forbidden.txt` from the old checkout and run
     `scripts/privacy-check.sh`.
   - No `--no-verify`. Never force-push.
