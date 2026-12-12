@@ -1,0 +1,26 @@
+# Penn State: campus-specific look from public photos (reference only; facts only).
+# Inherits campus_big_ten_brick_limestone; the `campus` block overrides the builder defaults.
+# Distinctive: Charles Klauder's 1920s-30s Georgian Revival in red brick with limestone porticoes, quoins and
+#   cupolas, Old Main in grey limestone, slate roofs, mid-century brick-and-concrete halls, the American elms of
+#   the Mall, wide lawns, concrete walks.
+id: campus_u_penn-state
+kind: campus_site
+parent: campus_big_ten_brick_limestone
+campus:
+  wall_material: brick_red
+  wall_colour: '#8C4A3A'
+  wall_mix:
+  - {material: brick_red, colour: '#8C4A3A', weight: 0.5}
+  - {material: brick_red, colour: '#7C4436', weight: 0.15}
+  - {material: limestone_ashlar, colour: '#D3CBBA', weight: 0.08}
+  - {material: concrete, colour: '#AEAAA2', weight: 0.17}
+  - {material: glass_curtain, colour: '#8FA2AA', weight: 0.10}
+  roof_material: slate_roof
+  roof_colour: '#585C60'
+  roof_shape: hipped
+  flat_roof_material: membrane_roof
+  flat_roof_colour: '#8E8C87'
+  trim_colour: '#D3CBBA'
+  palette: {lawn: '#5E8A44', park: '#5E8A44', footway: '#A6A39C', path: '#A6A39C', plaza: '#A8A39A', flat_roof: '#8E8C87'}
+  ground_materials: {footway: concrete_slab, path: concrete_slab}
+  trees: {shade_oak: 0.5, shade_maple: 0.4, tall_spruce: 0.1}

@@ -1,0 +1,81 @@
+# Penn State University Park (Pennsylvania). Public; schema in docs/UNIVERSITIES.md, style profiles in
+# tools/style_profiles/ (docs/CAMPUS_STYLES.md). Facts only: OSM ids from the Geofabrik Pennsylvania extract,
+# heights from public descriptions and USGS 3DEP LiDAR.
+# State College: Old Main's stone hall, limestone portico and bell tower over Old Main lawn, the Georgian Revival
+# red-brick and limestone halls along Pollock Road and the elm-lined Mall, Pattee Library at the Mall's head.
+style_profile: campus_u_penn-state
+centre: {lat: 40.7975, lon: -77.8620}
+radius_m: 700
+landmarks:
+  - name: "Old Main"
+    osm_type: way
+    osm_id: 35026793
+    type: model
+    parameters: {model: penn-state.old_main, height_m: 15.5, front_deg: 135, roof_rise_m: 5.0, portico_w_m: 23.6,
+                 portico_d_m: 5.8, portico_at_m: [12.55, -12.4], terrace_m: 2.2, tower_at_m: [2.3, -3.1],
+                 tower_m: 45.6, wall_material: gothic_rubble, wall_colour: "#8A7B68", stone_colour: "#D8D0BE",
+                 roof_colour: "#5F666C", far_decoration_max: 260, body_windows: false}
+    note: "1930 rebuild of the 1863 college building, reusing its stone: four storeys of rough brown-grey stone
+      under a slate hip with dormers, eight tall limestone columns on a raised terrace with an inscribed attic (the
+      OSM outline's 23.6 x 5.8 m front block), and the bell tower behind: clock stage, open arched belfry, dome
+      and lantern, 45.6 m (3DEP LiDAR maximum, at its offset; Commons photos, refs 01-02)"
+  - name: "Schwab Auditorium"
+    osm_type: way
+    osm_id: 431238086
+    type: model
+    parameters: {model: penn-state.schwab, height_m: 13.5, front_deg: 225, loggia_w_m: 15, loggia_floor_m: 1.6,
+                 roof_rise_m: 3.4, wall_material: sandstone_ashlar, wall_colour: "#E6DFCD", roof_colour: "#7B7D7A",
+                 far_decoration_max: 200, body_windows: false}
+    note: "1903 Beaux-Arts auditorium: cream walls, three tall round arches with iron balconies in the loggia that
+      projects from its south-west end (the OSM outline), a deep cornice and parapet; 15 m roof (3DEP LiDAR median;
+      Commons photo, ref 03)"
+  - name: "Pattee Library"
+    osm_type: relation
+    osm_id: 359265
+    type: model
+    parameters: {model: penn-state.pattee, height_m: 11.5, centre_m: 14.4, centre_d_m: 14, front_deg: 135,
+                 entrance_at_m: [29.8, -10.6], entrance_w_m: 19, tower_at_m: [21.0, -1.6], tower_m: 21.6,
+                 tower_w_m: 20, tower_d_m: 11, wall_material: limestone_ashlar, wall_colour: "#D3C3A2",
+                 far_decoration_max: 220, body_windows: false}
+    note: "1940 library at the head of the Mall: buff limestone wings with tall two-storey windows under a flat
+      cornice (11.6 m, 3DEP LiDAR median), the taller entrance pavilion of four square columns in antis and the
+      book-tower block behind it, 21.6 m (3DEP LiDAR maximum, at its offset; Commons photo, ref 04)"
+extra_detail_areas:
+  - {name: "Old Main and Schwab", centre: {lat: 40.7965, lon: -77.8632}, radius_m: 120}
+osm_edits:
+  # Old Main's OSM building:parts the model doesn't absorb: a 20 m brick strip mapped along the main range, which
+  # extruded as a red-brick wall through the slate roof, and the terrace and steps areas (4 m building:parts),
+  # which buried the model's own terrace, steps and column bases (Commons ref 01)
+  - {remove: w/387272873}
+  - {remove: w/387468597}
+  - {remove: w/387468599}
+  - {remove: w/37861541}
+budgets: {near_triangles: 3500}   # bench_campus --fit: 3500 23.5, 3750 28.6, 4250 30.2 ms
+# near_cap_areas: GE hot-spot disks from the full-zone sweep (tools/bench_campus.py penn-state --sweep):
+# 100 m disks at the chunk centres over 24 ms, cap x (23.8/ms)^1.5 (docs/UNIVERSITIES.md)
+near_cap_areas:
+  - {centre: [40.803867, -77.861241], radius_m: 100, cap: 2750}   # spot 64,-704, 27.9 ms
+  - {centre: [40.803867, -77.862759], radius_m: 100, cap: 3000}   # spot -64,-704, 26.1 ms
+  - {centre: [40.801552, -77.861241], radius_m: 100, cap: 3050}   # spot 64,-448, 26.0 ms
+  - {centre: [40.803867, -77.864278], radius_m: 100, cap: 3100}   # spot -192,-704, 25.8 ms
+  - {centre: [40.794606, -77.859722], radius_m: 100, cap: 3100}   # spot 192,320, 25.7 ms
+  - {centre: [40.795764, -77.861241], radius_m: 100, cap: 3100}   # spot 64,192, 25.6 ms
+  - {centre: [40.801552, -77.864278], radius_m: 100, cap: 3200}   # spot -192,-448, 25.2 ms
+  - {centre: [40.802709, -77.862759], radius_m: 100, cap: 3200}   # spot -64,-576, 25.1 ms
+  - {centre: [40.794606, -77.867316], radius_m: 100, cap: 3250}   # spot -448,320, 25.0 ms
+  - {centre: [40.799236, -77.862759], radius_m: 100, cap: 3250}   # spot -64,-192, 25.0 ms
+  - {centre: [40.802709, -77.859722], radius_m: 100, cap: 3250}   # spot 192,-576, 25.0 ms
+  - {centre: [40.793448, -77.861241], radius_m: 100, cap: 3250}   # spot 64,448, 24.9 ms
+  - {centre: [40.793448, -77.868835], radius_m: 100, cap: 3250}   # spot -576,448, 24.8 ms
+  - {centre: [40.795764, -77.856684], radius_m: 100, cap: 3250}   # spot 448,192, 24.8 ms
+  - {centre: [40.791133, -77.859722], radius_m: 100, cap: 3300}   # spot 192,704, 24.6 ms
+  - {centre: [40.793448, -77.867316], radius_m: 100, cap: 3350}   # spot -448,448, 24.5 ms
+  - {centre: [40.796921, -77.864278], radius_m: 100, cap: 3350}   # spot -192,64, 24.5 ms
+  - {centre: [40.794606, -77.862759], radius_m: 100, cap: 3350}   # spot -64,320, 24.4 ms
+  - {centre: [40.801552, -77.856684], radius_m: 100, cap: 3350}   # spot 448,-448, 24.4 ms
+  - {centre: [40.803867, -77.865797], radius_m: 100, cap: 3400}   # spot -320,-704, 24.2 ms
+  - {centre: [40.800394, -77.865797], radius_m: 100, cap: 3400}   # spot -320,-320, 24.2 ms
+  - {centre: [40.796921, -77.858203], radius_m: 100, cap: 3400}   # spot 320,64, 24.2 ms
+  - {centre: [40.801552, -77.867316], radius_m: 100, cap: 3400}   # spot -448,-448, 24.1 ms
+  - {centre: [40.798079, -77.867316], radius_m: 100, cap: 3400}   # spot -448,-64, 24.1 ms
+  - {centre: [40.798079, -77.855165], radius_m: 100, cap: 3400}   # spot 576,-64, 24.1 ms

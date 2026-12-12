@@ -1,0 +1,20 @@
+{
+  "id": "u_penn-state",
+  "name": "Penn State University",
+  "format": 1,
+  "bbox": [
+    -77.88573271363254,
+    40.779412565340856,
+    -77.83826728636745,
+    40.81558743465914
+  ],
+  "data_zooms": [
+    12,
+    14,
+    16
+  ],
+  "min_view_zoom": 11,
+  "max_view_zoom": 19,
+  "pak": "tiles.pak",
+  "attribution": "© OpenStreetMap contributors"
+}

@@ -657,3 +657,11 @@ universities:
     lat: 35.7860
     lon: -78.6675
     colors: ["#CC0000", "#000000"]
+  - id: penn-state
+    listed: false
+    name: "Penn State University"
+    where: "Pennsylvania"
+    abbr: "PSU"
+    lat: 40.7975
+    lon: -77.8620
+    colors: ["#041E42", "#FFFFFF"]

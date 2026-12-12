@@ -1578,6 +1578,26 @@
       ],
       "region": "u_ncsu",
       "zone": "u_ncsu"
+    },
+    {
+      "id": "penn-state",
+      "name": "Penn State University",
+      "where": "Pennsylvania",
+      "abbr": "PSU",
+      "lat": 40.7975,
+      "lon": -77.862,
+      "colors": [
+        "#041E42",
+        "#FFFFFF"
+      ],
+      "listed": false,
+      "airport": "PIT",
+      "airport_ll": [
+        40.4915,
+        -80.2329
+      ],
+      "region": "u_penn-state",
+      "zone": "u_penn-state"
     }
   ]
 }

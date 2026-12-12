@@ -78,7 +78,8 @@
     "u_william-mary",
     "u_uconn",
     "u_msu",
-    "u_ncsu"
+    "u_ncsu",
+    "u_penn-state"
   ],
   "zones": [
     "stanford",
@@ -159,6 +160,7 @@
     "u_william-mary",
     "u_uconn",
     "u_msu",
-    "u_ncsu"
+    "u_ncsu",
+    "u_penn-state"
   ]
 }

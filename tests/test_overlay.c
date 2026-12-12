@@ -144,7 +144,7 @@ static void test_many_zones(const char *td) {
     load(dir);
     CHECK(!g_app.error[0], "many-zones loads without error (%s)", g_app.error);
     CHECK(g_app.nzones == 62 && g_app.nregions == 60, "62 zones / 60 regions loaded (%d, %d)", g_app.nzones, g_app.nregions);
-    CHECK(MAX_ZONES >= 72 && MAX_REGIONS >= 70, "slot limits cover 79 universities + Stanford + homes");
+    CHECK(MAX_ZONES >= 72 && MAX_REGIONS >= 70, "slot limits cover 80 universities + Stanford + homes");
     CHECK(g_app.nuni == 60, "60 universities (%d)", g_app.nuni);
     for (i = 0; i < g_app.nuni; i++) linked += g_app.uni[i].zone >= 0 && g_app.uni[i].region >= 0 &&
                                                g_app.uni[i].zone == app_zone_by_id(g_app.uni[i].zone_id);
