@@ -176,7 +176,14 @@ def _minor_landmarks(polys, T, proj):
         add("sunken_diamond", lambda: stanford_minor.sunken_diamond(_main_poly(f["sunken_diamond"]["xz"]), sg, T),
             stands, at="sunken_diamond_stadium")
     if "frost_amphitheater" in f:
-        add("frost_amphitheater", lambda: stanford_minor.frost(_main_poly(f["frost_amphitheater"]["xz"]), T), set())
+        fr = _main_poly(f["frost_amphitheater"]["xz"])
+        # the stage canopy OSM maps as building=roof inside the bowl: our grey canopy takes its outline (and
+        # replaces it: its dataset model drew a low brown slab there, r20)
+        roofs = sorted((p for p in polys if p["tags"].get("building") == "roof" and p.get("xz") is not None
+                        and not p["xz"].is_empty and fr.contains(p["xz"].centroid)), key=lambda p: -p["xz"].area)
+        canopy = _main_poly(roofs[0]["xz"]) if roofs and roofs[0]["xz"].area >= 150.0 else None
+        add("frost_amphitheater", lambda: stanford_minor.frost(fr, T, roof=canopy),
+            {roofs[0]["id"]} if canopy is not None else set())
     if "bing_concert_hall" in f:
         b = f["bing_concert_hall"]
         add("bing_concert_hall", lambda: stanford_minor.bing_concert(_main_poly(b["xz"]), T), {b["id"]})

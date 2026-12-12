@@ -301,3 +301,67 @@ def test_dish_model_budget():
     assert 100 < len(near) <= 300 and len(far) <= 90
     P, _ = _tris(near)
     assert P[..., 1].max() > dish.PED_H + 10.0                 # the bowl rises well above its pedestal
+
+
+def test_memchu_floodlight_is_a_smooth_warm_wash_not_mosaic_cells():
+    """The night wash adds to the textured mosaic: one warm hue graded per vertex, no flat coloured cells."""
+    import numpy as np
+    from models import memchu
+    for peak in (22.5, 24.0):
+        P, C, _ = memchu.floodlights(80.0, 40.0, peak=peak).arrays()
+        assert len(P) >= 40                                   # a fine grid, not a handful of big triangles
+        assert C.max() <= 0.5                                 # never washes the mosaic out
+        chroma = C / np.maximum(C.max(axis=-1, keepdims=True), 1e-9)
+        assert np.allclose(chroma, chroma.reshape(-1, 3)[0], atol=1e-6)   # one hue: no MOSAIC blues/greens
+        assert (np.ptp(C[..., 0], axis=1) > 1e-4).any()       # graded per vertex
+        assert abs(P[..., 1].max() - (peak - 1.2)) < 1e-6     # reaches the gable top, no higher
+
+
+def test_frost_has_its_stage_canopy_and_stone_rows():
+    """Frost's stage house: a grey canopy roof over the stage on two towers, stone seat rows in front of it."""
+    import numpy as np
+    import shapely
+    from shapely.geometry import Point, Polygon
+    from models import stanford_minor as sm
+
+    class Bowl:                        # lowest at (10, 30), rising away to the north-east
+        def y_at(self, x, z):
+            return 0.02 * ((np.asarray(x) - 10.0) ** 2 + (np.asarray(z) - 30.0) ** 2) ** 0.5 * 8.0
+
+        def min_under(self, g):
+            return float(np.min(self.y_at(*np.asarray(g.exterior.coords).T)))
+
+        def max_under(self, g):
+            return float(np.max(self.y_at(*np.asarray(g.exterior.coords).T)))
+    poly = Polygon([(0, 20), (40, 0), (110, 60), (60, 110)])
+    m, cols, top = sm.frost(poly, Bowl())
+    P, C, _ = m.arrays()
+    canopy = np.all(np.isclose(C, sm.CANOPY), axis=(1, 2))
+    assert canopy.sum() == 2                                   # the roof's top surface
+    stage = cols[0][0]
+    roof = Polygon(P[canopy][0][:, [0, 2]].tolist() + P[canopy][1][:, [0, 2]].tolist()).convex_hull
+    assert roof.contains(stage.buffer(-0.5)) or shapely.union_all([Polygon(t[:, [0, 2]]) for t in P[canopy]]).contains(stage)
+    assert P[canopy][..., 1].min() > cols[0][1] + 7.0          # well above the stage floor
+    assert len(cols) == 3 and all(abs(c[0].area - 2.4 * 2.4) < 0.2 for c in cols[1:])   # the two towers
+    # the stage box is aligned with its collider (one frame for box and outline)
+    st = np.all(np.isclose(C, sm.STAGE * 1.08), axis=(1, 2))
+    assert st.any() and stage.buffer(0.05).contains(shapely.MultiPoint(P[st].reshape(-1, 3)[:, [0, 2]]))
+    rows = np.all(np.isclose(C, sm.STONE_ROW), axis=(1, 2))
+    assert rows.sum() >= 12
+    c = stage.centroid
+    d = np.hypot(P[rows][..., 0] - c.x, P[rows][..., 2] - c.y)
+    assert 10.5 < d.min() and d.max() < 16.0                   # just past the canopy's front, below the terraces
+    assert top >= P[..., 1].max() - 1e-6
+    # with OSM's canopy outline (building=roof): the canopy is that outline and the stage stands under it
+    c0, cb = np.array([16.0, 34.0]), np.array(poly.centroid.coords[0])
+    ax_ = (cb - c0) / np.linalg.norm(cb - c0)
+    pu = np.array([-ax_[1], ax_[0]])
+    roof = Polygon([tuple(c0 + u * pu + v * ax_) for u, v in ((-15, -11), (15, -11), (16, 12), (-16, 12))])
+    m, cols, top = sm.frost(poly, Bowl(), roof=roof)
+    P, C, _ = m.arrays()
+    canopy = np.all(np.isclose(C, sm.CANOPY), axis=(1, 2))
+    lid = shapely.union_all([Polygon(t[:, [0, 2]]) for t in P[canopy]])
+    assert abs(lid.area - roof.area) < 1.0 and lid.buffer(0.5).contains(cols[0][0])
+    assert all(roof.buffer(1.5).contains(c[0]) for c in cols[1:])        # the towers carry its front
+    rows = np.all(np.isclose(C, sm.STONE_ROW), axis=(1, 2))
+    assert rows.any() and not shapely.MultiPoint(P[rows].reshape(-1, 3)[:, [0, 2]]).intersects(roof.buffer(-0.5))

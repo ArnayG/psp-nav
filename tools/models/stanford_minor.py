@@ -35,6 +35,12 @@ CONCRETE = hexrgb("#B3AEA4")
 RISER_GRASS = hexrgb("#5A7E3C")
 STAGE = hexrgb("#9C958A")
 STAGE_BACK = hexrgb("#6C5A46")
+CANOPY = hexrgb("#9A9EA2")         # Frost's 2019 stage canopy: grey steel
+CANOPY_UNDER = hexrgb("#B4B8BC")
+CANOPY_EDGE = hexrgb("#A4A8AC")
+CANOPY_POST = hexrgb("#A6AAAE")
+STONE_ROW = hexrgb("#CFC5B0")      # the stone seat rows below the grass terraces
+STONE_ROW_H = 0.45
 CREAM = hexrgb("#E4D6BA")
 CREAM_DARK = hexrgb("#C9B994")
 HALL_ROOF = hexrgb("#A9A79F")
@@ -224,27 +230,51 @@ def sunken_diamond(pitch, stadium, T):
 
 # --------------------------------------------------------------------------------------------- frost
 
-def frost(poly, T, steps=10):
-    """Terraces as darker grass risers in arcs about the stage at the bowl's low point."""
+def frost(poly, T, steps=10, roof=None):
+    """Terraces as darker grass risers in arcs about the stage at the bowl's low point; stone seat rows in front
+    of the stage, and the stage house's grey canopy roof on its back wall and two side towers. `roof`: OSM's
+    building=roof outline of the 2019 stage canopy, when mapped: the canopy takes it and the stage sits under it."""
     m = Mesh()
     poly = Polygon(poly.exterior).buffer(0)
-    # the stage: lowest terrain in the bowl, sampled on a grid
-    minx, minz, maxx, maxz = poly.bounds
-    xs, zs = np.meshgrid(np.arange(minx, maxx, 4.0), np.arange(minz, maxz, 4.0))
-    inside = shapely.contains_xy(poly.buffer(-6.0), xs, zs)
-    hs = np.asarray(T.y_at(xs[inside], zs[inside]), float)
-    k = int(np.argmin(hs))
-    low = (float(xs[inside][k]), float(zs[inside][k]))
-    # the bowl rises away from the stage towards the outline's far side
     c = poly.centroid
-    ax, az = c.x - low[0], c.y - low[1]
-    ln = math.hypot(ax, az) or 1.0
-    ax, az = ax / ln, az / ln
-    stage_c = (low[0] - ax * 6.0, low[1] - az * 6.0)
-    if not poly.contains(Point(stage_c)):
-        stage_c = low
+    if roof is not None and not roof.is_empty:
+        roof = Polygon(roof.exterior).buffer(0)
+        rc = roof.centroid
+        ax, az = c.x - rc.x, c.y - rc.y         # the bowl rises away from the stage house
+        ln = math.hypot(ax, az) or 1.0
+        ax, az = ax / ln, az / ln
+        stage_c = (rc.x + ax * 3.0, rc.y + az * 3.0)
+    else:
+        roof = None
+        # the stage: lowest terrain in the bowl, sampled on a grid
+        minx, minz, maxx, maxz = poly.bounds
+        xs, zs = np.meshgrid(np.arange(minx, maxx, 4.0), np.arange(minz, maxz, 4.0))
+        inside = shapely.contains_xy(poly.buffer(-6.0), xs, zs)
+        hs = np.asarray(T.y_at(xs[inside], zs[inside]), float)
+        k = int(np.argmin(hs))
+        low = (float(xs[inside][k]), float(zs[inside][k]))
+        # the bowl rises away from the stage towards the outline's far side
+        ax, az = c.x - low[0], c.y - low[1]
+        ln = math.hypot(ax, az) or 1.0
+        ax, az = ax / ln, az / ln
+        stage_c = (low[0] - ax * 6.0, low[1] - az * 6.0)
+        if not poly.contains(Point(stage_c)):
+            stage_c = low
+
+    def uv(x, z):                      # stage frame: u across the stage, v up the bowl (towards the lawn)
+        return ((x - stage_c[0]) * -az + (z - stage_c[1]) * ax, (x - stage_c[0]) * ax + (z - stage_c[1]) * az)
+
+    def w(u, v):
+        return (stage_c[0] + u * -az + v * ax, stage_c[1] + u * ax + v * az)
+    if roof is not None:
+        ruv = np.array([uv(x, z) for x, z in roof.exterior.coords])
+        v_lo, v_hi = float(ruv[:, 1].min()), float(ruv[:, 1].max())
+    else:
+        ruv = None
+        v_lo, v_hi = -6.5, 9.5
+    rows_r = [v_hi + 2.0 + 1.8 * k for k in range(3)]       # the stone seat rows, just past the canopy's front
     rmax = max(math.dist(stage_c, p) for p in poly.exterior.coords)
-    r0 = 14.0
+    r0 = max(14.0, rows_r[-1] + 2.5)
     step = (rmax - r0) / steps
     sector = Polygon([stage_c] + [(stage_c[0] + 400 * math.cos(math.atan2(az, ax) + t),
                                    stage_c[1] + 400 * math.sin(math.atan2(az, ax) + t))
@@ -259,13 +289,74 @@ def frost(poly, T, steps=10):
     # stage platform and the back wall behind it (facing up the bowl)
     yaw = math.degrees(math.atan2(ax, -az))
     sg = Polygon([(stage_c[0] + dx, stage_c[1] + dz) for dx, dz in ((-9, -5), (9, -5), (9, 5), (-9, 5))])
-    sg = shapely.affinity.rotate(sg, -yaw, origin=stage_c)
+    sg = shapely.affinity.rotate(sg, yaw, origin=stage_c)
     gy = T.min_under(sg)
     top = T.max_under(sg) + 1.2
-    box(m, stage_c[0], stage_c[1], 18.0, 10.0, gy - 0.3, top, STAGE, top_col=STAGE * 1.08, yaw=-yaw)
-    bx, bz = stage_c[0] - ax * 5.6, stage_c[1] - az * 5.6
-    box(m, bx, bz, 20.0, 1.2, gy - 0.3, top + 5.0, STAGE_BACK, yaw=-yaw)
-    return m, [(sg, top)], top
+    box(m, stage_c[0], stage_c[1], 18.0, 10.0, gy - 0.3, top, STAGE, top_col=STAGE * 1.08, yaw=math.radians(yaw))
+    cols = [(sg, top)]
+
+    # the 2019 stage house: the back wall rises to a big grey canopy roof, tilted up towards the lawn and
+    # wider than the stage, carried at the front on two tall side towers (lighting and sound)
+    back_y, front_y = top + 9.0, top + 11.5
+
+    def cy(v, dy=0.0):
+        return back_y + (front_y - back_y) * (v - v_lo) / max(v_hi - v_lo, 1.0) + dy
+    bx, bz = w(0.0, -5.6)
+    box(m, bx, bz, 22.0, 1.2, gy - 0.3, cy(-5.6), STAGE_BACK, yaw=math.radians(yaw))
+    pv = v_hi - 3.0
+    post_u = 12.0
+    if ruv is not None:                # the posts under the canopy's front corners, 2 m in from its sides
+        cut = LineString([w(-500.0, pv), w(500.0, pv)]).intersection(roof)
+        if not cut.is_empty:
+            us = [uv(x, z)[0] for x, z in np.asarray(shapely.get_coordinates(cut))]
+            post_u = max(4.0, min(-min(us), max(us)) - 2.0)
+    for su in (-1.0, 1.0):
+        tx, tz = w(su * post_u, pv)
+        box(m, tx, tz, 2.4, 2.4, gy - 0.3, cy(pv), CANOPY_POST, yaw=math.radians(yaw))
+        cols.append((shapely.affinity.rotate(Point(tx, tz).buffer(1.2, cap_style=3), yaw, origin=(tx, tz)),
+                     cy(pv)))
+    if roof is None:
+        roof = Polygon([w(u, v) for u, v in ((-11.5, -6.5), (11.5, -6.5), (13.5, 9.5), (-13.5, 9.5))])
+    roof = shp_orient(roof.simplify(0.3), sign=1.0)
+    tri = earcut_polygon(roof)
+    if len(tri):
+        vv = np.vectorize(lambda x, z: uv(x, z)[1])(tri[..., 0], tri[..., 1])
+        for dy, col, up in ((0.9, CANOPY, True), (0.0, CANOPY_UNDER, False)):
+            P = np.stack([tri[..., 0], cy(vv, dy), tri[..., 1]], -1)
+            nrm = np.cross(P[:, 1] - P[:, 0], P[:, 2] - P[:, 0])
+            bad = (nrm[:, 1] < 0) if up else (nrm[:, 1] > 0)
+            P[bad] = P[bad][:, [0, 2, 1]]
+            m.add_arrays(P, col)
+    ring = np.asarray(roof.exterior.coords)[:-1]
+    rcx, rcz = roof.centroid.x, roof.centroid.y
+    for i in range(len(ring)):
+        p0, p1 = ring[i], ring[(i + 1) % len(ring)]
+        v0, v1 = uv(*p0)[1], uv(*p1)[1]
+        o = ((p0[0] + p1[0]) / 2 - rcx, 0.0, (p0[1] + p1[1]) / 2 - rcz)
+        m.quad((p0[0], cy(v0), p0[1]), (p1[0], cy(v1), p1[1]), (p1[0], cy(v1, 0.9), p1[1]),
+               (p0[0], cy(v0, 0.9), p0[1]), CANOPY_EDGE, out=o)
+    # the stone seat rows in front of the stage: low curved walls on the lawn below the grass terraces
+    th0 = math.atan2(az, ax)
+    keep = poly.buffer(-1.5).difference(roof.buffer(1.0))     # in front of the stage house, not under it
+    for r in rows_r:
+        ts = np.linspace(th0 - 1.15, th0 + 1.15, 15)
+        band = LineString([(stage_c[0] + r * math.cos(t), stage_c[1] + r * math.sin(t)) for t in ts]) \
+            .buffer(0.45, cap_style=2).intersection(keep)
+        if band.is_empty:
+            continue
+        _drape(m, band, T, STONE_ROW, lift=STONE_ROW_H)
+        a_ = [(stage_c[0] + (r - 0.45) * math.cos(t), stage_c[1] + (r - 0.45) * math.sin(t)) for t in ts]
+        a_ = [p for p in a_ if keep.contains(Point(p))]
+        if len(a_) < 2:
+            continue
+        g = np.asarray(T.y_at(np.array([p[0] for p in a_]), np.array([p[1] for p in a_])), float)
+        for k in range(len(a_) - 1):
+            p0, p1 = a_[k], a_[k + 1]
+            o = ((p0[0] + p1[0]) / 2 - stage_c[0], 0.0, (p0[1] + p1[1]) / 2 - stage_c[1])
+            m.quad((p0[0], g[k] - 0.1, p0[1]), (p1[0], g[k + 1] - 0.1, p1[1]),
+                   (p1[0], g[k + 1] + STONE_ROW_H, p1[1]), (p0[0], g[k] + STONE_ROW_H, p0[1]),
+                   STONE_ROW * 0.86, out=(-o[0], 0.0, -o[2]))
+    return m, cols, cy(v_hi, 0.9)
 
 
 # --------------------------------------------------------------------------------------------- Bing hall

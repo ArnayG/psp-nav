@@ -4,6 +4,8 @@ Local frame: facade faces local -z (towards the Inner Quad), origin at the footp
 Dimensions are fitted to the footprint length L (along the nave) and width W (transepts)."""
 import math
 
+import numpy as np
+
 from zone_common import Mesh, hexrgb
 from models.prims import box, frustum, gable, panel_z
 
@@ -183,13 +185,35 @@ def fit_from_footprint(poly_xz, quad_center_xz):
     return cen.x, cen.y, yaw, L, W
 
 
-def floodlights(L, W):
-    """A coarse warm mosaic wash for the emissive pass."""
+FLOOD = hexrgb("#FFCB8C")      # the floodlights' warm gold
+FLOOD_GAIN = 0.46              # added at the foot of the mosaic, centre (emissive blends additively)
+
+
+def floodlights(L, W, peak=24.0, n_x=8, n_y=4, n_gable=4):
+    """The floodlit mosaic for the emissive pass: one warm wash over the mosaic wall and gable, brightest at the
+    foot and centre (lamps on the porch roof) and falling off upwards and to the sides, per vertex on a fine grid.
+    It adds to the mosaic below: the coarse coloured cells it used to be drew as large flat triangles over the
+    textured mosaic at night (r20 republish capture)."""
     fac_w = max(14.0, W * .42) + 4.0
+    x0, x1, y0, y1, top = -fac_w / 2 + 1, fac_w / 2 - 1, 8.1, 15.6, peak - 1.2
+    z, hw = -L / 2 - .23, (x1 - x0) / 2
+
+    def lit(x, y):
+        fall = 1.0 - 0.55 * (y - y0) / (top - y0) - 0.35 * (x / hw) ** 2
+        return FLOOD * FLOOD_GAIN * max(0.15, fall)
+
     m = Mesh()
-    _mosaic(m, -fac_w / 2 + 1, fac_w / 2 - 1, 8.1, 15.6, -L / 2 - .23, 22.8, n_x=4, n_y=2)
-    P, C, _ = m.arrays()
-    strength = (0.66 - .019 * (P[..., 1] - 8.1))[..., None]
-    light = Mesh()
-    light.add_arrays(P, C * strength * hexrgb("#FFF0D5"))
-    return light
+    ys = list(np.linspace(y0, y1, n_y + 1)) + list(np.linspace(y1, top, n_gable + 1)[1:])
+    half = [hw if y <= y1 + 1e-6 else hw * (top - y) / (top - y1) for y in ys]
+    for j in range(len(ys) - 1):
+        ya, yb, ha, hb = ys[j], ys[j + 1], half[j], half[j + 1]
+        for i in range(n_x):
+            ta, tb = -1 + 2 * i / n_x, -1 + 2 * (i + 1) / n_x
+            a, b = (ta * ha, ya, z), (tb * ha, ya, z)
+            c, d = (tb * hb, yb, z), (ta * hb, yb, z)
+            cols = np.array([lit(p[0], p[1]) for p in (a, b, c, d)])
+            if hb < 1e-6:           # the gable's apex row: a fan of triangles to the peak
+                m.tri(a, b, c, cols[:3], out=(0, 0, -1))
+                continue
+            m.quad(a, b, c, d, cols, out=(0, 0, -1))
+    return m

@@ -2040,7 +2040,7 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
             HERO_FAR.append((memchu_fp, stanford_heroes.mesh("memchu", mcfg.get("far", 140), Z.proj, gy, T.y_ref,
                                                              textured=False)))
         landmark_mesh.extend(church)
-        landmark_lights.extend(memchu.floodlights(L, W).transformed(yaw_deg=yaw, tx=cx_, ty=gy - 0.3, tz=cz_))
+        landmark_lights.extend(memchu.floodlights(L, W, peak=22.5 if ds_memchu else 24.0).transformed(yaw_deg=yaw, tx=cx_, ty=gy - 0.3, tz=cz_))
         footprint_cut.append(memchu_fp.buffer(0.5))
         # collider: the outline minus the arched porch across the front (the arcade walk passes
         # through it), plus the porch piers

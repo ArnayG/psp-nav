@@ -518,22 +518,26 @@ def _cache_path(row, tag):
 
 
 @functools.lru_cache(maxsize=None)
-def _solid_names(path):
-    """Material names of a GLB matching SOLID_MAT_RE (its JSON chunk only)."""
+def _material_names(path):
+    """Material names of a GLB (its JSON chunk only)."""
     with open(path, "rb") as f:
         f.read(12)
         clen, _ = struct.unpack("<II", f.read(8))
         js = json.loads(f.read(clen))
-    return tuple(m.get("name", "") for m in js.get("materials", []) if SOLID_MAT_RE.search(str(m.get("name", ""))))
+    return tuple(str(m.get("name", "")) for m in js.get("materials", []))
 
 
 def _solid_tag(row):
     """Cache tag: the buildings with seating materials (the stadium, Sunken Diamond, the Avery and tennis stands)
-    were re-decimated when transfer() kept the seats' colour (r18); every other piece keeps its cache."""
+    were re-decimated when transfer() kept the seats' colour (r18), and those with clay tile materials when the
+    shard gate's fallback roof kept its tiles apart from the rest (r20, roof_regions; c1, c2: unpublished trials);
+    every other piece keeps its cache."""
     try:
-        return "s2" if _solid_names(str(CACHE / row["file"])) else ""
+        names = _material_names(str(CACHE / row["file"]))
     except (OSError, KeyError, ValueError, struct.error):
         return ""
+    return ("s2" if any(SOLID_MAT_RE.search(n) for n in names) else "") + \
+        ("c3" if any(CLAY_MAT_RE.search(n) for n in names) else "")
 
 
 def _piece_counts(args):
@@ -701,10 +705,28 @@ def _quality(P):
     return 4 * np.sqrt(3) * a / np.maximum((e ** 2).sum(axis=(1, 2)), 1e-12)
 
 
-def roof_regions(top, pfp, masses):
+CLAY_MAT_RE = re.compile(r"tile|clay|terracotta", re.I)
+CLAY_SPLIT = 0.15      # a fallback roof with this share of its cells under clay tile, and of other cells: two colours
+CLAY_SPLIT_M2 = 250.0  # ... and this much of each (1 m cells): big mixed roofs, not a house's porch deck
+
+
+def _clay_faces(top):
+    """Clay tile faces of a GlbMesh: a tile or clay material (the cache tag keys on these names, _solid_tag) that is
+    clearly red over green and blue (as Importer's roof_tint)."""
+    C = np.asarray(top.colour, np.float64)
+    names = np.array([bool(CLAY_MAT_RE.search(str(n))) for n in top.materials] + [False], bool)
+    mat = np.asarray(top.mat, np.int64)
+    return names[np.where((mat >= 0) & (mat < len(names) - 1), mat, -1)] \
+        & (C[:, 0] > 1.12 * C[:, 1]) & (C[:, 0] > 1.2 * C[:, 2])
+
+
+def roof_regions(top, pfp, masses, split_clay=False):
     """The dataset roof above the massing as plan regions with a fitted roof each -> [region dict]:
     poly, base (the mass top under it: the roof's walls start there), model, colour, rms.
-    Regions are the connected 1 m cells under the full-resolution roof faces of `top` (a GlbMesh, zone frame)."""
+    Regions are the connected 1 m cells under the full-resolution roof faces of `top` (a GlbMesh, zone frame).
+    `split_clay` (the shard gate's fallback roof): a roof that is part clay tile and part flat membrane, decks and
+    skylights (Huang, Y2E2: tiled hips round pale courts) keeps its tiles apart: `tiles` (the clay cells' plan) in
+    `tile_colour`, the rest in `colour`, on the same fitted surface, not one lid in their pale mean."""
     T = np.asarray(top.tris, np.float64)
     n, a = tri_normals(T)
     up = n[:, 1] > 0.3
@@ -739,6 +761,20 @@ def roof_regions(top, pfp, masses):
     reg = _clean_region(reg.simplify(2.0).buffer(0), hole_m2=40.0).intersection(pfp).simplify(0.3)
     if reg.area >= 0.85 * pfp.area:
         reg = pfp
+    clay_face = _clay_faces(top) if split_clay else np.zeros(len(T), bool)
+    tiles = None
+    if clay_face.any():
+        order = np.argsort(y, kind="stable")           # the face on top of each cell: the highest, written last
+        win = np.full(len(gx), -1)
+        win[pi[order]] = ui[ti[order]]
+        clay = cell & (win >= 0) & clay_face[np.maximum(win, 0)]
+        share = clay.sum() / cell.sum()
+        if CLAY_SPLIT <= share <= 1.0 - CLAY_SPLIT and min(clay.sum(), (cell & ~clay).sum()) >= CLAY_SPLIT_M2:
+            # the tiles as a few clean runs: an opening drops their slivers
+            sq = shapely.box(gx[clay] - 0.55, gz[clay] - 0.55, gx[clay] + 0.55, gz[clay] + 0.55)
+            tiles = shapely.union_all(sq).buffer(-1.5, join_style="mitre").buffer(1.5, join_style="mitre")
+            tiles = shapely.union_all([q for q in _polys(_clean_region(tiles.simplify(2.5).buffer(0), hole_m2=40.0))
+                                       if q.area >= 40.0])
     cx, cz, hy = gx[cell], gz[cell], ht[cell]
     out = []
     for R in _polys(reg):
@@ -752,9 +788,18 @@ def roof_regions(top, pfp, masses):
         base = max([h for g, h in masses if g.buffer(0.5).contains(rp)] or [masses[0][1]])
         fit = _fit_roof(R, cx[sel], cz[sel], hy[sel], base)
         inside = shapely.contains_xy(R, cen[:, 0], cen[:, 2]) & up
-        col = (top.colour[inside] * a[inside, None]).sum(0) / max(a[inside].sum(), 1e-9) if inside.any() else \
-            np.array([0.6, 0.4, 0.33])
-        out.append(dict(poly=R, base=base, colour=np.clip(col, 0, 1), **fit))
+
+        def mean(m):
+            return (top.colour[m] * a[m, None]).sum(0) / max(a[m].sum(), 1e-9)
+        col = mean(inside) if inside.any() else np.array([0.6, 0.4, 0.33])
+        r = dict(poly=R, base=base, colour=np.clip(col, 0, 1), **fit)
+        t = tiles.intersection(R) if tiles is not None and not tiles.is_empty else None
+        if t is not None and t.area >= 40.0 and R.area - t.area >= 40.0 \
+                and (inside & clay_face).any() and (inside & ~clay_face).any():
+            # the fitted roof keeps one surface; its tiles and the rest take their own colours (fitted_roof)
+            r.update(tiles=t, tile_colour=np.clip(mean(inside & clay_face), 0, 1),
+                     colour=np.clip(mean(inside & ~clay_face), 0, 1))
+        out.append(r)
     return out
 
 
@@ -891,16 +936,24 @@ def fitted_roof(regions, wall_colour):
     wc = np.clip(np.asarray(wall_colour, np.float64), 0, 1)
     for r in regions:
         fit, R, base = r, r["poly"], r["base"]
+        tiles = r.get("tiles")
         for q in _model_pieces(fit, R):
             q = shapely.geometry.polygon.orient(q, 1.0)
-            t2 = earcut_polygon(q)
-            if not len(t2):
-                continue
-            # one plane per piece: evaluate at the piece's own vertices (exact for linear models)
-            y = _model_z(fit, t2[..., 0].ravel(), t2[..., 1].ravel()).reshape(-1, 3)
-            t3 = np.stack([t2[..., 0], np.maximum(y, base + 0.05), t2[..., 1]], -1)
-            T.append(t3)
-            C.append(np.repeat(r["colour"][None], len(t3), 0))
+            parts = [(q, r["colour"])]
+            if tiles is not None and q.intersects(tiles):    # the clay tiles and the rest, one surface
+                parts = [(p, r["tile_colour"]) for p in _polys(q.intersection(tiles))] + \
+                    [(p, r["colour"]) for p in _polys(q.difference(tiles))]
+            for qp, qc in parts:
+                if qp.area < 0.05:
+                    continue
+                t2 = earcut_polygon(shapely.geometry.polygon.orient(qp, 1.0))
+                if not len(t2):
+                    continue
+                # one plane per piece: evaluate at the piece's own vertices (exact for linear models)
+                y = _model_z(fit, t2[..., 0].ravel(), t2[..., 1].ravel()).reshape(-1, 3)
+                t3 = np.stack([t2[..., 0], np.maximum(y, base + 0.05), t2[..., 1]], -1)
+                T.append(t3)
+                C.append(np.repeat(np.asarray(qc, np.float64)[None], len(t3), 0))
             for ring in [q.exterior] + list(q.interiors):
                 pts = np.asarray(ring.coords)
                 for p0, p1 in zip(pts[:-1], pts[1:]):
@@ -1138,6 +1191,7 @@ def _decimate_piece(args):
                 gate["lift"] = roof_lift(regions)
                 gate["pass"] = gate["pass"] and gate["lift"] <= ROOF_TOWER_M
                 if not gate["pass"]:
+                    regions = roof_regions(top, pfp_, masses or [(pfp_, eave)], split_clay=True)
                     masses = _roof_masses(regions, masses or [(pfp_, eave)])
                     rt, rc = fitted_roof(regions, wc if wc is not None else (0.8, 0.75, 0.68))
                     for lod in ("r2", "r1", "r0", "far"):

@@ -152,6 +152,43 @@ def test_fitted_roof_recovers_the_dataset_roof_planes(kind, f):
     assert np.allclose(P[:, 1], [f(x, z) for x, _, z in P], atol=0.15)
 
 
+def test_fallback_roof_keeps_its_clay_tiles_apart_from_a_pale_court():
+    """Huang and Y2E2 (r20 view 97): tiled hips round pale flat courts. The fallback roof keeps the clay tiles in
+    their own colour and the court in its own, on one fitted surface, not one lid in their pale mean."""
+    fp = shapely.box(0, 0, 60, 40)
+    court = shapely.box(18, 12, 42, 28)
+    T = _roof_grid(lambda x, z: 12.0 if court.contains(shapely.Point(x, z)) else 14.0, w=60.0, d=40.0, n=60)
+    cen = T.mean(axis=1)
+    in_court = shapely.contains_xy(court, cen[:, 0], cen[:, 2])
+    red, pale = np.array([0.67, 0.47, 0.42]), np.array([0.85, 0.85, 0.82])
+    col = np.where(in_court[:, None], pale, red)
+    mat = np.where(in_court, 0, 1).astype(np.int32)
+    top = O.GlbMesh(T, col, mat, ["membrane", "red_clay_tile"])
+    whole = O.roof_regions(top, fp, [(fp, 8.0)])
+    assert len(whole) == 1 and "tiles" not in whole[0] and whole[0]["colour"][0] < 0.8     # the pale mean of both
+    split = O.roof_regions(top, fp, [(fp, 8.0)], split_clay=True)
+    assert len(split) == 1 and split[0]["model"] == whole[0]["model"]                    # one fitted surface
+    r = split[0]
+    assert np.allclose(r["tile_colour"], red, atol=0.02) and np.allclose(r["colour"], pale, atol=0.02)
+    assert r["tiles"].intersection(court).area < 0.1 * court.area                       # the ring is the tiles
+    assert abs(fp.difference(r["tiles"]).area - court.area) < 0.15 * court.area
+    rt, rc = O.fitted_roof(split, (0.8, 0.8, 0.8))
+    n, a = O.tri_normals(rt)
+    roof = n[:, 1] > 0.3
+    assert abs((a[roof] * n[roof, 1]).sum() - fp.area) < 2.0                           # covered once
+    is_red = np.isclose(rc[roof], red, atol=0.02).all(axis=1)
+    assert abs(a[roof][~is_red].sum() - court.area) < 0.15 * court.area
+    rt0, _ = O.fitted_roof(whole, (0.8, 0.8, 0.8))
+    assert len(rt) <= len(rt0) + 24                                                     # a few more triangles
+    # red that is not a clay tile material (a brick-red membrane) is not split
+    top_named = O.GlbMesh(T, col, mat, ["membrane", "red_membrane"])
+    assert "tiles" not in O.roof_regions(top_named, fp, [(fp, 8.0)], split_clay=True)[0]
+    # a house's small deck beside its tiles stays one colour (CLAY_SPLIT_M2)
+    small = O.GlbMesh(T * [0.4, 1, 0.4], col, mat, ["membrane", "red_clay_tile"])
+    fs = shapely.box(0, 0, 24, 16)
+    assert "tiles" not in O.roof_regions(small, fs, [(fs, 8.0)], split_clay=True)[0]
+
+
 def test_roof_lift_flags_a_roof_floating_over_the_wall_top():
     fp = shapely.box(0, 0, 20, 10)
     T = _roof_grid(lambda x, z: 10 + 0.5 * (5 - abs(z - 5)))      # gable, low edges at 10 m
