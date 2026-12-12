@@ -2307,6 +2307,8 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
             # over the stadium's lower rows from the field (r19 view 89)
             quad_solid.extend(lm.get("hide_terrain", ()))
             continue
+        if lm["key"] == "cantor_drums" and "cantor_arts_center" not in ocm_replace:
+            continue                # an overlay for the dataset Cantor's lid: the procedural one has its own roof
         removed_ids |= set(lm["remove_ids"])
         quad_solid.extend(lm.get("hide_terrain", ()))     # e.g. the stadium's seating ring stands in for the berm
         if lm.get("far") is not None:                       # its own far stand-in, not a box over its colliders
@@ -2456,6 +2458,8 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
                 k = "lawn_paint"
         if k == "pitch" and not university and not campus_paint:
             k = court_paint(f["xz"], tags, paint) or k
+        if k is None and not university and not campus_paint and tags.get("landuse") == "flowerbed":
+            k = "mulch"             # planted beds (Meyer Green's formal garden, r22 view 117), not more lawn
         if campus_paint:
             if k == "plaza":
                 k = campus_ground.surface(tags, k)

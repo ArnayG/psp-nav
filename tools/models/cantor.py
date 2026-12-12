@@ -67,6 +67,90 @@ def build_cantor(fp, base_y, lomita_xz):
     return m, walk
 
 
+# The octagons the Open Campus Map model's fallback roof flattens into its flat lid (r22 views 110-113): the
+# entrance rotunda over the central block (a short drum under a low lead-grey dome) and the gallery octagons at
+# the north and south ends (sandstone drums under grey pyramid roofs with a lantern). Centres, circumradii and
+# first-corner angles (zone x towards z) are the dataset model's (r12236339); they match the OSM outline's bays.
+DRUMS = (   # (name, lat, lon, circumradius m, first corner deg, kind)
+    ("rotunda", 37.432945, -122.170603, 8.8, 12.0, "dome"),
+    ("north_octagon", 37.433396, -122.170701, 9.9, 38.0, "pyramid"),
+    ("south_octagon", 37.432677, -122.170950, 10.2, 38.0, "pyramid"),
+)
+ROOF_OVER_MIN_GROUND = 15.1     # the dataset model's lid stands this far over the footprint's lowest ground (r22)
+LEAD = hexrgb("#878C8F")        # the drums' lead-grey roofs
+LEAD_DARK = hexrgb("#6B7073")
+LANTERN = hexrgb("#4A4F52")
+WINDOW = hexrgb("#8F7A5C")      # the galleries' blind-arched bays, as build_cantor's
+
+
+def _octagon(cx, cz, r, first_deg):
+    return [(cx + r * math.cos(math.radians(first_deg + 45.0 * k)), cz + r * math.sin(math.radians(first_deg + 45.0 * k)))
+            for k in range(8)]
+
+
+def _ring(m, lo, hi, y0, y1, col, cx, cz):
+    """Eight outward faces between octagon `lo` at y0 and octagon `hi` at y1 (walls when equal, roofs when not)."""
+    for k in range(8):
+        a, b, c, d = lo[k], lo[(k + 1) % 8], hi[(k + 1) % 8], hi[k]
+        ox, oz = (a[0] + b[0]) / 2 - cx, (a[1] + b[1]) / 2 - cz
+        up = 0.0 if lo is hi else 1.0
+        m.quad((a[0], y0, a[1]), (b[0], y0, b[1]), (c[0], y1, c[1]), (d[0], y1, d[1]), col, out=(ox, up, oz))
+
+
+def _fan(m, ring, y, apex_y, col, cx, cz):
+    for k in range(8):
+        a, b = ring[k], ring[(k + 1) % 8]
+        m.tri((a[0], y, a[1]), (b[0], y, b[1]), (cx, apex_y, cz), col, out=(0.0, 1.0, 0.0))
+
+
+def build_drums(fp, ground, proj):
+    """Overlay for the dataset Cantor: its three octagons standing out of the lid. fp: the museum's footprint
+    (zone frame), ground: the terrain (min_under), proj: the zone projection. -> (Mesh, colliders)."""
+    m, cols = Mesh(), []
+    roof = ground.min_under(fp) + ROOF_OVER_MIN_GROUND
+    for _, lat, lon, r, first, kind in DRUMS:
+        cx, cz = (float(v) for v in proj.fwd(lat, lon))
+        if kind == "dome":                      # rises out of the lid: drum, two dome tiers, a flat cap
+            oc = _octagon(cx, cz, r, first)
+            top = roof + 1.0
+            _ring(m, oc, oc, roof - 1.0, top, LEAD * 1.12, cx, cz)
+            mid, cap = _octagon(cx, cz, r * 0.7, first), _octagon(cx, cz, r * 0.32, first)
+            _ring(m, oc, mid, top, top + 1.0, LEAD, cx, cz)
+            _ring(m, mid, cap, top + 1.0, top + 1.5, LEAD_DARK, cx, cz)
+            _fan(m, cap, top + 1.5, top + 1.65, LANTERN, cx, cz)
+            cols.append((Polygon(oc), top))
+            continue
+        oc = _octagon(cx, cz, r + 0.3, first)   # just outside the footprint's own bay walls
+        gy = ground.min_under(Polygon(oc)) - 0.4
+        top = roof + 0.5
+        inner = fp.buffer(-0.8)
+        with m.material("sandstone_ashlar"):    # the zone's material_remap gives it the dataset's own ashlar
+            for k in range(8):                  # faces inside the museum only show above its lid
+                a, b = oc[k], oc[(k + 1) % 8]
+                mx, mz = (a[0] + b[0]) / 2, (a[1] + b[1]) / 2
+                outside = not inner.contains(Point(mx, mz))
+                y0 = gy if outside else roof - 1.0
+                m.quad((a[0], y0, a[1]), (b[0], y0, b[1]), (b[0], top - 0.6, b[1]), (a[0], top - 0.6, a[1]),
+                       facade.SANDSTONE, out=(mx - cx, 0.0, mz - cz))
+                if outside:                     # a tall arched gallery window and a clerestory light above it
+                    ux, uz = (b[0] - a[0]) / 2, (b[1] - a[1]) / 2
+                    nx, nz = (mx - cx) * 0.012, (mz - cz) * 0.012
+                    for f0, f1, w in ((0.18, 0.58, 0.36), (0.68, 0.86, 0.36)):
+                        h0, h1 = gy + (top - gy) * f0, gy + (top - gy) * f1
+                        p = [(mx + nx - ux * w, mz + nz - uz * w), (mx + nx + ux * w, mz + nz + uz * w)]
+                        with m.material(None):
+                            m.quad((p[0][0], h0, p[0][1]), (p[1][0], h0, p[1][1]), (p[1][0], h1, p[1][1]),
+                                   (p[0][0], h1, p[0][1]), WINDOW, out=(mx - cx, 0.0, mz - cz))
+            cor = _octagon(cx, cz, r + 0.65, first)
+            _ring(m, cor, cor, top - 0.6, top, facade.SANDSTONE_LIGHT, cx, cz)      # cornice
+        lan = _octagon(cx, cz, 1.5, first)
+        _ring(m, cor, lan, top, top + 1.9, LEAD, cx, cz)                             # pyramid roof
+        _ring(m, lan, lan, top + 1.9, top + 2.7, LANTERN, cx, cz)                    # glazed lantern
+        _fan(m, lan, top + 2.7, top + 3.1, LEAD_DARK, cx, cz)
+        cols.append((Polygon(oc), top))
+    return m, cols
+
+
 def _figure(m, x, z, gy, h, yaw, col=BRONZE, plinth_h=1.2, pose=0):
     if plinth_h > 0:
         box(m, x, z, 1.4, 1.4, gy, gy + plinth_h, PLINTH, top_col=PLINTH * 1.05, yaw=yaw)

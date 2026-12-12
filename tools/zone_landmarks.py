@@ -282,6 +282,12 @@ def build_extra_landmarks(polys, T, proj, nodes=None):
         mesh, cols = serra.build(x, z, T.y_at, yaw=0.0)
         out.append({"key": "serra_sequence", "remove_ids": set(), "mesh": mesh, "colliders": cols,
                     "report": _report(proj, x, z, mesh, 8363994411, max(t for _, t in cols))})
+    if cantor_f is not None:            # the dataset Cantor's rotunda and gallery octagons (build_zone: only then)
+        g = _main_poly(cantor_f["xz"])
+        mesh, cols = cantor.build_drums(g, T, proj)
+        c = g.centroid
+        out.append({"key": "cantor_drums", "remove_ids": set(), "mesh": mesh, "colliders": cols,
+                    "report": _report(proj, c.x, c.y, mesh, cantor_f["id"], max(t for _, t in cols))})
     for nd in nodes or []:
         t = nd.get("tags", {})
         if t.get("amenity") == "clock" and t.get("support") == "tower":
