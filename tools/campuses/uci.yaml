@@ -54,3 +54,5 @@ near_cap_areas:
   - {centre: [33.646579, -117.847534], radius_m: 100, cap: 2600}   # spot -448,-64, 24.2 ms
   - {centre: [33.648894, -117.847534], radius_m: 100, cap: 2650}   # spot -448,-320, 24.1 ms
   - {centre: [33.651209, -117.843391], radius_m: 100, cap: 2600}   # spot -64,-576, 24.1 ms
+  # fleet #2 (2026-12-12): full-zone sweep at HEAD, cap x (23.8/ms)^1.5
+  - {centre: [33.643106, -117.847534], radius_m: 100, cap: 3150}   # spot -448,320, 24.3 ms

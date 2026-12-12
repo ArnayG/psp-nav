@@ -1538,6 +1538,26 @@
       ],
       "region": "u_uconn",
       "zone": "u_uconn"
+    },
+    {
+      "id": "msu",
+      "name": "Michigan State University",
+      "where": "Michigan",
+      "abbr": "MSU",
+      "lat": 42.73,
+      "lon": -84.4815,
+      "colors": [
+        "#18453B",
+        "#FFFFFF"
+      ],
+      "listed": false,
+      "airport": "DTW",
+      "airport_ll": [
+        42.2124,
+        -83.3534
+      ],
+      "region": "u_msu",
+      "zone": "u_msu"
     }
   ]
 }

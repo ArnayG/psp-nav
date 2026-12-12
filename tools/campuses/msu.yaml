@@ -1,0 +1,45 @@
+# Michigan State University (Michigan). Public; schema in docs/UNIVERSITIES.md, style profiles in tools/style_profiles/
+# (docs/CAMPUS_STYLES.md). Facts only: OSM ids from the Geofabrik Michigan extract, heights from public descriptions
+# and USGS 3DEP LiDAR.
+# East Lansing: the wooded North Campus circle of ivied red-brick Collegiate Gothic halls round Beaumont Tower,
+# the Red Cedar River and its bridges, and the stadium and later brick-and-concrete halls to the south.
+style_profile: campus_u_msu
+centre: {lat: 42.7300, lon: -84.4815}
+radius_m: 700
+landmarks:
+  - name: "Beaumont Tower"
+    osm_type: way
+    osm_id: 26095337
+    type: model
+    parameters: {model: msu.beaumont, height_m: 27.5, front_deg: 0, shaft_w_m: 7.4, base_m: 6, parapet_m: 2.4,
+                 pinnacle_m: 4.5, wall_material: brick_red, wall_colour: "#9A5640", stone_colour: "#D8D0BE",
+                 far_decoration_max: 200, body_windows: false}
+    note: "1928 Collegiate Gothic carillon tower on the site of College Hall: red brick with stepped limestone corner
+      buttresses and a limestone lower storey, a clock a side under twin louvred belfry lancets, an open traceried
+      parapet with corner pinnacles; 3DEP LiDAR: about 31.5 m at the pinnacles (Commons photo, ref 01)"
+  - name: "Eli and Edythe Broad Art Museum"
+    osm_type: way
+    osm_id: 224318338
+    type: model
+    parameters: {model: msu.broad, height_m: 12.6, lean: 0.45, pleat_m: 1.7, wall_material: metal_roof,
+                 wall_colour: "#90959A", roof_colour: "#A9ADB1", far_decoration_max: 220, body_windows: false}
+    note: "2012, Zaha Hadid: a long low wedge pointed at both ends, clad in pleated stainless steel and glass fins
+      slanting along every wall; 3DEP LiDAR: about 12.6 m (Commons photo, ref 02)"
+  - name: "Spartan Stadium"
+    osm_type: relation
+    osm_id: 2425886
+    type: stadium_bowl
+    # the building relation (with the field hole); concrete stands, the west press box tower rising to ~50 m
+    parameters: {tiers: 4, height_m: 29, capacity: 75005, rake_start: 0.12, rim_wall: true,
+                 wall_material: precast_panel, wall_colour: "#C9C3B8", roof_colour: "#2F5B4C"}
+extra_detail_areas:
+  - {name: "Beaumont Tower and the North Campus circle", centre: {lat: 42.7318, lon: -84.4815}, radius_m: 160}
+budgets: {near_triangles: 3250}   # bench_campus --fit: 2750 21.5, 3000 20.9, 3250 23.2, 3500 25.6 ms
+# near_cap_areas: GE hot-spot disks from the full-zone sweep (tools/bench_campus.py msu --sweep):
+# 100 m disks at the chunk centres over 24 ms, cap x (23.8/ms)^1.5 (docs/UNIVERSITIES.md)
+near_cap_areas:
+  - {centre: [42.734052, -84.488544], radius_m: 100, cap: 3100}   # spot -576,-448, 24.5 ms
+  - {centre: [42.731736, -84.488544], radius_m: 100, cap: 3100}   # spot -576,-192, 24.4 ms
+  - {centre: [42.730579, -84.472891], radius_m: 100, cap: 3150}   # spot 704,-64, 24.3 ms
+  - {centre: [42.728264, -84.476021], radius_m: 100, cap: 3150}   # spot 448,192, 24.2 ms
+  - {centre: [42.729421, -84.490109], radius_m: 100, cap: 3150}   # spot -704,64, 24.1 ms

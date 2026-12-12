@@ -71,4 +71,4 @@ osm_edits:
   # Kresge Centennial Hall (1955, renovated 2018) and Crowe Hall (2017) on Sheridan Road (Commons view 06): modern
   # glazing in limestone, not the campus's Gothic arched lights; their dates pick the modern facade
   - {retag: w/151311271, tags: {start_date: "1955"}}
-  - {retag: w/214618498, tags: {start_date: "2017"}}
+  - {retag: w/214618498, tags: {start_date: "2017", "facade:glazing": vertical}}   # its tall glazed bays

@@ -1,0 +1,20 @@
+{
+  "id": "u_msu",
+  "name": "Michigan State University",
+  "format": 1,
+  "bbox": [
+    -84.5059585029262,
+    42.71191256534085,
+    -84.45704149707379,
+    42.74808743465914
+  ],
+  "data_zooms": [
+    12,
+    14,
+    16
+  ],
+  "min_view_zoom": 11,
+  "max_view_zoom": 19,
+  "pak": "tiles.pak",
+  "attribution": "© OpenStreetMap contributors"
+}

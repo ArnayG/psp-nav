@@ -209,7 +209,29 @@ def _edge_quads(a, b, ground, y0, eave, st, level, Q, Cq):
         wh = min(st.win_h, fh * getattr(st, "win_frac", 0.55))
         # window columns along the edge
         segs = []
-        if level >= 2 and not getattr(st, "ribbon", False):
+        if level >= 2 and getattr(st, "vertical", False) and L >= st.ribbon_min:
+            # vertical glazing (campus modern facades, opt-in): tall window strips from the first sill to under
+            # the cornice, one band for the whole height between stone piers (Crowe Hall's glazed bays)
+            vw, vs = getattr(st, "v_win_w", 1.5), getattr(st, "v_spacing", 3.2)
+            n = int((L - 1.2 + (vs - vw)) // vs)
+            sill, head = ground + st.first_sill, top_free - max(0.4, 0.12 * fh)
+            if n >= 1 and head - sill >= 1.5 and sill > cur + 0.05:
+                pier = vs - vw
+                s = (L - (n * vw + (n - 1) * pier)) / 2
+                cols = [(0.0, s, st.wall)]
+                for k in range(n):
+                    cols.append((s, s + vw, st.window))
+                    cols.append((s + vw, s + vs if k < n - 1 else L, st.wall))
+                    s += vs
+                gaps = (getattr(st, "door_gaps", None) or {}).get((round(ax, 2), round(az, 2), round(bx, 2), round(bz, 2)))
+                if gaps:        # a door below: that strip stays wall
+                    cols = [(s0, s1, st.wall if col is st.window and any(s0 < g1 and s1 > g0 for g0, g1 in gaps) else col)
+                            for s0, s1, col in cols]
+                bands.append((cur, sill, [(0.0, L, st.wall)]))
+                bands.append((sill, head, cols))
+                cur = head
+            floors = 0          # no storey rows below
+        elif level >= 2 and not getattr(st, "ribbon", False):
             n = int((L - 1.6 + (st.spacing - st.win_w)) // st.spacing)
             if n >= 1:
                 pier = st.spacing - st.win_w

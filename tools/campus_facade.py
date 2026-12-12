@@ -147,6 +147,10 @@ def prepare(st, cls, finish, tags, footprint, height, roof_col, landmark, entran
     if cls == "modern":
         st.ribbon = True
         finish["window"] = mats["window_ribbon"]
+        # opt-in vertical glazing: tall window strips between piers instead of storey ribbons (OSM / osm_edits
+        # `facade:glazing=vertical` on the building, or the campus's facade_params.modern.vertical)
+        if tags.get("facade:glazing") == "vertical" or ((finish.get("facade_params") or {}).get("modern") or {}).get("vertical"):
+            st.vertical = True
     finish["trim"] = mats[TRIM_MATERIAL[cls]]
     finish["base"] = mats["rusticated_stone"] if cls == "beaux_arts" else None
     # a campus can pick its own bay tile for a class (facade_params.gothic.bay: bay_gothic_tracery, the tall

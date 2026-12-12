@@ -641,3 +641,11 @@ universities:
     lat: 41.8080
     lon: -72.2530
     colors: ["#000E2F", "#E4002B"]
+  - id: msu
+    listed: false
+    name: "Michigan State University"
+    where: "Michigan"
+    abbr: "MSU"
+    lat: 42.7300
+    lon: -84.4815
+    colors: ["#18453B", "#FFFFFF"]

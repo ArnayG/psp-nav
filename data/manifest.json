@@ -76,7 +76,8 @@
     "u_fsu",
     "u_umn",
     "u_william-mary",
-    "u_uconn"
+    "u_uconn",
+    "u_msu"
   ],
   "zones": [
     "stanford",
@@ -155,6 +156,7 @@
     "u_fsu",
     "u_umn",
     "u_william-mary",
-    "u_uconn"
+    "u_uconn",
+    "u_msu"
   ]
 }

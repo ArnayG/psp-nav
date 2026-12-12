@@ -594,3 +594,24 @@ def test_budget_level0_keeps_the_bay_tile_at_the_plain_wall_cost():
     import inspect
     src = inspect.getsource(build_zone.campus_budget)
     assert 'rec["bay0"] = True' in src
+
+
+def test_modern_vertical_glazing_draws_tall_strips_not_storey_ribbons():
+    """facade:glazing=vertical on a modern campus building (Northwestern's Crowe Hall): tall window strips from the
+    first sill to under the cornice between piers, instead of one ribbon per storey; opt-in, ribbons otherwise."""
+    import zone_detail
+    poly = box(0, 0, 30, 12)
+
+    def windows(tags):
+        st = zone_detail.facade_style("campus", np.array([0.75, 0.72, 0.66]), 1, 4)
+        finish = {"facade_params": None}
+        campus_facade.prepare(st, "modern", finish, tags, poly, 16.0, np.array([0.4, 0.4, 0.4]), None, None, None)
+        P, C, _ = zb.detailed_building(poly, 0.0, 16.0, st, np.array([0.4, 0.4, 0.4]), "flat", level=2)[0].arrays()
+        w = np.all(np.isclose(C, st.window, atol=1e-3), axis=(1, 2))
+        return P[w]
+
+    ribbons, strips = windows({}), windows({"facade:glazing": "vertical"})
+    assert len(ribbons) and len(strips)
+    h = lambda P: np.ptp(P[:, :, 1], axis=1).max()
+    assert h(strips) > 8.0 > h(ribbons)                  # one strip runs most of the 16 m height
+    assert getattr(zone_detail.facade_style("campus", np.array([0.7, 0.7, 0.7]), 1, 4), "vertical", False) is False
