@@ -229,6 +229,69 @@ zones:
     tri_cap: 3400
     far_cap: 600                       # GE <= 24 ms at the Main Quad with the LiDAR hero shells (was 700)
     pak_cap_mb: 165
+    # GE hot-spot disks from the full-zone sweep (812 chunk centres x 16 yaws: 47 -> 0 spots over 24 ms; cap = the
+    # chunk's cap x (23.8/ms)^1.5). A 40 m disk caps one chunk where a 100 m disk would reach a chunk whose LiDAR
+    # shells and terrain alone are near 3400 (it cannot trim below them and the build stops)
+    near_cap_areas:
+      - {centre: [37.44187, -122.18685], radius_m: 100, cap: 2800}   # -1472,-1600
+      - {centre: [37.44187, -122.18540], radius_m: 100, cap: 2650}   # -1344,-1600
+      - {centre: [37.44187, -122.18396], radius_m: 100, cap: 3150}   # -1216,-1600
+      - {centre: [37.44187, -122.18251], radius_m: 100, cap: 2950}   # -1088,-1600
+      - {centre: [37.44187, -122.18106], radius_m: 100, cap: 2800}   # -960,-1600
+      - {centre: [37.44187, -122.17961], radius_m: 100, cap: 3100}   # -832,-1600
+      - {centre: [37.44187, -122.15500], radius_m: 100, cap: 3250}   # 1344,-1600
+      - {centre: [37.44071, -122.18830], radius_m: 100, cap: 2950}   # -1600,-1472
+      - {centre: [37.44071, -122.18540], radius_m: 100, cap: 2550}   # -1344,-1472
+      - {centre: [37.43955, -122.18975], radius_m: 100, cap: 2750}   # -1728,-1344
+      - {centre: [37.43955, -122.18830], radius_m: 100, cap: 3100}   # -1600,-1344
+      - {centre: [37.43955, -122.18540], radius_m: 100, cap: 3150}   # -1344,-1344
+      - {centre: [37.43955, -122.18106], radius_m: 100, cap: 3350}   # -960,-1344
+      - {centre: [37.43955, -122.16079], radius_m: 100, cap: 3300}   # 832,-1344
+      - {centre: [37.43955, -122.15210], radius_m: 100, cap: 3150}   # 1600,-1344
+      - {centre: [37.43840, -122.18830], radius_m: 100, cap: 2850}   # -1600,-1216
+      - {centre: [37.43840, -122.18396], radius_m: 100, cap: 3250}   # -1216,-1216
+      - {centre: [37.43840, -122.15500], radius_m: 100, cap: 3200}   # 1344,-1216
+      - {centre: [37.43608, -122.18685], radius_m: 100, cap: 3250}   # -1472,-960
+      - {centre: [37.43608, -122.18540], radius_m: 100, cap: 3150}   # -1344,-960
+      - {centre: [37.43608, -122.15210], radius_m: 100, cap: 3150}   # 1600,-960
+      - {centre: [37.43492, -122.18251], radius_m: 100, cap: 3300}   # -1088,-832
+      - {centre: [37.43261, -122.17237], radius_m: 100, cap: 3200}   # -192,-576
+      - {centre: [37.43261, -122.15065], radius_m: 100, cap: 3300}   # 1728,-576
+      - {centre: [37.43029, -122.17527], radius_m: 100, cap: 3200}   # -448,-320
+      - {centre: [37.42914, -122.15210], radius_m: 100, cap: 3300}   # 1600,-192
+      - {centre: [37.42798, -122.17672], radius_m: 100, cap: 3300}   # -576,-64
+      - {centre: [37.42798, -122.16079], radius_m: 100, cap: 3150}   # 832,-64
+      - {centre: [37.42682, -122.16079], radius_m: 100, cap: 3250}   # 832,64
+      - {centre: [37.42566, -122.17527], radius_m: 100, cap: 2950}   # -448,192
+      - {centre: [37.42566, -122.16803], radius_m: 100, cap: 3200}   # 192,192
+      - {centre: [37.42566, -122.16368], radius_m: 100, cap: 3100}   # 576,192
+      - {centre: [37.42566, -122.15355], radius_m: 100, cap: 3100}   # 1472,192
+      - {centre: [37.42566, -122.15065], radius_m: 100, cap: 3150}   # 1728,192
+      - {centre: [37.42451, -122.17672], radius_m: 100, cap: 3050}   # -576,320
+      - {centre: [37.42451, -122.16368], radius_m: 100, cap: 3200}   # 576,320
+      - {centre: [37.42451, -122.15210], radius_m: 100, cap: 3250}   # 1600,320
+      - {centre: [37.42335, -122.16513], radius_m: 100, cap: 3100}   # 448,448
+      - {centre: [37.42219, -122.16513], radius_m: 100, cap: 3000}   # 448,576
+      - {centre: [37.42219, -122.16079], radius_m: 100, cap: 3100}   # 832,576
+      - {centre: [37.41872, -122.15355], radius_m: 100, cap: 3300}   # 1472,960
+      - {centre: [37.41640, -122.15355], radius_m: 40, cap: 3150}   # 1472,1216
+      - {centre: [37.41640, -122.15210], radius_m: 40, cap: 3150}   # 1600,1216
+      - {centre: [37.41640, -122.15065], radius_m: 40, cap: 3150}   # 1728,1216
+      - {centre: [37.41525, -122.15500], radius_m: 40, cap: 3100}   # 1344,1344
+      - {centre: [37.41525, -122.15355], radius_m: 40, cap: 2850}   # 1472,1344
+      - {centre: [37.41525, -122.15210], radius_m: 40, cap: 2500}   # 1600,1344
+      - {centre: [37.41525, -122.15065], radius_m: 40, cap: 2700}   # 1728,1344
+      - {centre: [37.41409, -122.18830], radius_m: 100, cap: 3000}   # -1600,1472
+      - {centre: [37.41409, -122.15500], radius_m: 40, cap: 3100}   # 1344,1472
+      - {centre: [37.41409, -122.15355], radius_m: 40, cap: 2750}   # 1472,1472
+      - {centre: [37.41409, -122.15065], radius_m: 40, cap: 2600}   # 1728,1472
+      - {centre: [37.41293, -122.15500], radius_m: 40, cap: 3100}   # 1344,1600
+      - {centre: [37.41293, -122.15355], radius_m: 40, cap: 3000}   # 1472,1600
+      - {centre: [37.41293, -122.15210], radius_m: 40, cap: 2600}   # 1600,1600
+      - {centre: [37.41293, -122.15065], radius_m: 40, cap: 2850}   # 1728,1600
+      - {centre: [37.41177, -122.15355], radius_m: 40, cap: 3300}   # 1472,1728
+      - {centre: [37.41177, -122.15210], radius_m: 40, cap: 3300}   # 1600,1728
+      - {centre: [37.41177, -122.15065], radius_m: 40, cap: 3300}   # 1728,1728
     # Phase 3 looks (massing and trees stay measured: LiDAR shells, LiDAR crowns plus the OSM trees they miss):
     # the walls and roofs the Open Campus Map surveys on the same OSM footprint (S4 tiles,
     # tools/lidar_ocm_looks.py), its lawn mask and Oval, the campus paving tiles; over-cap chunks thin props and
