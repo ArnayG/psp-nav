@@ -28,9 +28,10 @@ landmarks:
     type: model
     parameters: {model: penn.fisher, height_m: 13, front_deg: 0, wall_material: brick_red, wall_colour: "#985440",
                  brick_colour: "#985440", terracotta_colour: "#A35E45", base_colour: "#5E3B2E", roof_colour: "#6E4640",
-                 tower_m: 30, roof_rise_m: 9, far_decoration_max: 220, body_windows: false}
+                 tower_m: 30, tower_x_m: -16.8, tower_z_m: 12.0, roof_rise_m: 9, far_decoration_max: 220, body_windows: false}
     note: "Furness red sandstone/brick/terracotta over a rusticated brownstone base, round-headed windows, steep red
-      slate, crenellated tower, round apse with a cone ringed by stepped terracotta gables (Commons photos)"
+      slate, crenellated tower on the side away from 34th Street, beside the reading-room roof (Google 3D view 10,
+      Commons view 12), round apse with a cone ringed by stepped terracotta gables (Commons photos)"
   - name: "Irvine Auditorium"
     osm_type: way
     osm_id: 51469206

@@ -617,3 +617,11 @@ universities:
     lat: 30.4410
     lon: -84.2985
     colors: ["#782F40", "#CEB888"]
+  - id: umn
+    listed: false
+    name: "University of Minnesota"
+    where: "Minnesota"
+    abbr: "UMN"
+    lat: 44.9750
+    lon: -93.2340
+    colors: ["#7A0019", "#FFCC33"]

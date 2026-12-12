@@ -1478,6 +1478,26 @@
       ],
       "region": "u_fsu",
       "zone": "u_fsu"
+    },
+    {
+      "id": "umn",
+      "name": "University of Minnesota",
+      "where": "Minnesota",
+      "abbr": "UMN",
+      "lat": 44.975,
+      "lon": -93.234,
+      "colors": [
+        "#7A0019",
+        "#FFCC33"
+      ],
+      "listed": false,
+      "airport": "MSN",
+      "airport_ll": [
+        43.1399,
+        -89.3375
+      ],
+      "region": "u_umn",
+      "zone": "u_umn"
     }
   ]
 }

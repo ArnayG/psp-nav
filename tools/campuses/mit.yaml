@@ -100,6 +100,9 @@ osm_edits:
   # Killian Court is one mown lawn from the colonnade to Memorial Drive (Commons view 01); OSM's place=square
   # outline over it painted the whole court as plaza paving on top of the landuse=grass lawn
   - {retag: w/24493932, tags: {place: null}}
+  # Killian Court's entrance walk (Commons view 01): OSM's concrete footway from Memorial Drive stops at the hedge
+  # line; the walk runs on up the axis to the court's inner path (w/172053668), 50 m of lawn in the game
+  - {line: {highway: footway, surface: concrete}, coords: [[42.3582963, -71.0911666], [42.3586965, -71.0914406]]}
 tree_free:
   # Killian Court: one open lawn on the axis from the colonnade to Memorial Drive, its trees in rows along the
   # wings (Commons view 01, Google 3D 03); the lawn pulled in 14 m keeps the rows

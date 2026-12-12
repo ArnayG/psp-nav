@@ -1,0 +1,43 @@
+# University of Minnesota Twin Cities (Minnesota). Public; schema in docs/UNIVERSITIES.md, style profiles in
+# tools/style_profiles/ (docs/CAMPUS_STYLES.md). Facts only: OSM ids from the Geofabrik Minnesota extract, heights
+# from public descriptions and USGS 3DEP LiDAR.
+# East Bank above the Mississippi: Cass Gilbert's Northrop Mall closed by Northrop Auditorium's colonnade, the
+# Beaux-Arts brick and limestone halls along it, Coffman Union at its foot and the Weisman Art Museum's steel on
+# the bluff by the Washington Avenue Bridge.
+style_profile: campus_u_umn
+centre: {lat: 44.9750, lon: -93.2340}
+radius_m: 750
+landmarks:
+  - name: "Northrop Memorial Auditorium"
+    osm_type: way
+    osm_id: 255808964
+    type: model
+    parameters: {model: umn.colonnade_front, height_m: 22, front_deg: 180, columns: 10, colonnade_w_m: 36,
+                 colonnade_out_m: 2.0, attic_m: 5, gable_m: 42, gable_w_m: 42, gable_wall_m: 8,
+                 wall_material: brick_red, wall_colour: "#8A4A3A", stone_colour: "#D6CFBF", roof_colour: "#585C60",
+                 far_decoration_max: 260, body_windows: false}
+    note: "1929 (Clarence H. Johnston, on Cass Gilbert's Mall): brick with ten limestone Ionic columns in antis, a
+      full entablature and inscribed attic, the auditorium's great brick gable behind; 3DEP LiDAR: about 22 m at the
+      front, the gable's ridge about 42 m (Commons photo, ref 01)"
+  - name: "Walter Library"
+    osm_type: way
+    osm_id: 23014165
+    type: model
+    parameters: {model: umn.colonnade_front, height_m: 21, front_deg: 90, columns: 6, colonnade_w_m: 20,
+                 colonnade_out_m: 2.5, attic_m: 3.5, roof_rise_m: 4.5, wall_material: brick_red,
+                 wall_colour: "#8A4A3A", stone_colour: "#D6CFBF", roof_colour: "#5E5550", far_decoration_max: 220,
+                 body_windows: false}
+    note: "1924 Beaux-Arts library (Clarence H. Johnston) on the Mall: brick and limestone, six columns across its
+      east front under an entablature and attic, a hipped roof; 3DEP LiDAR: about 21-23 m (Commons photo, ref 02)"
+  - name: "Weisman Art Museum"
+    osm_type: way
+    osm_id: 35091113
+    type: model
+    parameters: {model: umn.weisman, height_m: 14, steel_deg: 270, wall_material: brick_red, wall_colour: "#9A5A44",
+                 steel_colour: "#C9CDD2", far_decoration_max: 240}
+    note: "1993 Frank Gehry museum on the river bluff: a brick block whose west face is a pile of brushed stainless
+      drums, turned boxes and a leaning prism; 3DEP LiDAR: steel to about 39 m over the west end (Commons photo,
+      ref 03)"
+extra_detail_areas:
+  - {name: "Northrop Mall", centre: {lat: 44.9750, lon: -93.2353}, radius_m: 170}
+budgets: {near_triangles: 3000}   # bench_campus --fit: 2750 19.4, 3000 20.8, 3250 24.6, 3500 24.4 ms

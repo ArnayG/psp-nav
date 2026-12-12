@@ -73,7 +73,8 @@
     "u_lehigh",
     "u_wake-forest",
     "u_case-western",
-    "u_fsu"
+    "u_fsu",
+    "u_umn"
   ],
   "zones": [
     "stanford",
@@ -149,6 +150,7 @@
     "u_lehigh",
     "u_wake-forest",
     "u_case-western",
-    "u_fsu"
+    "u_fsu",
+    "u_umn"
   ]
 }

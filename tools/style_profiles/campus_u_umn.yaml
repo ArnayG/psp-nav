@@ -1,0 +1,26 @@
+# University of Minnesota: campus-specific look from public photos (reference only; facts only).
+# Inherits campus_big_ten_brick_limestone; the `campus` block overrides the builder defaults.
+# Distinctive: Cass Gilbert's 1910s-30s plan in a dark red-brown brick with Bedford limestone columns, cornices and
+#   window surrounds, low copper and slate roofs, newer halls in brick, concrete and glass, wide lawns of the Mall,
+#   elms and oaks, concrete walks.
+id: campus_u_umn
+kind: campus_site
+parent: campus_big_ten_brick_limestone
+campus:
+  wall_material: brick_red
+  wall_colour: '#8A4A3A'
+  wall_mix:
+  - {material: brick_red, colour: '#8A4A3A', weight: 0.45}
+  - {material: brick_red, colour: '#7A4236', weight: 0.15}
+  - {material: limestone_ashlar, colour: '#D6CFBF', weight: 0.12}
+  - {material: concrete, colour: '#ADA9A1', weight: 0.18}
+  - {material: glass_curtain, colour: '#8FA2AA', weight: 0.10}
+  roof_material: slate_roof
+  roof_colour: '#585C60'
+  roof_shape: hipped
+  flat_roof_material: membrane_roof
+  flat_roof_colour: '#8E8C87'
+  trim_colour: '#D6CFBF'
+  palette: {lawn: '#5E8A44', park: '#5E8A44', footway: '#A6A39C', path: '#A6A39C', plaza: '#A8A39A', flat_roof: '#8E8C87'}
+  ground_materials: {footway: concrete_slab, path: concrete_slab}
+  trees: {shade_oak: 0.4, shade_maple: 0.45, tall_spruce: 0.15}

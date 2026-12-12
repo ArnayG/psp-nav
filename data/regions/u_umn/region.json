@@ -1,0 +1,20 @@
+{
+  "id": "u_umn",
+  "name": "University of Minnesota",
+  "format": 1,
+  "bbox": [
+    -93.25939699782523,
+    44.95691256534086,
+    -93.20860300217475,
+    44.993087434659145
+  ],
+  "data_zooms": [
+    12,
+    14,
+    16
+  ],
+  "min_view_zoom": 11,
+  "max_view_zoom": 19,
+  "pak": "tiles.pak",
+  "attribution": "© OpenStreetMap contributors"
+}
