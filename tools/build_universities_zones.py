@@ -213,6 +213,7 @@ def build_one(row, paloalto, stage, catalogue_row, airports, fingerprint, jobs, 
 
     rid = f"u_{row['id']}"
     region, zone, dem_bbox = university_configs(row, paloalto)
+    zone["offline_sources"] = cache.offline  # optional building, imagery and simulator inputs
     if "airport" not in zone:   # the same nearest curated airport as data/universities.json
         import build_universities
         zone["airport"], zone["airport_ll"] = build_universities.nearest_airport(

@@ -4,6 +4,7 @@ import json
 import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -215,6 +216,67 @@ def test_build_resume_and_budgets(tmp_path, monkeypatch, campus_osm):
     U.publish_indexes(data, [dict(row, zone="existing", region="existing")])
     full = json.loads((data / "universities.json").read_text())["universities"][0]
     assert full["zone"] == full["region"] == "existing"
+
+
+@pytest.mark.parametrize("cached", [False, True], ids=["cache-miss", "cache-hit"])
+def test_offline_build_uses_only_cached_optional_sources(tmp_path, monkeypatch, campus_osm, cached):
+    import downloads
+    import naip
+    import overture
+    import sim_import
+
+    uid = "sample-campus"
+    rid = f"u_{uid}"
+    row = dict(id=uid, name="Sample University", where="Example State", lat=42.1, lon=-71.1,
+               radius_m=100, abbr="SU", colors=["#A01D30"], airport="TST", airport_ll=[42.2, -71.2],
+               sources=["cambridge_gis"], naip_roofs=True, overture_fill=True)
+    catalogue = tmp_path / "schools.yaml"
+    catalogue.write_text(json.dumps({"universities": [row]}))
+    monkeypatch.setattr(U, "UNIVERSITIES", catalogue)
+    monkeypatch.setattr(D, "load_dem", lambda *args, **kwargs: D.FlatDem())
+    monkeypatch.delenv("PN_WORLDCRAFT_OFF", raising=False)
+
+    cache = tmp_path / "cache"
+    (cache / "overpass").mkdir(parents=True)
+    paloalto = oc.load_config(private=False)["regions"]["paloalto"]
+    region, _, _ = U.university_configs(row, paloalto)
+    key = U.overpass_cache_key(rid, oc.overpass_query(region["bbox"], campus=True))
+    (cache / "overpass" / key).write_bytes(campus_osm)
+    monkeypatch.setattr(sim_import, "CACHE", cache / "sims")
+    monkeypatch.setattr(overture, "CACHE", cache / "overture")
+    monkeypatch.setattr(overture, "EXT_DIR", cache / "duckdb_ext")
+    monkeypatch.setattr(naip, "CACHE", cache / "naip")
+
+    def unexpected_download(*args, **kwargs):
+        pytest.fail("An offline campus build tried to fetch optional source data")
+
+    monkeypatch.setattr(downloads, "download_file", unexpected_download)
+    monkeypatch.setitem(sys.modules, "duckdb", SimpleNamespace(connect=unexpected_download))
+    monkeypatch.setattr(naip, "_export", unexpected_download)
+
+    if cached:
+        cambridge = sim_import.CACHE / "cambridge_gis" / "BASEMAP_Buildings.geojson"
+        geojson = json.dumps({"type": "FeatureCollection", "features": []})
+        for path in (cambridge, overture.cache_path(uid)):
+            path.parent.mkdir(parents=True)
+            path.write_text(geojson)
+        tif, meta = naip.cache_paths(uid)
+        tif.parent.mkdir(parents=True)
+        tifffile.imwrite(tif, np.full((32, 32, 4), 128, dtype=np.uint8), photometric="rgb")
+        meta.write_text(json.dumps({"grid": "square_degree", "bbox": region["bbox"]}))
+
+    data = tmp_path / "data"
+    assert U.main(["--only", uid, "--offline", "--jobs", "1", "--cache-dir", str(cache),
+                   "--read-cache-dir", str(cache), "--data-dir", str(data)]) == 0
+    sources = json.loads((data / "zones" / rid / "report.json").read_text())["building_sources"]
+    gis = sources["cambridge_gis"]
+    buildings = sources["worldcraft"]["overture"]
+    imagery = sources["worldcraft"]["naip"]
+    if cached:
+        assert gis["records"] == buildings["records"] == 0
+        assert imagery["buildings"] > 0
+    else:
+        assert all("is not cached" in source["error"] for source in (gis, buildings, imagery))
 
 
 def test_parallel_builds_match_serial_pack_hashes(tmp_path, monkeypatch, campus_osm):
