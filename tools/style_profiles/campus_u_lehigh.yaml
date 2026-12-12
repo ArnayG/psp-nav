@@ -1,0 +1,27 @@
+# Lehigh University: campus-specific look from public photos (reference only; facts only).
+# Inherits campus_collegiate_gothic; the `campus` block overrides the builder defaults.
+# Distinctive: grey quartzite and brown sandstone Gothic on a wooded hillside, limestone trim, grey slate, newer
+#   halls in red-brown brick and concrete, stone retaining walls and stepped concrete walks.
+id: campus_u_lehigh
+kind: campus_site
+parent: campus_collegiate_gothic
+campus:
+  wall_material: gothic_rubble
+  wall_colour: '#837A6E'
+  wall_mix:
+  - {material: gothic_rubble, colour: '#837A6E', weight: 0.4}
+  - {material: gothic_rubble, colour: '#7A6253', weight: 0.15}
+  - {material: brick_red, colour: '#86503F', weight: 0.2}
+  - {material: limestone_ashlar, colour: '#CFC8BA', weight: 0.1}
+  - {material: concrete, colour: '#ABA79F', weight: 0.15}
+  wall_mottle: {amp: 0.08, warm: 0.06, scale_m: 3.5}
+  facade_params:
+    gothic: {win_w: 0.9, win_h: 3.0, win_frac: 0.8, spacing: 3.6, bay: bay_gothic_tracery}
+  roof_material: slate_roof
+  roof_colour: '#54585C'
+  roof_shape: gabled
+  flat_roof_material: membrane_roof
+  flat_roof_colour: '#8F8D88'
+  palette: {lawn: '#5E8A44', park: '#5E8A44', footway: '#A3A19B', path: '#A3A19B', plaza: '#A8A39A', flat_roof: '#8F8D88'}
+  ground_materials: {footway: concrete_slab, path: concrete_slab}
+  trees: {shade_oak: 0.5, shade_maple: 0.35, tall_spruce: 0.15}

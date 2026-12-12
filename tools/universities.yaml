@@ -585,3 +585,11 @@ universities:
     lat: 43.1290
     lon: -77.6290
     colors: ["#003B71", "#FFD82B"]
+  - id: lehigh
+    listed: false
+    name: "Lehigh University"
+    where: "Pennsylvania"
+    abbr: ""
+    lat: 40.6066
+    lon: -75.3780
+    colors: ["#653600", "#FFFFFF"]

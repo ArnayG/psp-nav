@@ -1,0 +1,39 @@
+# Lehigh University (Pennsylvania). Public; schema in docs/UNIVERSITIES.md, style profiles in tools/style_profiles/
+# (docs/CAMPUS_STYLES.md). Facts only: OSM ids from the Geofabrik Pennsylvania extract, heights from public
+# descriptions and USGS 3DEP LiDAR.
+# Asa Packer Campus on the north slope of South Mountain above Bethlehem: grey and brown stone Gothic halls on the
+# hillside, Packer Memorial Church's spire, the Alumni Memorial Building's tower and Linderman Library's rotunda.
+style_profile: campus_u_lehigh
+centre: {lat: 40.6066, lon: -75.3780}
+radius_m: 600
+landmarks:
+  - name: "Packer Memorial Church"
+    osm_type: way
+    osm_id: 26459763
+    type: model
+    parameters: {model: lehigh.packer_church, height_m: 12, front_deg: 271, tower_at_m: [-22.4, 6.8], tower_w_m: 9,
+                 tower_m: 44, pinnacle_m: 6, wall_material: gothic_rubble, wall_colour: "#77736C",
+                 trim_colour: "#B79C74", roof_colour: "#A0574A", far_decoration_max: 220, body_windows: false}
+    note: "1887 Gothic Revival chapel (Edward T. Potter) in grey quartzite with buff sandstone trim, steep red roofs;
+      3DEP LiDAR: ridge about 21 m, the west tower's pinnacles about 50 m (Commons photo, ref 01)"
+  - name: "Alumni Memorial Building"
+    osm_type: way
+    osm_id: 26458826
+    type: model
+    parameters: {model: bc.tower_hall, height_m: 13, roof_rise_m: 6, front_deg: 264, tower_at_m: [3.3, 0.0],
+                 tower_w_m: 9, tower_m: 37, pinnacle_m: 2.5, wall_material: gothic_rubble, wall_colour: "#6E655A",
+                 trim_colour: "#CFC5AE", roof_colour: "#5A4E48", far_decoration_max: 220}
+    note: "1925 Collegiate Gothic (Cram and Ferguson era) in grey-brown stone round a forecourt open to the west,
+      gabled end pavilions, the central tower's limestone belfry stage with paired lancets and a battlement;
+      3DEP LiDAR: tower about 39 m (Commons photo, ref 02)"
+extra_detail_areas:
+  - {name: "Packer Church and the front campus", centre: {lat: 40.6070, lon: -75.3780}, radius_m: 140}
+budgets: {near_triangles: 3000}   # bench_campus --fit: 2750 20.0, 3000 20.8, 3250 27.4, 3500 28.3 ms
+# near_cap_areas: GE hot-spot disks from the full-zone sweep (tools/bench_campus.py lehigh --sweep):
+# 100 m disks at the chunk centres over 24 ms, cap x (23.8/ms)^1.5 (docs/UNIVERSITIES.md)
+near_cap_areas:
+  - {centre: [40.601391, -75.375728], radius_m: 100, cap: 2550}   # spot 192,576, 26.4 ms
+  - {centre: [40.607179, -75.371185], radius_m: 100, cap: 2800}   # spot 576,-64, 24.9 ms
+  - {centre: [40.606021, -75.371185], radius_m: 100, cap: 2800}   # spot 576,64, 24.9 ms
+  - {centre: [40.604864, -75.371185], radius_m: 100, cap: 2800}   # spot 576,192, 24.8 ms
+  - {centre: [40.602548, -75.381786], radius_m: 100, cap: 2800}   # spot -320,448, 24.7 ms

@@ -1,0 +1,20 @@
+{
+  "id": "u_lehigh",
+  "name": "Lehigh University",
+  "format": 1,
+  "bbox": [
+    -75.40166479208207,
+    40.58851256534086,
+    -75.35433520791793,
+    40.624687434659144
+  ],
+  "data_zooms": [
+    12,
+    14,
+    16
+  ],
+  "min_view_zoom": 11,
+  "max_view_zoom": 19,
+  "pak": "tiles.pak",
+  "attribution": "© OpenStreetMap contributors"
+}
