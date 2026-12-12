@@ -55,7 +55,7 @@ landmarks:
     parameters: {model: princeton.east_pyne, height_m: 13, roof_rise_m: 6, tower_m: 22, tower_w_m: 9, tower_d_m: 12,
                  tower_bearing_deg: 252, tower_reach_m: 9, tower_yaw_deg: 72, tower_fwd_m: 4.6, arch_w_m: 4, arch_h_m: 5,
                  wall_material: gothic_rubble, wall_colour: "#6F5243",
-                 roof_colour: "#5E6266", trim_colour: "#9C7A66", storeys: 3, dormer_spacing_m: 7.0, body_windows: false,
+                 roof_colour: "#5E6266", trim_colour: "#9C7A66", storeys: 3, dormer_spacing_m: 7.0, oriel_w_m: 5.2, court_inset_m: 4.2, body_windows: false,
                  far_decoration_max: 200}
     note: "brownstone Gothic quad round a paved courtyard, slate roofs with steep dormers, battlemented tower over the
       courtyard arch (Commons photo, Google 3D)"

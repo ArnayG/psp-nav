@@ -390,7 +390,10 @@ def landmark_courts(rec, min_area=25.0):
     # (a pin on one building:part, whose crown spans its building) the courts of the part's building outline
     whole = unary_union([p for p in [*rec["parts"], rec.get("base_outline")] if p is not None and p.is_valid
                          and p.geom_type in ("Polygon", "MultiPolygon")])
-    courts = [Polygon(r).buffer(-0.6) for p in getattr(whole, "geoms", [whole]) if p.geom_type == "Polygon"
+    # a landmark's `court_inset_m` (default 0.6) holds the cut further off the court walls, so detail proud of a
+    # wall on the ring survives (East Pyne's gate-tower oriel and arch over its courtyard)
+    inset = float(((rec.get("landmark") or {}).get("parameters") or {}).get("court_inset_m", 0.6))
+    courts = [Polygon(r).buffer(-inset) for p in getattr(whole, "geoms", [whole]) if p.geom_type == "Polygon"
               for r in p.interiors if Polygon(r).area >= min_area]
     courts = [c for c in courts if not c.is_empty]
     if not courts:
@@ -493,7 +496,9 @@ def party_walls(chunks):
                                   rec["base_y"] + 2.5)   # zone_far.far_building
                     # a grounded neighbour starts at the lowest terrain under it, so below the terrain along the
                     # shared wall: only a raised part (building:part min_height) must start below this wall
-                    base = -1e9 if rec.get("min_h", 0) < 0.5 else rec["base_y"]
+                    # a dataset tower (stanford_ocm mass_records) starts under its podium's eave, not on the ground:
+                    # counted as grounded it hid the podium's walls under it (the Alumni Center's floating storey)
+                    base = -1e9 if rec.get("min_h", 0) < 0.5 and rec.get("ocm_mass") is None else rec["base_y"]
                     # a stadium bowl is hollow: it covers only the walls on its own outline (a 0.35 m rim strip)
                     cover = p.intersection(p.boundary.buffer(zone_buildings.PARTY_PROBE + 0.1)) if bowl else p
                     items.append((p, rec["base_y"], e, rec, pi, far_top, base, cover))
@@ -513,7 +518,9 @@ def party_walls(chunks):
             if items[j][6] <= base + PARTY_Y_TOL and items[j][2] >= eave - PARTY_Y_TOL:
                 continue
             ylo, yhi = max(items[j][6], base), min(items[j][2], eave)
-            if yhi - ylo > 0.5 and items[j][7].intersection(ring).area >= 0.5:
+            # a dataset tower's walls start 0.5 m under its podium's eave: that band leaves the podium wall
+            tower = items[j][3].get("ocm_mass") is not None and items[j][3] is not rec
+            if (yhi - ylo > 0.5 or tower and yhi - ylo > 0.1) and items[j][7].intersection(ring).area >= 0.5:
                 part_cov.append((items[j][7], ylo, yhi))
         if part_cov:
             for g_, _, _ in part_cov:
@@ -845,7 +852,10 @@ def _paint_pays(cd, need, floor=0.0):
     return freed
 
 
-_RERAISE_KEYS = ("level", "P", "C", "eaves", "night", "textured", "textured_mask")
+# "T": a dataset record's textured triangles (stanford_ocm.make: shell bay walls, roof tiles) belong to its level as
+# much as P does; left out, a raise that did not fit kept level-1 walls with the level-2 attempt's (empty) T, so the
+# Alumni Center's shell walls vanished under its dataset storey (r18)
+_RERAISE_KEYS = ("level", "P", "C", "T", "eaves", "night", "textured", "textured_mask")
 
 
 def reraise(cd, cap, orig, steps, max_misses=4):
@@ -861,7 +871,11 @@ def reraise(cd, cap, orig, steps, max_misses=4):
             rec["level"] += 1
             rec["P"], rec["C"], _ = make_building(rec)
             if cd.tri_count() > cap:
-                rec.update(keep)
+                for k in _RERAISE_KEYS:     # back as it was: keys the attempt added go too
+                    if k in keep:
+                        rec[k] = keep[k]
+                    else:
+                        rec.pop(k, None)
                 break
             fitted = raised = True
         misses = 0 if fitted else misses + 1
@@ -906,14 +920,15 @@ def campus_near_bytes(cd):
 
 def _fit_snapshot(cd):
     return (list(cd.props), list(cd.trees_proc), list(cd.trees), list(cd.paint), list(cd.bld),
-            [(r, r["level"], r["P"], r["C"], r.get("textured"), r.get("textured_mask"), r.get("night")) for r in cd.bld])
+            [(r, r["level"], r["P"], r["C"], r.get("textured"), r.get("textured_mask"), r.get("night"), r.get("T"))
+             for r in cd.bld])
 
 
 def _fit_restore(cd, snap):
     cd.props, cd.trees_proc, cd.trees, cd.paint, cd.bld = (list(v) for v in snap[:5])
-    for r, level, P, C, tex, mask, night in snap[5]:
+    for r, level, P, C, tex, mask, night, T in snap[5]:
         r.update(level=level, P=P, C=C)
-        for key, value in (("textured", tex), ("textured_mask", mask), ("night", night)):
+        for key, value in (("textured", tex), ("textured_mask", mask), ("night", night), ("T", T)):
             if value is None:
                 r.pop(key, None)
             else:

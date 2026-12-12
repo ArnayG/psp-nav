@@ -6,7 +6,7 @@ from pathlib import Path
 
 import numpy as np
 import shapely
-from shapely.geometry import Polygon, box
+from shapely.geometry import Point, Polygon, box
 from shapely.geometry.polygon import orient
 
 TOOLS = Path(__file__).resolve().parents[1]
@@ -304,6 +304,9 @@ def test_landmark_model_keeps_footprint_courts_open():
     assert build_zone.landmark_courts({"landmark": {"type": "chapel"}, "parts": [box(0, 0, 40, 8)]}) is None
     assert build_zone.landmark_courts({"landmark": {"type": "stadium_bowl"}, "parts": [court]}) is None
     assert build_zone.landmark_courts({"landmark": {"type": "collegiate_gothic_quad"}, "parts": [court]}) is None
+    # `court_inset_m` holds the cut further off the court walls: a gate tower's oriel 3 m into the court stays
+    deep = build_zone.landmark_courts({"landmark": {"type": "model", "parameters": {"court_inset_m": 4.0}}, "parts": [court]})
+    assert courts.contains(Point(12.0, 15.0)) and not deep.contains(Point(12.0, 15.0)) and deep.contains(Point(20.0, 15.0))
     assert build_zone.landmark_courts({"landmark": None, "parts": [court]}) is None
 
 
@@ -560,6 +563,28 @@ def test_range_dormers_stand_on_the_hip_slopes_round_a_courtyard_and_are_opt_in(
     plain = campus_princeton.east_pyne(court, 0.0, 13.0, params, None, None)
     dormered = campus_princeton.east_pyne(court, 0.0, 13.0, dict(params, dormer_spacing_m=7.0), None, None)
     assert len(dormered.arrays()[0]) > len(plain.arrays()[0])
+
+
+def test_fourth_pass_model_options_are_opt_in_and_add_their_geometry():
+    """East Pyne's oriel over the gate arch (Princeton view 10), Lobby 7's bronze mullions (MIT view 02) and Memorial
+    Church's stouter portico shafts (Harvard view 09): each changes its model only when its parameter is set."""
+    from models import campus_harvard, campus_mit, campus_princeton
+    court = box(0, 0, 60, 40).difference(box(12, 12, 48, 28))
+    pyne = {"height_m": 13, "roof_rise_m": 6, "tower_m": 22, "tower_w_m": 9, "tower_d_m": 12, "arch_w_m": 4,
+            "arch_h_m": 5}
+    n0 = len(campus_princeton.east_pyne(court, 0.0, 13.0, pyne, None, None).arrays()[0])
+    P1 = campus_princeton.east_pyne(court, 0.0, 13.0, dict(pyne, oriel_w_m=5.2), None, None).arrays()[0]
+    assert len(P1) > n0
+    rect = box(0, 0, 60, 40)
+    rog = {"height_m": 22.7, "portico_width_m": 24, "column_m": 13, "columns": 4, "front_deg": 180}
+    r0 = campus_mit.rogers(rect, 0.0, 22.7, rog, None, None).arrays()[0]
+    r1 = campus_mit.rogers(rect, 0.0, 22.7, dict(rog, lobby_mullions=True), None, None).arrays()[0]
+    assert len(r1) > len(r0)
+    church = {"height_m": 12, "front_deg": 180, "spire_top_m": 52.4}
+    c0 = campus_harvard.memorial_church(box(0, 0, 50, 30), 0.0, 12.0, church, None, None).arrays()[0]
+    c1 = campus_harvard.memorial_church(box(0, 0, 50, 30), 0.0, 12.0, dict(church, portico_column_r_m=0.98), None,
+                                        None).arrays()[0]
+    assert len(c1) == len(c0) and not np.allclose(c1, c0)
 
 
 def test_preview_textures_cover_every_world_material():

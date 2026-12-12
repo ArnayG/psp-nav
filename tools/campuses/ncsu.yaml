@@ -38,6 +38,10 @@ landmarks:
                  body_windows: false}
     note: "1949 arena, home of the Wolfpack's basketball history: a long brick hall behind an Art Deco limestone
       front of fluted pilasters, three tall windows and an entrance canopy on posts (Commons photo, ref 03)"
+osm_edits:
+  # a 36 m2 building=yes block mapped over Holladay Hall's east entrance extruded to full height over the model's
+  # entrance arch and piers (the arch is a recess in the real front, Commons ref 02)
+  - {remove: w/676148047}
 extra_detail_areas:
   - {name: "Belltower and Holladay Hall", centre: {lat: 35.7858, lon: -78.6640}, radius_m: 140}
 budgets: {near_triangles: 3500}   # bench_campus --fit: 3500 23.8, 3750 25.6, 4250 27.8 ms

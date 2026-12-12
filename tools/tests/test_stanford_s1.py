@@ -187,6 +187,50 @@ def test_campus_trim_chunk_keeps_its_tallest_trees_over_props(monkeypatch):
     assert cd.props == [] and len(cd.trees_proc) == 10 and len(cd.paint) == 30 and cd.tri_count() <= 1160
 
 
+def test_reraise_that_does_not_fit_keeps_the_levels_textured_walls(monkeypatch):
+    """A dataset shell's bay walls are textured (rec['T']). A facade raise 1 -> 2 that did not fit restored P but
+    left the attempt's T, so the Alumni Center kept its level-1 plinth and roof with no wall between (r18)."""
+    import build_zone
+    tri = np.zeros((1, 3, 3))
+
+    def make(rec):
+        n = 100 * rec["level"]
+        rec["T"] = (np.repeat(tri, 42, 0), None, None, None) if rec["level"] == 1 else None
+        return np.repeat(tri, n, 0), np.zeros((n, 3)), []
+    monkeypatch.setattr(build_zone, "make_building", make)
+    cd = build_zone.ChunkData()
+    rec = {"level": 1, "P": np.repeat(tri, 100, 0), "C": None, "T": (np.repeat(tri, 42, 0), None, None, None)}
+    cd.bld = [rec]
+    steps = []
+    build_zone.reraise(cd, 150, {id(rec): 2}, steps)
+    assert rec["level"] == 1 and len(rec["P"]) == 100 and len(rec["T"][0]) == 42 and steps == []
+    snap = build_zone._fit_snapshot(cd)
+    rec["T"] = None
+    build_zone._fit_restore(cd, snap)
+    assert len(rec["T"][0]) == 42
+
+
+def test_dataset_tower_does_not_hide_its_podiums_walls(monkeypatch):
+    """stanford_ocm.mass_records: a tower's walls start 0.5 m under its podium's eave. party_walls counted the tower
+    as grounded (min_h 0), so the podium's walls under the tower's stretch of the outline were dropped from the ground
+    up and the tower floated (the Alumni Center, r18). Now only the 0.5 m band under the eave leaves the podium."""
+    import build_zone
+    calls = []
+    monkeypatch.setattr(build_zone, "make_building", lambda rec: (calls.append(rec) or rec["P"], rec["C"], rec["walks"]))
+    tri = np.zeros((1, 3, 3))
+    podium = {"parts": [box(0, 0, 40, 20)], "base_y": 0.0, "eaves": [10.0], "walks": [10.0], "P": tri, "C": None,
+              "level": 2}
+    tower = {"parts": [box(0, 0, 20, 20)], "base_y": 9.5, "eaves": [20.0], "walks": [20.0], "P": tri, "C": None,
+             "level": 1, "ocm_mass": 20.0, "min_h": 0.0}
+    cd = build_zone.ChunkData()
+    cd.bld = [podium, tower]
+    build_zone.party_walls({(0, 0): cd})
+    assert not podium.get("hidden")
+    (band,) = podium["hidden_y"][0]
+    assert band[1:] == (9.5, 10.0)
+    assert not tower.get("hidden") and not tower.get("hidden_y")
+
+
 def test_bbox_cut_drops_only_the_cut_chunks():
     import build_zone
     cfg = {"origin": [37.4274, -122.1702], "chunk_size": 128, "bbox": [-122.19, 37.4083, -122.15, 37.4465]}

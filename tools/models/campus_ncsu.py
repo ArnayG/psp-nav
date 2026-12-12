@@ -122,6 +122,9 @@ def reynolds(poly, ground, body_top, params, stone, roof):
         prims.panel_z(m, x - w * 0.045, x + w * 0.045, g + 6.4, h - 3.4, zf - 0.22, GLASS, facing=-1)
     cw = w * 0.82                                 # the entrance canopy on posts
     prims.box(m, 0, zf - 2.2, cw, 4.4, g + 4.2, g + 5.2, lime * 1.02)
+    y = g + 4.2                                   # its soffit in shade (prims.box has no bottom: from the street
+    m.quad((cw / 2, y, zf - 4.4), (-cw / 2, y, zf - 4.4), (-cw / 2, y, zf), (cw / 2, y, zf), lime * 0.62,
+           out=(0, -1, 0))                        # under it the slab was invisible against the limestone front)
     for k in range(5):
         x = -cw / 2 + 0.6 + k * (cw - 1.2) / 4
         prims.box(m, x, zf - 3.9, 0.7, 0.7, 0, g + 4.2, lime)

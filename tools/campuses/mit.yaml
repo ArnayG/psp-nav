@@ -24,7 +24,7 @@ landmarks:
     osm_id: 32517230
     type: model
     parameters: {model: mit.rogers, height_m: 22.7, front_deg: 246, offset_m: [-10.4, -3.2], drum_r_m: 13.3,
-                 columns: 4, portico_width_m: 24, column_m: 13, wall_material: limestone_ashlar,
+                 columns: 4, portico_width_m: 24, column_m: 13, lobby_mullions: true, wall_material: limestone_ashlar,
                  wall_colour: "#BDB8AF", dome_colour: "#9A9A96", body_windows: false, far_decoration_max: 260}
     note: "the Mass Ave frontispiece: four Ionic columns between antae before the glazed lobby, inscribed attic,
       wide steps; the Little Dome behind it (Commons photo from Mass Ave, Google 3D)"

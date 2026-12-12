@@ -736,6 +736,26 @@ def holder(poly, ground, body_top, params, stone, roof):
 
 # --- East Pyne ---------------------------------------------------------------------------------------------------
 
+def oriel(m, w, d, y0, y1, trim, proj=0.7, lights=4):
+    """A stone oriel on both gate faces of a tower (local z = +-d/2) over the arch: a shallow bay on a corbel,
+    its front a dark window cut into `lights` by limestone mullions and one transom (East Pyne, view 10)."""
+    iw = w - 0.7
+    for sz in (-1, 1):
+        zo = sz * (d / 2 + proj)
+        prims.box(m, 0, sz * (d / 2 + proj / 2), w, proj, y0, y1, trim)
+        prims.box(m, 0, sz * (d / 2 + proj * 0.35), w * 0.7, proj * 0.7, y0 - 0.9, y0, trim * 0.95)    # corbel
+        z, z2 = zo + sz * 0.03, zo + sz * 0.06
+        m.quad((-iw / 2, y0 + 0.4, z), (iw / 2, y0 + 0.4, z), (iw / 2, y1 - 0.4, z), (-iw / 2, y1 - 0.4, z), DARK,
+               out=(0, 0, sz))
+        for k in range(1, lights):
+            x = -iw / 2 + iw * k / lights
+            m.quad((x - 0.09, y0 + 0.4, z2), (x + 0.09, y0 + 0.4, z2), (x + 0.09, y1 - 0.4, z2),
+                   (x - 0.09, y1 - 0.4, z2), trim, out=(0, 0, sz))
+        ym = (y0 + y1) / 2
+        m.quad((-iw / 2, ym - 0.09, z2), (iw / 2, ym - 0.09, z2), (iw / 2, ym + 0.09, z2), (-iw / 2, ym + 0.09, z2),
+               trim, out=(0, 0, sz))
+
+
 def east_pyne(poly, ground, body_top, params, stone, roof):
     brown = col(params, "wall_colour", "#7A5646")
     trim = col(params, "trim_colour", "#9C7A66")
@@ -754,6 +774,10 @@ def east_pyne(poly, ground, body_top, params, stone, roof):
         arch = (float(params["arch_w_m"]), float(params.get("arch_h_m", 5.5))) if "arch_w_m" in params else None
         gothic_tower(t, 0, 0, tw, float(params.get("tower_d_m", tw)), 0, float(params.get("tower_m", 26.0)), brown,
                      trim, turret_h=2.5, lancet_rows=1, buttress=False, arch=arch)
+        if params.get("oriel_w_m"):         # opt-in: the mullioned oriel over the gate arch (view 10)
+            oy = float(params.get("oriel_y0_m", 8.9))
+            oriel(t, float(params["oriel_w_m"]), float(params.get("tower_d_m", tw)), oy,
+                  oy + float(params.get("oriel_h_m", 3.4)), trim)
         out.extend(t.transformed(yaw_deg=yaw, tx=cx, ty=ground, tz=cz))
     return mottle_stone(out, (brown, brown * 0.97, brown * 1.02), params)
 

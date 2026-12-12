@@ -133,6 +133,17 @@ def rogers(poly, ground, body_top, params, stone, roof):
     prims.box(m, 0, -front - 0.9, pw + 4.0, 1.8, 0.0, h + 3.2, lime * 1.01, top=True)       # the pavilion
     top = _colonnade_front(m, front + 1.8, pw, int(params.get("columns", 4)), col_h, y0, lime,
                            recess=GLASS * 1.15, antae=3.0, depth=1.4)
+    if params.get("lobby_mullions"):        # opt-in: the bronze-framed glass screen of Lobby 7 behind the columns
+        bronze = col(params, "mullion_colour", "#4A3C2C")
+        zs, iw = -(front + 1.8) - 0.08, pw - 6.0
+        n = max(2, int(round(iw / float(params.get("mullion_bay_m", 1.6)))))
+        for k in range(n + 1):
+            x = -iw / 2 + iw * k / n
+            m.quad((x - 0.11, y0, zs), (x + 0.11, y0, zs), (x + 0.11, y0 + col_h, zs), (x - 0.11, y0 + col_h, zs),
+                   bronze, out=(0, 0, -1))
+        for yt in (y0 + 3.4, y0 + 3.6, y0 + col_h * 0.62, y0 + col_h - 0.3):    # door head (doubled), transom, head
+            m.quad((-iw / 2, yt - 0.12, zs), (iw / 2, yt - 0.12, zs), (iw / 2, yt + 0.12, zs), (-iw / 2, yt + 0.12, zs),
+                   bronze, out=(0, 0, -1))
     prims.box(m, 0, -front - 3.3, pw + 1.0, 0.3, top + 0.8, top + 2.4, lime * 0.86)        # inscription band
     prims.box(m, 0, -front - 1.0, pw + 5.0, 2.2, h + 3.2, h + 4.4, lime * 1.04)             # stepped attic
     steps(m, pw + 4.0, -front - 3.2, float(params.get("steps_depth_m", 6.0)), y0, 6, lime * 0.88)
