@@ -1378,6 +1378,26 @@
       ],
       "region": "u_maryland",
       "zone": "u_maryland"
+    },
+    {
+      "id": "rochester",
+      "name": "University of Rochester",
+      "where": "New York",
+      "abbr": "UR",
+      "lat": 43.129,
+      "lon": -77.629,
+      "colors": [
+        "#003B71",
+        "#FFD82B"
+      ],
+      "listed": false,
+      "airport": "ROC",
+      "airport_ll": [
+        43.1189,
+        -77.6724
+      ],
+      "region": "u_rochester",
+      "zone": "u_rochester"
     }
   ]
 }

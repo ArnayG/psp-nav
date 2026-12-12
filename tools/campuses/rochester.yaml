@@ -1,0 +1,37 @@
+# University of Rochester (New York). Public; schema in docs/UNIVERSITIES.md, style profiles in tools/style_profiles/
+# (docs/CAMPUS_STYLES.md). Facts only: OSM ids from the Geofabrik New York extract, heights from public descriptions
+# and USGS 3DEP LiDAR.
+# River Campus on the Genesee: the Eastman Quadrangle's red-brick and limestone Neoclassical halls closed by Rush
+# Rhees Library's columned front and domed tower.
+style_profile: campus_u_rochester
+centre: {lat: 43.1290, lon: -77.6290}
+radius_m: 650
+landmarks:
+  - name: "Rush Rhees Library"
+    osm_type: relation
+    osm_id: 9082864
+    type: model
+    parameters: {model: rochester.rush_rhees, height_m: 18, front_deg: 243, wall_material: brick_red,
+                 wall_colour: "#94503E", stone_colour: "#DDD6C6", roof_colour: "#4E5458", columns: 6,
+                 portico_w_m: 21, tower_back_m: 24, tower_r_m: 8.5, tower_top_m: 56.7, far_decoration_max: 260,
+                 body_windows: false}
+    note: "1930 Neoclassical library (Gordon and Kaelber) closing the Eastman Quadrangle: brick over a limestone
+      ground storey, six-column limestone portico and pediment, slate hip; the round tower of brick base, columned
+      drum, windowed upper drum, balustrade and columned lantern to 186 ft / 56.7 m (public description; Commons
+      photo, ref 01); OSM building:levels 4"
+  - name: "Interfaith Chapel"
+    osm_type: way
+    osm_id: 26461777
+    type: model
+    parameters: {model: rochester.interfaith_chapel, height_m: 8, front_deg: 64, wall_material: brick_red,
+                 wall_colour: "#86483A", stone_colour: "#C9C4B8", crown_m: 11, far_decoration_max: 200,
+                 body_windows: false}
+    note: "1970 chapel on the Genesee: a square brick base and concrete frieze under two crossing pointed concrete
+      vaults, each end a tall pointed lattice window (Commons photo, ref 02)"
+extra_detail_areas:
+  - {name: "Eastman Quadrangle", centre: {lat: 43.1282, lon: -77.6293}, radius_m: 140}
+budgets: {near_triangles: 3250}   # bench_campus --fit: 2750 18.9, 3000 20.9, 3250 23.4, 3500 25.4 ms
+# near_cap_areas: GE hot-spot disks from the full-zone sweep (tools/bench_campus.py rochester --sweep):
+# 100 m disks at the chunk centres over 24 ms, cap x (23.8/ms)^1.5 (docs/UNIVERSITIES.md)
+near_cap_areas:
+  - {centre: [43.131894, -77.625061], radius_m: 100, cap: 2700}   # spot 320,-320, 26.8 ms

@@ -1,0 +1,20 @@
+{
+  "id": "u_rochester",
+  "name": "University of Rochester",
+  "format": 1,
+  "bbox": [
+    -77.65361745830907,
+    43.110912565340854,
+    -77.60438254169094,
+    43.14708743465914
+  ],
+  "data_zooms": [
+    12,
+    14,
+    16
+  ],
+  "min_view_zoom": 11,
+  "max_view_zoom": 19,
+  "pak": "tiles.pak",
+  "attribution": "© OpenStreetMap contributors"
+}

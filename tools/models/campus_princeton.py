@@ -425,26 +425,30 @@ def nassau_hall(poly, ground, body_top, params, stone, roof):
     m.quad((-1.0, 0.4, zf - 0.05), (1.0, 0.4, zf - 0.05), (1.0, 3.6, zf - 0.05), (-1.0, 3.6, zf - 0.05), DARK,
            out=(0, 0, -1))
     prims.box(m, 0, zf - 1.3, 5.0, 2.6, -0.6, 0.45, col(params, "step_colour", "#A39C8E"))
-    # the cupola on the ridge
+    # the cupola on the ridge (`cupola_scale`: the 1859 cupola is tall and broad over the roof, photos 12, 15)
     cz = (mz0 + mz1) / 2
+    k = float(params.get("cupola_scale", 1.0))
     yb = h + rise - 1.5
-    prims.box(m, 0, cz, 4.6, 4.6, yb, yb + 3.0, white)
-    prims.box(m, 0, cz, 5.0, 5.0, yb + 2.8, yb + 3.3, white * 0.96)
-    r = 1.9
-    prims.frustum(m, 0, cz, r, r, yb + 3.3, yb + 7.3, 8, white, cap=False, phase=math.pi / 8)
-    for k in range(4):                                  # the belfry's arched openings
-        a = math.pi / 2 * k
+    prims.box(m, 0, cz, 4.6 * k, 4.6 * k, yb, yb + 3.0 * k, white)
+    prims.box(m, 0, cz, 5.0 * k, 5.0 * k, yb + 2.8 * k, yb + 3.3 * k, white * 0.96)
+    yb += 3.3 * k - 3.3                                 # the stages below keep their offsets from the base's top
+    r = 1.9 * k
+    prims.frustum(m, 0, cz, r, r, yb + 3.3, yb + 3.3 + 4.0 * k, 8, white, cap=False, phase=math.pi / 8)
+    for q in range(4):                                  # the belfry's arched openings
+        a = math.pi / 2 * q
         nx, nz = math.sin(a), -math.cos(a)
         ex, ez = math.cos(a), math.sin(a)
         px, pz = nx * (r * 0.93 + 0.03), cz + nz * (r * 0.93 + 0.03)
-        m.quad((px - ex * 0.5, yb + 4.0, pz - ez * 0.5), (px + ex * 0.5, yb + 4.0, pz + ez * 0.5),
-               (px + ex * 0.5, yb + 6.2, pz + ez * 0.5), (px - ex * 0.5, yb + 6.2, pz - ez * 0.5), DARK,
-               out=(nx, 0, nz))
-    prims.frustum(m, 0, cz, r * 1.12, r * 1.12, yb + 7.3, yb + 7.8, 8, white * 0.96, phase=math.pi / 8)
-    prims.dome(m, 0, cz, r * 1.0, yb + 7.8, 1.9, 8, 2, cupola_cap)
+        m.quad((px - ex * 0.5 * k, yb + 4.0, pz - ez * 0.5 * k), (px + ex * 0.5 * k, yb + 4.0, pz + ez * 0.5 * k),
+               (px + ex * 0.5 * k, yb + 3.3 + 2.9 * k, pz + ez * 0.5 * k),
+               (px - ex * 0.5 * k, yb + 3.3 + 2.9 * k, pz - ez * 0.5 * k), DARK, out=(nx, 0, nz))
+    yt = yb + 3.3 + 4.0 * k
+    prims.frustum(m, 0, cz, r * 1.12, r * 1.12, yt, yt + 0.5 * k, 8, white * 0.96, phase=math.pi / 8)
+    prims.dome(m, 0, cz, r * 1.0, yt + 0.5 * k, 1.9 * k, 8, 2, cupola_cap)
     top = float(params.get("cupola_top_m", 31.0))
-    prims.frustum(m, 0, cz, 0.55, 0.45, yb + 9.5, max(yb + 10.5, top - 1.4), 6, white)
-    prims.frustum(m, 0, cz, 0.12, 0.0, max(yb + 10.5, top - 1.4), top, 4, cupola_cap)
+    yl = yt + 0.5 * k + 1.7 * k
+    prims.frustum(m, 0, cz, 0.55 * k, 0.45 * k, yl, max(yl + 1.0, top - 1.4), 6, white)
+    prims.frustum(m, 0, cz, 0.12 * k, 0.0, max(yl + 1.0, top - 1.4), max(top, yl + 2.4), 4, cupola_cap)
     out = f.place(m, ground)
     # ivy over the main block and the wing's flanks (photos from Cannon Green); the pavilion front and the
     # Faculty Room's pediment front stay bare stone

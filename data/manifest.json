@@ -68,7 +68,8 @@
     "u_tufts",
     "u_bu",
     "u_rutgers",
-    "u_maryland"
+    "u_maryland",
+    "u_rochester"
   ],
   "zones": [
     "stanford",
@@ -139,6 +140,7 @@
     "u_tufts",
     "u_bu",
     "u_rutgers",
-    "u_maryland"
+    "u_maryland",
+    "u_rochester"
   ]
 }

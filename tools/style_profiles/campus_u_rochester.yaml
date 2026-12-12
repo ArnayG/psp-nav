@@ -1,0 +1,26 @@
+# University of Rochester: campus-specific look from public photos (reference only; facts only).
+# Inherits campus_georgian_red_brick; the `campus` block overrides the builder defaults.
+# Distinctive: the 1930 River Campus in Neoclassical red brick with pale limestone columns, cornices and window
+#   surrounds round the long Eastman Quadrangle, grey slate and copper roofs, Rush Rhees Library's domed tower,
+#   brick and concrete walks, big lawns towards the Genesee River.
+id: campus_u_rochester
+kind: campus_site
+parent: campus_georgian_red_brick
+campus:
+  wall_material: brick_red
+  wall_colour: '#94503E'
+  wall_mix:
+  - {material: brick_red, colour: '#94503E', weight: 0.55}
+  - {material: brick_red, colour: '#80463A', weight: 0.12}
+  - {material: limestone_ashlar, colour: '#D9D2C2', weight: 0.08}
+  - {material: concrete, colour: '#B0ABA2', weight: 0.17}
+  - {material: glass_curtain, colour: '#8FA2AA', weight: 0.08}
+  roof_material: slate_roof
+  roof_colour: '#4D5157'
+  roof_shape: hipped
+  flat_roof_material: membrane_roof
+  flat_roof_colour: '#8C8A85'
+  trim_colour: '#E4DED0'
+  palette: {lawn: '#5F8A45', park: '#5F8A45', footway: '#A6A39C', path: '#A6A39C', plaza: '#A86F62', flat_roof: '#8C8A85'}
+  ground_materials: {footway: concrete_slab, path: concrete_slab, plaza: brick_paving}
+  trees: {shade_oak: 0.45, shade_maple: 0.4, tall_spruce: 0.15}

@@ -577,3 +577,11 @@ universities:
     lat: 38.9858
     lon: -76.9446
     colors: ["#E21833", "#FFD200"]
+  - id: rochester
+    listed: false
+    name: "University of Rochester"
+    where: "New York"
+    abbr: "UR"
+    lat: 43.1290
+    lon: -77.6290
+    colors: ["#003B71", "#FFD82B"]

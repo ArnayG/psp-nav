@@ -14,7 +14,7 @@ landmarks:
     osm_id: 27341267
     type: model
     parameters: {model: princeton.nassau_hall, height_m: 13, front_deg: 340, roof_rise_m: 6.5,
-                 cupola_top_m: 31, wall_material: gothic_rubble, wall_colour: "#A8936F", roof_colour: "#45494C",
+                 cupola_top_m: 35, cupola_scale: 1.35, wall_material: gothic_rubble, wall_colour: "#A8936F", roof_colour: "#45494C",
                  trim_colour: "#E8E4D8", body_windows: false, far_decoration_max: 220}
     note: "1756 Georgian block of tan-brown sandstone (ivy on the Cannon Green side), slate hip, central pedimented
       pavilion to the front lawn, the Faculty Room wing to Cannon Green, white-framed sash windows, white cupola"
