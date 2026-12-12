@@ -60,6 +60,8 @@ building_overrides:
   - {osm: w/32120084, roof_shape: flat, wall_material: brick_red, wall_colour: "#7C4A3C", roof_colour: "#A9A39A", note: "Van Pelt Library (1962): dark red-brown brick slab on College Green, not the glass its size implied (Google 3D 01, 07, 08)"}
   - {osm: w/32119282, roof_shape: flat, wall_material: brick_red, wall_colour: "#8A4E40", roof_colour: "#A9A39A", note: "Huntsman Hall: red brick with stone trim (Google 3D)"}
 osm_edits:
+  # Annenberg Public Policy Center (Maki, 2009): a flat-roofed glass and stone block, not the historic gable mix
+  - {retag: w/51367456, tags: {"roof:shape": flat}}
   # Irvine Auditorium's OSM building parts would poke through the model
   - {remove: w/345137082}
   - {remove: w/345137083}

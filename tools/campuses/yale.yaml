@@ -60,7 +60,7 @@ building_overrides:
   - {osm: w/139420893, height: 16, wall_material: gothic_rubble, wall_colour: "#A59479", roof_shape: gabled, roof_colour: "#5D6268", note: "Berkeley College (North)"}
   - {osm: w/139759952, height: 16, wall_material: gothic_rubble, wall_colour: "#A59479", roof_shape: gabled, roof_colour: "#5D6268", note: "Berkeley College (South)"}
   - {osm: r/3634728, height: 16, wall_material: gothic_rubble, wall_colour: "#A8977E", roof_shape: gabled, roof_colour: "#5D6268", note: "Trumbull College"}
-  - {osm: r/2840328, height: 15, wall_material: gothic_rubble, wall_colour: "#A8977E", roof_shape: gabled, roof_colour: "#5D6268", note: "Hopper College"}
+  - {osm: r/2840328, height: 17.5, roof_height: 4.5, wall_material: gothic_rubble, wall_colour: "#A8977E", roof_shape: gabled, roof_colour: "#5D6268", note: "Hopper College"}
   - {osm: w/363808899, height: 15, wall_material: gothic_rubble, wall_colour: "#A08C74", roof_shape: gabled, roof_colour: "#5D6268", note: "Jonathan Edwards College: stone and brick gothic"}
   - {osm: r/2840491, wall_material: gothic_rubble, wall_colour: "#A8977E", roof_colour: "#5D6268", note: "Sterling Law Building"}
   - {osm: r/2845114, wall_material: gothic_rubble, wall_colour: "#A8977E", roof_colour: "#5D6268", note: "Humanities Quadrangle (Hall of Graduate Studies)"}
@@ -72,7 +72,7 @@ building_overrides:
   # Victorian brownstone
   - {osm: w/139753861, height: 17, wall_material: gothic_rubble, wall_colour: "#8A5E4C", roof_shape: gabled, roof_colour: "#5D6268", note: "Vanderbilt Hall: brownstone"}
   - {osm: w/139753858, wall_material: gothic_rubble, wall_colour: "#86604F", roof_shape: gabled, roof_colour: "#5D6268", note: "Dwight Hall: brownstone gothic"}
-  - {osm: w/139759934, height: 14, wall_material: gothic_rubble, wall_colour: "#8A5E4C", roof_shape: gabled, roof_colour: "#5D6268", note: "Durfee Hall: brownstone"}
+  - {osm: w/139759934, height: 18, roof_height: 5, wall_material: gothic_rubble, wall_colour: "#8A5E4C", roof_shape: gabled, roof_colour: "#5D6268", note: "Durfee Hall: brownstone"}
   - {osm: w/139753873, wall_material: gothic_rubble, wall_colour: "#7E5444", roof_shape: gabled, roof_colour: "#5D6268", note: "Battell Chapel: Victorian Gothic brownstone"}
   - {osm: w/139753868, wall_material: gothic_rubble, wall_colour: "#8A5E4C", roof_shape: gabled, roof_colour: "#5D6268", note: "Street Hall: brownstone"}
   # Old Campus red brick, the Victorian halls under green copper: the sunlit salmon-red of the College Street

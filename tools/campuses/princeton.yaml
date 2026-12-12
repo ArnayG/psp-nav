@@ -111,6 +111,10 @@ building_overrides:
   - {osm: w/27341305, height: 14.6, roof_shape: flat, wall_material: gothic_rubble, wall_colour: "#A39A88", roof_colour: "#8C8A85", note: "Firestone Library: pale stone, flat roofs behind parapets"}
   - {osm: w/141230075, height: 14.0, roof_shape: pyramidal, roof_height: 5.0, wall_material: sandstone_ashlar, wall_colour: "#7A5646", roof_colour: "#5E6266", note: "Chancellor Green: brownstone octagon"}
 osm_edits:
+  # Carl Icahn Laboratory (Vinoly, 2002) is flat-roofed; the three-storey Gothic range w/491817946 had a hip
+  # taking half its wall (storey audit, 2026-12-12)
+  - {retag: w/59268696, tags: {"roof:shape": flat}}
+  - {retag: w/491817946, tags: {"roof:height": "3.5", height: "13"}}
   # Cannon Green's gravel circle round the cannon (Commons photo from the green, Google 3D): ~28 m across
   - {area: {"area:highway": pedestrian, surface: gravel}, note: "Cannon Green circle", ring: [[40.348346, -74.659090],
       [40.348328, -74.658985], [40.348278, -74.658912], [40.348210, -74.658888], [40.348145, -74.658918],

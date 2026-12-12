@@ -73,6 +73,14 @@ structures:
   - {name: "John Harvard Statue", type: statue, at: {lat: 42.37446, lon: -71.11733}, yaw_deg: 270,
      parameters: {plinth_m: 2.0, plinth_w_m: 2.2, figure_m: 2.4, seated: true, plinth_colour: "#9C9890", colour: "#4E4A3A"}}
 osm_edits:
+  # explicit heights whose gable over a deep footprint took nearly all the wall (storey audit, 2026-12-12): the
+  # houses' slate roofs are a few metres high, their brick walls four or five storeys
+  - {retag: r/18002806, tags: {"roof:height": "5"}}      # Dunster House
+  - {retag: r/17939760, tags: {"roof:height": "4.5"}}
+  - {retag: w/29515553, tags: {"roof:height": "6"}}      # McKinlock Hall (Leverett House)
+  - {retag: w/29515155, tags: {"roof:height": "4.5"}}    # Stebbins Hall
+  - {retag: w/257640564, tags: {"roof:height": "5"}}     # Arrow Street Arts
+  - {retag: w/1000403543, tags: {"roof:height": "4"}}    # Strathcona-on-Charles
   # Memorial Hall's building:parts (Annenberg as a flat 23 m box, the tower as a 59 m box) would poke through the model
   - {remove: w/842255489}
   - {remove: w/1334154153}
@@ -104,3 +112,4 @@ overture_fill: true
 near_cap_areas:
   - {centre: [42.381924, -71.117478], radius_m: 100, cap: 2600}   # spot -64,-832, 27.6 ms
   - {centre: [42.371506, -71.119035], radius_m: 100, cap: 3050}   # spot -192,320, 24.7 ms
+  - {centre: [42.370348, -71.115922], radius_m: 100, cap: 3150}   # spot 64,448, 24.1 ms (levels roofs + retags, 2026-12-12)
