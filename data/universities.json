@@ -1358,6 +1358,26 @@
       ],
       "region": "u_rutgers",
       "zone": "u_rutgers"
+    },
+    {
+      "id": "maryland",
+      "name": "University of Maryland",
+      "where": "Maryland",
+      "abbr": "UMD",
+      "lat": 38.9858,
+      "lon": -76.9446,
+      "colors": [
+        "#E21833",
+        "#FFD200"
+      ],
+      "listed": false,
+      "airport": "DCA",
+      "airport_ll": [
+        38.8521,
+        -77.0377
+      ],
+      "region": "u_maryland",
+      "zone": "u_maryland"
     }
   ]
 }

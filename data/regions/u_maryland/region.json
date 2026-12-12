@@ -1,0 +1,20 @@
+{
+  "id": "u_maryland",
+  "name": "University of Maryland",
+  "format": 1,
+  "bbox": [
+    -76.96591347394879,
+    38.96741256534086,
+    -76.91968652605122,
+    39.003587434659146
+  ],
+  "data_zooms": [
+    12,
+    14,
+    16
+  ],
+  "min_view_zoom": 11,
+  "max_view_zoom": 19,
+  "pak": "tiles.pak",
+  "attribution": "© OpenStreetMap contributors"
+}

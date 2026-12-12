@@ -1,0 +1,25 @@
+# University of Maryland, College Park: campus-specific look from public photos (reference only; facts only).
+# Inherits campus_georgian_red_brick; the `campus` block overrides the builder defaults.
+# Distinctive: Georgian Revival halls in warm red brick with white columns, cornices and cupolas round the long
+#   McKeldin Mall lawn, grey slate roofs, brick walks under willow oaks; newer brick and glass science blocks.
+id: campus_u_maryland
+kind: campus_site
+parent: campus_georgian_red_brick
+campus:
+  wall_material: brick_red
+  wall_colour: '#9A5040'
+  wall_mix:
+  - {material: brick_red, colour: '#9A5040', weight: 0.5}
+  - {material: brick_red, colour: '#86463A', weight: 0.2}
+  - {material: brick_flemish, colour: '#94503F', weight: 0.1}
+  - {material: concrete, colour: '#B0ABA2', weight: 0.12}
+  - {material: glass_curtain, colour: '#8FA2AA', weight: 0.08}
+  roof_material: slate_roof
+  roof_colour: '#4D5157'
+  roof_shape: hipped
+  flat_roof_material: membrane_roof
+  flat_roof_colour: '#8C8A85'
+  trim_colour: '#F2F0EA'
+  palette: {lawn: '#5F8A45', park: '#5F8A45', footway: '#A8746A', path: '#A8746A', plaza: '#A86F62', flat_roof: '#8C8A85'}
+  ground_materials: {footway: brick_paving, path: brick_paving, plaza: brick_paving}
+  trees: {shade_oak: 0.55, shade_maple: 0.3, tall_spruce: 0.15}

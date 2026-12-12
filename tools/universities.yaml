@@ -569,3 +569,11 @@ universities:
     lat: 40.4995
     lon: -74.4475
     colors: ["#CC0033", "#000000"]
+  - id: maryland
+    listed: false
+    name: "University of Maryland"
+    where: "Maryland"
+    abbr: "UMD"
+    lat: 38.9858
+    lon: -76.9446
+    colors: ["#E21833", "#FFD200"]
