@@ -10,7 +10,8 @@ its real position, height, crown width and yaw:
     Canary Island / date palm -> canary_palm                     Mexican / California fan palm -> fan_palm
     eucalyptus, ironbark -> eucalyptus                           redwoods, sequoias, incense cedar -> redwood
     olive -> olive    pines, Monterey cypress -> pine    stone pine -> stone_pine    cedars -> conifer
-    Italian cypress, arborvitae -> arborvitae    deciduous street trees -> shade_lean    evergreens -> broadleaf
+    Italian cypress -> arborvitae    oriental arborvitae (clipped domes) -> dark olive dome
+    deciduous street trees -> shade_lean    evergreens -> broadleaf
 
 PSP budget (thin(), per 128 m chunk): woods are far denser than our solid low-poly crowns need, so a tree whose
 trunk stands well inside a bigger tree's crown merges into it; past `chunk_tris`, the oaks switch to the lean
@@ -47,7 +48,10 @@ SPECIES = {
     "olive": ("olive", None), "pine": ("pine", None), "canary_pine": ("pine", (1.06, 1.06, 1.0)),
     "monterey_cypress": ("pine", (0.92, 0.95, 0.95)), "stone_pine": ("stone_pine", None),
     "deodar_cedar": ("conifer", (1.0, 1.04, 1.06)), "atlas_cedar": ("conifer", (0.95, 1.02, 1.1)),
-    "italian_cypress": ("arborvitae", (0.85, 0.9, 0.85)), "oriental_arborvitae": ("arborvitae", None),
+    "italian_cypress": ("arborvitae", (0.85, 0.9, 0.85)),
+    # the dataset's oriental arborvitae (Memorial Court's pair flanking the Quad entrance) are clipped domes 1.3-1.6x
+    # wider than tall: the column template stretched that wide is a 10 m dark cone. The olive dome in arborvitae green
+    "oriental_arborvitae": ("olive", (0.45, 0.63, 0.42)),
     # evergreen broadleaf: the darker Stanford broadleaf template
     "southern_magnolia": ("broadleaf", (0.85, 0.9, 0.85)), "camphor": ("broadleaf", (1.08, 1.08, 0.95)),
     "privet": ("broadleaf", None), "pepper_tree": ("broadleaf", (1.12, 1.12, 0.92)),

@@ -17,6 +17,7 @@ ROOF = hexrgb("#B4684F")    # weathered terracotta, as zone_style stanford tile_
 DARK = hexrgb("#3A322C")
 WOOD = hexrgb("#7A5636")      # the porch's carved oak doors
 GOLD = hexrgb("#D6A93A")
+CROSS = hexrgb("#5A4B3D")     # the weathered bronze cross on the gable
 MOSAIC = [hexrgb(h) for h in ("#2F5DA8", "#B83A2E", "#3E8A4E", "#E3C25A", "#7A4A9A", "#F2E6C8")]
 
 
@@ -122,11 +123,15 @@ def _facade(m, zf, fac_w, mosaic_tex, peak):
     m.tri((-fac_w / 2, 16, fz1), (fac_w / 2, 16, fz1), (0, peak, fz1), STONE, out=(0, 0, 1))
     m.quad((-fac_w / 2, 16, fz0), (0, peak, fz0), (0, peak, fz1), (-fac_w / 2, 16, fz1), ROOF, out=(-1, 1, 0))
     m.quad((fac_w / 2, 16, fz0), (0, peak, fz0), (0, peak, fz1), (fac_w / 2, 16, fz1), ROOF, out=(1, 1, 0))
-    # facade side turrets
+    # facade side turrets: short stone pinnacles just over the gable's shoulders (the street views from the Inner Quad;
+    # tall red cones up to the gable peak read as a castle), and the cross on the gable apex
     for sx in (-1, 1):
         x = sx * (fac_w / 2 + 1.2)
-        box(m, x, fz0 + PORCH + 1.5, 2.6, 3.0, 0, 19.0, STONE_LIGHT)
-        frustum(m, x, fz0 + PORCH + 1.5, 1.8, 0.0, 19.0, 22.5, 4, ROOF, phase=math.pi / 4)
+        box(m, x, fz0 + PORCH + 1.5, 2.6, 3.0, 0, 16.6, STONE_LIGHT)
+        frustum(m, x, fz0 + PORCH + 1.5, 1.7, 0.0, 16.6, 18.8, 4, STONE * 0.94, phase=math.pi / 4)
+    zc = fz0 + 0.5
+    box(m, 0.0, zc, 0.36, 0.36, peak - 0.3, peak + 2.6, CROSS)
+    box(m, 0.0, zc, 1.5, 0.36, peak + 1.55, peak + 1.9, CROSS)
     # the mosaic fills the wall between the porch and the gable, and the gable itself
     zm = fz0 - 0.12
     panel_z(m, -fac_w / 2 + 0.6, fac_w / 2 - 0.6, top_lo + 0.1, top_lo + 0.6, zm, STONE_LIGHT)     # cornice band

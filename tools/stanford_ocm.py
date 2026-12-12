@@ -381,6 +381,19 @@ def drop_hidden(tris, col, mat, base_y, eps=0.6):
     return tris[keep], col[keep], mat[keep]
 
 
+ROOF_CLIP_M = 3.0       # hybrid: dataset roof triangles whose centroid lies further than this outside the OSM outline go
+
+
+def _near_outline(tz, fp, margin=ROOF_CLIP_M):
+    """Mask of zone-frame triangles whose centroid lies inside fp grown by margin. A hybrid's walls are ours on the OSM
+    outline, so dataset roof beyond its eaves is a lid over open ground nothing collides with: the Neukom Building's
+    courtyard trellis joins its two wings, and decimated it closes into one 630 m2 ceiling over the Law School court."""
+    if not len(tz):
+        return np.zeros(0, bool)
+    c = np.asarray(tz, np.float64).mean(axis=1)
+    return shapely.contains_xy(fp.buffer(margin), c[:, 0], c[:, 2])
+
+
 # ------------------------------------------------------------------------------------------------ frame
 ORIGIN_E, ORIGIN_N = 573412.0846696323, 4142619.596149612
 
@@ -443,7 +456,7 @@ def osm_key(meta_row):
 
 
 # ------------------------------------------------------------------------------------------------ importer
-VERSION = 17                    # bump to invalidate tools/cache/stanford-ocm/lod/
+VERSION = 21                    # bump to invalidate tools/cache/stanford-ocm/lod/ (18-20: unpublished trials)
 LOD_FRACTIONS = {2: 1.0, 1: 0.5, 0: 0.25}       # build_zone facade levels -> share of the piece's near target
 DEFAULTS = {
     "near_chunk_tris": 2600,    # buildings' share of a 128 m chunk at level 2 (cap 6000: terrain, paint, trees, props)
@@ -1031,12 +1044,17 @@ def _decimate_piece(args):
             nup, _ = tri_normals(tz)
             H = _mass_heights(masses, tz.mean(axis=1), nup[:, 1] > 0.5) if masses else eave
             above = (cy > H + 0.25) | ((nup[:, 1] > 0.5) & (cy > H - 0.5))
+            if mode == 1:       # the roof stops at the OSM outline (our walls), eaves and overhangs included
+                above &= _near_outline(tz, pfp)
             top = GlbMesh(tz[above], piece.colour[above], piece.mat[above], g.materials)
             for lod, t in zip(("r2", "r1", "r0", "far") if mode == 1 else ("far",),
                               (*(x * ROOF_SHARE for x in ts[:3]), ts[3]) if mode == 1 else (ts[3],)):
                 if len(top):     # far: the roof only too; build_zone adds plain walls to the eave (hybrid_far)
                     tris, col, mat, _ = decimate(top, max(4, int(t)))
                     tris, col, mat = drop_hidden(tris, col, mat, eave)
+                    if mode == 1:       # a collapse that still bridges a court between two wings
+                        keep = _near_outline(tris, pfp)
+                        tris, col, mat = tris[keep], col[keep], mat[keep]
                 else:
                     tris, col, mat = np.zeros((0, 3, 3)), np.zeros((0, 3)), np.zeros(0, np.int32)
                 res[lod] = _lod_arrays(tris, col, mat)
