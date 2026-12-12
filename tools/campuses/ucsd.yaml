@@ -11,8 +11,11 @@ landmarks:
     osm_id: 159385495
     type: model
     parameters: {model: ucsd.geisel, height_m: 0.5, tower_m: 30, wall_material: concrete, wall_colour: "#8E8A80",
-                 trim_colour: "#8E8A80", glass_colour: "#33433E", body_windows: false, far_decoration_max: 220}
-    note: "Pereira (1970): eight storeys, a narrow base and pier under five tower floors stepping out to the sixth and back in, splayed concrete columns"
+                 trim_colour: "#8E8A80", glass_colour: "#33433E", body_windows: false, far_decoration_max: 220,
+                 podium_ground: high}
+    note: "Pereira (1970): eight storeys, a narrow base and pier under five tower floors stepping out to the sixth and back in, splayed concrete columns.
+      podium_ground high: the site falls ~5 m north (3DEP), so the tower stands on the podium's high (Library Walk)
+      side and the podium walls run down to the low side, the base storey showing over the south walk (ref 01)"
   - name: "Price Center"
     osm_type: way
     osm_id: 31819709

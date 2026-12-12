@@ -31,3 +31,13 @@ landmarks:
 extra_detail_areas:
   - {name: "Weiming Lake", centre: {lat: 39.9935, lon: 116.307}, radius_m: 120}
 budgets: {near_triangles: 3750}   # GE headroom: densest chunk / street view <= 24 ms (tools/bench_campus.py, worst of 16 yaws)
+# near_cap_areas: GE hot-spot disks from the full-zone sweep (tools/bench_campus.py pku --sweep, 2026-12-11): S1's method,
+# 100 m disks at the chunk centres over 24 ms, cap x (23.8/ms)^1.5 (docs/UNIVERSITIES.md)
+near_cap_areas:
+  - {centre: [39.994236, 116.308754], radius_m: 100, cap: 3000}   # spot 576,-192, 27.6 ms
+  - {centre: [39.988448, 116.302750], radius_m: 100, cap: 3300}   # spot 64,448, 25.9 ms
+  - {centre: [39.995394, 116.304251], radius_m: 100, cap: 3400}   # spot 192,-320, 25.2 ms
+  - {centre: [39.989606, 116.301250], radius_m: 100, cap: 3550}   # spot -64,320, 24.5 ms
+  - {centre: [39.989606, 116.307253], radius_m: 100, cap: 3550}   # spot 448,320, 24.5 ms
+  - {centre: [39.994236, 116.307253], radius_m: 100, cap: 3600}   # spot 448,-192, 24.3 ms
+  - {centre: [39.989606, 116.304251], radius_m: 100, cap: 3650}   # spot 192,320, 24.1 ms

@@ -46,8 +46,25 @@ def geisel(poly, ground, body_top, params, stone, roof):
     glass = col(params, "glass_colour", "#4C5F6B")
     h = float(params.get("tower_m", 30.0))
     c = poly.centroid
+    # opt-in `podium_ground: high`: the site falls ~5 m north from Library Walk, and on the footprint's lowest
+    # ground the podium roof sat level with the south walk, burying the base storey and the piers' feet (ref 01).
+    # Stand the tower on the podium ring's highest terrain, the base floors' glass set back under a deck slab and
+    # the piers carried down past it to the ground (refs 01, 02: no blank podium wall).
+    lift = 0.0
+    y_at = params.get("_y_at")
+    if params.get("podium_ground") == "high" and y_at is not None:
+        import numpy as np
+        ring = np.asarray(_ring(poly, PODIUM[1], c))
+        lift = float(np.clip(np.max(y_at(ring[:, 0], ring[:, 1])) - ground, 0.0, 8.0))
     m = Mesh()
-    _prism(m, _ring(poly, PODIUM[1], c), 0.0, PODIUM[0] * h, concrete, top=concrete * 0.9)
+    pod = lift + PODIUM[0] * h
+    if params.get("podium_ground") == "high":           # the base floors glazed behind the piers, under a deck slab
+        _prism(m, _ring(poly, PODIUM[1], c), pod - 1.1, pod, concrete, top=concrete * 0.9, bottom=concrete * 0.72)
+        _prism(m, _ring(poly, PODIUM[1] - 0.06, c), 0.0, pod - 1.1, glass)
+    else:
+        _prism(m, _ring(poly, PODIUM[1], c), 0.0, pod, concrete, top=concrete * 0.9)
+    tower = m
+    m = Mesh()
     _prism(m, _ring(poly, PIER, c), PODIUM[0] * h, FLOORS[0][0] * h, glass)
     tops = [f[0] for f in FLOORS[1:]] + [1.0 - 0.05]
     for (b, s), t in zip(FLOORS, tops):
@@ -66,6 +83,7 @@ def geisel(poly, ground, body_top, params, stone, roof):
     knee_y, knee_s = FLOORS[0][0] * h, FLOORS[0][1] - margin
     wide_y, wide_s = FLOORS[3][0] * h + 1.1, FLOORS[3][1] - margin
     cw, cd = float(params.get("column_w_m", 1.7)), float(params.get("column_d_m", 1.3))
+    foot = -lift if params.get("podium_ground") == "high" else PODIUM[0] * h   # down past the glazed base floors
     def mids(pts):                                          # columns at the corners and mid-edge
         return [q for a, b in zip(pts, pts[1:] + pts[:1]) for q in (a, ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2))]
     for (ax, az), (bx, bz) in zip(mids(_ring(poly, knee_s, c)), mids(_ring(poly, wide_s, c))):
@@ -73,7 +91,7 @@ def geisel(poly, ground, body_top, params, stone, roof):
         L = math.hypot(rx, rz) or 1.0
         rx, rz = rx / L, rz / L                             # radial (out) and tangential unit vectors
         tx, tz = -rz, rx
-        for (x0, y0, z0), (x1, y1, z1) in (((ax, PODIUM[0] * h, az), (ax, knee_y, az)),
+        for (x0, y0, z0), (x1, y1, z1) in (((ax, foot, az), (ax, knee_y, az)),
                                            ((ax, knee_y, az), (bx, wide_y, bz))):
             for (u, v), (u2, v2), shade in (((1, -1), (1, 1), 1.0), ((1, 1), (-1, 1), 0.86),
                                             ((-1, 1), (-1, -1), 0.8), ((-1, -1), (1, -1), 0.9)):
@@ -82,7 +100,8 @@ def geisel(poly, ground, body_top, params, stone, roof):
                 nx, nz = tx * (u + u2) + rx * (v + v2), tz * (u + u2) + rz * (v + v2)
                 m.quad(at(x0, y0, z0, u, v), at(x0, y0, z0, u2, v2), at(x1, y1, z1, u2, v2), at(x1, y1, z1, u, v),
                        concrete * shade, out=(nx, 0.0, nz))
-    return m.transformed(ty=ground)
+    tower.extend(m.transformed(ty=lift))
+    return tower.transformed(ty=ground)
 
 
 MODELS = {"geisel": geisel}

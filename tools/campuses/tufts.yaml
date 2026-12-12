@@ -24,10 +24,13 @@ landmarks:
   - name: "Eaton Hall"
     osm_type: way
     osm_id: 29641929
-    type: classical_portico
-    parameters: {columns: 4, height_m: 12, portico_w_m: 13, rotation_deg: 126, wall_material: brick_red, wall_colour: "#8C4636",
-                 stone_colour: "#ECE8DE"}
-    note: "1908 Carnegie library: red brick, a white marble Ionic portico over the Green (Commons photo)"
+    type: model
+    parameters: {model: tufts.eaton_hall, columns: 4, height_m: 12, front_deg: 126, pavilion_x_m: [-7.0, 4.5],
+                 wall_material: brick_red, wall_colour: "#8C4636", stone_colour: "#ECE8DE", body_windows: false,
+                 far_decoration_max: 200}
+    note: "1908 Carnegie library: red brick on a pale stone ground storey under a stone cornice and parapet, round-headed
+      main-floor windows, the OSM plan's 11.5 m front bump an all-stone pavilion with four Ionic columns in antis and a
+      pediment with an oculus (Commons photo, ref 01; 3DEP LiDAR roof 11.3 m over the Green)"
   - name: "Carmichael Hall"
     osm_type: way
     osm_id: 29714678

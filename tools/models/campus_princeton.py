@@ -26,7 +26,7 @@ from shapely.geometry.polygon import orient
 
 from campus_buildings import Roof, axes
 from models import prims
-from models.campus_kit import DARK, GLASS, Frame, col, fit_rect, footprint_windows, wall_windows
+from models.campus_kit import DARK, GLASS, Frame, col, dial, fit_rect, footprint_windows, wall_windows
 from zone_common import Mesh
 
 
@@ -428,25 +428,32 @@ def nassau_hall(poly, ground, body_top, params, stone, roof):
     # the cupola on the ridge (`cupola_scale`: the 1859 cupola is tall and broad over the roof, photos 12, 15)
     cz = (mz0 + mz1) / 2
     k = float(params.get("cupola_scale", 1.0))
+    v = k * float(params.get("cupola_stage_stretch", 1.0))   # the square base and the belfry taller, not the lantern
     yb = h + rise - 1.5
-    prims.box(m, 0, cz, 4.6 * k, 4.6 * k, yb, yb + 3.0 * k, white)
-    prims.box(m, 0, cz, 5.0 * k, 5.0 * k, yb + 2.8 * k, yb + 3.3 * k, white * 0.96)
-    yb += 3.3 * k - 3.3                                 # the stages below keep their offsets from the base's top
+    prims.box(m, 0, cz, 4.6 * k, 4.6 * k, yb, yb + 3.0 * v, white)
+    prims.box(m, 0, cz, 5.0 * k, 5.0 * k, yb + 3.3 * v - 0.5 * k, yb + 3.3 * v, white * 0.96)
+    clock = bool(params.get("cupola_clock"))
+    yb += 3.3 * v - 3.3                                 # the stages below keep their offsets from the base's top
     r = 1.9 * k
-    prims.frustum(m, 0, cz, r, r, yb + 3.3, yb + 3.3 + 4.0 * k, 8, white, cap=False, phase=math.pi / 8)
+    prims.frustum(m, 0, cz, r, r, yb + 3.3, yb + 3.3 + 4.0 * v, 8, white, cap=False, phase=math.pi / 8)
     for q in range(4):                                  # the belfry's arched openings
         a = math.pi / 2 * q
         nx, nz = math.sin(a), -math.cos(a)
         ex, ez = math.cos(a), math.sin(a)
         px, pz = nx * (r * 0.93 + 0.03), cz + nz * (r * 0.93 + 0.03)
-        m.quad((px - ex * 0.5 * k, yb + 4.0, pz - ez * 0.5 * k), (px + ex * 0.5 * k, yb + 4.0, pz + ez * 0.5 * k),
-               (px + ex * 0.5 * k, yb + 3.3 + 2.9 * k, pz + ez * 0.5 * k),
-               (px - ex * 0.5 * k, yb + 3.3 + 2.9 * k, pz - ez * 0.5 * k), DARK, out=(nx, 0, nz))
-    yt = yb + 3.3 + 4.0 * k
+        y0, y1 = yb + 3.3 + 0.7 * v / k, yb + 3.3 + (2.2 if clock else 2.9) * v
+        m.quad((px - ex * 0.5 * k, y0, pz - ez * 0.5 * k), (px + ex * 0.5 * k, y0, pz + ez * 0.5 * k),
+               (px + ex * 0.5 * k, y1, pz + ez * 0.5 * k), (px - ex * 0.5 * k, y1, pz - ez * 0.5 * k), DARK,
+               out=(nx, 0, nz))
+    yt = yb + 3.3 + 4.0 * v
+    if clock:   # `cupola_clock`: a dial over the arches on the belfry's front and back faces (photo 12)
+        for sz in (-1, 1):
+            dial(m, 0.0, yb + 3.3 + 3.15 * v, cz + sz * r * math.cos(math.pi / 8), r * math.tan(math.pi / 8) * 0.85,
+                 white * 1.04, sz, rim_col=DARK * 1.4, n=10)
     prims.frustum(m, 0, cz, r * 1.12, r * 1.12, yt, yt + 0.5 * k, 8, white * 0.96, phase=math.pi / 8)
-    prims.dome(m, 0, cz, r * 1.0, yt + 0.5 * k, 1.9 * k, 8, 2, cupola_cap)
+    prims.dome(m, 0, cz, r * 1.0, yt + 0.5 * k, 1.9 * v, 8, 2, cupola_cap)   # the bell dome rises with the stages
     top = float(params.get("cupola_top_m", 31.0))
-    yl = yt + 0.5 * k + 1.7 * k
+    yl = yt + 0.5 * k + 1.7 * v
     prims.frustum(m, 0, cz, 0.55 * k, 0.45 * k, yl, max(yl + 1.0, top - 1.4), 6, white)
     prims.frustum(m, 0, cz, 0.12 * k, 0.0, max(yl + 1.0, top - 1.4), max(top, yl + 2.4), 4, cupola_cap)
     out = f.place(m, ground)

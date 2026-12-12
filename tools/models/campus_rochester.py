@@ -13,7 +13,7 @@ import shapely.affinity
 import shapely.geometry
 
 from models import prims
-from models.campus_kit import Frame, body_roof, col, footprint_windows, portico, steps
+from models.campus_kit import Frame, body_roof, col, fit_rect, footprint_windows, outline_parapet, portico, steps
 from zone_common import Mesh
 
 GLASS = (0.16, 0.18, 0.22)
@@ -47,13 +47,21 @@ def rush_rhees(poly, ground, body_top, params, stone, roof):
     range_d = float(params.get("range_depth_m", 20.0))
     rise = float(params.get("roof_rise_m", 4.5))
     zm = Mesh()
-    body_roof(zm, _rect(f, -half, half, -front, -front + range_d), body_top, rise, slate, brick)
+    # the front range's hip on the rectangle fitted to the footprint: the plan's front bump (the portico bay) stands
+    # 3 m proud of the wings and the courts notch its back corners, so the bare span rectangle hung 1.9 m in the air
+    lp = shapely.affinity.rotate(shapely.affinity.translate(poly, -f.cx, -f.cz), -f.yaw, origin=(0, 0))
+    rx0, rx1, rz0, rz1 = fit_rect(lp, -half, half, -front, -front + range_d)
+    body_roof(zm, _rect(f, rx0, rx1, rz0, rz1), body_top, rise, slate, brick)
     footprint_windows(zm, poly, ground + 5.6, body_top - 1.6, min_edge=8.0, bay=4.2, storey=6.0, w=1.9, h=4.6,
                       colour=GLASS)
+    ex, ez = f.world_dir(1, 0), f.world_dir(0, 1)
+
+    def in_range(x, z):                                               # zone point -> on the front range's walls
+        return (x - f.cx) * ez[0] + (z - f.cz) * ez[1] < -front + range_d
+    gs = float(params.get("ground_storey_m", 5.0))                    # the limestone ground storey and cornice,
+    outline_parapet(zm, poly, ground, gs, lime, keep=in_range, proud=0.08, inner=False)   # on the outline's walls
+    outline_parapet(zm, poly, body_top - 1.2, 1.2, lime * 1.04, keep=in_range, proud=0.4, inner=False)
     m = Mesh()
-    gs = float(params.get("ground_storey_m", 5.0))                    # the limestone ground storey and cornice
-    prims.panel_z(m, -half, half, 0.0, gs, -front - 0.06, lime)
-    prims.box(m, 0, -front + 0.4, half * 2 + 0.4, 1.4, h - 1.2, h, lime * 1.04)
     pw = float(params.get("portico_w_m", 21.0))                       # the portico on the ground storey
     depth = float(params.get("portico_depth_m", 3.2))
     prims.box(m, 0, -front - depth / 2, pw + 1.0, depth, 0.0, gs, lime * 0.97)

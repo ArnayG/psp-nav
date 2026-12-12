@@ -506,3 +506,26 @@ def test_campus_budget_reraises_into_what_the_tree_cut_freed(monkeypatch):
     steps = build_zone.enforce_budget(cd, 160, None, simplify_fixed=True, campus=True)
     assert "trees_proc" in steps and steps[-1] == "facade_reraise"
     assert cd.bld[0]["level"] == 1 and cd.tri_count() <= 160
+
+
+def test_nassau_cupola_stage_stretch_raises_the_belfry_not_the_lantern():
+    """Nassau Hall's cupola (photo 12): `cupola_stage_stretch` makes the square base, the belfry and the bell dome
+    taller; at 1 the geometry is unchanged, and the lantern keeps its length under a raised cupola_top_m."""
+    from shapely.geometry import box
+    from models import campus_princeton
+    from zone_common import hexrgb
+    poly = box(-30, -10, 30, 10)
+    base = {"front_deg": 0, "roof_rise_m": 6.5, "cupola_scale": 1.35, "cupola_top_m": 35.0}
+    fn = campus_princeton.MODELS["nassau_hall"]
+    args = (poly, 0.0, 13.0)
+    cols = (hexrgb("#A8936F"), hexrgb("#45494C"))
+    P0 = np.asarray(fn(*args, base, *cols).arrays()[0])
+    P1 = np.asarray(fn(*args, {**base, "cupola_stage_stretch": 1.0}, *cols).arrays()[0])
+    assert np.array_equal(P0, P1)
+    P2 = np.asarray(fn(*args, {**base, "cupola_stage_stretch": 1.65, "cupola_top_m": 43.0}, *cols).arrays()[0])
+    assert len(P2) == len(P0) and P2[..., 1].max() == 43.0
+    def lantern(P):                                           # the thin lantern and spire round the cupola's axis
+        axis = P.reshape(-1, 3)[np.argmax(P[..., 1])][[0, 2]]
+        near = (np.linalg.norm(P[..., [0, 2]] - axis, axis=-1) < 0.8).all(axis=1)
+        return np.ptp(P[near][..., 1])
+    assert abs(lantern(P2) - lantern(P0)) < 0.6
