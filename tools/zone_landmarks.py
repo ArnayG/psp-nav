@@ -23,7 +23,7 @@ import math
 from shapely.geometry import Point, Polygon
 
 from zone_common import Mesh, hexrgb, stable_rand
-from models import cantor, clocktower, facade, fountain, stadium, stanford_minor
+from models import cantor, clocktower, facade, fountain, serra, stadium, stanford_minor
 
 # key: (osm id, name used as a fallback lookup)
 LANDMARK_OSM = {
@@ -274,6 +274,14 @@ def build_extra_landmarks(polys, T, proj, nodes=None):
         mesh, col = cantor.build_burghers(x, z, T.y_at, yaw)
         out.append({"key": "burghers_of_calais", "remove_ids": set(), "mesh": mesh, "colliders": [col],
                     "report": _report(proj, x, z, mesh, 5648594207, col[1])})
+    cantor_f = feats.get("cantor_arts_center")
+    sequence = [a for a in arts if a[2] == "Sequence" and cantor_f is not None
+                and cantor_f["xz"].distance(Point(a[0], a[1])) < 150.0]
+    if sequence:                        # Richard Serra's steel spirals on the Cantor's north lawn (r21 view 101b)
+        x, z, _ = sequence[0]
+        mesh, cols = serra.build(x, z, T.y_at, yaw=0.0)
+        out.append({"key": "serra_sequence", "remove_ids": set(), "mesh": mesh, "colliders": cols,
+                    "report": _report(proj, x, z, mesh, 8363994411, max(t for _, t in cols))})
     for nd in nodes or []:
         t = nd.get("tags", {})
         if t.get("amenity") == "clock" and t.get("support") == "tower":

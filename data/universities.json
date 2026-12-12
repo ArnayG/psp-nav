@@ -1618,6 +1618,26 @@
       ],
       "region": "u_pitt",
       "zone": "u_pitt"
+    },
+    {
+      "id": "brandeis",
+      "name": "Brandeis University",
+      "where": "Massachusetts",
+      "abbr": "",
+      "lat": 42.3665,
+      "lon": -71.259,
+      "colors": [
+        "#003478",
+        "#FFFFFF"
+      ],
+      "listed": false,
+      "airport": "BOS",
+      "airport_ll": [
+        42.3656,
+        -71.0096
+      ],
+      "region": "u_brandeis",
+      "zone": "u_brandeis"
     }
   ]
 }

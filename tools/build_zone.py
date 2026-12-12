@@ -72,7 +72,68 @@ FAR_CAP = 700             # far stand-ins (lod 2) per chunk, not counting the co
 FAR_TERRAIN_M = 32.0      # far ground: terrain grid (m) and draped major paint
 FAR_DROP = 0.25           # far ground sits this much lower, so it never pokes through a near neighbour
 FAR_PAINT_KEYS = ("road", "road_minor", "parking", "water", "pitch", "track", "oval_lawn", "lakebed", "plaza",
-                  "golf_fairway", "golf_green", "golf_rough", "bunker", "island", "dirt")
+                  "golf_fairway", "golf_green", "golf_rough", "bunker", "island", "dirt", "court", "court_play")
+COURT_SURFACES = {"decoturf", "acrylic", "hard", "plexipave", "laykold"}
+TENNIS_COURT = (23.77, 10.97)       # the doubles court, m
+
+
+def court_paint(geom, tags, paint):
+    """Stanford's pitches by surface: a hard tennis court is a green surround (the outline, -> "court") with its blue
+    playing area added to paint["court_play"] (the doubles court centred on a single court's outline), sand is
+    "pitch_sand"; None keeps the grass pitch (r21 view 103: Taube's courts read as lawn). A block of courts
+    mapped as one outline is listed in paint["court_block"] for court_blocks()."""
+    surf, sport = tags.get("surface"), (tags.get("sport") or "").split(";")[0]
+    if surf == "sand":
+        return "pitch_sand"
+    if surf not in COURT_SURFACES or sport not in ("tennis", ""):
+        return None
+    for p in zone_osm.iter_polygons(geom):
+        c = np.asarray(p.minimum_rotated_rectangle.exterior.coords)[:4]
+        e1, e2 = c[1] - c[0], c[2] - c[1]
+        if np.hypot(*e1) < np.hypot(*e2):
+            e1, e2 = e2, e1
+        L, W = np.hypot(*e1), np.hypot(*e2)
+        if TENNIS_COURT[0] + 1.5 <= L <= 45.0 and TENNIS_COURT[1] + 1.5 <= W:
+            u, v, m = e1 / L, e2 / W, c.mean(axis=0)
+            hl, hw = TENNIS_COURT[0] / 2, TENNIS_COURT[1] / 2
+            play = Polygon([tuple(m + a * hl * u + b * hw * v) for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))])
+        else:
+            paint["court_block"].append(p)
+            continue
+        play = play.intersection(p)
+        if not play.is_empty and play.area > 20.0:
+            paint["court_play"].append(play)
+    return "court"
+
+
+def court_blocks(paint):
+    """A block of courts mapped as one outline: its courts side by side across the block (a doubles court every
+    ~18 m, long sides across it) in blue on its green, or, too narrow for that, blue inside a 2.5 m surround; none
+    where its single courts are mapped too (they draw on its green). Pops paint["court_block"]."""
+    blocks = paint.pop("court_block", [])
+    singles = shapely.STRtree(paint["court_play"]) if paint.get("court_play") else None
+    for p in blocks:
+        if singles is not None and len(singles.query(p, predicate="intersects")):
+            continue
+        c = np.asarray(p.minimum_rotated_rectangle.exterior.coords)[:4]
+        e1, e2 = c[1] - c[0], c[2] - c[1]
+        if np.hypot(*e1) < np.hypot(*e2):
+            e1, e2 = e2, e1
+        L, W = np.hypot(*e1), np.hypot(*e2)
+        if W >= TENNIS_COURT[0] + 3.0:
+            u, v, m0 = e1 / L, e2 / W, c.mean(axis=0)
+            n = max(1, int(round(L / 18.3)))
+            hl, hw = TENNIS_COURT[1] / 2, TENNIS_COURT[0] / 2
+            for i in range(n):
+                m = m0 + u * (-L / 2 + L * (i + 0.5) / n)
+                play = Polygon([tuple(m + a * hl * u + b * hw * v) for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))])
+                play = play.intersection(p)
+                if not play.is_empty and play.area > 20.0:
+                    paint["court_play"].append(play)
+            continue
+        play = p.buffer(-2.5, join_style="mitre")
+        if not play.is_empty and play.area > 20.0:
+            paint["court_play"].append(play)
 PAINT_LIFT = 0.15
 WATER_KINDS = {"water", "pool", "water_edge"}
 SKY_RGB = [140, 196, 242]
@@ -2230,6 +2291,8 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
         if lm["key"] in ("the_claw", "tanner_fountain", "red_hoop_fountain"):
             paint_suppress.add(lm["report"]["osm_id"])       # the model has its own water
     structure_xz = []           # yaml statues and memorials: the OSM statue node at the same spot is left out
+    if "serra_sequence" in report["landmarks"]:      # ... and Stanford's Sequence, now a model (zone_landmarks)
+        structure_xz.append((report["landmarks"]["serra_sequence"]["x"], report["landmarks"]["serra_sequence"]["z"]))
     if university and Z.cfg.get("structures"):   # gates, seating, fountains OSM has no building for
         import campus_structures
         for lm in campus_structures.build(Z.cfg["structures"], T, Z.proj, log):
@@ -2365,6 +2428,8 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
         if k is None and (university or (lidar_buildings or lidar_trees) and not tags.get("building")):
             if tags.get("landuse") == "grass" or tags.get("landcover") == "grass":
                 k = "lawn_paint"
+        if k == "pitch" and not university and not campus_paint:
+            k = court_paint(f["xz"], tags, paint) or k
         if campus_paint:
             if k == "plaza":
                 k = campus_ground.surface(tags, k)
@@ -2378,6 +2443,7 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
             paint[k].append(f["xz"])
         if k == "parking":
             parking_polys.append(f["xz"])
+    court_blocks(paint)
     # The Oval landmark: OSM lawn + red S, with procedural fallbacks
     if S.campus:
         has_oval = any(f["tags"].get("name") == "The Oval" for f in polys)
@@ -2500,7 +2566,8 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
         paint_results = map(painter.build_chunk, paint_tasks)
 
     # surfaces where nothing may stand (props, procedural trees, bushes)
-    hard_keys = [k for k in ("road", "road_minor", "parking", "track", "pitch", "oval_lawn", "water", "pool",
+    hard_keys = [k for k in ("road", "road_minor", "parking", "track", "pitch", "court", "court_play", "pitch_sand",
+                             "oval_lawn", "water", "pool",
                              "footway", "cycleway", "path", "plaza", "flowers", "driveway", "pavers", "sidewalk", "pool_deck", "apron",
                              "golf_green", "bunker", "golf_tee", "campus_gravel", "campus_brick", "campus_concrete", "campus_asphalt", "pavers") if k in paint_trees]
     hard_u = unary_union([unary_union(paint_trees[k][0]) for k in hard_keys])

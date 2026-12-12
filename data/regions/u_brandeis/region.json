@@ -1,0 +1,20 @@
+{
+  "id": "u_brandeis",
+  "name": "Brandeis University",
+  "format": 1,
+  "bbox": [
+    -71.28281648698665,
+    42.34841256534086,
+    -71.23418351301335,
+    42.384587434659146
+  ],
+  "data_zooms": [
+    12,
+    14,
+    16
+  ],
+  "min_view_zoom": 11,
+  "max_view_zoom": 19,
+  "pak": "tiles.pak",
+  "attribution": "© OpenStreetMap contributors"
+}

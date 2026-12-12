@@ -1,0 +1,79 @@
+# Brandeis University (Massachusetts). Private; schema in docs/UNIVERSITIES.md, style profiles in
+# tools/style_profiles/ (docs/CAMPUS_STYLES.md). Facts only: OSM ids from the Geofabrik Massachusetts extract,
+# heights from public descriptions and USGS 3DEP LiDAR.
+# Waltham: a steep wooded hillside over the Charles River, Usen Castle's fieldstone towers on its east edge, the
+# Three Chapels round Chapels Pond, Goldfarb Library and the 1950s-60s brick and concrete halls of the upper campus.
+style_profile: campus_u_brandeis
+centre: {lat: 42.3665, lon: -71.2585}
+radius_m: 700
+landmarks:
+  - name: "Usen Castle"
+    osm_type: way
+    osm_id: 967752432
+    type: model
+    parameters:
+      model: brandeis.castle
+      height_m: 12.9            # the low link over the footprint's lowest ground (54.6 m); the blocks rise from it
+      wall_material: gothic_rubble
+      wall_colour: "#8E877B"
+      body_windows: false
+      far_decoration_max: 260
+      # [east0, east1, roof m over the lowest ground] slices of the outline from its centroid (3DEP): the west block, the link, the
+      # middle block and the great round tower; merlons stand about a metre over each roof
+      blocks: [[-24, -10, 21.9], [-10, -0.3, 12.9], [-0.3, 5.5, 18.4], [5.5, 21, 22.4]]
+      turrets: [[-19.4, -2.5, 1.4, 29.2], [-21.1, 5.2, 1.8, 23.2]]     # [east, north, radius, height m]
+      masts: [[-19.4, -2.5, 34.6]]
+      block_walls: false
+    note: "1928 (John H. Smith, for Middlesex University; NRHP): fieldstone rubble blocks with dressed window
+      surrounds and crenellated parapets, the round east tower and the tall south-west turret (Commons photos;
+      3DEP heights per block)"
+  - name: "Berlin Chapel"
+    osm_type: way
+    osm_id: 159861827
+    type: model
+    parameters: {model: brandeis.chapel, height_m: 10.7, front_deg: 38, wall_material: brick_flemish,
+                 wall_colour: "#C4C4C0", body_windows: false}
+    note: "the Three Chapels (1955, Harrison & Abramovitz): pale glazed brick, one tall glass wall on Chapels Pond"
+  - name: "Bethlehem Chapel"
+    osm_type: way
+    osm_id: 159864417
+    type: model
+    parameters: {model: brandeis.chapel, height_m: 10.6, front_deg: 309, wall_material: brick_flemish,
+                 wall_colour: "#C4C4C0", body_windows: false}
+  - name: "Harlan Chapel"
+    osm_type: way
+    osm_id: 159864554
+    type: model
+    parameters: {model: brandeis.chapel, height_m: 10.7, front_deg: 150, wall_material: brick_flemish,
+                 wall_colour: "#C4C4C0", body_windows: false}
+  - name: "Goldfarb Library"
+    osm_type: way
+    osm_id: 161713868
+    type: model
+    parameters: {model: brandeis.library, height_m: 11.0, main_m: 14.5, main_cut: [[-28, -11], [13, -23.5]],
+                 wall_material: brick_red, wall_colour: "#94523F", body_windows: false,
+                 entrance_at_m: [-1.0, -54.0], entrance_w_m: 11, entrance_d_m: 8, entrance_m: 16,
+                 entrance_yaw_deg: 13.7}
+    note: "1959 with Farber (1980s) beside it: red brick, tall glazed slots, the glass entrance pavilion on the
+      brick plaza (3DEP over the lowest ground, 52.6 m on the hillside: link 11 m, block 14.5 m, pavilion 16 m; Commons photo)"
+extra_detail_areas:
+  - {name: "Usen Castle", centre: {lat: 42.366955, lon: -71.255636}, radius_m: 40}
+  - {name: "Chapels Pond and the Three Chapels", centre: {lat: 42.368447, lon: -71.26043}, radius_m: 45}
+budgets: {near_triangles: 3000}   # bench_campus --fit: 2750 21.8, 3000 23.7, 3250 24.5, 3500 27.0 ms
+# Usen Castle's taller blocks as buildings over its outline (inset 6 cm), so their walls wear the builder's textured
+# fieldstone and windows; the castle model (block_walls: false) crowns them with parapets and turrets
+osm_edits:
+  - {area: {building: "yes", height: "19.8", "building:material": stone, "building:colour": "#8E877B", "roof:shape": flat, _facade: georgian},
+     note: "Usen Castle west block: the outline slice, roof at 76.5 m (3DEP), wears the textured fieldstone; the model adds parapets",
+     ring: [[42.3669274, -71.255863], [42.3669215, -71.2558692], [42.3669215, -71.2558794], [42.3669252, -71.2558863], [42.3669313, -71.2558897], [42.3669373, -71.2558889], [42.3669436, -71.2558839], [42.3669821, -71.2558851], [42.3669826, -71.255899], [42.3669871, -71.2559091], [42.3669937, -71.2559151], [42.3670006, -71.2559181], [42.3670133, -71.2559117], [42.3670172, -71.2559039], [42.3670191, -71.25589], [42.3670169, -71.2558766], [42.3670211, -71.255764], [42.366989, -71.2557583], [42.3669295, -71.2557583]]}
+  - {area: {building: "yes", height: "18.0", "building:material": stone, "building:colour": "#8E877B", "roof:shape": flat, _facade: georgian},
+     note: "Usen Castle middle block: the outline slice, roof at 73.0 m (3DEP), wears the textured fieldstone; the model adds parapets",
+     ring: [[42.3669012, -71.2555698], [42.3669054, -71.2555786], [42.3669047, -71.2556378], [42.366993, -71.2556389], [42.3669939, -71.2555698]]}
+  - {area: {building: "yes", height: "22.4", "building:material": stone, "building:colour": "#8E877B", "roof:shape": flat, _facade: georgian},
+     note: "Usen Castle round east tower: the outline slice, roof at 77.0 m (3DEP), wears the textured fieldstone; the model adds parapets",
+     ring: [[42.3669942, -71.2555532], [42.3669987, -71.2555438], [42.3670072, -71.2555125], [42.3670084, -71.2554898], [42.3670072, -71.2554712], [42.3670021, -71.2554521], [42.3669891, -71.2554267], [42.3669717, -71.2554127], [42.3669492, -71.255403], [42.3669275, -71.2554043], [42.3669114, -71.2554126], [42.3668945, -71.2554293], [42.3668828, -71.2554518], [42.366876, -71.2554737], [42.366875, -71.255503], [42.3668799, -71.2555307], [42.366887, -71.2555487], [42.3669002, -71.2555684], [42.366994, -71.2555684]]}
+# near_cap_areas: GE hot-spot disks from the full-zone sweep (tools/bench_campus.py brandeis --sweep):
+# 100 m disks at the chunk centres over 24 ms, cap x (23.8/ms)^1.5 (docs/UNIVERSITIES.md)
+near_cap_areas:
+  - {centre: [42.365921, -71.267059], radius_m: 100, cap: 2700}   # spot -704,64, 25.3 ms
+  - {centre: [42.364764, -71.256166], radius_m: 100, cap: 2800}   # spot 192,192, 24.9 ms

@@ -365,3 +365,48 @@ def test_frost_has_its_stage_canopy_and_stone_rows():
     assert all(roof.buffer(1.5).contains(c[0]) for c in cols[1:])        # the towers carry its front
     rows = np.all(np.isclose(C, sm.STONE_ROW), axis=(1, 2))
     assert rows.any() and not shapely.MultiPoint(P[rows].reshape(-1, 3)[:, [0, 2]]).intersects(roof.buffer(-0.5))
+
+
+def test_serra_sequence_is_two_steel_spirals_with_a_walkable_corridor():
+    """Sequence (r21 view 101b): two lobes of plates 3.9 m tall about 20 m long, the corridor between them open."""
+    import numpy as np
+    import shapely
+    from shapely.geometry import Point
+    from models import serra
+    m, cols = serra.build(10.0, 20.0, lambda x, z: 2.0 + 0.0 * np.asarray(x), yaw=0.0)
+    P, C, _ = m.arrays()
+    assert len(P) <= 400 and abs(P[..., 1].max() - (2.0 + serra.HEIGHT)) < 1e-6
+    span = P[..., 0].max() - P[..., 0].min()
+    assert 18.0 < span < 23.0 and 10.0 < P[..., 2].max() - P[..., 2].min() < 14.0
+    solid = shapely.union_all([g for g, _ in cols])
+    mid = (serra.R_OUT + serra.R_IN) / 2
+    assert not solid.contains(Point(10.0 - serra.LOBE_DX, 20.0 - mid))       # in the corridor: free
+    assert all(abs(t - (2.0 + serra.HEIGHT)) < 0.25 for _, t in cols)
+
+
+def test_hard_tennis_courts_paint_blue_in_a_green_surround():
+    """Taube (r21 view 103): DecoTurf courts are a green surround with the blue doubles court; a block outline
+    holding mapped single courts stays green; sand is sand, grass stays pitch."""
+    import collections
+    from shapely.geometry import box as sbox
+    import build_zone as B
+    paint = collections.defaultdict(list)
+    one = sbox(0, 0, 36.0, 18.0)
+    assert B.court_paint(one, {"leisure": "pitch", "sport": "tennis", "surface": "decoturf"}, paint) == "court"
+    play = paint["court_play"][0]
+    assert abs(play.area - 23.77 * 10.97) < 0.5 and one.buffer(-1.0).contains(play)
+    block = sbox(-5, -5, 80.0, 40.0)
+    assert B.court_paint(block, {"leisure": "pitch", "surface": "decoturf"}, paint) == "court"
+    B.court_blocks(paint)
+    assert len(paint["court_play"]) == 1 and "court_block" not in paint      # it holds a mapped court
+    lone = collections.defaultdict(list)
+    B.court_paint(sbox(200, 0, 280, 40), {"leisure": "pitch", "surface": "decoturf"}, lone)
+    B.court_blocks(lone)
+    assert len(lone["court_play"]) == 4                                          # 80 m: four courts across
+    assert all(abs(q.area - 23.77 * 10.97) < 0.5 for q in lone["court_play"])
+    narrow = collections.defaultdict(list)
+    B.court_paint(sbox(0, 0, 60, 20), {"leisure": "pitch", "surface": "decoturf"}, narrow)
+    B.court_blocks(narrow)
+    assert len(narrow["court_play"]) == 1 and abs(narrow["court_play"][0].area - 55 * 15) < 1.0
+    assert B.court_paint(one, {"leisure": "pitch", "sport": "beachvolleyball", "surface": "sand"}, paint) == "pitch_sand"
+    assert B.court_paint(one, {"leisure": "pitch", "sport": "soccer", "surface": "grass"}, paint) is None

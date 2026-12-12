@@ -52,7 +52,7 @@ def test_shipped_universities():
     airports = universities.read_yaml(tools / "airports.yaml", "airports")
     data = tools.parent / "data"
     expected = universities.build(schools, airports, data)
-    assert len(expected["universities"]) == len({s["id"] for s in schools}) == 81
+    assert len(expected["universities"]) == len({s["id"] for s in schools}) == 82
     actual = json.loads((data / "universities.json").read_text(encoding="utf-8"))
     # Asset references can change as additional regions and zones are built.
     assert [{k: v for k, v in entry.items() if k not in {"region", "zone"}} for entry in actual["universities"]] == [

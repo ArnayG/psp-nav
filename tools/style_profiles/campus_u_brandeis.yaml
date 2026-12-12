@@ -1,0 +1,31 @@
+# Brandeis University: campus-specific look from public photos (reference only; facts only).
+# Inherits campus_midcentury_modern_concrete; the `campus` block overrides the builder defaults.
+# Distinctive: Usen Castle's fieldstone towers on the hill's east edge, the 1950s red-brick halls and the Three
+#   Chapels round Chapels Pond, Goldfarb and Farber libraries' brick slabs with tall glazed slots, the Rose Art
+#   Museum and Spingold's modern blocks, wooded rock ledges between the levels of a steep hillside campus.
+id: campus_u_brandeis
+kind: campus_site
+parent: campus_midcentury_modern_concrete
+campus:
+  wall_material: brick_red
+  wall_colour: '#9A5440'
+  wall_mix:
+  - {material: brick_red, colour: '#9A5440', weight: 0.45}
+  - {material: concrete, colour: '#B4AFA6', weight: 0.2}
+  - {material: brick_red, colour: '#7E4A3C', weight: 0.15}
+  - {material: glass_curtain, colour: '#7C8E98', weight: 0.12}
+  - {material: limestone_ashlar, colour: '#CFC8B8', weight: 0.08}
+  roof_material: slate_roof
+  roof_colour: '#5A5C5E'
+  roof_shape: flat
+  flat_roof_material: membrane_roof
+  flat_roof_colour: '#9A9892'
+  trim_colour: '#D8D2C6'
+  palette: {lawn: '#5E8A44', park: '#5E8A44', footway: '#A8A49C', path: '#A8A49C', plaza: '#A0705A', flat_roof: '#9A9892'}
+  ground_materials: {footway: concrete_slab, path: concrete_slab, plaza: brick_paving}
+  trees: {shade_oak: 0.5, shade_maple: 0.35, tall_spruce: 0.15, live_oak: 0, palm: 0}
+  wall_aliases: {brick: brick_red, concrete: concrete_board, stone: gothic_rubble}
+vegetation:
+  density_per_ha: 18
+  tree_mix: {broadleaf: 0.45, conifer: 0.2, shade_maple: 0.2, shade_oak: 0.15}
+  species_note: New England oak, maple and white pine woods on the rock ledges

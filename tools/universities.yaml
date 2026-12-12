@@ -673,3 +673,11 @@ universities:
     lat: 40.4443
     lon: -79.9532
     colors: ["#003594", "#FFB81C"]
+  - id: brandeis
+    listed: false
+    name: "Brandeis University"
+    where: "Massachusetts"
+    abbr: ""
+    lat: 42.3665
+    lon: -71.2590
+    colors: ["#003478", "#FFFFFF"]

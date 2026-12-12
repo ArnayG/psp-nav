@@ -25,6 +25,9 @@ PAL = {
     "path":        hexrgb("#CBB990"),   # decomposed granite paths
     "plaza":       hexrgb("#D9C9A6"),   # sandstone plaza
     "pitch":       hexrgb("#5E9C46"),
+    "court":       hexrgb("#4F8A62"),   # hard tennis courts (Stanford: DecoTurf): green surround ...
+    "court_play":  hexrgb("#3E6FA6"),   # ... blue playing area
+    "pitch_sand":  hexrgb("#D8C59C"),   # sand volleyball
     "track":       hexrgb("#B0553F"),
     "oval_lawn":   hexrgb("#69A840"),
     "flowers":     hexrgb("#C2302A"),
@@ -119,7 +122,7 @@ ROAD_STYLE = {
     "path": "path", "track": "dirt", "bridleway": "path",
 }
 PAINT_PRIORITY = ["pond_bank", "lawn_paint", "golf_rough", "golf_fairway", "golf_tee", "golf_green", "bunker",
-                  "oval_lawn", "pitch", "track", "lakebed", "dirt", "island", "mulch", "parking", "pool_deck",
+                  "oval_lawn", "pitch", "pitch_sand", "court", "court_play", "track", "lakebed", "dirt", "island", "mulch", "parking", "pool_deck",
                   "plaza", "path", "footway", "cycleway", "sidewalk", "driveway", "pavers", "curb", "apron", "road_minor", "road",
                   "stall_line", "lane_line", "road_line", "crosswalk", "flowers"]
 DECAL_KEYS = {"curb", "stall_line", "lane_line", "road_line", "crosswalk",

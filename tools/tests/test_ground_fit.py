@@ -69,3 +69,22 @@ def test_min_and_max_under_follow_the_rendered_mesh():
     fp = box(-20, -10, 20, 10)
     assert T.max_under(fp) - T.min_under(fp) == pytest.approx(4.0, abs=0.3)
     assert T.min_under(fp) == pytest.approx(float(T.y_at(-20, 0)), abs=0.05)
+
+
+def test_drape_takes_only_the_areas_of_a_mixed_collection():
+    """A clip can return polygons with line or point slivers beside them (Brandeis decals). GEOS refuses to
+    overlay a mixed-dimension collection, so drape keeps the areas only."""
+    from shapely.geometry import GeometryCollection, LineString, Point, box
+    from zone_common import Proj
+    from zone_terrain import Terrain
+
+    class Flat:
+        def sample(self, lat, lon):
+            return np.zeros_like(np.asarray(lon, dtype=float))
+
+    T = Terrain(Flat(), Proj(37.43, -122.17), (-1, -1, 0, 0), 128, hf_cell=4.0, mesh_cell=8.0)
+    sq = box(-10, -10, 10, 10)
+    mixed = GeometryCollection([sq, LineString([(20, 0), (30, 0)]), Point(40, 0)])
+    P = T.drape(mixed)
+    assert len(P) and np.allclose(P, T.drape(sq))
+    assert not len(T.drape(GeometryCollection([LineString([(0, 0), (5, 0)])])))

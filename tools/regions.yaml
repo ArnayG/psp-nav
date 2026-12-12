@@ -62,7 +62,7 @@ zones:
       far_chunk_tris: 140                       # Quad front / Oval: the far ring's dataset roofs
       # procedural zone_landmarks buildings the dataset models better (the fountains, Claw, Rodin garden stay ours)
       replace_landmarks: [green_library_bing, green_library_east, stanford_stadium, tresidder,
-                          gates, huang, packard, spilker, allen, hewlett, shriram]
+                          gates, huang, packard, spilker, allen, hewlett, shriram, cantor_arts_center]
       # hero landmarks whose far stand-in is the dataset roof over plain walls (none: the Quad's shreds at far budgets)
       landmark_far: []
       keep_ours: [w232805688, w836474103]       # Hoover, MemChu: S1's hero models use the dataset body themselves

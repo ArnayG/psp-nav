@@ -129,6 +129,10 @@ class Terrain:
     def drape(self, geom, lift=0.15):
         """Split a flat polygon (xz) along the terrain mesh so every piece lies on one terrain
         plane, then lift it. -> (n,3,3) triangles, CCW from above."""
+        if geom.geom_type == "GeometryCollection":
+            # a clip can leave slivers as lines or points beside the polygons (Brandeis decals): only areas
+            # drape, and GEOS refuses to overlay a mixed-dimension collection
+            geom = shapely.union_all([g for g in geom.geoms if g.geom_type in ("Polygon", "MultiPolygon")])
         if geom.is_empty:
             return np.zeros((0, 3, 3))
         minx, minz, maxx, maxz = geom.bounds
