@@ -648,3 +648,20 @@ def test_modern_vertical_glazing_draws_tall_strips_not_storey_ribbons():
                               finish, tags, poly, 16.0, np.array([0.4, 0.4, 0.4]), None, None, None)
         assert finish["bay"] == campus_buildings.materials()[want]
     assert campus_buildings.materials()["bay_modern_vertical"]["id"] == 61
+
+
+def test_levels_only_height_puts_the_pitched_roof_on_top_of_the_levels():
+    """building:levels counts the storeys under the roof: a levels-only building's pitched roof goes on top (Penn's
+    Quad, five levels under a 45-degree gable, showed two storeys of wall). Mapped heights / roof:height and flat
+    roofs are unchanged; the added rise is capped."""
+    range_ = box(0, 0, 40, 14)
+    spec = {"shape": "gabled", "across": False, "direction": None, "roof_height": None, "roof_angle": 45.0}
+    add = campus_buildings.levels_roof_rise(range_, spec, "osm_levels")
+    assert math.isclose(add, 7.0, abs_tol=0.05)                      # half the 14 m depth at 45 degrees
+    roof = campus_buildings.Roof(range_, 0.0, 16.0 + add, spec)
+    assert roof.eave >= 16.0 - 1e-6                                  # five levels of wall below the eave
+    assert campus_buildings.levels_roof_rise(range_, spec, "osm_height") == 0.0
+    assert campus_buildings.levels_roof_rise(range_, dict(spec, roof_height=5.0), "osm_levels") == 0.0
+    assert campus_buildings.levels_roof_rise(range_, dict(spec, shape="flat"), "osm_levels") == 0.0
+    deep = campus_buildings.levels_roof_rise(box(0, 0, 60, 40), spec, "osm_levels")
+    assert deep == campus_buildings.LEVELS_ROOF_MAX_M

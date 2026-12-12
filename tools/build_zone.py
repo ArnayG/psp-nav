@@ -2627,6 +2627,7 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
                 finish["shape"] = lp["roof_shape"]                       # (the eave sits roof_height_m below height_m)
                 if lp.get("roof_height_m") is not None:
                     finish["roof_height"] = float(lp["roof_height_m"])
+            total_h += campus_buildings.levels_roof_rise(g, finish, src)    # levels count the walls: the roof on top
             st = zone_detail.facade_style("campus", finish["wall_col"], f["id"], levels)
             trim = finish.get("trim_colour") or campus_style.get("trim_colour")   # archetype trim (building_class)
             if trim:                                     # campus trim stone (not Stanford's sandstone)

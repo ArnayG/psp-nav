@@ -171,6 +171,25 @@ def height(tags, style, measured=None):
     return max(float(default), requested_minimum(tags) + 3.2), "style_default"
 
 
+LEVELS_ROOF_MAX_M = 9.0
+
+
+def levels_roof_rise(poly, finish, src):
+    """Metres to add on top of a building whose height came only from building:levels (OSM counts the storeys
+    below the roof): the rise its pitched roof will take, so the roof sits on the levels instead of eating them
+    (Penn's Quad: five levels, 16 m, under a 45-degree gable 9 m high, showed two storeys of wall). A mapped
+    roof:height is already in the height; flat roofs add nothing; capped at LEVELS_ROOF_MAX_M."""
+    if src != "osm_levels" or finish.get("roof_height") is not None or finish.get("shape") in (None, "flat"):
+        return 0.0
+    if poly.geom_type == "MultiPolygon":
+        poly = max(poly.geoms, key=lambda p: p.area)
+    try:
+        rise = Roof(poly, 0.0, 1e4, finish).rise
+    except Exception:
+        return 0.0
+    return float(min(max(rise, 0.0), LEVELS_ROOF_MAX_M))
+
+
 def requested_minimum(tags):
     minimum = parse_len(tags.get("min_height"))
     if minimum is None:
