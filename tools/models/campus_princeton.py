@@ -108,6 +108,74 @@ def chimneys(m, poly, eave, rise, colour, spacing=16.0, w=1.0, d=1.7, above=1.8)
                 prims.box(m, pt.x, pt.y, w, d, eave + rise * 0.5, eave + rise + above, colour)
 
 
+def range_dormers(m, poly, eave, rise, stone, slate, trim, spacing=7.0, width=3.0, front_h=2.6, peak=1.7):
+    """Collegiate Gothic wall dormers on range_roof's hips (zone coords): every `spacing` m round each ring of the
+    footprint, the courtyard's included, a steep stone gable rising off the wall face in the wall `stone` with a
+    `trim` mullioned light, slate cheeks and a slate gable roof running back into the slope (13 triangles each).
+    The hip is a distance field, so a dormer stands only where its wall is the nearest one all the way back to
+    its ridge (clear of the hips, valleys and the short jogs of a ragged range); a blocked spot tries a little
+    either way along the wall."""
+    import shapely
+    for p in getattr(poly, "geoms", [poly]):
+        run = Roof(p, eave - 0.01, eave + rise, {"shape": "hipped", "across": False, "direction": None,
+                                                 "roof_height": rise, "roof_angle": 50}).run
+        if rise < 2.0 or run < 2.5:
+            continue
+        slope = rise / run
+        cf = 0.3                                                         # the front just in from the wall face
+        k = min(1.0, (0.92 * run - cf) * slope / (front_h + peak))      # the dormer ridge stays on the slope
+        hf, pk = front_h * k, peak * k
+        w = width * min(1.0, k * 1.2)
+        cb, cr = cf + hf / slope, cf + (hf + pk) / slope
+        y0 = eave + cf * slope
+        bound = p.boundary
+        op = orient(p, sign=1.0)
+        for ring in [op.exterior, *op.interiors]:
+            pts = np.asarray(ring.coords)
+            seg = np.hypot(*np.diff(pts, axis=0).T)
+            ends = np.concatenate([[0.0], np.cumsum(seg)])
+            n = int(ends[-1] // spacing)
+            for i in range(n):
+                for shift in (0.0, 0.3, -0.3):
+                    at = ((i + 0.5 + shift) * ends[-1] / n) % ends[-1]
+                    j = min(int(np.searchsorted(ends, at, side="right")) - 1, len(seg) - 1)
+                    L, s = seg[j], at - ends[j]
+                    if s - w / 2 < 0.2 or s + w / 2 > L - 0.2:
+                        continue
+                    a0 = pts[j]
+                    t = (pts[j + 1] - a0) / L
+                    inn = np.array([-t[1], t[0]])             # into the roof (holes run clockwise: into the range)
+                    probe = [(q, c) for q in (s - w / 2, s, s + w / 2) for c in (cf, cb, cr)]
+                    xy = np.array([a0 + t * q + inn * c for q, c in probe])
+                    d = shapely.distance(bound, shapely.points(xy))
+                    if (shapely.contains_xy(p, xy[:, 0], xy[:, 1]).all() and
+                            np.all(np.abs(d - np.array([c for _, c in probe])) < 0.3)):
+                        _dormer(m, a0, t, inn, s, w, cf, cb, cr, eave, y0, hf, pk, stone, slate, trim)
+                        break
+
+
+def _dormer(m, a0, t, inn, s, w, cf, cb, cr, eave, y0, hf, pk, stone, slate, trim):
+    def P(q, c, y):
+        x, z = a0 + t * q + inn * c
+        return (float(x), float(y), float(z))
+
+    out = (float(-inn[0]), 0.0, float(-inn[1]))
+    l, r = s - w / 2, s + w / 2
+    m.quad(P(l, cf, eave), P(r, cf, eave), P(r, cf, y0 + hf), P(l, cf, y0 + hf), stone, out=out)
+    m.tri(P(s, cf, y0 + hf + pk), P(l, cf, y0 + hf), P(r, cf, y0 + hf), stone, out=out)
+    for e in (l, r):                                     # slate cheeks
+        o = (float(t[0] * (e - s)), 0.0, float(t[1] * (e - s)))
+        m.tri(P(e, cf, y0), P(e, cf, y0 + hf), P(e, cb, y0 + hf), slate, out=o)
+    for e in (l, r):                                     # the gable roof back into the slope
+        o = (float(t[0] * (e - s)), 1.0, float(t[1] * (e - s)))
+        m.quad(P(e, cf - 0.15, y0 + hf - 0.08), P(e, cb, y0 + hf - 0.08), P(s, cr, y0 + hf + pk),
+               P(s, cf - 0.15, y0 + hf + pk), slate, out=o)
+    for w_, h_, c_, dc in ((w * 0.62, hf * 0.8, trim, 0.05), (w * 0.46, hf * 0.66, GLASS * 0.8, 0.08)):
+        yl = y0 + (hf - h_) / 2 + 0.05
+        m.quad(P(s - w_ / 2, cf - dc, yl), P(s + w_ / 2, cf - dc, yl), P(s + w_ / 2, cf - dc, yl + h_),
+               P(s - w_ / 2, cf - dc, yl + h_), c_, out=out)
+
+
 def corner(poly, bearing_deg, size):
     """Centre of the footprint's end toward a compass bearing: the centroid of the part within `size` m of its
     extreme point in that direction (zone coords: x east, z south)."""
@@ -654,6 +722,8 @@ def holder(poly, ground, body_top, params, stone, roof):
     range_roof(out, poly, body_top, rise, slate, rubble)
     chimneys(out, poly, body_top, rise, brick, spacing=float(params.get("chimney_spacing_m", 18.0)))
     range_windows(out, poly, ground, body_top, trim, rows=int(params.get("storeys", 3)))
+    if params.get("dormer_spacing_m"):      # opt-in: the stone gabled dormers in the slate (view 09)
+        range_dormers(out, poly, body_top, rise, rubble, slate, trim, spacing=float(params["dormer_spacing_m"]))
     tw = float(params.get("tower_w_m", 9.5))
     cx, cz = corner(poly, float(params.get("tower_bearing_deg", 30.0)), float(params.get("tower_reach_m", 10.0)))
     axis, _ = axes(poly)
@@ -674,6 +744,8 @@ def east_pyne(poly, ground, body_top, params, stone, roof):
     out = Mesh()
     range_roof(out, poly, body_top, rise, slate, brown)
     range_windows(out, poly, ground, body_top, trim, rows=int(params.get("storeys", 3)), bay=3.4, w=1.5, h=2.1)
+    if params.get("dormer_spacing_m"):      # opt-in: the stone gabled dormers round the courtyard (view 10)
+        range_dormers(out, poly, body_top, rise, brown, slate, trim, spacing=float(params["dormer_spacing_m"]))
     if params.get("tower", True):
         tw = float(params.get("tower_w_m", 8.0))
         axis, _ = axes(poly)

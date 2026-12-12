@@ -1,0 +1,33 @@
+# Florida State University (Florida). Public; schema in docs/UNIVERSITIES.md, style profiles in tools/style_profiles/
+# (docs/CAMPUS_STYLES.md). Facts only: OSM ids from the Geofabrik Florida extract, heights from public descriptions
+# and USGS 3DEP LiDAR.
+# Tallahassee: the Collegiate Gothic red-brick core round Landis Green, the Westcott Building's towers and fountain
+# at the head of College Avenue, and Doak Campbell Stadium's arcaded brick walls to the west.
+style_profile: campus_u_fsu
+centre: {lat: 30.4410, lon: -84.2985}
+radius_m: 750
+landmarks:
+  - name: "Westcott Building (Ruby Diamond Concert Hall)"
+    osm_type: way
+    osm_id: 80792356
+    type: model
+    parameters: {model: fsu.westcott, height_m: 13, front_deg: 90, tower_sep_m: 10, tower_w_m: 5.5, tower_m: 24,
+                 tower_out_m: 0.5, wall_material: brick_red, wall_colour: "#9C4E3A", trim_colour: "#E2DACB",
+                 roof_colour: "#9C5A44", far_decoration_max: 240, body_windows: false}
+    note: "1911 Collegiate Gothic (OSM maps the Westcott Building as the concert hall it wraps): red brick and cast
+      stone, the east front's two battlemented towers framing the windowed centre bay and arched entrance over the
+      Westcott Fountain; 3DEP LiDAR: about 24 m at the towers (Commons photo, ref 01)"
+  - name: "Dodd Hall"
+    osm_type: way
+    osm_id: 127098888
+    type: model
+    parameters: {model: fsu.dodd_hall, height_m: 13, front_deg: 0, bay_x_m: 27, bay_w_m: 12, bay_out_m: 3,
+                 gable_m: 22, tower_m: 28, tower_r_m: 3.3, tower_side: 1, wall_material: brick_red,
+                 wall_colour: "#9C4E3A", trim_colour: "#E2DACB", roof_colour: "#5A5E62", far_decoration_max: 220,
+                 body_windows: false}
+    note: "1925 Collegiate Gothic former library: red brick and cast stone under slate, the entrance bay's stepped
+      gable round a great pointed arch beside an octagonal tower with a cast-stone crown; 3DEP LiDAR: about 29 m at
+      the tower, toward the east end (Commons photo, ref 02)"
+extra_detail_areas:
+  - {name: "Westcott and Landis Green", centre: {lat: 30.4415, lon: -84.2935}, radius_m: 160}
+budgets: {near_triangles: 3250}   # bench_campus --fit: 2750 18.9, 3000 20.7, 3250 22.5, 3500 24.9 ms

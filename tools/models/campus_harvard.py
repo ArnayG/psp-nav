@@ -257,14 +257,19 @@ def memorial_church(poly, ground, body_top, params, stone, roof):
     def front_edge(x, z, o):
         return o[0] * fx + o[1] * fz > 0.7 and (x - f.cx) * fx + (z - f.cz) * fz > front - 1.0
     win = dict(bay=5.2, rows=1, arch=1.15, round_arch=True, margin=1.5)
-    for w_, h_, a_, c_ in ((2.3, 5.6, 1.15, white * 0.92), (1.9, 5.2, 0.95, GLASS * 1.1)):
-        win.update(w=w_, h=h_, arch=a_, colour=c_)
-        footprint_windows(out, poly, ground + 2.0, body_top - 1.4, skip=front_edge, min_edge=6.0, **win)
+    # the white frame, the pane 4 cm proud of it (the two at one depth z-fought into streaks), then the sash's
+    # glazing bars: a centre bar and three cross bars proud of the pane
+    for w_, h_, a_, c_, d_, dy in ((2.3, 5.6, 1.15, white * 0.92, 0.05, 0.0), (1.9, 5.2, 0.95, GLASS * 1.1, 0.09, 0.0),
+                                   (0.12, 5.2, 0.0, white * 0.9, 0.12, 0.0), (1.9, 0.1, 0.0, white * 0.9, 0.12, -1.3),
+                                   (1.9, 0.1, 0.0, white * 0.9, 0.12, 0.0), (1.9, 0.1, 0.0, white * 0.9, 0.12, 1.3)):
+        win.update(w=w_, h=h_, arch=a_, colour=c_, proud=d_)
+        ya, yb_ = ground + 2.0 + dy, body_top - 1.4 + dy    # a cross bar off the pane's centre: the band shifted
+        footprint_windows(out, poly, ya, yb_, skip=front_edge, min_edge=6.0, **win)
         lo, hi = params.get("front_span_m", [-20.5, 24.5])
         for xa, xb in ((lo, tx - pw / 2 - 0.8), (tx + pw / 2 + 0.8, hi)):
             if xb - xa > 3.0:
                 a, b = f.to_world(xa, -front - 0.02), f.to_world(xb, -front - 0.02)
-                wall_windows(out, (a[0], a[1]), (b[0], b[1]), ground + 2.0, body_top - 1.4, (fx, fz), **win)
+                wall_windows(out, (a[0], a[1]), (b[0], b[1]), ya, yb_, (fx, fz), **win)
     # the white cornice band under the eaves
     for p in getattr(poly, "geoms", [poly]):
         ring = list(orient(Polygon(p.exterior), 1.0).exterior.coords)

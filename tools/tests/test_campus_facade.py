@@ -529,3 +529,34 @@ def test_nassau_cupola_stage_stretch_raises_the_belfry_not_the_lantern():
         near = (np.linalg.norm(P[..., [0, 2]] - axis, axis=-1) < 0.8).all(axis=1)
         return np.ptp(P[near][..., 1])
     assert abs(lantern(P2) - lantern(P0)) < 0.6
+
+
+def test_range_dormers_stand_on_the_hip_slopes_round_a_courtyard_and_are_opt_in():
+    """Princeton's range dormers (East Pyne view 10, Holder view 09): on every long wall, the courtyard's too,
+    each dormer sits on the hip slope a quarter of the way up, clear of the corners' hips and valleys; without
+    `dormer_spacing_m` the East Pyne model is unchanged."""
+    from models import campus_princeton
+    from zone_common import Mesh
+    court = box(0, 0, 60, 40).difference(box(12, 12, 48, 28))
+    m = Mesh()
+    campus_princeton.range_dormers(m, court, 13.0, 6.0, np.array([0.4, 0.3, 0.25]), np.array([0.4, 0.4, 0.4]),
+                                   np.array([0.8, 0.8, 0.7]))
+    P, _, _ = m.arrays()
+    assert len(P) and len(P) % 13 == 0
+    roof = campus_buildings.Roof(court, 12.99, 19.0, {"shape": "hipped", "across": False, "direction": None,
+                                                      "roof_height": 6.0, "roof_angle": 50})
+    roof.rise, roof.eave = 6.0, 13.0                    # as range_roof sets them
+    xz = P.reshape(-1, 3)[:, [0, 2]]
+    assert shapely.contains_xy(court, xz[:, 0], xz[:, 1]).all()
+    assert P[:, :, 1].min() >= 13.0 and P[:, :, 1].max() <= 19.0
+    # the slate cheeks and gable roofs stand on the slope, never sunk into it (a dormer only where its own wall
+    # is the nearest one back to its ridge, clear of the hips and valleys)
+    _, C, _ = m.arrays()
+    sl = P[np.all(np.isclose(C, 0.4), axis=(1, 2))].reshape(-1, 3)
+    assert len(sl) and np.all(sl[:, 1] >= roof.height_at(sl[:, [0, 2]]) - 0.35)
+    inner = shapely.distance(box(12, 12, 48, 28).boundary, shapely.points(xz)) < 6.0
+    assert inner.any() and (~inner).any()              # round the courtyard as well as outside
+    params = {"height_m": 13, "roof_rise_m": 6, "tower": False}
+    plain = campus_princeton.east_pyne(court, 0.0, 13.0, params, None, None)
+    dormered = campus_princeton.east_pyne(court, 0.0, 13.0, dict(params, dormer_spacing_m=7.0), None, None)
+    assert len(dormered.arrays()[0]) > len(plain.arrays()[0])

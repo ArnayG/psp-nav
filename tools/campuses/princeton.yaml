@@ -44,7 +44,8 @@ landmarks:
     type: model
     parameters: {model: princeton.holder, height_m: 11.5, roof_rise_m: 6.5, tower_m: 38, tower_w_m: 9.5,
                  tower_bearing_deg: 30, tower_reach_m: 10, wall_material: gothic_rubble, wall_colour: "#7D7264",
-                 roof_colour: "#6F7275", trim_colour: "#CFC6B0", storeys: 3, body_windows: false, far_decoration_max: 240}
+                 roof_colour: "#6F7275", trim_colour: "#CFC6B0", storeys: 3, dormer_spacing_m: 8.0, body_windows: false,
+                 far_decoration_max: 240}
     note: "courtyard ranges of dark grey-brown rubble with limestone mullions, gabled dormers in steep slate, brick
       chimneys (Commons photo from Nassau St); Holder Tower at the north-east corner (Google 3D)"
   - name: "East Pyne Hall"
@@ -54,7 +55,8 @@ landmarks:
     parameters: {model: princeton.east_pyne, height_m: 13, roof_rise_m: 6, tower_m: 22, tower_w_m: 9, tower_d_m: 12,
                  tower_bearing_deg: 252, tower_reach_m: 9, tower_yaw_deg: 72, tower_fwd_m: 4.6, arch_w_m: 4, arch_h_m: 5,
                  wall_material: gothic_rubble, wall_colour: "#6F5243",
-                 roof_colour: "#5E6266", trim_colour: "#9C7A66", storeys: 3, body_windows: false, far_decoration_max: 200}
+                 roof_colour: "#5E6266", trim_colour: "#9C7A66", storeys: 3, dormer_spacing_m: 7.0, body_windows: false,
+                 far_decoration_max: 200}
     note: "brownstone Gothic quad round a paved courtyard, slate roofs with steep dormers, battlemented tower over the
       courtyard arch (Commons photo, Google 3D)"
 # Princeton is famously leafy, but at the default 5 m / 8 m LiDAR canopy (11.5k crowns) the chunk budget stripped

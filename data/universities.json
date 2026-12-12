@@ -1458,6 +1458,26 @@
       ],
       "region": "u_case-western",
       "zone": "u_case-western"
+    },
+    {
+      "id": "fsu",
+      "name": "Florida State University",
+      "where": "Florida",
+      "abbr": "FSU",
+      "lat": 30.441,
+      "lon": -84.2985,
+      "colors": [
+        "#782F40",
+        "#CEB888"
+      ],
+      "listed": false,
+      "airport": "JAX",
+      "airport_ll": [
+        30.4941,
+        -81.6879
+      ],
+      "region": "u_fsu",
+      "zone": "u_fsu"
     }
   ]
 }

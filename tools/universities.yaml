@@ -609,3 +609,11 @@ universities:
     lat: 41.5040
     lon: -81.6080
     colors: ["#0A304E", "#626262"]
+  - id: fsu
+    listed: false
+    name: "Florida State University"
+    where: "Florida"
+    abbr: "FSU"
+    lat: 30.4410
+    lon: -84.2985
+    colors: ["#782F40", "#CEB888"]

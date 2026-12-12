@@ -1,0 +1,26 @@
+# Florida State University: campus-specific look from public photos (reference only; facts only).
+# Inherits campus_southern_red_brick; the `campus` block overrides the builder defaults.
+# Distinctive: Collegiate Gothic in a warm red-orange brick with cast-stone trim, crenellated towers and pointed
+#   arches (the 1910s-30s core), red clay tile and slate roofs, newer halls matching in brick, live oaks hung with
+#   Spanish moss, brick walks.
+id: campus_u_fsu
+kind: campus_site
+parent: campus_southern_red_brick
+campus:
+  wall_material: brick_red
+  wall_colour: '#A0573F'
+  wall_mix:
+  - {material: brick_red, colour: '#A0573F', weight: 0.55}
+  - {material: brick_red, colour: '#8E4C38', weight: 0.15}
+  - {material: limestone_ashlar, colour: '#D8CFBC', weight: 0.08}
+  - {material: concrete, colour: '#B4AFA6', weight: 0.14}
+  - {material: glass_curtain, colour: '#8FA2AA', weight: 0.08}
+  roof_material: clay_tile_roof
+  roof_colour: '#9C5A44'
+  roof_shape: gabled
+  flat_roof_material: membrane_roof
+  flat_roof_colour: '#8C8A85'
+  trim_colour: '#E2DACB'
+  palette: {lawn: '#5E8C40', park: '#5E8C40', footway: '#A86F62', path: '#A6A39C', plaza: '#A86F62', flat_roof: '#8C8A85'}
+  ground_materials: {footway: brick_paving, path: concrete_slab, plaza: brick_paving}
+  trees: {shade_oak: 0.6, shade_maple: 0.15, tall_spruce: 0.25}

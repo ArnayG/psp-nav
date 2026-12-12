@@ -1,0 +1,20 @@
+{
+  "id": "u_fsu",
+  "name": "Florida State University",
+  "format": 1,
+  "bbox": [
+    -84.31933882806062,
+    30.422912565340855,
+    -84.27766117193939,
+    30.459087434659143
+  ],
+  "data_zooms": [
+    12,
+    14,
+    16
+  ],
+  "min_view_zoom": 11,
+  "max_view_zoom": 19,
+  "pak": "tiles.pak",
+  "attribution": "© OpenStreetMap contributors"
+}
