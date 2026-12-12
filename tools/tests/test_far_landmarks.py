@@ -74,3 +74,25 @@ def test_portico_landmark_far_keeps_its_hipped_roof():
     assert np.isclose(body[..., 1], 31.0).sum() < len(body.reshape(-1, 3)) / 2   # a hip, not a flat 31 m box
     tower = zone_far.far_building({**rec, "landmark": {"type": "clock_tower"}})[0]
     assert tower[: len(tower) - 40][..., 1].max() <= 23.01
+
+
+def test_far_keep_above_keeps_a_small_crown_whole():
+    """Nassau Hall's cupola: many small faces over a big roof. With `far_keep_above_m` the faces above that height
+    stay in the far stand-in ahead of the larger ones below; without it the largest faces win."""
+    rec = _rec(crown=0)
+    big = np.array([[[0, 14, 0], [30, 14, 0], [0, 18, 30]]] * 300, float)           # roof-sized faces, low
+    rng = np.random.default_rng(3)
+    small = np.array([[[10, 20, 10], [10.3, 20, 10], [10, 20.4, 10.2]]] * 80, float) + rng.uniform(0, 4, (80, 1, 3))
+    P = np.concatenate([big, small])
+    C = np.full((len(P), 3), 0xFF808080, np.uint32)
+    params = {"far_decoration_max": 200}
+    body = _body(rec)
+
+    def crown_kept(extra):
+        lm = {"type": "model", "parameters": {**params, **extra}}
+        out = zone_far.far_building({**rec, "decoration": (P, C), "landmark": lm})[0][body:]
+        assert len(out) == 200
+        return int((out[:, :, 1].min(axis=1) >= 19.9).sum())
+
+    assert crown_kept({}) == 0
+    assert crown_kept({"far_keep_above_m": 19.5}) == 80

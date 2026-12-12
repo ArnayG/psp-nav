@@ -274,7 +274,9 @@ def sterling(poly, ground, body_top, params, stone, roof):
 
 
 def beinecke(poly, ground, body_top, params, stone, roof):
-    """The marble-panel box above the builder's dark glass ground storey (height_m), on four granite piers."""
+    """The marble-panel box above the builder's dark glass ground storey (height_m), on four granite piers
+    (`recess_piers_m` square). With the builder's `recess_m` the glass storey stands in under the box and the box
+    gets its underside."""
     f = Frame(poly, params)
     m = Mesh()
     granite = col(params, "granite_colour", "#B9B7AF")
@@ -312,9 +314,16 @@ def beinecke(poly, ground, body_top, params, stone, roof):
                 c = marble * (1.0 + 0.035 * (((i + r + 1) % 3) - 1))
                 z1, y1 = z0 + bay - 0.44, y0 + ph - 0.44
                 m.quad((x, y0, z0), (x, y0, z1), (x, y1, z1), (x, y1, z0), c, out=(s, 0, 0))
+    pier = float(params.get("recess_piers_m", 1.9))
     for sx in (-1, 1):
         for sz in (-1, 1):
-            prims.box(m, cx + sx * (hx - 0.9), cz + sz * (hz - 0.9), 1.9, 1.9, 0, h + 0.1, granite * 0.92, top=False)
+            prims.box(m, cx + sx * (hx - pier / 2), cz + sz * (hz - pier / 2), pier, pier, 0, h + 0.1, granite * 0.92,
+                      top=False)
+    if params.get("recess_m"):
+        # the builder sets the glass storey in by recess_m: the box's granite underside shows over the walk
+        y = h - 0.02
+        m.quad((cx - hx, y, cz - hz), (cx - hx, y, cz + hz), (cx + hx, y, cz + hz), (cx + hx, y, cz - hz),
+               granite * 0.7, out=(0, -1, 0))
     return f.place(m, ground)
 
 

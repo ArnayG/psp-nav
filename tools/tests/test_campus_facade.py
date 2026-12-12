@@ -474,3 +474,35 @@ def test_wall_gables_skip_notches_on_a_ragged_range_and_fit_a_short_unit():
     assert len(north) and (np.abs(north[:, :, 0]) > 12 - 0.01).all()
     short = Polygon([(0, -7), (12, -7), (12, 7), (0, 7)])
     assert len(np.asarray(wall_gables(short, 13.0, 20.0, *cols).arrays()[0])) == 2 * 5
+
+
+def test_beinecke_recess_gets_the_box_underside_and_corner_piers():
+    """Beinecke with the builder's `recess_m`: the marble box keeps the full footprint and gains a downward
+    granite underside at the glass storey's top; the corner piers are `recess_piers_m` square at the corners."""
+    from shapely.geometry import box
+    from models import campus_yale
+    poly = box(0, 0, 41, 27.3)
+    plain = campus_yale.MODELS["beinecke"](poly, 0.0, 4.2, {"front_deg": 90}, None, None)
+    rec = campus_yale.MODELS["beinecke"](poly, 0.0, 4.2, {"front_deg": 90, "recess_m": 4.0, "recess_piers_m": 2.2},
+                                         None, None)
+    P0, P = np.asarray(plain.arrays()[0]), np.asarray(rec.arrays()[0])
+    assert len(P) == len(P0) + 2
+    n = np.cross(P[:, 1] - P[:, 0], P[:, 2] - P[:, 0])
+    under = P[(n[:, 1] < 0) & (np.abs(P[:, :, 1] - 4.18).max(axis=1) < 0.01)]
+    assert len(under) == 2
+    assert np.isclose(np.ptp(under[:, :, 0]), 41, atol=0.6) and np.isclose(np.ptp(under[:, :, 2]), 27.3, atol=0.6)
+    low = P[P[:, :, 1].max(axis=1) <= 4.31]                   # the piers: vertical faces up to the storey's top
+    assert set(np.round(low[:, :, 0].ravel(), 1)) == {0.0, 2.2, 38.8, 41.0}
+    assert set(np.abs(np.round(low[:, :, 2].ravel(), 1))) == {0.0, 2.2, 25.1, 27.3}
+
+
+def test_campus_budget_reraises_into_what_the_tree_cut_freed(monkeypatch):
+    """Princeton's Blair Arch chunk: the facade cut ran to level 0 and the chunk was still over, so the trees were
+    halved too, which left room under the cap; that room goes back to the facades (Buyers Hall's bays)."""
+    tri = np.zeros((1, 3, 3))
+    monkeypatch.setattr(build_zone, "make_building", lambda rec: (np.repeat(tri, 30 * (rec["level"] + 1), 0), None, None))
+    cd = _budget_chunk(n_bld=0, n_trees=40)
+    cd.bld = [{"level": 3, "P": np.repeat(tri, 120, 0), "keep_facade": True}]
+    steps = build_zone.enforce_budget(cd, 160, None, simplify_fixed=True, campus=True)
+    assert "trees_proc" in steps and steps[-1] == "facade_reraise"
+    assert cd.bld[0]["level"] == 1 and cd.tri_count() <= 160

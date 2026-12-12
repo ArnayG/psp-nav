@@ -26,7 +26,7 @@ landmarks:
     osm_type: way
     osm_id: 114134159
     type: model
-    parameters: {model: yale.beinecke, body_windows: false, height_m: 4.2, front_deg: 118, top_m: 18.5,
+    parameters: {model: yale.beinecke, body_windows: false, height_m: 4.2, front_deg: 118, top_m: 18.5, recess_m: 4.0, recess_piers_m: 2.2,
                  wall_material: glass_curtain, wall_colour: "#2F3A40", marble_colour: "#F4EEDD", granite_colour: "#B9B7AF",
                  far_decoration_max: 120}
     note: "translucent Vermont marble panels in a grey granite grid over a recessed glass storey, on four corner piers"
@@ -35,7 +35,7 @@ landmarks:
     osm_id: 139759941
     type: model
     parameters: {model: yale.phelps_gate, body_windows: false, height_m: 22, front_deg: 118, wall_material: brick_red,
-                 wall_colour: "#B06A52", copper_colour: "#7FA39B", far_decoration_max: 200}
+                 wall_colour: "#C47C60", copper_colour: "#7FA39B", far_decoration_max: 200}
     note: "brownstone gate tower on College Street into Old Campus: pointed carriage arch, copper-capped corner turrets"
   - name: "Old Campus"
     osm_type: way
@@ -76,11 +76,13 @@ building_overrides:
   - {osm: w/139753873, wall_material: gothic_rubble, wall_colour: "#7E5444", roof_shape: gabled, roof_colour: "#5D6268", note: "Battell Chapel: Victorian Gothic brownstone"}
   - {osm: w/139753868, wall_material: gothic_rubble, wall_colour: "#8A5E4C", roof_shape: gabled, roof_colour: "#5D6268", note: "Street Hall: brownstone"}
   # Old Campus red brick, the Victorian halls under green copper: the sunlit salmon-red of the College Street
-  # photos (04, 21); the darker brick read near maroon in game
-  - {osm: w/139759953, height: 17, wall_material: brick_red, wall_colour: "#A85C47", roof_shape: gabled, roof_colour: "#7FA39B", note: "Farnam Hall: red brick, copper roof"}
-  - {osm: w/139759938, height: 17, wall_material: brick_red, wall_colour: "#A85C47", roof_shape: gabled, roof_colour: "#5D6268", note: "Lawrance Hall: red brick, slate with dormers"}
-  - {osm: w/230503538, height: 15, wall_material: brick_red, wall_colour: "#A85C47", roof_shape: gabled, roof_colour: "#5D6268", note: "Welch Hall"}
-  - {osm: w/139759943, height: 15, wall_material: brick_red, wall_colour: "#A85C47", roof_shape: gabled, roof_colour: "#5D6268", note: "McClellan Hall"}
+  # photos (04, 21); the darker brick read near maroon in game. The shared brick tile is mean-neutral (the tint
+  # gives back this colour), so what darkened it is the light on the sun-averted fronts (ambient_floor 0.72): the
+  # target sits lighter than the sunlit photo brick to read as it in the shade
+  - {osm: w/139759953, height: 17, wall_material: brick_red, wall_colour: "#C27A60", roof_shape: gabled, roof_colour: "#7FA39B", note: "Farnam Hall: red brick, copper roof"}
+  - {osm: w/139759938, height: 17, wall_material: brick_red, wall_colour: "#C27A60", roof_shape: gabled, roof_colour: "#5D6268", note: "Lawrance Hall: red brick, slate with dormers"}
+  - {osm: w/230503538, height: 15, wall_material: brick_red, wall_colour: "#C27A60", roof_shape: gabled, roof_colour: "#5D6268", note: "Welch Hall"}
+  - {osm: w/139759943, height: 15, wall_material: brick_red, wall_colour: "#C27A60", roof_shape: gabled, roof_colour: "#5D6268", note: "McClellan Hall"}
   - {osm: w/139759948, height: 12, wall_material: brick_red, wall_colour: "#9A5A48", roof_shape: gabled, roof_colour: "#5D6268", note: "Connecticut Hall (1752): Georgian red brick"}
   # Beaux-Arts limestone on Hewitt Plaza
   - {osm: w/139759935, wall_material: limestone_ashlar, wall_colour: "#CFC7B5", note: "Woolsey Hall"}

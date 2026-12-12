@@ -154,7 +154,8 @@ def far_building(rec, tol=1.5, box_it=False, deco_cap=None):
     wall = st.wall * (1 - mix) + st.window * mix
     m = Mesh()
     decoration = rec.get("decoration") if rec.get("landmark") else None
-    far_cap = int(((rec.get("landmark") or {}).get("parameters") or {}).get("far_decoration_max", FAR_DECORATION_MAX))
+    lm_params = (rec.get("landmark") or {}).get("parameters") or {}
+    far_cap = int(lm_params.get("far_decoration_max", FAR_DECORATION_MAX))
     if deco_cap is not None:
         far_cap = min(far_cap, int(deco_cap))
     if decoration is not None and not len(decoration[0]):
@@ -164,6 +165,11 @@ def far_building(rec, tol=1.5, box_it=False, deco_cap=None):
         # facets (column sides, capitals) vanish in the fog anyway
         P0 = np.asarray(decoration[0], float).reshape(-1, 3, 3)
         area = np.linalg.norm(np.cross(P0[:, 1] - P0[:, 0], P0[:, 2] - P0[:, 0]), axis=1)
+        above = lm_params.get("far_keep_above_m")
+        if above is not None:
+            # opt-in: a small crown on the skyline (Nassau Hall's cupola: many small faces, the landmark's
+            # silhouette from across the green) is kept whole first, then the largest of the rest
+            area = area + 1e9 * (P0[:, :, 1].min(axis=1) >= rec["base_y"] + float(above))
         keep = np.sort(np.argsort(-area, kind="stable")[:far_cap])
         decoration = (decoration[0][keep], decoration[1][keep])
     hidden = rec.get("hidden_far") or {}

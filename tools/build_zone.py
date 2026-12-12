@@ -664,7 +664,8 @@ def campus_budget(cd, cap, repaint=None, *, simplify_fixed=True):
     procedural props, ground decals (repaint without them), the smallest near trees down to TREE_KEEP of
     each kind (procedural first), half the OSM props, ground-paint pieces under SMALL_PAINT_M2 (smallest
     first); only then facades 3 -> 2 (entrances kept, 862283f) -> 1 -> 0, with the greedy overshoot
-    re-raised (b098233); then whatever trees and props are left. Returns the steps taken."""
+    re-raised (b098233); then whatever trees and props are left, and the facades re-raised again into what those
+    freed under the cap. Returns the steps taken."""
     steps, orig = [], {}
     over = lambda: cd.tri_count() > cap
     excess = lambda: cd.tri_count() - cap
@@ -750,6 +751,10 @@ def campus_budget(cd, cap, repaint=None, *, simplify_fixed=True):
     while over() and cd.props:
         cd.props = cd.props[::2] if len(cd.props) > 1 else []
         steps.append("props")
+    if orig and not over() and steps[-1] != "facade_reraise":
+        # the facade cut ran the chunk to level 0 and it was still over, so the trees went too: what their halving
+        # freed beyond the cap goes back to the facades (Princeton's Buyers Hall: level 0 -> 1, its bays, 60 tris)
+        reraise(cd, cap, orig, steps)
     return steps
 
 
@@ -2645,6 +2650,13 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
             arc_segs += plan["arcade_segs"]
         if not parts:
             continue
+        deco_parts = parts
+        recess = float(((spec or {}).get("parameters") or {}).get("recess_m") or 0) if university else 0.0
+        if recess > 0:
+            # opt-in landmark `recess_m`: the ground storey (height_m) stands that far in under the model's
+            # overhanging body, which keeps the full footprint (Beinecke's glass storey under the marble box); the
+            # shell and its colliders take the recessed outline, so the walk under the overhang stays open
+            parts = [q for p0 in parts for q in clean_footprint(p0.buffer(-recess, join_style=2)) if q.area >= 6.0] or parts
         if cache_mesh is not None:
             tris, uv, faces, rgb, eave = cache_mesh
             pieces = list(cache_buildings.chunk_meshes(tris, uv, faces, Z, chunks))
@@ -2712,7 +2724,7 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
             if spec is not None:
                 if f.get("base_outline") is not None:
                     rec["base_outline"] = f["base_outline"]     # a pinned building:part: its building's courts
-                major = max(parts, key=lambda p: p.area)
+                major = max(deco_parts, key=lambda p: p.area)
                 if spec["type"] != "stadium_bowl":
                     deco = campus_landmarks.detail(major, ground_y, top_y, crown_top, spec, st.wall, roof_col,
                                                    y_at=T.y_at)     # a portico stands on the ground at its front
@@ -2809,6 +2821,18 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
             if university:
                 rec["collider_refs"].extend(refs)
             add_detailed_roof(chunks, Z, roof_meshes, refs, rec)
+        piers = float(((spec or {}).get("parameters") or {}).get("recess_piers_m") or 0) if recess > 0 else 0.0
+        if piers > 0:
+            # the overhang's corner piers (`recess_piers_m` square, flush with the footprint's rectangle corners, as
+            # the model draws them): they collide to the storey's top
+            for p0 in deco_parts:
+                rc = np.asarray(p0.minimum_rotated_rectangle.exterior.coords[:4])
+                for k in range(4):
+                    u, v = rc[(k + 1) % 4] - rc[k], rc[k - 1] - rc[k]
+                    u, v = u / np.linalg.norm(u) * piers, v / np.linalg.norm(v) * piers
+                    sq = Polygon([rc[k], rc[k] + u, rc[k] + u + v, rc[k] + v])
+                    if sq.area > 0.5:
+                        colliders_for(chunks, Z, sq, top_y, owner=(cxk, czk), track=rec.get("collider_refs"))
         posts = [r for r in posts if all(Polygon(r).distance(p_) >= 1.6 for p_ in parts)]
         for ring in posts:
             colliders_for(chunks, Z, Polygon(ring), float(T.y_at(*ring[0])) + quad.POST_TOP * min(1.0, (top_y - base_y) / 7.0), owner=(cxk, czk), track=rec.get("collider_refs"))
