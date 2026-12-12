@@ -1,0 +1,66 @@
+# University of Pittsburgh (Pennsylvania). Public; schema in docs/UNIVERSITIES.md, style profiles in
+# tools/style_profiles/ (docs/CAMPUS_STYLES.md). Facts only: OSM ids from the Geofabrik Pennsylvania extract,
+# heights from public descriptions and USGS 3DEP LiDAR.
+# Oakland: the Cathedral of Learning's 163 m limestone tower and Heinz Memorial Chapel on the Cathedral lawn,
+# Fifth and Forbes Avenues' limestone and brick halls, the hill climbing to upper campus, Schenley Park to the east.
+style_profile: campus_u_pitt
+centre: {lat: 40.4440, lon: -79.9555}
+radius_m: 700
+landmarks:
+  - name: "Cathedral of Learning"
+    osm_type: way
+    osm_id: 30678664
+    type: model
+    parameters:
+      model: pitt.cathedral
+      height_m: 15.5
+      front_deg: 45
+      portal_at_m: [24.5, 23.3]
+      crown_parapet_m: 150      # 3DEP LiDAR maximum over the shaft; the pinnacle tips reach 163 m (OSM)
+      wall_material: limestone_ashlar
+      wall_colour: "#C9C2B2"
+      far_decoration_max: 420
+      body_windows: false
+      # the setback stages: OSM building:parts w/841117936-45 ([height m, ring of [east, north] m from the
+      # footprint centroid]); the four-storey base (w/841117946, 15.5 m) is the extruded footprint
+      parts:
+        - [163, [[7.6, 19.1], [10.7, 15.8], [16.1, 10.1], [19.5, 6.6], [6.7, -5.0], [3.8, -1.9], [-1.5, 4.1],
+                 [-4.7, 7.4]]]
+        - [139.7, [[14.3, 19.1], [10.7, 15.8], [16.1, 10.1], [19.8, 13.3]]]
+        - [139.7, [[-5.0, 0.8], [-1.5, 4.1], [3.8, -1.9], [0.7, -4.9]]]
+        - [116.4, [[3.8, -1.9], [6.7, -5.0], [19.5, 6.6], [16.1, 10.1], [19.8, 13.3], [22.7, 10.2], [26.1, 6.6],
+                   [22.1, 3.3], [9.9, -7.8], [6.5, -10.9], [3.5, -7.8], [0.7, -4.9]]]
+        - [116.4, [[-5.0, 0.8], [-8.0, 3.9], [-8.6, 4.5], [-11.3, 7.5], [-7.9, 10.8], [4.1, 22.3], [7.9, 25.8],
+                   [11.4, 22.1], [14.3, 19.1], [10.7, 15.8], [7.6, 19.1], [-4.7, 7.4], [-1.5, 4.1]]]
+        - [89.3, [[-8.0, 3.9], [-5.0, 0.8], [0.7, -4.9], [3.5, -7.8], [-4.7, -15.8], [-16.0, -3.6]]]
+        - [54.3, [[4.1, 22.3], [-7.9, 10.8], [-15.7, 18.9], [-3.1, 30.5]]]
+        - [54.3, [[22.1, 3.3], [9.9, -7.8], [17.9, -16.6], [29.7, -5.3]]]
+        - [34.9, [[22.7, 10.2], [19.8, 13.3], [14.3, 19.1], [11.4, 22.1], [18.5, 29.3], [21.0, 28.4], [22.2, 26.5],
+                  [23.7, 25.2], [26.1, 26.2], [29.2, 23.2], [28.2, 20.3], [29.7, 19.1], [30.7, 18.1], [30.6, 17.4]]]
+        - [31.0, [[-16.0, -3.6], [-4.7, -15.8], [-12.2, -23.2], [-23.8, -10.9]]]
+    note: "1926-37, Charles Klauder: 42 storeys and 163 m of Indiana limestone Late Gothic Revival over a
+      four-storey base (OSM heights; Commons photos, refs 01-03). Every setback stage is the union of the OSM
+      building:parts at least that tall: the 34.9 m entrance block on the Fifth Avenue front, the 54.3 m wings,
+      the 89.3 m south-west block, the shaft at 116.4 m and 139.7 m and the crown to 163 m, with unbroken piers
+      between window strips, a traceried window heading each broad face, pinnacles and the crown's clusters"
+  - name: "Heinz Memorial Chapel"
+    osm_type: way
+    osm_id: 30678681
+    type: model
+    parameters: {model: pitt.heinz, height_m: 22, front_deg: 225, nave_w_m: 15.5, transept_z_m: 7.4,
+                 transept_w_m: 7.6, transept_x_m: [-9.2, 15.2], roof_rise_m: 12, spire_m: 65,
+                 wall_material: limestone_ashlar, wall_colour: "#CFC8B8", roof_colour: "#4E555C",
+                 far_decoration_max: 240, body_windows: false}
+    note: "1933-38 French Gothic chapel in limestone: a steep slate nave and transept, buttresses with pinnacles
+      between tall lancets, the great transept window, the deep portal with its red doors and great window on the
+      south-west front facing the Cathedral, the slender fleche over the crossing; ridge 34.7 m and fleche 64.6 m
+      (3DEP LiDAR p90 and maximum; Commons photo, ref 04)"
+extra_detail_areas:
+  - {name: "Cathedral lawn and Heinz Chapel", centre: {lat: 40.4446, lon: -79.9527}, radius_m: 130}
+budgets: {near_triangles: 3000}   # bench_campus --fit: 2750 refused (terrain + pinned landmarks), 3000 22.4, 3250 24.3, 3500 25.3 ms
+# near_cap_areas: GE hot-spot disks from the full-zone sweep (tools/bench_campus.py pitt --sweep):
+# 100 m disks at the chunk centres over 24 ms, cap x (23.8/ms)^1.5 (docs/UNIVERSITIES.md)
+near_cap_areas:
+  - {centre: [40.450367, -79.956255], radius_m: 100, cap: 2800}   # spot -64,-704, 24.9 ms
+  - {centre: [40.446894, -79.959277], radius_m: 100, cap: 2900}   # spot -320,-320, 24.2 ms
+  - {centre: [40.443421, -79.948701], radius_m: 100, cap: 2900}   # spot 576,64, 24.2 ms

@@ -1,0 +1,20 @@
+{
+  "id": "u_pitt",
+  "name": "University of Pittsburgh",
+  "format": 1,
+  "bbox": [
+    -79.97910745156356,
+    40.42591256534086,
+    -79.93189254843644,
+    40.462087434659146
+  ],
+  "data_zooms": [
+    12,
+    14,
+    16
+  ],
+  "min_view_zoom": 11,
+  "max_view_zoom": 19,
+  "pak": "tiles.pak",
+  "attribution": "© OpenStreetMap contributors"
+}

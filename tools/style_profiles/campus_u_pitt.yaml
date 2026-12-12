@@ -1,0 +1,26 @@
+# University of Pittsburgh: campus-specific look from public photos (reference only; facts only).
+# Inherits campus_neoclassical_limestone; the `campus` block overrides the builder defaults.
+# Distinctive: the Indiana limestone Late Gothic Cathedral of Learning and Heinz Memorial Chapel over the Cathedral
+#   lawn, Beaux-Arts limestone and buff-brick halls along Fifth and Forbes Avenues, mid-century concrete towers
+#   (Posvar Hall, the Litchfield Towers), dense city blocks climbing the hill to upper campus.
+id: campus_u_pitt
+kind: campus_site
+parent: campus_neoclassical_limestone
+campus:
+  wall_material: limestone_ashlar
+  wall_colour: '#CFC6B2'
+  wall_mix:
+  - {material: limestone_ashlar, colour: '#CFC6B2', weight: 0.3}
+  - {material: brick_buff, colour: '#BFA684', weight: 0.22}
+  - {material: concrete, colour: '#AEAAA2', weight: 0.2}
+  - {material: brick_red, colour: '#8C4E3E', weight: 0.13}
+  - {material: glass_curtain, colour: '#7F929C', weight: 0.15}
+  roof_material: slate_roof
+  roof_colour: '#585C60'
+  roof_shape: flat
+  flat_roof_material: membrane_roof
+  flat_roof_colour: '#9C9A94'
+  trim_colour: '#D6CEBC'
+  palette: {lawn: '#5E8A44', park: '#5E8A44', footway: '#A8A49C', path: '#A8A49C', plaza: '#ADA79C', flat_roof: '#9C9A94'}
+  ground_materials: {footway: concrete_slab, path: concrete_slab}
+  trees: {shade_oak: 0.45, shade_maple: 0.45, tall_spruce: 0.1}

@@ -1598,6 +1598,26 @@
       ],
       "region": "u_penn-state",
       "zone": "u_penn-state"
+    },
+    {
+      "id": "pitt",
+      "name": "University of Pittsburgh",
+      "where": "Pennsylvania",
+      "abbr": "Pitt",
+      "lat": 40.4443,
+      "lon": -79.9532,
+      "colors": [
+        "#003594",
+        "#FFB81C"
+      ],
+      "listed": false,
+      "airport": "PIT",
+      "airport_ll": [
+        40.4915,
+        -80.2329
+      ],
+      "region": "u_pitt",
+      "zone": "u_pitt"
     }
   ]
 }

@@ -8,7 +8,7 @@ tools/.venv/bin/python tools/build_universities_zones.py --all --force
 tools/.venv/bin/python tools/build_textures.py campus --include-set suburb
 ```
 
-The public catalogue has 80 campuses. Stanford links to the full Stanford zone and
+The public catalogue has 81 campuses. Stanford links to the full Stanford zone and
 Palo Alto map, which use their existing builders. The university builder generates
 the other 50 campus zones and their 4 km × 4 km map regions at Palo Alto's tile
 zooms. The default 3D radius is 1000 m. The spawn and `home` use the nearest

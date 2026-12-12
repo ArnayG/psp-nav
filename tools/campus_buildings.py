@@ -112,6 +112,10 @@ def merge_model_parts(features, model_keys):
     building would out-height or overlap it and bury its roof, windows and towers (JHU Gilman Hall's 16 parts).
     The pinned record stands on the building's full outline and the building's other parts are dropped. A pin
     on one particular building:part (UMass Du Bois's tower over its plaza base) keeps that part and its siblings.
+    Where the parts tile the outline, collect_buildings hands the outline to its largest part: that record then
+    wears the building's own tags (`landmark_tags`), not the part's height, roof:shape and material (Penn State
+    Old Main's 20 m brick skillion strip w/387272873 came out as a red-brick range over the stone model). Parts
+    with no parent (the building itself is also tagged building:part) that lie inside a model's outline go too.
     features: collect_buildings output; model_keys: {(osm_type, id)} of the model pins.
     -> (features, [dropped part keys])"""
     model_keys = set(model_keys)
@@ -121,11 +125,27 @@ def merge_model_parts(features, model_keys):
         alias = bool(set(map(tuple, f.get("aliases", []))) & model_keys)
         return alias or (own and "parent" not in f)
     owners = {tuple(f["parent"]) if "parent" in f else osm_key(f) for f in features if whole_pin(f)}
+    # parts the spatial match left without a parent because the building itself is also tagged building:part
+    # (NYU Bobst's rooftop parts, USC Mudd Hall's tower part): inside a model's outline they go too
+    outlines = [f.get("outline") if "outline" in f else f.get("base_outline", f["xz"]) for f in features
+                if whole_pin(f)]
+    tree = shapely.STRtree(outlines) if outlines else None
+
+    def inside_model(f):
+        if tree is None or "parent" in f or "building:part" not in f["tags"] or whole_pin(f):
+            return False
+        g = f["xz"]
+        return any(g.intersection(outlines[i]).area >= 0.8 * g.area for i in tree.query(g, predicate="intersects"))
     out, dropped = [], []
     for f in features:
-        if whole_pin(f):
+        if inside_model(f):
+            dropped.append(osm_key(f))
+        elif whole_pin(f):
             whole = f.get("outline") if "outline" in f else f.get("base_outline", f["xz"])
-            out.append(dict(f, xz=whole, outline=whole))
+            rec = dict(f, xz=whole, outline=whole)
+            if f.get("aliases") and "landmark_tags" in f and "building:part" in f["tags"]:
+                rec["tags"] = dict(f["landmark_tags"])      # the absorbed outline's tags, not its largest part's
+            out.append(rec)
         elif "parent" in f and tuple(f["parent"]) in owners:
             dropped.append(osm_key(f))
         else:

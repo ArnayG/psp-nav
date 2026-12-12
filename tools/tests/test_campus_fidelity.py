@@ -267,6 +267,42 @@ def test_landmark_model_swallows_its_building_parts():
     assert B.merge_model_parts(other, {("way", 21)}) == (other, [])
 
 
+def test_landmark_model_record_wears_its_outline_tags():
+    """Parts tiling the outline: collect_buildings hands the outline to the largest part, and the model pin on the
+    outline then stands on that record. It must wear the building's tags, not the part's own height, roof shape
+    and material (Penn State Old Main's 20 m brick skillion strip drew a red-brick range over the stone model)."""
+    outline = dict(kind="way", id=1, xz=box(0, 0, 20, 10), tags={"building": "university", "name": "Old Main"})
+    strip = dict(kind="way", id=2, xz=box(0, 0, 20, 6), tags={"building:part": "yes", "height": "20",
+                                                             "roof:shape": "skillion", "building:material": "brick"})
+    rest = dict(kind="way", id=3, xz=box(0, 6, 20, 10), tags={"building:part": "yes", "height": "14"})
+    feats = list(B.collect_buildings([outline, strip, rest]))
+    main = next(f for f in feats if f["id"] == 2)
+    assert main["aliases"] == [("way", 1)] and main["tags"]["roof:shape"] == "skillion"
+    out, dropped = B.merge_model_parts(feats, {("way", 1)})
+    assert dropped == [("way", 3)]
+    (rec,) = out
+    assert rec["xz"].equals(outline["xz"])
+    assert rec["tags"] == outline["tags"]
+    # without a model pin the part keeps its own tags
+    out, dropped = B.merge_model_parts(feats, set())
+    assert next(f for f in out if f["id"] == 2)["tags"]["roof:shape"] == "skillion" and dropped == []
+
+
+def test_landmark_model_drops_orphan_parts_inside_it():
+    """A building tagged both building and building:part is no parent to its parts (NYU Bobst's rooftop
+    structures, USC Mudd Hall's tower), so they stand alone; inside a model's outline they are dropped too."""
+    pin = dict(kind="way", id=1, xz=box(0, 0, 20, 20), tags={"building": "university", "building:part": "yes"})
+    roof = dict(kind="way", id=2, xz=box(5, 5, 10, 10), tags={"building:part": "yes", "min_height": "43"})
+    edge = dict(kind="way", id=3, xz=box(18, 0, 30, 5), tags={"building:part": "yes"})     # mostly outside
+    near = dict(kind="way", id=4, xz=box(40, 0, 50, 5), tags={"building": "yes"})
+    feats = list(B.collect_buildings([pin, roof, edge, near]))
+    assert all("parent" not in f for f in feats)
+    out, dropped = B.merge_model_parts(feats, {("way", 1)})
+    assert dropped == [("way", 2)]
+    assert {f["id"] for f in out} == {1, 3, 4}
+    assert B.merge_model_parts(feats, set())[1] == []
+
+
 def test_procedural_landmark_parts_wear_its_finish():
     """A procedural landmark (classical_portico and friends) keeps its OSM building:parts; they wear the
     landmark's yaml wall_material / wall_colour / roof_colour, not the campus flat-roof grey (Hill Auditorium)."""

@@ -665,3 +665,11 @@ universities:
     lat: 40.7975
     lon: -77.8620
     colors: ["#041E42", "#FFFFFF"]
+  - id: pitt
+    listed: false
+    name: "University of Pittsburgh"
+    where: "Pennsylvania"
+    abbr: "Pitt"
+    lat: 40.4443
+    lon: -79.9532
+    colors: ["#003594", "#FFB81C"]
