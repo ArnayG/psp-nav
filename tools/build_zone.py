@@ -424,13 +424,25 @@ def make_building(rec, roof_parts=None):
     else:
         P, C = m.bake()
     if rec.get("decoration") is not None:
-        positions, colours = rec["decoration"]
+        # a model's `with m.material(...)` faces (deco_split: its plain part + PNCK v2 textured part); the far
+        # stand-in keeps the whole baked decoration
+        split = rec.get("deco_split")
+        positions, colours = rec["decoration"] if split is None else split[:2]
         courts = landmark_courts(rec)
         if courts is not None and len(positions):
             # landmark crowns (chapel gable, pagoda tiers, clock tower ...) mass on the footprint's extent: keep
             # its courts open
             positions, colours = cut_courts(positions, colours, courts, rec["base_y"] + 1.0)
         P, C = np.concatenate([P.reshape(-1, 3, 3), positions]), np.concatenate([C, colours])
+        if split is not None:
+            dT = split[2]
+            if courts is not None:          # textured faces over a court go whole (their UVs don't re-cut)
+                cen = dT[0][:, :, [0, 2]].mean(axis=1)
+                keep = ~((dT[0][:, :, 1].min(axis=1) > rec["base_y"] + 1.0)
+                         & shapely.contains_xy(courts, cen[:, 0], cen[:, 1]))
+                dT = tuple(a[keep] for a in dT)
+            own = rec.get("T") if ocm is not None else None
+            rec["T"] = dT if own is None else tuple(np.concatenate([a, b]) for a, b in zip(own, dT))
     if rec.get("arcade") is not None and len(rec["arcade"][0]):
         aP, aC = rec["arcade"]
         if rec.get("hidden"):           # the facade over an arcade on a party wall goes with the wall
@@ -1269,6 +1281,20 @@ def split_tex(mesh):
         for mid, n in zip(*np.unique(M[wide], return_counts=True)):
             UV_WIDE[int(mid)] = UV_WIDE.get(int(mid), 0) + int(n)
     return P[~t], C[~t], (P[t], C[t], UV[t], M[t]) if t.any() else None
+
+
+def landmark_decoration(deco):
+    """A landmark detail mesh -> its record keys: `decoration` (P, C) baked plain (the far stand-in's crown, and
+    the near mesh of an untextured model, byte for byte as before), plus `deco_split` (plain P, C and the PNCK v2
+    textured (P, C, UV, M)) when the model drew faces inside `with m.material(...)`: make_building then puts the
+    textured ones in rec["T"], encoded as textured near submeshes like a dataset building's."""
+    out = {"decoration": deco.bake()}
+    M, _ = deco.mats()
+    if len(M) and (M > 0).any():
+        split = split_tex(deco)
+        if split[2] is not None:
+            out["deco_split"] = split
+    return out
 
 
 # ground paint classes drawn with a texture material when near (PNCK v2); the paint colour still
@@ -2860,7 +2886,7 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
                 if spec["type"] != "stadium_bowl":
                     deco = campus_landmarks.detail(major, ground_y, top_y, crown_top, spec, st.wall, roof_col,
                                                    y_at=T.y_at)     # a portico stands on the ground at its front
-                    rec["decoration"] = deco.bake()
+                    rec.update(landmark_decoration(deco))
                     campus_night(getattr(deco, "night_glow", None),
                                  [(k, x, y, z, ground_y) for k, x, y, z in getattr(deco, "night_lights", ())])
                 ref_type, ref_id = (spec["osm_type"], int(spec["osm_id"])) if pinned else key

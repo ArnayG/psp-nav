@@ -665,3 +665,40 @@ def test_levels_only_height_puts_the_pitched_roof_on_top_of_the_levels():
     assert campus_buildings.levels_roof_rise(range_, dict(spec, shape="flat"), "osm_levels") == 0.0
     deep = campus_buildings.levels_roof_rise(box(0, 0, 60, 40), spec, "osm_levels")
     assert deep == campus_buildings.LEVELS_ROOF_MAX_M
+
+
+def test_untextured_model_decoration_stays_plain():
+    """A model with no `with m.material(...)` faces keeps the plain path: only `decoration`, baked as before."""
+    from zone_common import Mesh
+    from models import prims
+    m = Mesh()
+    prims.box(m, 5, 5, 2, 2, 16, 20, np.array([0.6, 0.55, 0.5]))
+    keys = build_zone.landmark_decoration(m)
+    assert set(keys) == {"decoration"}
+    P0, C0 = m.bake()
+    assert np.array_equal(keys["decoration"][0], P0) and np.array_equal(keys["decoration"][1], C0)
+    rec = {**_gabled_rec({}), "landmark": {"type": "model", "parameters": {}}, **keys}
+    P, C, _ = build_zone.make_building(rec)
+    body = build_zone.make_building({**_gabled_rec({}), "landmark": {"type": "model", "parameters": {}}})
+    assert np.array_equal(np.asarray(P).reshape(-1, 3, 3), np.concatenate([np.asarray(body[0]).reshape(-1, 3, 3), P0]))
+    assert np.array_equal(C, np.concatenate([body[1], C0])) and "T" not in rec
+
+
+def test_textured_model_decoration_goes_to_textured_submeshes():
+    """Faces a model draws inside `with m.material(...)` leave the plain mesh for rec["T"] (PNCK v2 near
+    submeshes with planar UVs); the far stand-in's `decoration` still holds every face."""
+    from zone_common import Mesh, material_id
+    from models import prims
+    m = Mesh()
+    prims.box(m, 5, 5, 2, 2, 16, 20, np.array([0.6, 0.55, 0.5]))            # plain: 10 triangles
+    with m.material("gothic_rubble"):
+        prims.box(m, 20, 5, 4, 4, 16, 24, np.array([0.56, 0.53, 0.48]))     # textured: 10 triangles
+    keys = build_zone.landmark_decoration(m)
+    assert len(keys["decoration"][0]) == 20
+    rec = {**_gabled_rec({}), "landmark": {"type": "model", "parameters": {}}, **keys}
+    P, C, _ = build_zone.make_building(rec)
+    body = build_zone.make_building({**_gabled_rec({}), "landmark": {"type": "model", "parameters": {}}})
+    assert len(np.asarray(P).reshape(-1, 3, 3)) == len(np.asarray(body[0]).reshape(-1, 3, 3)) + 10
+    TP, TC, TUV, TM = rec["T"]
+    assert len(TP) == 10 and set(TM.tolist()) == {material_id("gothic_rubble")}
+    assert np.abs(TUV).max() > 0                                          # tiled, not a zero UV

@@ -23,10 +23,9 @@ landmarks:
       blocks: [[-24, -10, 21.9], [-10, -0.3, 12.9], [-0.3, 5.5, 18.4], [5.5, 21, 22.4]]
       turrets: [[-19.4, -2.5, 1.4, 29.2], [-21.1, 5.2, 1.8, 23.2]]     # [east, north, radius, height m]
       masts: [[-19.4, -2.5, 34.6]]
-      block_walls: false
-    note: "1928 (John H. Smith, for Middlesex University; NRHP): fieldstone rubble blocks with dressed window
-      surrounds and crenellated parapets, the round east tower and the tall south-west turret (Commons photos;
-      3DEP heights per block)"
+    note: "1928 (John H. Smith, for Middlesex University; NRHP): fieldstone rubble blocks (the model's own walls in
+      the textured gothic_rubble) with dressed window surrounds and crenellated parapets, the round east tower and
+      the tall south-west turret (Commons photos; 3DEP heights per block)"
   - name: "Berlin Chapel"
     osm_type: way
     osm_id: 159861827
@@ -60,18 +59,6 @@ extra_detail_areas:
   - {name: "Usen Castle", centre: {lat: 42.366955, lon: -71.255636}, radius_m: 40}
   - {name: "Chapels Pond and the Three Chapels", centre: {lat: 42.368447, lon: -71.26043}, radius_m: 45}
 budgets: {near_triangles: 3000}   # bench_campus --fit: 2750 21.8, 3000 23.7, 3250 24.5, 3500 27.0 ms
-# Usen Castle's taller blocks as buildings over its outline (inset 6 cm), so their walls wear the builder's textured
-# fieldstone and windows; the castle model (block_walls: false) crowns them with parapets and turrets
-osm_edits:
-  - {area: {building: "yes", height: "19.8", "building:material": stone, "building:colour": "#8E877B", "roof:shape": flat, _facade: georgian},
-     note: "Usen Castle west block: the outline slice, roof at 76.5 m (3DEP), wears the textured fieldstone; the model adds parapets",
-     ring: [[42.3669274, -71.255863], [42.3669215, -71.2558692], [42.3669215, -71.2558794], [42.3669252, -71.2558863], [42.3669313, -71.2558897], [42.3669373, -71.2558889], [42.3669436, -71.2558839], [42.3669821, -71.2558851], [42.3669826, -71.255899], [42.3669871, -71.2559091], [42.3669937, -71.2559151], [42.3670006, -71.2559181], [42.3670133, -71.2559117], [42.3670172, -71.2559039], [42.3670191, -71.25589], [42.3670169, -71.2558766], [42.3670211, -71.255764], [42.366989, -71.2557583], [42.3669295, -71.2557583]]}
-  - {area: {building: "yes", height: "18.0", "building:material": stone, "building:colour": "#8E877B", "roof:shape": flat, _facade: georgian},
-     note: "Usen Castle middle block: the outline slice, roof at 73.0 m (3DEP), wears the textured fieldstone; the model adds parapets",
-     ring: [[42.3669012, -71.2555698], [42.3669054, -71.2555786], [42.3669047, -71.2556378], [42.366993, -71.2556389], [42.3669939, -71.2555698]]}
-  - {area: {building: "yes", height: "22.4", "building:material": stone, "building:colour": "#8E877B", "roof:shape": flat, _facade: georgian},
-     note: "Usen Castle round east tower: the outline slice, roof at 77.0 m (3DEP), wears the textured fieldstone; the model adds parapets",
-     ring: [[42.3669942, -71.2555532], [42.3669987, -71.2555438], [42.3670072, -71.2555125], [42.3670084, -71.2554898], [42.3670072, -71.2554712], [42.3670021, -71.2554521], [42.3669891, -71.2554267], [42.3669717, -71.2554127], [42.3669492, -71.255403], [42.3669275, -71.2554043], [42.3669114, -71.2554126], [42.3668945, -71.2554293], [42.3668828, -71.2554518], [42.366876, -71.2554737], [42.366875, -71.255503], [42.3668799, -71.2555307], [42.366887, -71.2555487], [42.3669002, -71.2555684], [42.366994, -71.2555684]]}
 # near_cap_areas: GE hot-spot disks from the full-zone sweep (tools/bench_campus.py brandeis --sweep):
 # 100 m disks at the chunk centres over 24 ms, cap x (23.8/ms)^1.5 (docs/UNIVERSITIES.md)
 near_cap_areas:

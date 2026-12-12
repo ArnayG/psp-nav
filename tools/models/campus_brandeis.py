@@ -57,9 +57,6 @@ def castle(poly, ground, body_top, params, stone, roof):
     glass = col(params, "window_colour", "#3A4044")
     leads = col(params, "roof_colour", "#6F6D68")
     wall_mat = params.get("wall_material", "gothic_rubble")
-    # block_walls false: the blocks' walls come from osm_edits buildings on the same slices (the builder's textured
-    # fieldstone and its windows); the model keeps the parapets, turrets and the low link's windows
-    walls = bool(params.get("block_walls", True))
     c = poly.centroid
     x0, z0, x1, z1 = poly.bounds
     base = body_top - ground
@@ -85,7 +82,7 @@ def castle(poly, ground, body_top, params, stone, roof):
             if covered(mx + nx * 0.4, mz + nz * 0.4, h):
                 continue
             ux, uz = (bx - ax) / L, (bz - az) / L
-            if h > base + 0.3 and walls:          # the block's walls above the extruded body
+            if h > base + 0.3:                    # the block's walls above the extruded body (textured rubble)
                 with m.material(wall_mat):
                     m.quad((ax, ground + base, az), (bx, ground + base, bz), (bx, y1, bz), (ax, y1, az), rubble,
                            out=(nx, 0, nz))
@@ -96,7 +93,7 @@ def castle(poly, ground, body_top, params, stone, roof):
             if n == 0 and L >= 1.6:               # a round tower's facets: a window column on every third
                 short[0] += 1
                 n = 1 if short[0] % 3 == 0 else 0
-            for i in range(n if walls or h <= base + 0.3 else 0):
+            for i in range(n):
                 t = (i + 0.5) * L / n
                 px, pz = ax + ux * t + nx * 0.06, az + uz * t + nz * 0.06
                 for r in range(max(0, rows)):
