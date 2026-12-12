@@ -22,8 +22,10 @@ landmarks:
     osm_id: 251381943
     type: model
     parameters: {model: cornell.sage_chapel, height_m: 9, tower_m: 1.5, wall_material: gothic_rubble,
-                 wall_colour: "#6E4A3E", roof_colour: "#4F5654", far_decoration_max: 160}
-    note: "1873 Gothic Revival chapel in brownstone (Henry Hardenbergh), steep slate gable (public description)"
+                 wall_colour: "#6E4A3E", roof_colour: "#4F5654", far_decoration_max: 160, front_deg: 158,
+                 front_window: true, body_windows: false}
+    note: "1873 Gothic Revival chapel in brownstone (Henry Hardenbergh), steep slate gable; on the south front the
+      great traceried window over a gabled porch with pinnacles, lancets down the sides (public description, ref 02)"
 extra_detail_areas:
   - {name: "Queens Campus and Voorhees Mall", centre: {lat: 40.4993, lon: -74.4466}, radius_m: 130}
 budgets: {near_triangles: 3000}   # bench_campus --fit: 2750 20.3, 3000 22.4, 3250 24.1 ms

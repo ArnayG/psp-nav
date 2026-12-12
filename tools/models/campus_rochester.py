@@ -104,7 +104,7 @@ def _lancet(w, ys, a, seg=6):
     return [(x, ys + a * math.sqrt(max(0.0, 1 - abs(x) / w))) for x in xs]
 
 
-def _vault(m, w, ys, a, l, shell, lattice, frame, along="z"):
+def _vault(m, w, ys, a, l, shell, lattice, frame, along="z", diamond=False):
     """A pointed barrel vault of half-width w (springing ys, rise a) and half-length l, its two ends filled with a
     dark pointed window crossed by light mullions and transoms (Interfaith Chapel's concrete lattice)."""
     prof = _lancet(w, ys, a)
@@ -122,6 +122,22 @@ def _vault(m, w, ys, a, l, shell, lattice, frame, along="z"):
         for (u0, y0), (u1, y1) in zip(prof, prof[1:]):
             m.tri(P(0.0, ys, v), P(u0, y0, v), P(u1, y1, v), lattice, out=out)
         v2 = e * (l + 0.1)
+        if diamond:                                                  # the criss-cross concrete lattice (ref 02)
+            def inside(u, y):
+                return ys <= y <= ys + a * math.sqrt(max(0.0, 1 - abs(u) / w)) - 0.2 and abs(u) <= w - 0.2
+            n = 7
+            for sl in (1.0, -1.0):                                   # bars at about 60 deg either way
+                k_ = sl * 0.58                                       # du/dy
+                for i in range(-n - 3, n + 4):
+                    c = i * 2 * w / n                                # u at the springing line
+                    ts = [ys + (a * 1.2) * j / 40 for j in range(41)]
+                    pts = [(c + k_ * (y - ys), y) for y in ts if inside(c + k_ * (y - ys), y)]
+                    if len(pts) < 2:
+                        continue
+                    (ua, ya), (ub, yb) = pts[0], pts[-1]
+                    hw = 0.13
+                    m.quad(P(ua - hw, ya, v2), P(ua + hw, ya, v2), P(ub + hw, yb, v2), P(ub - hw, yb, v2), frame, out=out)
+            continue
         for k in range(-3, 4):                                       # mullions up to the arch
             u = k * w / 4
             yt = ys + a * math.sqrt(max(0.0, 1 - abs(u) / w)) - 0.3
@@ -148,9 +164,41 @@ def interfaith_chapel(poly, ground, body_top, params, stone, roof):
     rise = float(params.get("crown_m", 11.0))
     l = half * 0.62
     for along in ("z", "x"):
-        _vault(m, w, ys, rise, l, concrete, GLASS, concrete * 1.06, along=along)
+        _vault(m, w, ys, rise, l, concrete, GLASS, concrete * 1.06, along=along,
+               diamond=params.get("lattice") == "diamond")
+    if params.get("entrance_floor_m") is not None:
+        _entrance(m, f, w, h, band, float(params["entrance_floor_m"]), concrete, half)
     out = f.place(m, ground)
     return out
+
+
+def _entrance(m, f, w, h, band, floor, concrete, half):
+    """The east entrance (ref 02): the frieze carried forward to the wall face over a screen of three door pairs
+    between pale lattice panels; `floor` is the entrance's ground above the model's (low, river-side) ground."""
+    zf = f.reach(0, -1)
+    zb = half * 0.75
+    if zf > zb + 0.3:                                                 # the frieze over the doors, out to the face
+        prims.box(m, 0, -(zb + zf) / 2 - 0.15, 2 * w * 1.1, zf - zb + 0.3, h - 0.3, h + band, concrete)
+        prims.box(m, 0, -zf - 0.2, 2 * w * 1.3, 0.6, h - 0.6, h - 0.1, concrete * 0.96)   # the lower step either side
+    z = -zf - 0.06
+    out = (0, 0, -1)
+    y0, y1 = floor, h - 0.3
+    if y1 - y0 < 2.5:
+        return
+    m.quad((-w, y0, z), (w, y0, z), (w, y1, z), (-w, y1, z), GLASS, out=out)
+    pale = concrete * 1.1
+    wood = (0.42, 0.29, 0.19)
+    z2 = z - 0.05
+    dw = 2 * w / 7
+    for k in range(7):                                                # panel, door, panel, door, panel, door, panel
+        xa, xb = -w + k * dw + 0.1, -w + (k + 1) * dw - 0.1
+        if k % 2:
+            yt = min(y1 - 0.4, y0 + 3.2)
+            m.quad((xa, y0, z2), (xb, y0, z2), (xb, yt, z2), (xa, yt, z2), wood, out=out)
+        else:
+            for j in range(4):                                        # the lattice slats
+                x = xa + (xb - xa) * (j + 0.5) / 4
+                m.quad((x - 0.07, y0, z2), (x + 0.07, y0, z2), (x + 0.07, y1, z2), (x - 0.07, y1, z2), pale, out=out)
 
 
 MODELS = {"rush_rhees": rush_rhees, "interfaith_chapel": interfaith_chapel}

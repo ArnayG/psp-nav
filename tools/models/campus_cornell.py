@@ -143,11 +143,56 @@ def sage_chapel(poly, ground, body_top, params, stone, roof):
     tw = nave * 0.6
     tower(m, 0, tz, tw, tw, h, h + rise + float(params.get("tower_m", 4.5)), wall, cap="pyramid", cap_h=tw * 0.5,
           cap_col=slate, openings=1)
+    if params.get("front_window"):           # opt-in (Rutgers' Kirkpatrick Chapel); Sage Chapel leaves it off
+        _chapel_front(m, f, poly, h, rise, nave, wall, slate)
     out = f.place(m, ground)
     # tall pointed lancets in pairs along the nave and transept walls (Commons photo)
+    fx, fz = f.world_dir(0, -1)
+    skip = (lambda x_, z_, o: o[0] * fx + o[1] * fz > 0.7) if params.get("front_window") else None   # the front's own
     footprint_windows(out, poly, ground + 1.8, ground + h - 0.8, bay=3.4, rows=1, w=1.1, h=max(3.0, h - 3.5),
-                      arch=0.9, margin=1.5, colour=PANE)
+                      arch=0.9, margin=1.5, colour=PANE, skip=skip)
     return out
+
+
+def _chapel_front(m, f, poly, h, rise, nave, wall, slate):
+    """The Gothic chapel front (local coords; Kirkpatrick Chapel, Rutgers ref 02): on the gable wall a great pointed
+    window in a pale stone surround with mullions, a transom and a small rose in its head; before it, on the
+    plan's own porch bump (else on the wall), a gabled entrance porch with a pointed portal and corner pinnacles."""
+    from models.campus_bu import _front_reach, _pointed
+    xs = [k * 0.5 for k in range(-40, 41)]
+    reach = {x: _front_reach(f, poly, x) for x in xs}
+    rf = max(reach.values())
+    inner = sorted(reach[x] for x in xs if abs(x) < nave / 2 and reach[x] > 0)
+    zw = -(inner[len(inner) // 3] if inner else rf)          # the gable wall: the nave's front, not the porch
+    pale = wall * 1.3
+    ww = nave * 0.36
+    wy0, ys = h * 0.32, h * 0.9
+    _pointed(m, -ww / 2 - 0.45, ww / 2 + 0.45, wy0 - 0.45, ys, zw - 0.05, pale)               # the surround
+    top = _pointed(m, -ww / 2, ww / 2, wy0, ys, zw - 0.09, PANE)                              # the window
+    for k in (1, 2):                                                                          # mullions
+        prims.box(m, -ww / 2 + ww * k / 3, zw - 0.13, 0.18, 0.08, wy0, ys + ww * 0.45, pale)
+    prims.box(m, 0, zw - 0.13, ww, 0.08, (wy0 + ys) / 2, (wy0 + ys) / 2 + 0.18, pale)       # transom
+    rr, ry = ww * 0.2, ys + (top - ys) * 0.42                                                 # the rose
+    rim = prims.ngon(0, ry, rr, 10)
+    for p0, p1 in zip(rim, rim[1:] + rim[:1]):
+        m.tri((0, ry, zw - 0.13), (p0[0], p0[1], zw - 0.13), (p1[0], p1[1], zw - 0.13), pale, out=(0, 0, -1))
+    run = [x for x in xs if reach[x] >= rf - 0.3]
+    if run and rf + zw > 1.5 and max(run) - min(run) >= 3.0:                                  # the porch bump
+        px0, px1, pz = min(run), max(run), -rf
+    else:
+        px0, px1, pz = -2.6, 2.6, zw - 2.4
+    pc, pw = (px0 + px1) / 2, px1 - px0
+    ph = max(3.2, h * 0.5)
+    prims.box(m, pc, (pz + zw) / 2, pw, zw - pz + 0.1, 0.0, ph, wall)
+    prims.gable(m, pc - pw / 2 - 0.15, pc + pw / 2 + 0.15, pz - 0.15, zw, ph, ph + pw * 0.65, wall, slate,
+                ridge_axis="z")
+    dw = min(2.6, pw * 0.45)
+    _pointed(m, pc - dw / 2 - 0.35, pc + dw / 2 + 0.35, 0.0, ph * 0.5, pz - 0.05, pale)
+    _pointed(m, pc - dw / 2, pc + dw / 2, 0.0, ph * 0.5, pz - 0.09, hexrgb("#2E2A26"))         # the portal
+    for sx in (-1, 1):                                                                        # pinnacles
+        px = pc + sx * (pw / 2 + 0.1)
+        prims.box(m, px, pz + 0.3, 0.7, 0.7, 0.0, ph + 0.4, wall * 0.96)
+        prims.frustum(m, px, pz + 0.3, 0.42, 0.0, ph + 0.4, ph + 2.2, 4, wall * 0.96, phase=math.pi / 4)
 
 
 def willard_straight(poly, ground, body_top, params, stone, roof):

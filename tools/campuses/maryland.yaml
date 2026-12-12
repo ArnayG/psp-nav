@@ -12,9 +12,10 @@ landmarks:
     osm_id: 23408799
     type: classical_portico
     parameters: {columns: 6, height_m: 22, rotation_deg: 90, wall_material: brick_red, wall_colour: "#8E4A3A",
-                 stone_colour: "#EEEBE4", arcade_base_m: 5.0, base_colour: "#E4DFD4"}
+                 stone_colour: "#EEEBE4", arcade_base_m: 5.0, base_colour: "#E4DFD4", portico_w_m: 17}
     note: "1958 Georgian Revival library closing McKeldin Mall's west end: red brick, a white six-column Corinthian
-      portico over a rusticated limestone base of arches (Commons photo)"
+      portico over a rusticated limestone base of arches (Commons photo). The portico is the centre bay only
+      (portico_w_m 17, the OSM front bump's 15 m plus the column girth), not the whole 70 m east front"
   - name: "Main Administration Building"
     osm_type: way
     osm_id: 23544752
