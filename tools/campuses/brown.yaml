@@ -17,6 +17,10 @@ near_cap_areas:
   # (tree_keep_areas strict) their views summed 24.1-24.7 ms; the cap trims the rest of their detail
   - {centre: [41.82620, -71.40300], radius_m: 100, cap: 2950}
   - {centre: [41.82446, -71.40531], radius_m: 100, cap: 3100}
+  # the facade-fit rebuild's full-zone sweeps (2026-12-11): 192,192 at 24.1 ms (cap 3250 x (23.8/24.1)^1.5), then
+  # -448,64 at 24.1 ms (under the 3190 disk's edge: 3190 x (23.8/24.1)^1.5)
+  - {centre: [41.82446, -71.40069], radius_m: 100, cap: 3150}
+  - {centre: [41.82562, -71.40840], radius_m: 100, cap: 3100}
 landmarks:
   # Own low-poly models in tools/models/campus_brown.py from Google 3D aerials (reference only, refs 01-03).
   - name: "University Hall"
