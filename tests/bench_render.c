@@ -257,7 +257,8 @@ static void bench_spot(const char *pak, const Spot *s, SpotStats *stats) {
     if (cc_open(&real, pak, 128, range, 1u << 30, err, sizeof(err)) != 0) { printf("%s\n", err); exit(1); }
     real.near_load = near_m + 50;
     cc_stream(&real, s->x, s->z, far_new + 16, 999, 1);
-    printf("| %-22s | %7ld | %5.1f | %3d | %7ld | %5.1f | %4d | %5d | %5.2f | %5.2f |   %3.0f |\n", s->name,
+    /* At GE_VPS each triangle costs 0.002 ms. Keep all three decimals for the sweep gate. */
+    printf("| %-22s | %7ld | %7.3f | %3d | %7ld | %7.3f | %4d | %5d | %5.2f | %5.2f |   %3.0f |\n", s->name,
            worst_old / 3, worst_old / GE_VPS * 1000, wo_ch, worst_new / 3, worst_new / GE_VPS * 1000, wn_cells, wn_clip / 3 * 3 / 3,
            old_bytes(&real, s->x, s->z, far_old) / 1048576.0, real.bytes / 1048576.0, s->sweep ? best_i * 22.5f : s->yaw);
     cc_close(&real);
@@ -661,19 +662,24 @@ int main(int argc, char **argv) {
     }
     if (getenv("PN_BENCH_SPOTS")) {          /* any zone: "x,z;x,z;..." eye level, 16-yaw sweep */
         const char *q = getenv("PN_BENCH_SPOTS");
-        static char names[16][32];
         unsigned n = 0;
-        while (*q && n < 16) {
-            Spot s = {names[n], 0, 0, 0, 12, 60, 1, 0};
-            if (sscanf(q, "%f,%f", &s.x, &s.z) != 2) break;
-            snprintf(names[n], sizeof(names[n]), "spot %.0f,%.0f", s.x, s.z);
+        for (;;) {
+            char name[80];
+            int len = 0;
+            Spot s = {name, 0, 0, 0, 12, 60, 1, 0};
+            if (n == 16 || sscanf(q, "%f,%f%n", &s.x, &s.z, &len) != 2 ||
+                !isfinite(s.x) || !isfinite(s.z) || len > (int)sizeof(name) - 6 ||
+                (q[len] != ';' && q[len] != '\0')) {
+                fprintf(stderr, "Invalid PN_BENCH_SPOTS entry %u (limit: 16 spots)\n", n + 1);
+                return 1;
+            }
+            /* Echo the requested coordinates so nearby spots retain distinct row labels. */
+            snprintf(name, sizeof(name), "spot %.*s", len, q);
             bench_spot(p, &s, NULL);
             n++;
-            q = strchr(q, ';');
-            if (!q) break;
-            q++;
+            if (!q[len]) return 0;
+            q += len + 1;
         }
-        return 0;
     }
     {
         static const Spot S[] = {
