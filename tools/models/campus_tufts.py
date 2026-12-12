@@ -4,7 +4,8 @@ Our own low-poly geometry from public facts and photos (visual reference only).
   cupola_hall  the Georgian Revival brick halls of the Hill (Carmichael Hall, 1954): the builder's brick body under
                a slate hipped roof that follows the footprint, a white cornice along its own outline, and a white
                wood belfry cupola with an octagonal lantern and dome on the central range (`cupola_at_m`, [x, z] in
-               the Frame's local metres).
+               the Frame's local metres); opt-in `dormers: true` sets a row of white gabled dormers in the slate
+               along every long wall (ref 02).
   eaton_hall   Eaton Hall (1908, Carnegie library, over the Green; ref 01): red brick on a pale stone ground storey
                under a stone cornice and low parapet, tall round-headed windows on the main floor and small ones
                above, and the plan's front bump as an all-stone pavilion: four Ionic columns in antis on the ground
@@ -29,6 +30,8 @@ def cupola_hall(poly, ground, body_top, params, stone, roof):
     zm = Mesh()
     body_roof(zm, poly, body_top, rise, slate, brick, shape=params.get("roof_shape", "hipped"))
     outline_parapet(zm, poly, body_top - 0.5, 0.5, white, inner=False, proud=0.05)      # the white cornice
+    if params.get("dormers") and params.get("roof_shape", "hipped") == "hipped":
+        _hip_dormers(zm, poly, body_top, rise, white, slate, float(params.get("dormer_spacing_m", 5.0)))
     m = Mesh()
     cx, cz = (float(v) for v in params.get("cupola_at_m", (0.0, 0.0)))
     w = float(params.get("cupola_w_m", 3.6))
@@ -38,6 +41,65 @@ def cupola_hall(poly, ground, body_top, params, stone, roof):
     out = f.place(m, ground)
     out.extend(zm)
     return out
+
+
+def _hip_dormers(zm, poly, eave, rise, white, slate, spacing, inset=1.5, end=3.5, w=1.5):
+    """Gabled white dormers in a row along every long wall of a hipped roof on any footprint (Carmichael's H plan,
+    ref 02; campus_kit.dormers takes boxy footprints only): each one stands `inset` m up the slope from the wall,
+    sitting on the roof surface itself (campus_buildings.Roof.height_at, the roof body_roof draws), its front a
+    white wall with a dark sash under a small slate gable running back into the slope. 11 triangles each."""
+    import numpy as np
+    from shapely.geometry import Point
+    from shapely.geometry.polygon import orient
+    from campus_buildings import Roof
+    spec = {"shape": "hipped", "across": False, "direction": None, "roof_height": rise, "roof_angle": 30}
+    rf = Roof(poly, eave - 0.01, eave + rise, spec)
+    if not rf.rise:
+        return
+    slope = rf.rise / max(rf.run, 0.05)
+    glass = (0.16, 0.18, 0.22)
+    for p in getattr(poly, "geoms", [poly]):
+        pts = list(orient(p, sign=1.0).exterior.coords)
+        for (ax, az), (bx, bz) in zip(pts, pts[1:]):
+            L = math.hypot(bx - ax, bz - az)
+            n = int((L - 2 * end) // spacing) + 1
+            if L < 2 * end + w or n < 1:
+                continue
+            tx, tz = (bx - ax) / L, (bz - az) / L
+            ox, oz = tz, -tx                                          # outward
+            for k in range(n):
+                s_ = L / 2 + (k - (n - 1) / 2) * spacing
+                qx, qz = ax + tx * s_ - ox * inset, az + tz * s_ - oz * inset
+                yr = float(rf.height_at(np.array([qx, qz])))
+                if yr > eave + rise * 0.9 or yr < eave + 0.2:          # past the hip or off the slope
+                    continue
+                yw = yr + 1.7
+                yg = yw + 0.65
+                dd, dg = (yw - yr) / slope, (yg - yr) / slope
+                # only on this wall's own slope: its whole depth nearer this wall than any other (no dormer
+                # running into a crossing wing's slope by a re-entrant corner or a hip)
+                back = [(qx - ox * dg + tx * e * w / 2, qz - oz * dg + tz * e * w / 2) for e in (-1, 0, 1)]
+                if any(abs(p.exterior.distance(Point(bp)) - (inset + dg)) > 0.25 or not p.contains(Point(bp))
+                       for bp in back):
+                    continue
+                lf = (qx - tx * w / 2, qz - tz * w / 2)
+                rt = (qx + tx * w / 2, qz + tz * w / 2)
+                ins = lambda pt, d: (pt[0] - ox * d, pt[1] - oz * d)
+                zm.quad((lf[0], yr - 0.15, lf[1]), (rt[0], yr - 0.15, rt[1]), (rt[0], yw, rt[1]), (lf[0], yw, lf[1]),
+                        white, out=(ox, 0.0, oz))
+                pl = (qx - tx * 0.42 + ox * 0.03, qz - tz * 0.42 + oz * 0.03)
+                pr = (qx + tx * 0.42 + ox * 0.03, qz + tz * 0.42 + oz * 0.03)
+                zm.quad((pl[0], yr + 0.3, pl[1]), (pr[0], yr + 0.3, pr[1]), (pr[0], yw - 0.3, pr[1]),
+                        (pl[0], yw - 0.3, pl[1]), glass, out=(ox, 0.0, oz))
+                gf = (qx + ox * 0.12, qz + oz * 0.12)                 # the gable's apex, a little proud
+                zm.tri((lf[0], yw, lf[1]), (rt[0], yw, rt[1]), (gf[0], yg, gf[1]), white, out=(ox, 0.0, oz))
+                lb, rb, gb = ins(lf, dd), ins(rt, dd), ins((qx, qz), dg)
+                zm.quad((lf[0], yw, lf[1]), (gf[0], yg, gf[1]), (gb[0], yg, gb[1]), (lb[0], yw, lb[1]), slate,
+                        out=(-tx, 1.0, -tz))
+                zm.quad((gf[0], yg, gf[1]), (rt[0], yw, rt[1]), (rb[0], yw, rb[1]), (gb[0], yg, gb[1]), slate,
+                        out=(tx, 1.0, tz))
+                zm.tri((lf[0], yr - 0.15, lf[1]), (lf[0], yw, lf[1]), (lb[0], yw, lb[1]), white * 0.9, out=(-tx, 0.0, -tz))
+                zm.tri((rt[0], yr - 0.15, rt[1]), (rb[0], yw, rb[1]), (rt[0], yw, rt[1]), white * 0.9, out=(tx, 0.0, tz))
 
 
 def eaton_hall(poly, ground, body_top, params, stone, roof):

@@ -37,9 +37,9 @@ landmarks:
     type: model
     parameters: {model: tufts.cupola_hall, height_m: 12, roof_rise_m: 4.5, front_deg: 0, cupola_at_m: [-5.3, 0],
                  cupola_w_m: 3.4, wall_material: brick_red, wall_colour: "#8C4636", roof_colour: "#4A4D52",
-                 trim_colour: "#F1EFE8", far_decoration_max: 160}
-    note: "1954 Georgian Revival dormitory: three brick storeys under slate with a white cornice, the white
-      cupola on the central range (ref 02; OSM height 15.8 m)"
+                 trim_colour: "#F1EFE8", far_decoration_max: 160, dormers: true}
+    note: "1954 Georgian Revival dormitory: three brick storeys under slate with a white cornice and a row of white
+      gabled dormers, the white cupola on the central range (ref 02; OSM height 15.8 m)"
 extra_detail_areas:
   - {name: "The Hill", centre: {lat: 42.4072, lon: -71.1196}, radius_m: 130}
 budgets: {near_triangles: 3000}

@@ -59,8 +59,10 @@ def geisel(poly, ground, body_top, params, stone, roof):
     m = Mesh()
     pod = lift + PODIUM[0] * h
     if params.get("podium_ground") == "high":           # the base floors glazed behind the piers, under a deck slab
-        _prism(m, _ring(poly, PODIUM[1], c), pod - 1.1, pod, concrete, top=concrete * 0.9, bottom=concrete * 0.72)
-        _prism(m, _ring(poly, PODIUM[1] - 0.06, c), 0.0, pod - 1.1, glass)
+        deck = float(params.get("deck_m", 1.1))        # ref 01: a deep concrete fascia over the entrance glass,
+        _prism(m, _ring(poly, PODIUM[1], c), pod - deck, pod, concrete, top=concrete * 0.9,   # in front of the
+               bottom=concrete * 0.72)                                                       # piers' feet
+        _prism(m, _ring(poly, PODIUM[1] - 0.06, c), 0.0, pod - deck, glass)
     else:
         _prism(m, _ring(poly, PODIUM[1], c), 0.0, pod, concrete, top=concrete * 0.9)
     tower = m

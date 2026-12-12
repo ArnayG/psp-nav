@@ -118,9 +118,15 @@ def reynolda_hall(poly, ground, body_top, params, stone, roof):
     for k in range(1, int(bh / 0.6)):
         prims.box(m, 0, zf - 0.02, pw + 1.62, 0.06, fg + k * 0.6 - 0.04, fg + k * 0.6, lime * 0.9)
     aw = pw / 6
+    r = min(aw / 2, bh * 0.4)                            # the three round-headed arches (ref 02), keystoned
+    ys = min(fg + bh * 0.55, fg + bh - r - 0.45)
     for k in (-1, 0, 1):
-        prims.panel_z(m, k * aw * 1.25 - aw / 2, k * aw * 1.25 + aw / 2, fg, fg + bh * 0.6, zf - 0.06, GLASS,
-                      arch=aw * 0.45)
+        cx = k * aw * 1.25
+        prims.panel_z(m, cx - r, cx + r, fg, ys, zf - 0.06, GLASS)
+        rim = [(cx + r * math.cos(math.pi * j / 8), ys + r * math.sin(math.pi * j / 8)) for j in range(9)]
+        for (ax, ay), (bx, by) in zip(rim, rim[1:]):
+            m.tri((cx, ys, zf - 0.06), (bx, by, zf - 0.06), (ax, ay, zf - 0.06), GLASS, out=(0, 0, -1))
+        prims.box(m, cx, zf - 0.1, 0.55, 0.2, ys + r - 0.15, ys + r + 0.4, lime * 1.06)
     for sx in (-1, 1):                                   # the twin flights against the base's ends
         for k in range(8):
             y = fg + bh * (k + 1) / 8
