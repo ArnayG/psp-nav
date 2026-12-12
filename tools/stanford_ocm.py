@@ -584,6 +584,38 @@ def _eave_and_walls(tz, colour, mat, fp, base):
     return eave, share, wc
 
 
+GLASS_RE = re.compile(r"glass|glaz", re.I)       # dataset glazing materials (Importer._wall_meta)
+
+
+@functools.lru_cache(maxsize=64)
+def _opaque_wall_cached(file, rid, lat0, lon0, cs, ck, eave):
+    from zone_common import Proj
+    g = GlbMesh.load(CACHE / file)
+    frame = Frame(Proj(lat0, lon0))
+    ix = _split(g.tris, frame, cs).get(ck)
+    if ix is None or not len(ix):
+        return None
+    tz = frame.points(g.tris[ix])
+    n, a = tri_normals(tz)
+    glass = np.array([bool(GLASS_RE.search(str(m))) for m in g.materials])
+    mat = g.mat[ix]
+    wall = (np.abs(n[:, 1]) < 0.3) & (tz.mean(axis=1)[:, 1] < eave - 0.3) & ~glass[mat]
+    if not wall.any():
+        return None
+    mi = int(np.bincount(mat[wall], a[wall]).argmax())
+    sel = wall & (mat == mi)
+    col = g.colour[ix][sel]
+    wc = linear_to_srgb((srgb_to_linear(col) * a[sel, None]).sum(0) / max(a[sel].sum(), 1e-9))
+    return mi, wc
+
+
+def opaque_wall(row, proj, cs, ck, eave):
+    """(material index, wall colour) of a hybrid piece's main wall material leaving glazing out (as _wall_material and
+    _eave_and_walls measure it, below the eave), or None when the piece has no other wall: under a clay tile roof
+    the windows are not the wall (the Alumni Center's stone, not its glass). Computed from the GLB on demand."""
+    return _opaque_wall_cached(row["file"], row["id"], proj.lat0, proj.lon0, float(cs), tuple(ck), float(eave))
+
+
 def _wall_material(tz, mat, eave):
     """Index of the dataset material with the most vertical area below the eave (-1: none): its tile, when
     stanford_ocm_materials maps it to one, textures our shell walls (Importer.wall_tile)."""
@@ -1355,10 +1387,26 @@ class Importer:
                 out[ck] = self.mesh(rid, lods["far"], dy).bake()
         return out
 
+    def _wall_meta(self, rid, lods):
+        """-> (wall material index, wall colour) of a piece: the cached meta, except under a clay tile roof, where
+        glazing is not the wall (opaque_wall): the Alumni Center's windows outvote its stone (2,637 m2 to 2,388)."""
+        meta = lods["meta"]
+        mi = int(meta["wall_mat"]) if "wall_mat" in meta else -1
+        names = self.materials.get(rid) or []
+        wc = np.asarray(meta["wall"], float)
+        if 0 <= mi < len(names) and GLASS_RE.search(str(names[mi])) and self._clay_roofed(rid) \
+                and int(meta["mode"]) == 1:
+            ck = next((k for k, v in self.pieces.get(rid, {}).items() if v is lods), None)
+            alt = opaque_wall(self.rows_by_id[rid], self.proj, self.cs, ck, float(meta["eave"])) \
+                if ck is not None else None
+            if alt is not None:
+                mi, wc = alt
+        return mi, wc
+
     def wall_tile(self, rid, lods):
         """The world-set tile (S4's stanford_ocm_materials table) of the piece's main wall material, or None
         (glass, metal, an unmapped name): our shell walls wear it instead of plain vertex colour."""
-        mi = int(lods["meta"]["wall_mat"]) if "wall_mat" in lods["meta"] else -1
+        mi, wc = self._wall_meta(rid, lods)
         names = self.materials.get(rid) or []
         if not 0 <= mi < len(names):
             return None
@@ -1366,14 +1414,14 @@ class Importer:
             from stanford_ocm_materials import ocm_material
         except ImportError:
             return None
-        name, _ = ocm_material(names[mi], tuple(np.asarray(lods["meta"]["wall"], float)))
+        name, _ = ocm_material(names[mi], tuple(wc))
         return name if name in WALL_TILES else None     # a mansard's slate or shingle stays on the roof
 
     def bay_tile(self, rid, lods):
         """Window bay tile of a shell (tools/textures/campus_facades, tinted by the wall colour): a round-headed window
         on masonry, a punched window in concrete for concrete and precast walls (EVGR), else a glazing band over a
         spandrel."""
-        mi = int(lods["meta"]["wall_mat"]) if "wall_mat" in lods["meta"] else -1
+        mi, _ = self._wall_meta(rid, lods)
         names = self.materials.get(rid) or []
         name = str(names[mi]).lower() if 0 <= mi < len(names) else ""
         tile = self.wall_tile(rid, lods)
@@ -1399,7 +1447,7 @@ class Importer:
         tint = self.wall_tint.get(self._ident.get(rid)) if hasattr(self, "_ident") else None
         if tint:
             return np.array([int(tint[i:i + 2], 16) for i in (1, 3, 5)]) / 255.0
-        c = np.asarray(lods["meta"]["wall"], np.float64)
+        c = np.asarray(self._wall_meta(rid, lods)[1], np.float64)
         lum = float(c @ np.array([0.299, 0.587, 0.114]))
         return np.clip(lum + (c - lum) * self.saturation, 0, 1)
 

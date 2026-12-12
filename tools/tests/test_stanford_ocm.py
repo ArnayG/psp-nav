@@ -350,3 +350,18 @@ def test_transfer_keeps_a_seating_materials_colour():
     assert (m3 == 1).all() and (m4 == 0).all() and np.allclose(c3, [0.56, 0.28, 0.32], atol=0.01)
     assert O.SOLID_MAT_RE.search("stadium_cardinal_seat") and O.SOLID_MAT_RE.search("sb_seat_lit")
     assert not O.SOLID_MAT_RE.search("mp_standing_seam") and not O.SOLID_MAT_RE.search("seating_plan")
+
+
+@pytest.mark.skipif(not (O.CACHE / "metadata" / "buildings.json").is_file(), reason="dataset not downloaded")
+def test_glazing_is_not_the_wall_under_a_clay_roof():
+    """The Arrillaga Alumni Center (r19): its windows (alumni_sol_glass, 2,637 m2 below the eave) outvote its stone
+    (2,388 m2), so the shell wore glazing bands in the glass's teal. opaque_wall leaves glazing out: the stone and its
+    cream colour, which Importer._wall_meta uses for clay-roofed shells."""
+    row = next((r for r in O.buildings_meta() if r["id"].startswith("w30754713")), None)
+    if row is None:
+        pytest.skip("Alumni Center not in the dataset")
+    names = O.GlbMesh.load(O.CACHE / row["file"]).materials
+    mi, wc = O.opaque_wall(row, Proj(37.4274, -122.1702), 128.0, (3, -3), 4.4)
+    assert names[mi] == "alumni_stone" and not O.GLASS_RE.search(names[mi])
+    assert wc.min() > 0.7 and wc[0] > wc[2]          # cream, not the glass's teal
+    assert O.GLASS_RE.search("alumni_sol_glass") and O.GLASS_RE.search("x_glazing")

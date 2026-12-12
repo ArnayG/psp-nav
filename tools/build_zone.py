@@ -2216,6 +2216,9 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
         if lm["key"] in ocm_replace:        # the Stanford Open Campus Map mesh stands in (tools/stanford_ocm.py)
             report.setdefault("ocm_replaced_landmarks", []).append(lm["key"])
             ocm_hero_ids |= set(lm["remove_ids"])
+            # ... and its seating bowl stands in for the berm as the model's did: the DEM's grass otherwise climbs
+            # over the stadium's lower rows from the field (r19 view 89)
+            quad_solid.extend(lm.get("hide_terrain", ()))
             continue
         removed_ids |= set(lm["remove_ids"])
         quad_solid.extend(lm.get("hide_terrain", ()))     # e.g. the stadium's seating ring stands in for the berm
@@ -2462,6 +2465,16 @@ def _build(zone_id, cfg, osm, dem, out_dir, pak_limit, height_surface, jobs, sta
             parts = [p for p in zone_osm.iter_polygons(u) if p.area > 25.0]
             if parts:
                 far_paint[key] = (parts, shapely.STRtree(parts))
+    if "oval_lawn" in far_paint and not university:
+        # the Oval (Stanford): its mapped paths and the S bed cross the far lawn too, not only the near one (the
+        # far ground drew one unbroken green ellipse from the Palm Drive arrival, r19)
+        oval_u = unary_union(far_paint["oval_lawn"][0]).buffer(1.0)
+        for key in ("footway", "path", "flowers"):
+            if key in paint_trees:
+                on = unary_union([g for g in paint_trees[key][0] if g.intersects(oval_u)]).intersection(oval_u)
+                parts = [p for p in zone_osm.iter_polygons(on.simplify(0.5)) if p.area > 4.0]
+                if parts:
+                    far_paint[key] = (parts, shapely.STRtree(parts))
     far_order = [k for k in order_all if k in far_paint]
     if university:
         far_order += [k for k in ("footway", "cycleway", "path") if k in paint_trees]
