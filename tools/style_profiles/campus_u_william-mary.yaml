@@ -1,0 +1,25 @@
+# William & Mary: campus-specific look from public photos (reference only; facts only).
+# Inherits campus_georgian_red_brick; the `campus` block overrides the builder defaults.
+# Distinctive: colonial and Colonial Revival red brick in Flemish bond with glazed headers, white-painted wood
+#   cornices, sash and cupolas, steep slate and wood-shingle roofs with dormers and tall chimneys, brick walks and
+#   the long lawn of the Sunken Garden under oaks.
+id: campus_u_william-mary
+kind: campus_site
+parent: campus_georgian_red_brick
+campus:
+  wall_material: brick_red
+  wall_colour: '#8E4A38'
+  wall_mix:
+  - {material: brick_red, colour: '#8E4A38', weight: 0.6}
+  - {material: brick_red, colour: '#7E4234', weight: 0.2}
+  - {material: concrete, colour: '#B0ABA2', weight: 0.12}
+  - {material: glass_curtain, colour: '#8FA2AA', weight: 0.08}
+  roof_material: slate_roof
+  roof_colour: '#4F5458'
+  roof_shape: hipped
+  flat_roof_material: membrane_roof
+  flat_roof_colour: '#8C8A85'
+  trim_colour: '#F0EDE6'
+  palette: {lawn: '#5F8A45', park: '#5F8A45', footway: '#A86F62', path: '#A6A39C', plaza: '#A86F62', flat_roof: '#8C8A85'}
+  ground_materials: {footway: brick_paving, path: concrete_slab, plaza: brick_paving}
+  trees: {shade_oak: 0.55, shade_maple: 0.3, tall_spruce: 0.15}

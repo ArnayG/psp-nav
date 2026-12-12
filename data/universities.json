@@ -1498,6 +1498,26 @@
       ],
       "region": "u_umn",
       "zone": "u_umn"
+    },
+    {
+      "id": "william-mary",
+      "name": "William & Mary",
+      "where": "Virginia",
+      "abbr": "W&M",
+      "lat": 37.273,
+      "lon": -76.7095,
+      "colors": [
+        "#115740",
+        "#B9975B"
+      ],
+      "listed": false,
+      "airport": "RIC",
+      "airport_ll": [
+        37.5052,
+        -77.3197
+      ],
+      "region": "u_william-mary",
+      "zone": "u_william-mary"
     }
   ]
 }

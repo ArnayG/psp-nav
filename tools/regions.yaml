@@ -168,7 +168,7 @@ zones:
       # S1 sweep with the dataset buildings on (e469696) and tree_keep_areas (2026-12-11)
       - {centre: [37.41988, -122.16658], radius_m: 100, cap: 2550}    # 320,832
       - {centre: [37.43348, -122.17853], radius_m: 100, cap: 2450}    # -736,-672
-      - {centre: [37.42219, -122.16803], radius_m: 100, cap: 2650}    # 192,576
+      - {centre: [37.42219, -122.16803], radius_m: 100, cap: 2400}    # 192,576 (24.2 -> ~24.0 ms, r16 sweep)
       - {centre: [37.41959, -122.16549], radius_m: 100, cap: 2600}    # 416,864
       - {centre: [37.43290, -122.17491], radius_m: 100, cap: 2850}    # -416,-608
       - {centre: [37.43492, -122.18106], radius_m: 100, cap: 2900}    # -960,-832

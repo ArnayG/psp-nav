@@ -1,0 +1,52 @@
+# William & Mary (Virginia). Public; schema in docs/UNIVERSITIES.md, style profiles in tools/style_profiles/
+# (docs/CAMPUS_STYLES.md). Facts only: OSM ids from the Geofabrik Virginia extract, heights from public descriptions
+# and USGS 3DEP LiDAR.
+# Williamsburg: the Ancient Campus at the head of Duke of Gloucester Street, the Wren Building between the
+# President's House and the Brafferton, the Sunken Garden and Old Campus's Georgian Revival brick halls behind.
+# Centre pulled north-east of the campus middle: the only 3DEP point cloud here (Norfolk 2013) stops on a diagonal
+# through the West Campus, and this keeps the LiDAR raster above its coverage floor.
+style_profile: campus_u_william-mary
+centre: {lat: 37.2730, lon: -76.7095}
+radius_m: 650
+landmarks:
+  - name: "Sir Christopher Wren Building"
+    osm_type: way
+    osm_id: 41263843
+    type: model
+    parameters: {model: william-mary.wren, height_m: 11.5, front_deg: 90, roof_rise_m: 5.5, wing_rise_m: 4.5,
+                 main_depth_m: 14.8, pavilion_w_m: 9, cupola_w_m: 3.0, wall_material: brick_red,
+                 wall_colour: "#B06A4D", trim_colour: "#ECE8DE", roof_colour: "#50555B", far_decoration_max: 220,
+                 body_windows: false}
+    note: "1695-1700, the oldest academic building in continuous use in the US (rebuilt after the fires and restored
+      in the 1930s): three storeys of orange-red Flemish-bond brick under a hipped roof with dormers, the east
+      front's pedimented centre pavilion over an arched door and iron balcony, a white clock cupola, and the chapel
+      and Great Hall wings behind; 3DEP LiDAR: ridge about 15-17 m, the cupola to about 21 m (Commons postcard, ref 01)"
+  - name: "The Brafferton"
+    osm_type: way
+    osm_id: 41263407
+    type: model
+    parameters: {model: william-mary.georgian_house, height_m: 8.5, front_deg: 0, roof_rise_m: 5.0, chimney_m: 3.0,
+                 wall_material: brick_red, wall_colour: "#A9634B", trim_colour: "#ECE8DE",
+                 roof_colour: "#55534F", far_decoration_max: 160, body_windows: false}
+    note: "1723, built for the Indian school: two storeys of brick with a rubbed-brick belt course, white sash and
+      cornice, a hipped roof with three dormers a side and two tall chimneys, facing the Wren yard; 3DEP LiDAR:
+      about 13.5 m at the ridge (Commons photo, ref 02)"
+  - name: "President's House"
+    osm_type: way
+    osm_id: 41263836
+    type: model
+    parameters: {model: william-mary.georgian_house, height_m: 9, front_deg: 180, roof_rise_m: 5.0, chimney_m: 3.0,
+                 wall_material: brick_red, wall_colour: "#A9634B", trim_colour: "#ECE8DE",
+                 roof_colour: "#55534F", far_decoration_max: 160, body_windows: false}
+    note: "1732-33, the Brafferton's twin across the Wren yard and home of every president since: two storeys of
+      brick over a raised basement, belt course, white cornice, hipped roof with dormers and two tall chimneys;
+      3DEP LiDAR: about 14 m at the ridge (Commons photo, ref 03)"
+extra_detail_areas:
+  - {name: "The Ancient Campus and Wren yard", centre: {lat: 37.2709, lon: -76.7087}, radius_m: 140}
+budgets: {near_triangles: 3250}   # bench_campus --fit: 2750 21.2, 3000 21.4, 3250 23.4, 3500 25.5 ms
+# near_cap_areas: GE hot-spot disks from the full-zone sweep (tools/bench_campus.py william-mary --sweep):
+# 100 m disks at the chunk centres over 24 ms, cap x (23.8/ms)^1.5 (docs/UNIVERSITIES.md)
+near_cap_areas:
+  - {centre: [37.270106, -76.704443], radius_m: 100, cap: 2950}   # spot 448,320, 25.2 ms
+  - {centre: [37.278209, -76.713112], radius_m: 100, cap: 3150}   # spot -320,-576, 24.3 ms
+  - {centre: [37.271264, -76.702998], radius_m: 100, cap: 3150}   # spot 576,192, 24.3 ms

@@ -74,7 +74,8 @@
     "u_wake-forest",
     "u_case-western",
     "u_fsu",
-    "u_umn"
+    "u_umn",
+    "u_william-mary"
   ],
   "zones": [
     "stanford",
@@ -151,6 +152,7 @@
     "u_wake-forest",
     "u_case-western",
     "u_fsu",
-    "u_umn"
+    "u_umn",
+    "u_william-mary"
   ]
 }

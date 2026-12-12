@@ -1342,8 +1342,16 @@ class Importer:
         low = top - float(self.rows_by_id[rid]["bounds"][1]) <= CLASSICAL_MAX_M
         if (tile in MASONRY_TILES and low) or (hasattr(self, "_ident") and self._ident.get(rid) in self.wall_tint):
             return "bay_classical"      # low sandstone / brick and the tinted landmarks (Green): a round-headed window
+        if tile == "stucco" and low and self._clay_roofed(rid):
+            return "bay_classical"      # Spanish Colonial / Mission Revival (Old Union, the Clubhouse, Lagunita Court,
+            #                             Toyon): stucco under red tile has arched windows, not glazing bands
         punched = re.search(r"concrete|precast|brutal|board|evgr", name) or tile in ("concrete", "precast_panel")
         return "bay_brutalist" if punched else "bay_modern"
+
+    def _clay_roofed(self, rid):
+        """Whether the building's dataset model has a clay tile roof material (stanford_ocm_materials' clay tiles)."""
+        from stanford_ocm_materials import ocm_material
+        return any(ocm_material(str(n))[0] in CLAY_TILES for n in self.materials.get(rid) or [])
 
     def wall_colour(self, rid, lods):
         """The zone's wall_tint for a landmark (the Quad's dressed stone), else the piece's measured wall colour
@@ -1597,6 +1605,7 @@ WALL_TILES = {"stucco", "concrete", "precast_panel", "siding_lap", "brick_red", 
 MASONRY_TILES = {"ocm_quad_sandstone", "ocm_buff_brick", "limestone_ashlar", "ocm_rockface", "ocm_rubble",
                  "ocm_church_stone", "brick_red"}
 CLASSICAL_MAX_M = 22.0  # ... up to this height (the 2019 hospital's stone-named panels stay modern bands)
+CLAY_TILES = {"ocm_clay_field", "ocm_church_tile"}      # a stucco shell under one of these: the Mission bay too
 BAY_SHADE = 0.985      # the bay quads' vertex colour (the tile is tinted by it): the wall's, told apart exactly
 WINDOW_SHADE = 0.55    # a shell's window bands: the wall colour darkened (glass in the wall's tone, not navy)
 WINDOW_FRAC = 0.45     # ... this share of each storey; the rest is the solid sill / spandrel strip

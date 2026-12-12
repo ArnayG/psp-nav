@@ -1,0 +1,20 @@
+{
+  "id": "u_william-mary",
+  "name": "William & Mary",
+  "format": 1,
+  "bbox": [
+    -76.73207746937452,
+    37.25491256534086,
+    -76.6869225306255,
+    37.29108743465915
+  ],
+  "data_zooms": [
+    12,
+    14,
+    16
+  ],
+  "min_view_zoom": 11,
+  "max_view_zoom": 19,
+  "pak": "tiles.pak",
+  "attribution": "© OpenStreetMap contributors"
+}

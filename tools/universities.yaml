@@ -625,3 +625,11 @@ universities:
     lat: 44.9750
     lon: -93.2340
     colors: ["#7A0019", "#FFCC33"]
+  - id: william-mary
+    listed: false
+    name: "William & Mary"
+    where: "Virginia"
+    abbr: "W&M"
+    lat: 37.2730
+    lon: -76.7095
+    colors: ["#115740", "#B9975B"]
