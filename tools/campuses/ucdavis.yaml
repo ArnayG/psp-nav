@@ -12,10 +12,10 @@ landmarks:
     osm_type: way
     osm_id: 25291767
     type: model
-    parameters: {model: ucdavis.hall, height_m: 9.5, front_deg: 90, pavilion_w_m: 14, pavilion_d_m: 9, pavilion_up_m: 3.5,
+    parameters: {model: ucdavis.hart_hall, height_m: 9.5, front_deg: 90, pavilion_w_m: 14, pavilion_d_m: 9, pavilion_up_m: 3.5,
                  roof_rise_m: 3.0, wall_material: stucco, wall_colour: "#D9C39A", roof_colour: "#A35D45",
                  trim_colour: "#EDE2CC", far_decoration_max: 140}
-    note: "1928 Mediterranean Revival, tan stucco under red tile; the taller entrance pavilion on the east face (3DEP LiDAR, Commons photo)"
+    note: "1928 Mediterranean Revival, tan stucco under red tile; the taller entrance pavilion on the east face (3DEP LiDAR, Commons photo): chamfered corners, the pedimented name panel over a one-storey porch, steps between planters"
   - name: "Walker Hall"
     osm_type: way
     osm_id: 25055476

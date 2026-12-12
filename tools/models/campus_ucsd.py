@@ -3,8 +3,9 @@
 Our own low-poly geometry from public facts and photos (visual reference only).
   geisel   Geisel Library (William Pereira, 1970): an inverted ziggurat of concrete and glass. A concrete podium
            and a glazed core carry six tower floors whose deep cantilevered slabs step out floor by floor to the
-           widest at the sixth storey and back in above, the glass set back behind each slab edge; concrete
-           columns rise from the podium and splay out to the widest floor on every face, under a heavy fascia.
+           widest at the sixth storey and back in above, the glass set back behind each slab edge; sixteen square
+           concrete columns rise from the podium and lean out, standing clear of the glass under the slab edges,
+           to the widest floor on every face, under a heavy fascia.
 """
 import math
 
@@ -58,21 +59,29 @@ def geisel(poly, ground, body_top, params, stone, roof):
     _prism(m, _ring(poly, FLOORS[-1][1] + 0.02, c), top, top + 1.4, concrete, top=concrete * 0.95,
            bottom=concrete * 0.72)                                                      # the roof fascia
     _prism(m, _ring(poly, 0.3, c), top + 1.4, h, concrete, top=concrete)               # the mechanical crown
-    foot = _ring(poly, 0.44, c)
-    knee_y = FLOORS[0][0] * h
-    wide = _ring(poly, FLOORS[3][1] - 0.02, c)
-    wide_y = FLOORS[3][0] * h
+    # the splayed columns (ref 01, 02): square concrete piers standing outside the glass, under the slab edges.
+    # Upright from the podium roof to the first tower floor, then leaning out radially on the line that keeps
+    # them between each floor's glass (s - 0.07) and its slab edge (s), to the widest floor's slab.
+    margin = float(params.get("column_inset", 0.035))
+    knee_y, knee_s = FLOORS[0][0] * h, FLOORS[0][1] - margin
+    wide_y, wide_s = FLOORS[3][0] * h + 1.1, FLOORS[3][1] - margin
+    cw, cd = float(params.get("column_w_m", 1.7)), float(params.get("column_d_m", 1.3))
     def mids(pts):                                          # columns at the corners and mid-edge
         return [q for a, b in zip(pts, pts[1:] + pts[:1]) for q in (a, ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2))]
-    for (ax, az), (bx, bz) in zip(mids(foot), mids(wide)):  # columns: up from the podium, then splayed out
-        dx, dz = bx - ax, bz - az
-        L = math.hypot(dx, dz) or 1.0
-        px, pz = -dz / L * 0.6, dx / L * 0.6
+    for (ax, az), (bx, bz) in zip(mids(_ring(poly, knee_s, c)), mids(_ring(poly, wide_s, c))):
+        rx, rz = bx - c.x, bz - c.y
+        L = math.hypot(rx, rz) or 1.0
+        rx, rz = rx / L, rz / L                             # radial (out) and tangential unit vectors
+        tx, tz = -rz, rx
         for (x0, y0, z0), (x1, y1, z1) in (((ax, PODIUM[0] * h, az), (ax, knee_y, az)),
                                            ((ax, knee_y, az), (bx, wide_y, bz))):
-            q = [(x0 - px, y0, z0 - pz), (x0 + px, y0, z0 + pz), (x1 + px, y1, z1 + pz), (x1 - px, y1, z1 - pz)]
-            m.quad(*q, concrete, out=(dx, -0.3 * (y1 - y0), dz))
-            m.quad(q[1], q[0], q[3], q[2], concrete * 0.85, out=(-dx, 0.3 * (y1 - y0), -dz))
+            for (u, v), (u2, v2), shade in (((1, -1), (1, 1), 1.0), ((1, 1), (-1, 1), 0.86),
+                                            ((-1, 1), (-1, -1), 0.8), ((-1, -1), (1, -1), 0.9)):
+                def at(x, y, z, a, b):
+                    return (x + tx * a * cw / 2 + rx * b * cd / 2, y, z + tz * a * cw / 2 + rz * b * cd / 2)
+                nx, nz = tx * (u + u2) + rx * (v + v2), tz * (u + u2) + rz * (v + v2)
+                m.quad(at(x0, y0, z0, u, v), at(x0, y0, z0, u2, v2), at(x1, y1, z1, u2, v2), at(x1, y1, z1, u, v),
+                       concrete * shade, out=(nx, 0.0, nz))
     return m.transformed(ty=ground)
 
 
