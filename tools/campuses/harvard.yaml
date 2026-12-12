@@ -35,7 +35,7 @@ landmarks:
     osm_id: 29530618
     type: model
     parameters: {model: harvard.university_hall, body_windows: false, height_m: 14, front_deg: 270, wall_material: limestone_ashlar,
-                 wall_colour: "#CFCCC3", stone_colour: "#CFCCC3", roof_colour: "#6A6F77"}
+                 wall_colour: "#DFDCD5", stone_colour: "#DFDCD5", roof_colour: "#6A6F77"}
     note: "Bulfinch 1815: pale grey granite, slate hip with a white balustraded deck and chimneys; John Harvard statue at its west front"
   - name: "Harvard Hall"
     osm_type: way
@@ -61,6 +61,8 @@ building_overrides:
   - {osm: w/29940870, wall_material: brick_red, wall_colour: "#934F3F", roof_shape: gabled, roof_colour: "#5E6572",
      note: "Mower Hall: Lionel's twin north of Holden Chapel"}
   - {osm: w/29530699, wall_material: limestone_ashlar, wall_colour: "#B9B3A6", note: "Boylston Hall: grey granite"}
+  - {osm: w/29633886, roof_shape: flat, wall_material: concrete, wall_colour: "#D9D5CB", roof_colour: "#B4B0A8",
+     note: "William James Hall (Yamasaki 1963): white precast concrete fins, not the glass the 65 m height implied (Google 3D 02, 21)"}
 # Widener's limestone front faces north onto Tercentenary Theatre; the baked 0.60 ambient turns it grey
 ambient_floor: 0.72
 budgets: {near_triangles: 3250}   # GE headroom: densest street view <= 24 ms (tools/bench_campus.py --fit: 23.3 ms)

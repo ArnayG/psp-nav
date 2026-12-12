@@ -6,8 +6,12 @@ cream "Notre Dame brick" (St. Joseph's Lake clay) under blue-grey slate.
                  the crossing, a square base, a windowed drum and the gilded dome with a lantern and the statue of
                  Mary, about 57 m (187 ft).
   basilica       the Basilica of the Sacred Heart (1888): a French Gothic Revival nave under a steep slate gable
-                 and the front tower with an octagonal belfry and a tall slate spire, about 70 m (230 ft).
+                 and the front tower with an octagonal belfry and a tall slate spire, about 70 m (230 ft): stepped
+                 corner buttresses, the great lancet and clock on its front, pinnacles and gablets round the
+                 octagon, lucarnes on the spire.
 """
+import math
+
 from models import prims
 from models.campus_kit import GLASS, Frame, body_roof, col, drum_dome, footprint_windows
 from zone_common import Mesh, hexrgb
@@ -134,6 +138,46 @@ def basilica(poly, ground, body_top, params, stone, roof):
         m.extend(mm.transformed(yaw_deg=45 * k, tz=tz))
     prims.frustum(m, 0, tz, tw * 0.5, 0.0, oct_top, top, 8, slate)
     prims.frustum(m, 0, tz, 0.12, 0.0, top, top + 2.5, 4, hexrgb(GOLD))              # the cross
+    # the tower's Gothic detail (ref 04): stepped corner buttresses, the great lancet and the clock on the
+    # front, pinnacles round the octagon with a gablet over each belfry lancet, lucarnes on the spire
+    pale = brick * 1.06
+    for sx in (-1, 1):
+        for sz in (-1, 1):
+            bx, bz = sx * (tw / 2 + 0.25), tz + sz * (tw / 2 + 0.25)
+            prims.box(m, bx, bz, 1.5, 1.5, 0.0, sq_top * 0.55, brick * 0.97)
+            prims.box(m, bx - sx * 0.2, bz - sz * 0.2, 1.1, 1.1, sq_top * 0.55, sq_top - 1.0, brick * 0.97)
+    lw = tw * 0.3
+    prims.panel_z(m, -lw / 2 - 0.3, lw / 2 + 0.3, sq_top * 0.3 - 0.3, sq_top * 0.62, tz - tw / 2 - 0.06, pale,
+                  facing=-1, arch=lw * 0.75 + 0.3)
+    prims.panel_z(m, -lw / 2, lw / 2, sq_top * 0.3, sq_top * 0.62, tz - tw / 2 - 0.1, GLASS, facing=-1,
+                  arch=lw * 0.75)
+    cy, cr = sq_top * 0.82, tw * 0.2
+    for rr, dz, colour in ((cr + 0.3, 0.06, pale), (cr, 0.1, hexrgb("#F2EEE4"))):    # the clock
+        rim = prims.ngon(0, cy, rr, 12)
+        z = tz - tw / 2 - dz
+        for p0, p1 in zip(rim, rim[1:] + rim[:1]):
+            m.tri((0, cy, z), (p0[0], p0[1], z), (p1[0], p1[1], z), colour, out=(0, 0, -1))
+    prims.box(m, 0.0, tz - tw / 2 - 0.14, 0.14, 0.05, cy - 0.1, cy + cr * 0.8, hexrgb("#2A2A2A"))
+    ro = tw * 0.47
+    for k in range(8):                                                       # octagon pinnacles and gablets
+        a = math.radians(22.5 + 45 * k)
+        px, pz = math.sin(a) * ro, tz - math.cos(a) * ro
+        prims.box(m, px, pz, 0.7, 0.7, sq_top, oct_top + 1.0, pale)
+        prims.frustum(m, px, pz, 0.45, 0.0, oct_top + 1.0, oct_top + 6.0, 4, pale, phase=math.pi / 4)
+        mm = Mesh()
+        gw = tw * 0.36
+        mm.tri((-gw / 2, oct_top - 1.0, -tw * 0.47 - 0.08), (gw / 2, oct_top - 1.0, -tw * 0.47 - 0.08),
+               (0, oct_top + 2.4, -tw * 0.47 - 0.08), pale, out=(0, 0, -1))
+        m.extend(mm.transformed(yaw_deg=45 * k, tz=tz))
+    ly = oct_top + (top - oct_top) * 0.3                                     # spire lucarnes
+    lr = tw * 0.5 * (1 - (ly - oct_top) / (top - oct_top))
+    for k in range(4):
+        mm = Mesh()
+        prims.box(mm, 0, -lr + 0.2, 1.4, 1.2, ly, ly + 2.0, pale)
+        mm.tri((-0.8, ly + 2.0, -lr - 0.41), (0.8, ly + 2.0, -lr - 0.41), (0, ly + 3.2, -lr - 0.41), pale,
+               out=(0, 0, -1))
+        prims.panel_z(mm, -0.35, 0.35, ly + 0.3, ly + 1.6, -lr - 0.42, GLASS, facing=-1)
+        m.extend(mm.transformed(yaw_deg=90 * k, tz=tz))
     prims.panel_z(m, -2.2, 2.2, 0.0, 6.5, -front - 0.08, hexrgb("#4A3A2C"), facing=-1, arch=2.6)   # portal
     zm = Mesh()
     footprint_windows(zm, poly, ground + 3.0, body_top - 1.5, min_edge=5.0, bay=5.0, storey=30.0, w=1.8, h=7.0,

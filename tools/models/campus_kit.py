@@ -467,6 +467,64 @@ def dormers(poly, eave, ridge, shape, roof_col, front_col, glass, spacing=5.5, w
     return m
 
 
+def wall_gables(poly, eave, ridge, wall_col, roof_col, glass, spacing=11.0, width=6.5, across=False, skip=()):
+    """Cross gables rising out of the long walls of a gabled range (Jacobean / Collegiate Gothic: the Penn Quad's
+    brick gable bays every few windows), laid out like campus_buildings.Roof (ridge along the long axis, or across
+    it with across=True). Each is a wall triangle flush with the facade from the eave to a steep apex, with a
+    window in it, and two roof slopes running back from the facade into the main slope (the valley lines lie on
+    it): 5 triangles. None on a footprint that is not boxy, on a shallow roof, or along an eave whose mid-point
+    lies in one of `skip` (party walls). Returns a Mesh."""
+    import shapely
+    from zone_common import Mesh as _Mesh
+    m = _Mesh()
+    rect = poly.minimum_rotated_rectangle
+    rise = ridge - eave
+    if rect.geom_type != "Polygon" or poly.area < 0.85 * rect.area or rise < 2.0:
+        return m
+    axis, cross = axes(poly)
+    if across:
+        axis, cross = cross, -axis
+    pts = np.asarray(poly.exterior.coords)
+    along, acr = pts @ axis, pts @ cross
+    a0, a1 = float(along.min()), float(along.max())
+    low, high = float(acr.min()), float(acr.max())
+    half = (high - low) / 2
+    end_in = 3.0
+    n = int((a1 - a0 - 2 * end_in) // spacing)
+    if half < 3.0 or n < 1:
+        return m
+    slope = rise / half
+    gh = min(width * 0.8, rise * 0.9)                     # steeper than the main roof, below its ridge
+    d = gh / slope                                        # where the gable ridge runs into the main slope
+
+    def P(a, c, y):
+        x, z = axis * a + cross * c
+        return (float(x), float(y), float(z))
+
+    span = (a1 - a0 - 2 * end_in) / n
+    for side in (-1.0, 1.0):
+        edge = high if side > 0 else low
+        ex, ez = axis * ((a0 + a1) / 2) + cross * edge
+        if any(g is not None and shapely.intersects_xy(g.buffer(0.3), float(ex), float(ez)) for g in skip):
+            continue
+        out = (float(cross[0] * side), 0.0, float(cross[1] * side))
+        cf = edge + side * 0.04
+        for k in range(n):
+            a = a0 + end_in + (k + 0.5) * span
+            l, r = (a - width / 2, a + width / 2) if side > 0 else (a + width / 2, a - width / 2)
+            m.tri(P(l, cf, eave - 0.05), P(r, cf, eave - 0.05), P(a, cf, eave + gh), wall_col, out=out)
+            for e in (l, r):
+                o = (float(axis[0] * (e - a)), 1.0, float(axis[1] * (e - a)))
+                m.tri(P(e, cf + side * 0.25, eave - 0.12), P(a, cf + side * 0.25, eave + gh + 0.1),
+                      P(a, edge - side * d, eave + gh), roof_col, out=o)
+            ww, wh = width * 0.26, gh * 0.42
+            ll, rr = (a - ww / 2, a + ww / 2) if side > 0 else (a + ww / 2, a - ww / 2)
+            y0 = eave + gh * 0.14
+            m.quad(P(ll, cf + side * 0.03, y0), P(rr, cf + side * 0.03, y0), P(rr, cf + side * 0.03, y0 + wh),
+                   P(ll, cf + side * 0.03, y0 + wh), glass, out=out)
+    return m
+
+
 def stepped_gables(poly, eave, ridge, colour, steps=4, above=0.8, thick=0.5, across=False, cap_colour=None,
                    skip=()):
     """Crow-stepped gable parapets (Jacobean / Flemish ranges: the Penn Quad) on the two ends of a gabled roof

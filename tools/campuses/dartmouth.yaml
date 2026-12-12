@@ -15,7 +15,8 @@ landmarks:
     parameters: {model: dartmouth.baker, height_m: 13, front_deg: 180, roof_rise_m: 5, tower_w_m: 9, tower_m: 61,
                  tower_from_front_m: 12, wall_material: brick_red, wall_colour: "#8C4A38", roof_colour: "#4E5358",
                  trim_colour: "#EAE7DE", body_windows: false, far_decoration_max: 200,
-                 night_wash: warm}
+                 night_wash: warm, cornice: true, window_frame_colour: "#EAE7DE", front_pediment: true, urns: true,
+                 spire_colour: "#6E9A86"}
     note: "Georgian brick range after Independence Hall; brick tower turning into white wood clock stage, belfry,
       lantern and spire, ~61 m (200 ft)"
   - name: "Dartmouth Hall"
@@ -49,3 +50,6 @@ near_cap_areas:
   - {centre: [43.697633, -72.290886], radius_m: 100, cap: 3100}   # spot -192,704, 24.4 ms
   - {centre: [43.704579, -72.292476], radius_m: 100, cap: 3150}   # spot -320,-64, 24.3 ms
   - {centre: [43.709209, -72.287705], radius_m: 100, cap: 3150}   # spot 64,-576, 24.3 ms
+  # Baker's front, white door case and urns (2026-12-11 sweep): cap x (23.5/ms)^1.5
+  - {centre: [43.704579, -72.289295], radius_m: 100, cap: 2900}   # spot -64,-64, 25.2 ms
+  - {centre: [43.705736, -72.287705], radius_m: 100, cap: 3050}   # spot 64,-192, 24.3 ms

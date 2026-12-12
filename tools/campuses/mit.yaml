@@ -32,7 +32,7 @@ landmarks:
     osm_type: way
     osm_id: 27078002
     type: model
-    parameters: {model: mit.stata, height_m: 9, wall_material: brick_buff, wall_colour: "#C98D66",
+    parameters: {model: mit.stata, height_m: 9, wall_material: brick_buff, wall_colour: "#C98D66", brick_colour: "#F5A85A",
                  roof_colour: "#B07457", body_windows: false, far_decoration_max: 340}
     note: "Gehry cluster massed from the cached 3DEP LiDAR roof heights: the West (Gates) and East (Dreyfoos)
       complexes in orange brick with white-framed sashes, crumpled steel towers, the yellow and grey drums, the
@@ -60,6 +60,12 @@ building_overrides:
   - {osm: w/29585286, wall_colour: "#B7BBBE", wall_material: metal, note: "W79 Simmons Hall: aluminium grid facade"}
   - {osm: w/24562763, wall_colour: "#8E5A44", wall_material: brick, note: "W15 MIT Chapel: brick cylinder"}
   - {osm: w/24494029, roof_colour: "#8E9396", note: "W16 Kresge Auditorium: lead-clad shell (OSM dome)"}
+  # Killian Court's Maclaurin ranges: pale membrane roofs round the court (Google 3D 03, 04, 08); the NAIP sample
+  # read their parapet shadows and ducts as near-black
+  - {osm: w/32517447, roof_colour: "#ABACA8", note: "Building 1 (Pierce Lab)"}
+  - {osm: w/32517707, roof_colour: "#ABACA8", note: "Building 2 (Simons)"}
+  - {osm: w/32517406, roof_colour: "#ABACA8", note: "Building 3"}
+  - {osm: w/32517654, roof_colour: "#ABACA8", note: "Building 4"}
   # Mass Ave bus shelters: the LiDAR fit read the street-tree canopy over them as a 20 m brick tower (view 02)
   - {osm: w/1299334772, height: 3, roof_shape: flat, wall_material: metal, wall_colour: "#7E8488", note: "bus shelter, 77 Mass Ave"}
   - {osm: w/1246464522, height: 3, roof_shape: flat, wall_material: metal, wall_colour: "#7E8488", note: "bus shelter, Mass Ave"}

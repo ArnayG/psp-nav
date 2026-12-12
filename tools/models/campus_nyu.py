@@ -3,7 +3,9 @@
 Our own low-poly geometry from public facts and Google 3D aerials (visual reference only).
   arch    the Washington Square Arch (Stanford White, 1892): white Tuckahoe marble, 77 ft (23.5 m) tall, one
           round-headed opening 30 ft wide and 47 ft high on the Fifth Avenue axis, an entablature and a tall
-          attic over it, and two statues of Washington on pedestals before the north piers.
+          attic over it, and two statues of Washington on pedestals before the north piers; the moulded
+          archivolt, the coffered vault's ribs, a Greek-key impost band, framed relief panels on the piers and
+          wreathed roundels on their outer sides.
   bobst   Elmer Holmes Bobst Library (Philip Johnson and Richard Foster, 1972): a 12-storey, 46 m cube clad in
           red sandstone, its facades close-set rounded sandstone piers running the full height over dark
           recessed glass, with thin floor bands.
@@ -64,6 +66,47 @@ def arch(poly, ground, body_top, params, stone, roof):
         prims.box(m, 0, z, 1.2, 0.18, crown - 0.3, eave, marble * 1.04)        # the keystone (the eagle)
         prims.box(m, 0, s * (D / 2 + 0.03), W - 1.0, 0.06, eave - 0.9, eave - 0.2, shade * 0.95)   # the frieze
         prims.box(m, 0, s * (D / 2 + 0.05), W - 4.0, 0.1, eave + 2.2, top - 2.0, shade * 0.93)     # the inscription
+    # the carving (ref 01): the moulded archivolt round the opening on both faces, the vault's coffer ribs,
+    # the Greek-key impost band round the piers, framed relief panels on the pier faces and the wreathed
+    # roundels on the piers' outer sides
+    rib = shade * 0.98
+    for s in (-1, 1):
+        z = s * (D / 2 + 0.08)
+        for k in range(seg):
+            a0, a1 = math.pi * k / seg, math.pi * (k + 1) / seg
+            q = [(math.cos(a), math.sin(a)) for a in (a0, a1)]
+            m.quad((q[0][0] * r, spring + q[0][1] * r, z), (q[1][0] * r, spring + q[1][1] * r, z),
+                   (q[1][0] * (r + 1.0), spring + q[1][1] * (r + 1.0), z),
+                   (q[0][0] * (r + 1.0), spring + q[0][1] * (r + 1.0), z), marble * 1.05, out=(0, 0, s))
+    for k in range(seg + 1):                       # coffer ribs: along the vault at each segment joint ...
+        a = math.pi * k / seg
+        cx_, cy_ = math.cos(a) * (r - 0.06), spring + math.sin(a) * (r - 0.06)
+        tx_, ty_ = -math.sin(a) * 0.18, math.cos(a) * 0.18
+        m.quad((cx_ - tx_, cy_ - ty_, -D / 2), (cx_ + tx_, cy_ + ty_, -D / 2), (cx_ + tx_, cy_ + ty_, D / 2),
+               (cx_ - tx_, cy_ - ty_, D / 2), rib, out=(-math.cos(a), -math.sin(a), 0))
+    for j in range(1, 5):                          # ... and across it
+        zj = -D / 2 + D * j / 5
+        for k in range(seg):
+            a0, a1 = math.pi * k / seg, math.pi * (k + 1) / seg
+            p0 = (math.cos(a0) * (r - 0.06), spring + math.sin(a0) * (r - 0.06))
+            p1 = (math.cos(a1) * (r - 0.06), spring + math.sin(a1) * (r - 0.06))
+            am = (a0 + a1) / 2
+            m.quad((p0[0], p0[1], zj - 0.16), (p1[0], p1[1], zj - 0.16), (p1[0], p1[1], zj + 0.16),
+                   (p0[0], p0[1], zj + 0.16), rib, out=(-math.cos(am), -math.sin(am), 0))
+    for sx in (-1, 1):
+        x = sx * (ow / 2 + pier / 2)
+        prims.box(m, x, 0, pier + 0.24, D + 0.24, spring - 1.5, spring - 0.7, shade * 0.9)   # Greek-key band
+        for s in (-1, 1):                          # framed relief panels on both faces of each pier
+            z = s * (D / 2 + 0.04)
+            prims.box(m, x, z, pier - 1.4, 0.08, 2.4, spring - 2.2, marble * 1.04)
+            prims.box(m, x, s * (D / 2 + 0.07), pier - 2.2, 0.06, 3.0, spring - 2.8, shade * 0.95)
+        cy = (spring + eave) / 2                   # the roundel on the pier's outer side
+        xo = sx * (W / 2 + 0.06)
+        for rr, dx, colour in ((1.7, 0.0, marble * 1.05), (1.25, 0.04, shade * 0.92)):
+            pts = [(math.cos(2 * math.pi * k / 12) * rr, math.sin(2 * math.pi * k / 12) * rr) for k in range(12)]
+            for (u0, v0), (u1, v1) in zip(pts, pts[1:] + pts[:1]):
+                m.tri((xo + sx * dx, cy, 0), (xo + sx * dx, cy + v0, u0), (xo + sx * dx, cy + v1, u1), colour,
+                      out=(sx, 0, 0))
     prims.box(m, 0, 0, W + 0.8, D + 0.8, eave, eave + 1.3, marble * 1.03)       # the cornice
     prims.box(m, 0, 0, W, D, eave + 1.3, top - 0.6, marble)                    # the attic
     prims.box(m, 0, 0, W + 0.5, D + 0.5, top - 0.6, top, marble * 1.03)

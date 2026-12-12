@@ -437,3 +437,23 @@ def test_memorial_hall_gables_stay_on_a_narrower_footprint():
     band = P[(P[:, :, 1].min(1) >= 13.5) & (P[:, :, 1].max(1) <= 20.0)]
     assert len(band)
     assert max(poly.distance(Point(v[0], v[2])) for tri in band for v in tri) <= 1.5
+
+
+def test_wall_gables_rise_from_the_long_walls_and_meet_the_roof():
+    """The Penn Quad's cross gables: flush with both long walls, apex below the main ridge, back points on the
+    main slope (no gap or spike where they meet it), none on a party-wall side."""
+    from shapely.geometry import Polygon, box
+    from models.campus_kit import wall_gables
+    from zone_common import hexrgb
+    poly = Polygon([(-30, -7), (30, -7), (30, 7), (-30, 7)])
+    m = wall_gables(poly, 13.0, 20.0, hexrgb("#845046"), hexrgb("#6E777B"), hexrgb("#30363C"))
+    P = np.asarray(m.arrays()[0])
+    assert len(P) == 2 * 4 * 5                               # two walls, four gables at 11 m, five triangles each
+    assert P[:, :, 1].max() < 20.0 and P[:, :, 1].min() >= 13.0 - 0.15
+    assert np.abs(P[:, :, 2]).max() <= 7.0 + 0.3             # nothing past the walls but the 0.25 m roof lip
+    inner = P[np.abs(P[:, :, 2]) < 6.5]                      # the back points: on the 45-degree-ish main slope
+    assert len(inner) and np.allclose(inner[:, 1], 13.0 + 7.0 * (1 - np.abs(inner[:, 2]) / 7.0), atol=0.05)
+    party = box(-31, 6.5, 31, 7.5)
+    half = np.asarray(wall_gables(poly, 13.0, 20.0, hexrgb("#845046"), hexrgb("#6E777B"), hexrgb("#30363C"),
+                                  skip=[party]).arrays()[0])
+    assert len(half) == len(P) // 2 and half[:, :, 2].max() < 0.5

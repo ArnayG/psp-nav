@@ -12,9 +12,11 @@ landmarks:
     type: model
     parameters: {model: brown.university_hall, height_m: 13, storeys: 3, roof_rise_m: 4, front_deg: 180,
                  pavilion_w_m: 12, cupola_w_m: 4.5, wall_material: sandstone_ashlar, wall_colour: "#7C4C3C",
-                 roof_colour: "#4C4F55", trim_colour: "#F0EDE6", far_decoration_max: 220}
-    note: "1809-1823 Federal brownstone (John McComb Jr.), three storeys under a hipped slate roof with its white
-      belfry cupola at the crown (public description; OSM start_date)"
+                 roof_colour: "#4C4F55", trim_colour: "#F0EDE6", far_decoration_max: 220, roof_ends: gable_oculus,
+                 window_frame_colour: "#F0EDE6"}
+    note: "1809-1823 Federal brownstone (John McComb Jr.), three storeys under a slate roof ridged east-west, its
+      gable ends pedimented in white cornices round an oculus, the white belfry cupola at the crown (public
+      description; OSM start_date; Commons photo, ref 01)"
   - name: "Kirkpatrick Chapel"
     osm_type: way
     osm_id: 251381943

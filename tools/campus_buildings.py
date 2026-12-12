@@ -355,6 +355,7 @@ def finish(tags, style, landmark=None, *, key=0, height=None, area=None):
         "across": tags.get("roof:orientation") == "across", "direction": parse_len(tags.get("roof:direction")),
         "trim_colour": style.get("_arch_trim"),      # None unless an archetype set it
         "gable_end": tags.get("roof:gable_end"),     # "stepped": crow-stepped end parapets (campus osm_edits)
+        "wall_gables": parse_len(tags.get("roof:wall_gables")),   # cross gables out of the long walls every N m
         "facade_params": style.get("facade_params"),  # campus window proportions per facade class (campus_facade)
         "mottle": style.get("wall_mottle"),            # campus wall mottling (finish_mesh): {amp, warm, scale_m}
         "dormers": style.get("roof_dormers"),          # campus dormers on pitched roofs (campus_kit.dormers)

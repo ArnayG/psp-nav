@@ -199,6 +199,40 @@ def millar(poly, ground, body_top, params, stone, roof):
     return f.place(m, ground)
 
 
+def library(poly, ground, body_top, params, stone, roof):
+    """University Library (Netsch, 1970): three finned concrete reading towers joined by low links, each crowned
+    by a round ribbed drum on its white roof, the square core shaft rising where the links meet (Google 3D).
+    The towers are the footprint's three big lobes (what survives a `lobe_m` inset); zone coords throughout."""
+    conc = col(params, "wall_colour", "#C7C2B6")
+    drum_c = col(params, "drum_colour", "#D3CFC6")
+    cap_c = col(params, "drum_roof_colour", "#BDB8AE")
+    h = body_top
+    m = Mesh()
+    p = poly if poly.geom_type == "Polygon" else max(poly.geoms, key=lambda g: g.area)
+    core = p.buffer(-float(params.get("lobe_m", 9.0)))
+    lobes = sorted([g for g in getattr(core, "geoms", [core]) if g.area > 120], key=lambda g: -g.area)[:3]
+    n = 16
+    for g in lobes:
+        c = g.centroid
+        side = math.sqrt(g.area) + 2 * float(params.get("lobe_m", 9.0))
+        r = side * float(params.get("drum_frac", 0.3))
+        y0, y1 = h, h + float(params.get("drum_m", 3.4))
+        pts = [(c.x + r * math.cos(2 * math.pi * k / n), c.y + r * math.sin(2 * math.pi * k / n)) for k in range(n)]
+        for k in range(n):                       # ribbed: the drum's faces alternate light and shade
+            (ax, az), (bx, bz) = pts[k], pts[(k + 1) % n]
+            mx, mz = (ax + bx) / 2 - c.x, (az + bz) / 2 - c.y
+            m.quad((ax, y0, az), (bx, y0, bz), (bx, y1, bz), (ax, y1, az), drum_c * (1.0 if k % 2 else 0.9),
+                   out=(mx, 0, mz))
+        prims.frustum(m, c.x, c.y, r * 1.04, r * 0.9, y1, y1 + 0.7, n, cap_c)
+    if len(lobes) == 3:                          # the core shaft where the three links meet
+        cx = sum(g.centroid.x for g in lobes) / 3
+        cz = sum(g.centroid.y for g in lobes) / 3
+        if p.contains(Point(cx, cz)):
+            w = float(params.get("core_w_m", 9.0))
+            prims.box(m, cx, cz, w, w * 0.8, h - 0.5, h + float(params.get("core_m", 10.0)), conc * 0.96)
+    return m
+
+
 # --- The Rock (structure) ----------------------------------------------------------------------------------------
 
 def rock(p):
@@ -225,5 +259,5 @@ def rock(p):
     return m, [(Point(0, 0).buffer(1.5, 4), 2.0)]
 
 
-MODELS = {"deering": deering, "uhall": uhall, "millar": millar}
+MODELS = {"deering": deering, "uhall": uhall, "millar": millar, "library": library}
 STRUCTURES = {"rock": rock}

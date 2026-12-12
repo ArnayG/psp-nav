@@ -23,7 +23,7 @@ campus:
   flat_roof_material: membrane_roof
   flat_roof_colour: '#C7C5CA'
   roof_material: slate_roof
-  roof_colour: '#5C7B81'
+  roof_colour: '#63676A'
   palette: {footway: '#B0ABA2', path: '#B0ABA2', flat_roof: '#C7C5CA'}
   ground_materials: {footway: concrete_slab, path: concrete_slab}
   trees: {shade_oak: 0.254, shade_maple: 0.323, tall_spruce: 0.0, arborvitae: 0.0, shade_lean: 0.423}

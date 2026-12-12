@@ -305,6 +305,12 @@ def make_building(rec, roof_parts=None):
             from models.campus_kit import stepped_gables
             bm.extend(stepped_gables(p, eave, rec["top_y"], rec["st"].wall, across=finish.get("across", False),
                                      steps=4 if rec["level"] >= 2 else 2, skip=blocked))
+        if finish is not None and finish.get("wall_gables") and finish.get("shape") == "gabled" \
+                and rec["level"] >= 1 and eave is not None and rec["top_y"] - eave > 2.0:
+            # roof:wall_gables (the Penn Quad): brick cross gables out of the long walls every `spacing` m
+            from models.campus_kit import wall_gables
+            bm.extend(wall_gables(p, eave, rec["top_y"], rec["st"].wall, rec["roof_col"], rec["st"].window,
+                                  spacing=float(finish["wall_gables"]), across=finish.get("across", False), skip=blocked))
         if finish is not None and finish.get("dormers") and finish.get("shape") in ("gabled", "hipped") \
                 and rec["level"] >= 3 and eave is not None \
                 and rec["top_y"] - eave >= float(finish["dormers"].get("min_rise_m", 3.0)) and not rec.get("landmark"):

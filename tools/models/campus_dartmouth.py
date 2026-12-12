@@ -4,6 +4,9 @@ Our own low-poly geometry from public facts and Google 3D aerials (visual refere
   baker        Baker Memorial Library (1928, after Independence Hall): a long red-brick Georgian range under a
                slate roof, and on its south front a square brick tower that turns into white-painted wood stages
                (clock stage, an arcaded belfry, an octagonal lantern) and a slender spire, about 61 m (200 ft).
+               Opt-in (Dartmouth's own, refs 03-04; Gilman leaves them off): `front_pediment` (a white-edged
+               brick pediment on the front wall under the tower, a white pedimented door case on the entrance),
+               `urns` round the clock stage and belfry, `spire_colour` (the verdigris cap) and a gilt vane.
   row_hall     Dartmouth Hall (1904 rebuild of the 1784 hall): white clapboard, three storeys under a hipped slate
                roof, pedimented central pavilion and a white belfry cupola (shared with Brown's University Hall).
 """
@@ -94,7 +97,20 @@ def baker(poly, ground, body_top, params, stone, roof):
     # octagonal lantern and spire
     l0, l1 = b1 + 0.8, b1 + 5.5
     prims.frustum(m, 0, tz, w3 * 0.38, w3 * 0.36, l0, l1, 8, wood, cap=False)
-    prims.frustum(m, 0, tz, w3 * 0.4, 0.0, l1, max(l1 + 4.0, top), 8, wood * 1.02)
+    spire = col(params, "spire_colour", WHITE) * (1.0 if params.get("spire_colour") else 1.02)
+    prims.frustum(m, 0, tz, w3 * 0.4, 0.0, l1, max(l1 + 4.0, top), 8, spire)
+    if params.get("spire_colour"):                                             # the gilt vane
+        prims.box(m, 0, tz, 0.12, 0.12, top - 0.5, top + 1.6, hexrgb("#C9A44A"))
+        prims.box(m, 0.35, tz, 0.9, 0.08, top + 0.9, top + 1.3, hexrgb("#C9A44A"))
+    if params.get("urns"):                                                     # urns on the stage corners
+        for y, w in ((c1 + 0.6, w3 + 0.8), (b1 + 0.8, w3 + 0.4)):
+            for sx in (-1, 1):
+                for sz in (-1, 1):
+                    ux, uz = sx * (w / 2 - 0.35), tz + sz * (w / 2 - 0.35)
+                    prims.frustum(m, ux, uz, 0.22, 0.36, y, y + 0.7, 6, wood)
+                    prims.frustum(m, ux, uz, 0.36, 0.0, y + 0.7, y + 1.3, 6, wood)
+    if params.get("front_pediment"):
+        _baker_front(m, f, poly, h, rise, tw, brick, wood, params)
     out = f.place(m, ground)
     out.extend(zm)
     # night: the four dials lit; `night_wash` (warm / orange / gold) floodlights the tower from the roof up
@@ -103,6 +119,40 @@ def baker(poly, ground, body_top, params, stone, roof):
     if params.get("night_wash"):
         wash_box(glow, 0, tz, tw, tw, h, b1, params["night_wash"])
     return night(out, f.place(glow, ground))
+
+
+def _baker_front(m, f, poly, h, rise, tw, brick, wood, params):
+    """Baker's front under the tower (refs 03-04, local coords): on the main front wall a brick pediment with a
+    white raking cornice and a white oculus, its base a white entablature; on the entrance jog in front of it a
+    white door case (two pilasters, a lintel and a small pediment round the dark door)."""
+    from models.campus_bu import _front_reach
+    xs = [k * 0.5 for k in range(-12, 13)]
+    reach = {x: _front_reach(f, poly, x) for x in xs}
+    rf = max(reach.values())
+    jog = [x for x in xs if reach[x] >= rf - 0.3]                     # the entrance jog (OSM: 6 m, 3 m proud)
+    wall = sorted(reach[x] for x in xs if reach[x] < rf - 1.0)
+    zw = -(wall[len(wall) // 2] if wall else rf) - 0.06                # the main front wall's plane
+    pw = float(params.get("pediment_w_m", tw + 5.0))
+    py0, py1 = h - 0.2, h + rise * 0.8
+    prims.box(m, 0, zw - 0.2, pw + 0.6, 0.4, py0 - 0.6, py0, wood)                       # the entablature
+    m.tri((-pw / 2, py0, zw - 0.05), (pw / 2, py0, zw - 0.05), (0, py1, zw - 0.05), brick, out=(0, 0, -1))
+    for a, b in (((-pw / 2 - 0.4, py0), (0, py1 + 0.35)), ((0, py1 + 0.35), (pw / 2 + 0.4, py0))):
+        m.quad((a[0], a[1], zw - 0.25), (b[0], b[1], zw - 0.25), (b[0], b[1] - 0.5, zw - 0.25),
+               (a[0], a[1] - 0.5, zw - 0.25), wood, out=(0, 0, -1))                    # the raking cornice
+    oy = py0 + (py1 - py0) * 0.4
+    for r, z, colour in ((1.0, zw - 0.12, wood), (0.68, zw - 0.15, hexrgb("#2E3236"))):    # the oculus
+        rim = prims.ngon(0, oy, r, 12)
+        for p0, p1 in zip(rim, rim[1:] + rim[:1]):
+            m.tri((0, oy, z), (p0[0], p0[1], z), (p1[0], p1[1], z), colour, out=(0, 0, -1))
+    jx0, jx1 = (min(jog), max(jog)) if jog else (-3.0, 3.0)
+    jc, jz = (jx0 + jx1) / 2, -rf - 0.06
+    dw, dh = 2.0, 3.6
+    for sx in (-1, 1):                                                                    # the door case
+        prims.box(m, jc + sx * (dw / 2 + 0.45), jz - 0.15, 0.5, 0.3, 0.0, dh + 0.3, wood)
+    prims.box(m, jc, jz - 0.2, dw + 1.8, 0.4, dh + 0.3, dh + 0.9, wood)
+    m.tri((jc - dw / 2 - 1.0, dh + 0.9, jz - 0.4), (jc + dw / 2 + 1.0, dh + 0.9, jz - 0.4), (jc, dh + 1.9, jz - 0.4),
+          wood, out=(0, 0, -1))
+    prims.panel_z(m, jc - dw / 2, jc + dw / 2, 0.2, dh, jz - 0.04, hexrgb("#2E3236"))
 
 
 MODELS = {"baker": baker, "row_hall": university_hall}

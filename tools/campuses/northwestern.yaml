@@ -34,6 +34,14 @@ landmarks:
                  body_windows: false, far_decoration_max: 160}
     note: "1962 Gothic Revival chapel: buff limestone nave under a steep slate gable, the great north window over the
       portal, clerestory lancets between buttresses, the slender fleche (Commons photo, Google 3D)"
+  - name: "University Library"
+    osm_type: way
+    osm_id: 175187764
+    type: model
+    parameters: {model: northwestern.library, height_m: 22, wall_material: concrete, wall_colour: "#C7C2B6",
+                 drum_colour: "#D3CFC6", drum_roof_colour: "#BDB8AE", far_decoration_max: 200}
+    note: "1970 brutalist library by Netsch: three finned concrete towers with a round ribbed drum on each white roof,
+      the square core shaft where the links meet (Google 3D aerials 91, 93, 94)"
 extra_detail_areas:
   - {name: "Deering Meadow", centre: {lat: 42.0533, lon: -87.6743}, radius_m: 100}
 budgets: {near_triangles: 3000}   # bench_campus --fit (facades-last trim, NAIP roofs + Overture): 3000
@@ -44,7 +52,6 @@ overture_fill: true   # WorldCraft: Overture heights / footprints where OSM lack
 # brutalist library and Jacobs Center in pale concrete under flat roofs, Kresge and Harris in limestone under flat
 # roofs, Annie May Swift's red tile hip.
 building_overrides:
-  - {osm: w/175187764, height: 22, roof_shape: flat, wall_material: concrete, wall_colour: "#C7C2B6", note: "University Library (brutalist, three round towers)"}
   - {osm: r/2199802, height: 26, roof_shape: flat, wall_material: concrete, wall_colour: "#D8D4CA", note: "Donald P. Jacobs Center"}
   - {osm: w/165094354, height: 26, roof_shape: flat, wall_material: concrete, wall_colour: "#D8D4CA", note: "Jacobs Center"}
   - {osm: w/151311271, height: 18, roof_shape: flat, wall_material: gothic_rubble, wall_colour: "#B9B09E", note: "Kresge Centennial Hall (Commons view 06)"}

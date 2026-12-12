@@ -42,6 +42,58 @@ def _cupola(m, cx, cz, w, y0, wood, roof, dome=True):
     return top + 1.4
 
 
+def _gable_oculus(zm, poly, eave, rise, wood, glass):
+    """Pedimented gable ends (zone coords) on body_roof's gabled roof (ridge along the long axis, at the middle of
+    the cross span): on each end wall a white horizontal cornice closing the triangle, white raking cornices up
+    both slopes to the ridge, and an oculus in the tympanum, a white ring round dark glass with radiating muntins
+    (Old Queens, Rutgers ref 01)."""
+    import numpy as np
+    from campus_buildings import axes
+    axis, cross = axes(poly)
+    top = eave + rise                              # Roof's own eave: body_roof's base sits 0.8 m under it
+    eave, rise = top - max(0.0, min(rise, rise + 0.01 - 0.8)), max(0.0, min(rise, rise + 0.01 - 0.8))
+    pts = np.asarray(poly.exterior.coords)
+    lo, hi = float((pts @ cross).min()), float((pts @ cross).max())
+    mid = (lo + hi) / 2
+    along = pts @ axis
+    from shapely.geometry import LineString
+
+    def roof_y(c):                                 # the gabled Roof's height along the cross axis
+        u = min(1.0, max(0.0, (c - lo) / max(hi - lo, 0.05)))
+        return eave + rise * (1 - abs(2 * u - 1))
+    for sgn, a_end in ((-1, float(along.min())), (1, float(along.max()))):
+        out = (float(axis[0] * sgn), 0.0, float(axis[1] * sgn))
+        probe = a_end - sgn * 0.3                  # the end wall's own cross run (a pavilion bump widens lo..hi)
+        cut = poly.intersection(LineString([tuple(probe * axis + (lo - 5) * cross), tuple(probe * axis + (hi + 5) * cross)]))
+        cs = [float(np.dot(c, cross)) for g in getattr(cut, "geoms", [cut]) if not g.is_empty for c in g.coords]
+        e0, e1 = (min(cs), max(cs)) if cs else (lo, hi)
+        if not e0 < mid < e1:
+            continue
+
+        def P(c, y, off):
+            q = a_end * axis + c * cross + sgn * axis * off
+            return (float(q[0]), y, float(q[1]))
+        zm.quad(P(e0 - 0.2, eave - 0.45, 0.15), P(e1 + 0.2, eave - 0.45, 0.15), P(e1 + 0.2, eave + 0.05, 0.15),
+                P(e0 - 0.2, eave + 0.05, 0.15), wood, out=out)                       # the horizontal cornice
+        for (c0, y0), (c1, y1) in (((e0 - 0.2, roof_y(e0) + 0.15), (mid, eave + rise + 0.3)),
+                                   ((mid, eave + rise + 0.3), (e1 + 0.2, roof_y(e1) + 0.15))):
+            zm.quad(P(c0, y0, 0.18), P(c1, y1, 0.18), P(c1, y1 - 0.45, 0.18), P(c0, y0 - 0.45, 0.18), wood,
+                    out=out)                                                         # the raking cornices
+        r = min(1.2, rise * 0.28, (e1 - e0) * 0.08)
+        oy = eave + rise * 0.42
+        for rr, off, colour in ((r + 0.22, 0.10, wood), (r, 0.13, glass)):         # the oculus ring and glass
+            rim = [(mid + rr * math.cos(2 * math.pi * k / 14), oy + rr * math.sin(2 * math.pi * k / 14))
+                   for k in range(14)]
+            for (c0, y0), (c1, y1) in zip(rim, rim[1:] + rim[:1]):
+                zm.tri(P(mid, oy, off), P(c0, y0, off), P(c1, y1, off), colour, out=out)
+        for k in range(6):                                                           # radiating muntins
+            t = math.pi * k / 6
+            dc, dy = math.cos(t) * r, math.sin(t) * r
+            nc, ny = -math.sin(t) * 0.05, math.cos(t) * 0.05
+            zm.quad(P(mid - dc - nc, oy - dy - ny, 0.16), P(mid + dc - nc, oy + dy - ny, 0.16),
+                    P(mid + dc + nc, oy + dy + ny, 0.16), P(mid - dc + nc, oy - dy + ny, 0.16), wood, out=out)
+
+
 def university_hall(poly, ground, body_top, params, stone, roof):
     f = Frame(poly, params)                       # front_deg 270: the Front Green / Prospect St face (west)
     brick = col(params, "wall_colour", "#8A4B3B")
@@ -50,7 +102,11 @@ def university_hall(poly, ground, body_top, params, stone, roof):
     h = body_top - ground
     rise = float(params.get("roof_rise_m", 4.5))
     zm = Mesh()
-    body_roof(zm, poly, body_top, rise, slate, brick, shape="hipped")
+    ends = params.get("roof_ends")                 # opt-in "gable_oculus" (Old Queens); default: hips (Brown)
+    body_roof(zm, poly, body_top, rise, slate, brick, shape="gabled" if ends == "gable_oculus" else "hipped")
+    if ends == "gable_oculus":
+        _gable_oculus(zm, poly, body_top, rise, wood, col(params, "window_colour", "#000000")
+                      if params.get("window_colour") else GLASS)
     storeys = int(params.get("storeys", 4))
     if params.get("window_frame_colour"):          # white-painted sash frames round the glass (ref 04)
         footprint_windows(zm, poly, ground + 1.0, body_top - 0.6, min_edge=6.0, bay=3.3, storey=(h - 1.6) / storeys,
