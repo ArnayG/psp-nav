@@ -22,7 +22,7 @@ from shapely.geometry.polygon import orient
 from campus_buildings import Roof
 from models import prims
 from models.campus_georgetown import _span_x
-from models.campus_kit import DARK, GLASS, Frame, box_windows, col, footprint_windows, outline_parapet, tower
+from models.campus_kit import DARK, GLASS, Frame, box_windows, col, fit_rect, footprint_windows, outline_parapet, tower
 from models.campus_princeton import _local
 from zone_common import Mesh
 
@@ -157,10 +157,11 @@ def fisher(poly, ground, body_top, params, stone, roof):
     zc = (f.reach(0, 1) - f.reach(0, -1)) / 2
     m = Mesh()
     rise = float(params.get("roof_rise_m", 9.0))
-    prims.gable(m, -W / 2, W / 2, zc - L / 2 + W * 0.6, zc + L / 2, h, h + rise, brick, red_roof, ridge_axis="z")
+    lp = _local(f, poly)                    # the reading-room gable held to the walls: its frame rectangle hung
+    gx0, gx1, gz0, gz1 = fit_rect(lp, -W / 2, W / 2, zc - L / 2 + W * 0.6, zc + L / 2)   # 4.6 m past the notches
+    prims.gable(m, gx0, gx1, gz0, gz1, h, h + rise, brick, red_roof, ridge_axis="z")
     # the round apse with its conical roof, sized and centred on the footprint's own apse end (the frame's
     # half-width overshot it by up to 8 m and floated a ring of roof past the walls)
-    lp = _local(f, poly)
     front = -f.reach(0, -1)
     sp = _span_x(lp, front + 6.0) or (-W / 2, W / 2)
     ar, ax = (sp[1] - sp[0]) / 2, (sp[0] + sp[1]) / 2
@@ -252,7 +253,7 @@ def memorial_tower(poly, ground, body_top, params, stone, roof):
     w = float(params.get("tower_w_m", 10.0))
     top = float(params.get("tower_m", 27.0))
     front = f.reach(0, -1)
-    tz = -front + w / 2 - 0.5
+    tz = -front + w / 2
     prims.box(m, 0, tz, w, w, 0, top, brick)
     box_windows(m, 0, tz, w + 0.04, w + 0.04, 9.0, top - 1.5, bay=3.0, storey=4.5, w=1.1, h=2.2, arch=0.5,
                 margin=1.6)
@@ -261,11 +262,12 @@ def memorial_tower(poly, ground, body_top, params, stone, roof):
     for k in range(5):                                                             # battlements
         prims.box(m, -w / 2 + w * (k + 0.5) / 5, tz - w / 2 + 0.4, w / 10, 0.8, top, top + 1.4, lime)
         prims.box(m, -w / 2 + w * (k + 0.5) / 5, tz + w / 2 - 0.4, w / 10, 0.8, top, top + 1.4, lime)
-    for sx in (-1, 1):                                                             # front corner turrets
-        x, z = sx * (w / 2 + 0.4), tz - w / 2 - 0.4
-        prims.frustum(m, x, z, 1.7, 1.7, top - 8, top + 2.5, 8, lime)
-        prims.frustum(m, x, z, 1.8, 1.8, top + 2.5, top + 3.2, 8, lime * 1.05)
-        prims.dome(m, x, z, 1.8, top + 3.2, 2.6, 8, 3, copper)
+    for sx in (-1, 1):          # front corner turrets, corbelled out of the tower's corners (they began in mid-air)
+        x, z = sx * (w / 2 - 0.2), tz - w / 2 + 0.2
+        prims.frustum(m, x, z, 0.25, 1.5, top - 10.5, top - 8, 8, lime * 0.95, cap=False)
+        prims.frustum(m, x, z, 1.5, 1.5, top - 8, top + 2.5, 8, lime)
+        prims.frustum(m, x, z, 1.6, 1.6, top + 2.5, top + 3.2, 8, lime * 1.05)
+        prims.dome(m, x, z, 1.6, top + 3.2, 2.4, 8, 3, copper)
         prims.frustum(m, x, z, 0.35, 0.0, top + 5.6, top + 7.6, 6, copper)
     out = f.place(m, ground)
     footprint_windows(out, poly, ground + 1.5, body_top - 0.8, bay=3.4, storey=3.6, w=1.2, h=2.0)

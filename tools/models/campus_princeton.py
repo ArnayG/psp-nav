@@ -26,7 +26,7 @@ from shapely.geometry.polygon import orient
 
 from campus_buildings import Roof, axes
 from models import prims
-from models.campus_kit import DARK, GLASS, Frame, col, footprint_windows, wall_windows
+from models.campus_kit import DARK, GLASS, Frame, col, fit_rect, footprint_windows, wall_windows
 from zone_common import Mesh
 
 
@@ -380,7 +380,8 @@ def nassau_hall(poly, ground, body_top, params, stone, roof):
         end = lp.intersection(Polygon([(ex0, z0 - 1), (ex1, z0 - 1), (ex1, z1 + 1), (ex0, z1 + 1)]))
         if end.is_empty or end.area < 8:
             continue
-        a0, b0, a1, b1 = end.bounds
+        a0, b0, a1, b1 = end.bounds                  # held to the pavilion's own walls (its bounding box put the
+        a0, a1, b0, b1 = fit_rect(end, a0, a1, b0, b1, min_size=3.0)    # eave corners 3.8 m out past the steps)
         hip(m, a0, a1, b0, b1, h, min(rise, (b1 - b0) * 0.45), slate)
     # the Faculty Room wing to Cannon Green: the footprint behind the main block
     back = lp.intersection(Polygon([(x0 - 1, mz1 + 0.3), (x1 + 1, mz1 + 0.3), (x1 + 1, z1 + 1), (x0 - 1, z1 + 1)]))
