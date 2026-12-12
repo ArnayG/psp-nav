@@ -24,11 +24,14 @@ in `data/`. The user copies `data/` (plus `EBOOT.PBP` when `src/` changes) to `m
   - `scripts/publish-public.sh` runs a privacy check. Run it after every commit and never bypass it.
 - **Git:** GitHub (`ArnayG/psp-nav`, a PUBLIC repo) holds snapshot history only. Older private commits
   contain personal data and must never be pushed.
-  - **Old checkout `~/Desktop/psp-nav.nosync`:** never push its `main`. Publish only through
-    `scripts/publish-public.sh`, which pushes a snapshot of HEAD to GitHub `main`.
-  - **Fresh clone of GitHub:** its history is already public-safe. Before every push, copy
-    `private/forbidden.txt` from the old checkout and run `scripts/privacy-check.sh`. Then `git push origin
-    main` (or a branch).
+  - **The original `ArnayG/psp-nav` is read-only for coding agents.** Work in a private copy
+    (`ArnayG/psp-nav-codex`). Push only there, use one branch per task, and merge to the copy's `main`. Only
+    the user moves work back to the original.
+  - **Old checkout `~/Desktop/psp-nav.nosync`:** read-only for coding agents, used only as a source to copy or
+    symlink caches, packs and `private/` from. Never commit, push, build or run `scripts/publish-public.sh`
+    there.
+  - **Before every push:** copy `private/forbidden.txt` from the old checkout and run
+    `scripts/privacy-check.sh`.
   - No `--no-verify`. Never force-push.
   - Always use `git --no-pager` (a pager once hung an agent for hours).
 - **Never flip a campus's `listed` field.** The public catalogue is Stanford only. Other campuses reach the
