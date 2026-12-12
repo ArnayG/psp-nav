@@ -84,6 +84,9 @@ building_overrides:
   - {osm: w/230503538, height: 15, wall_material: brick_red, wall_colour: "#C27A60", roof_shape: gabled, roof_colour: "#5D6268", note: "Welch Hall"}
   - {osm: w/139759943, height: 15, wall_material: brick_red, wall_colour: "#C27A60", roof_shape: gabled, roof_colour: "#5D6268", note: "McClellan Hall"}
   - {osm: w/139759948, height: 12, wall_material: brick_red, wall_colour: "#9A5A48", roof_shape: gabled, roof_colour: "#5D6268", note: "Connecticut Hall (1752): Georgian red brick"}
+  # Davenport's Georgian courtyard (view 06): four storeys under slate, not the 11 m style default; hipped so each
+  # range gets its own ridge (one gable over the whole courtyard footprint stood a blank 20 m gable wall in the court)
+  - {osm: r/2858948, height: 17, roof_shape: hipped, roof_height: 5, wall_material: brick_red, wall_colour: "#9A5A48", roof_colour: "#5D6268", note: "Davenport College: Georgian brick court"}
   # Beaux-Arts limestone on Hewitt Plaza
   - {osm: w/139759935, wall_material: limestone_ashlar, wall_colour: "#CFC7B5", note: "Woolsey Hall"}
   - {osm: w/363426802, wall_material: limestone_ashlar, wall_colour: "#CFC7B5", note: "Schwarzman Center (Commons)"}
@@ -95,3 +98,6 @@ overture_fill: true
 # 100 m disks at the chunk centres over 24 ms, cap x (23.8/ms)^1.5 (docs/UNIVERSITIES.md)
 near_cap_areas:
   - {centre: [41.312694, -72.930796], radius_m: 100, cap: 3150}   # spot -192,-320, 24.2 ms
+# Davenport's court ranges (view 06): the budget's last facade step (facade_0) left the court plain brick in the
+# game; its sash grid is the court's whole read, so it is cut last
+keep_facade: [r/2858948]

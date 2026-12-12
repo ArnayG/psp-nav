@@ -54,7 +54,8 @@ overture_fill: true   # WorldCraft: Overture heights / footprints where OSM lack
 building_overrides:
   - {osm: r/2199802, height: 26, roof_shape: flat, wall_material: concrete, wall_colour: "#D8D4CA", note: "Donald P. Jacobs Center"}
   - {osm: w/165094354, height: 26, roof_shape: flat, wall_material: concrete, wall_colour: "#D8D4CA", note: "Jacobs Center"}
-  - {osm: w/151311271, height: 18, roof_shape: flat, wall_material: gothic_rubble, wall_colour: "#B9B09E", note: "Kresge Centennial Hall (Commons view 06)"}
+  - {osm: w/151311271, height: 18, roof_shape: flat, wall_material: limestone_ashlar, wall_colour: "#CFC8B8", note: "Kresge Centennial Hall (view 06, left): smooth limestone, modern sashes"}
+  - {osm: w/214618498, roof_shape: flat, wall_material: gothic_rubble, wall_colour: "#BDB5A6", note: "Crowe Hall (view 06, right): rock-faced limestone with tall glazing"}
   - {osm: w/33908926, height: 16, roof_shape: flat, wall_material: gothic_rubble, wall_colour: "#D2CAB8", note: "Harris Hall"}
   - {osm: w/33908908, height: 14, roof_shape: hipped, roof_height: 4, wall_material: brick_buff, wall_colour: "#C2AE8A", roof_colour: "#B0533A", note: "Annie May Swift Hall (red tile hip)"}
   - {osm: r/16505176, height: 15, roof_shape: flat, wall_material: concrete, wall_colour: "#E0DDD6", note: "Norris University Center"}
@@ -66,3 +67,8 @@ tree_free:
   # Deering Meadow: the open lawn west of Deering Library (Commons view 03, Google 3D); its trees stand round the edge
   - name: "Deering Meadow"
     ring: [[42.053630, -87.676951], [42.053630, -87.675839], [42.052820, -87.675839], [42.052820, -87.676951]]
+osm_edits:
+  # Kresge Centennial Hall (1955, renovated 2018) and Crowe Hall (2017) on Sheridan Road (Commons view 06): modern
+  # glazing in limestone, not the campus's Gothic arched lights; their dates pick the modern facade
+  - {retag: w/151311271, tags: {start_date: "1955"}}
+  - {retag: w/214618498, tags: {start_date: "2017"}}

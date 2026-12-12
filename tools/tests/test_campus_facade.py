@@ -560,3 +560,15 @@ def test_range_dormers_stand_on_the_hip_slopes_round_a_courtyard_and_are_opt_in(
     plain = campus_princeton.east_pyne(court, 0.0, 13.0, params, None, None)
     dormered = campus_princeton.east_pyne(court, 0.0, 13.0, dict(params, dormer_spacing_m=7.0), None, None)
     assert len(dormered.arrays()[0]) > len(plain.arrays()[0])
+
+
+def test_preview_textures_cover_every_world_material():
+    """Offline renders (campus_sbs, preview_zone) must texture what the app textures: every material in the world
+    set (data/textures/world.ptx), the level-1 facade bay tiles included. Reading only the suburb and campus sets
+    drew a bay-tiled wall as plain vertex colour, which read as a blank wall."""
+    import yaml
+    import preview_zone
+    world = yaml.safe_load((Path(__file__).resolve().parents[1] / "textures" / "world" / "materials.yaml").read_text())
+    tiles = preview_zone.load_preview_textures()
+    assert {m["id"] for m in world["materials"]} <= set(tiles)
+    assert any(m["name"].startswith("bay_") for m in world["materials"])

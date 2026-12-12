@@ -188,15 +188,20 @@ def oblique(P, C, K, path, eye, target, zj, fov=60.0, w=1280, h=760, far=900.0, 
 
 
 def load_preview_textures():
-    """Source tiles corresponding to the packed campus and suburb material IDs."""
+    """Source tiles for the packed material IDs. The world set (data/textures/world.ptx, what the app loads) is
+    the superset with the same IDs as the suburb and campus sets; reading only those two left every world-only
+    tile (the level-1 facade bays, gothic rubble, slate...) as plain vertex colour, so an offline render showed
+    a bay-tiled wall as blank brick."""
     from pathlib import Path
     from PIL import Image
     import yaml
 
     tiles = {}
-    for texture_set in ("suburb", "campus"):
+    for texture_set in ("suburb", "campus", "world"):
         directory = Path(HERE) / "textures" / texture_set
         for material in yaml.safe_load((directory / "materials.yaml").read_text())["materials"]:
+            if material["id"] in tiles:
+                continue
             with Image.open(directory / material["file"]) as source:
                 tiles[material["id"]] = np.asarray(source.convert("RGB"), dtype=float) / 255
     return tiles
