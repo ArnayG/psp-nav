@@ -220,6 +220,7 @@ def test_build_resume_and_budgets(tmp_path, monkeypatch, campus_osm):
 def test_parallel_builds_match_serial_pack_hashes(tmp_path, monkeypatch, campus_osm):
     if U.worker_limit(3, 2) == 1:
         pytest.skip("insufficient memory for parallel builds")
+    monkeypatch.setenv(D.ALLOW_FLAT, "1")          # the fixture campuses have no cached elevation
     row = dict(id="sample-campus", name="Sample University", where="Example State", lat=42.1, lon=-71.1,
                radius_m=100, abbr="SU", colors=["#A01D30"], airport="TST", airport_ll=[42.2, -71.2])
     rows = [row, dict(row, id="second-campus", name="Second University")]
@@ -284,6 +285,17 @@ def test_elevation_fallback_and_cache(tmp_path, monkeypatch):
     dem = D.load_dem("sample", bbox, "US", tmp_path)
     assert dem.source == D.COPERNICUS_SOURCE and calls == ["3DEP"]
     assert D.load_dem("sample", bbox, "GB", tmp_path / "empty", offline=True).source == "flat terrain"
+
+
+def test_offline_us_campus_without_cached_elevation_fails_instead_of_flat(tmp_path, monkeypatch):
+    """An offline build of a new US campus (no cached 3DEP raster, no Copernicus tile) must fail loudly rather than
+    publish a pack on flat ground; outside the US flat stays the offline fallback."""
+    bbox = (-75.39, 40.60, -75.37, 40.61)
+    with pytest.raises(FileNotFoundError, match="without --offline"):
+        D.load_dem("u_new", bbox, "US", tmp_path / "empty", offline=True)
+    assert D.load_dem("u_new", bbox, "GB", tmp_path / "empty", offline=True).source == "flat terrain"
+    monkeypatch.setenv(D.ALLOW_FLAT, "1")
+    assert D.load_dem("u_new", bbox, "US", tmp_path / "empty", offline=True).source == "flat terrain"
 
 
 def test_publish_night_lights_and_freshness(tmp_path):

@@ -1,5 +1,6 @@
 """Cached public elevation for university zones."""
 import math
+import os
 
 import numpy as np
 import requests
@@ -10,6 +11,7 @@ from fetch_dem import DemGrid, UA, export_bbox, fetch_export, validate_geotiff
 
 GLO30 = "https://copernicus-dem-30m.s3.eu-central-1.amazonaws.com"
 COPERNICUS_SOURCE = "Copernicus DEM GLO-30 (modified)"
+ALLOW_FLAT = "PN_ALLOW_FLAT_TERRAIN"      # "1": an offline US build may fall back to flat (test fixtures)
 DEM_ERRORS = (requests.RequestException, OSError, ValueError, RuntimeError, KeyError)
 
 
@@ -108,7 +110,12 @@ def load_dem(zone_id, bbox, country, cache, *, offline=False, existing=None, leg
         except DEM_ERRORS as exc:
             print(f"{zone_id}: 3DEP unavailable ({exc})")
 
-    return load_copernicus(zone_id, bbox, cache, roots, offline=offline)
+    dem = load_copernicus(zone_id, bbox, cache, roots, offline=offline)
+    if country == "US" and offline and isinstance(dem, FlatDem) and os.environ.get(ALLOW_FLAT) != "1":
+        # a new US campus built offline before its first online build would silently ship flat ground
+        raise FileNotFoundError(f"{zone_id}: offline and no cached 3DEP or Copernicus elevation for {bbox}; "
+                                "build it once without --offline (3DEP elevation) or it comes out flat")
+    return dem
 
 
 def load_copernicus(zone_id, bbox, cache, roots, *, offline=False):
