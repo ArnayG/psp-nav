@@ -120,6 +120,16 @@ def bay_modern(rng):
     return img
 
 
+def bay_modern_vertical(rng):
+    """Tall glazing strip between stone piers, running through the storeys, a thin floor-line transom."""
+    img = np.full((N, N), WALL) * blotches(N, rng, 0.03)
+    _glass(img, 8, 24, 0, N)
+    img[:, [8, 23]] = 0.55                            # the strip's side frames
+    img[30, 8:24] = 0.55                              # the floor line behind the glass
+    img[:, 7] = 0.74                                  # the pier's shadowed reveal
+    return img
+
+
 def bay_brutalist(rng):
     """Deep-set window in board-marked concrete: dark reveal shadow on the head and one side."""
     img = np.full((N, N), WALL) * blotches(N, rng, 0.04)

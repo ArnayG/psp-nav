@@ -19,6 +19,7 @@ sit on the OSM outline (colonnades, the stadium) use the whole decimated mesh. d
 """
 import collections
 import copy
+import functools
 import io
 import json
 import math
@@ -250,14 +251,17 @@ def tri_normals(tris):
     return n / np.maximum(area, 1e-12)[:, None], 0.5 * area
 
 
-def transfer(src_tris, src_col, src_mat, dst_tris, normal_weight=4.0, block=4096):
+def transfer(src_tris, src_col, src_mat, dst_tris, normal_weight=4.0, block=4096, solid=()):
     """Per-triangle orientation, colour and material for the decimated mesh -> (dst_tris, colour, mat).
 
     Each source triangle votes for the nearest output triangle (centroid distance plus a penalty for lying in
     another plane, either facing). The quadric collapse flips about a quarter of the Main Quad's faces (welded
     thin parts), which bakes them dark: an output triangle is turned to face the area-weighted normal of its
     voters (or of its nearest source triangle). It then takes the voters' area-weighted mean colour (linear
-    light) and dominant material; one without voters takes its nearest source triangle's."""
+    light) and dominant material; one without voters takes its nearest source triangle's. A `solid` material
+    (indices: seating, SOLID_MAT_RE) wins an output triangle where it holds SOLID_SHARE of the votes, and that
+    triangle takes its voters' colour only, so a bowl of seats keeps its colour instead of fading into the
+    treads, risers and aisles between the rows."""
     sc, dc = src_tris.mean(axis=1), dst_tris.mean(axis=1)
     sn, sa = tri_normals(src_tris)
     dn, _ = tri_normals(dst_tris)
@@ -288,6 +292,18 @@ def transfer(src_tris, src_col, src_mat, dst_tris, normal_weight=4.0, block=4096
     votes = np.zeros((len(dc), nm))
     np.add.at(votes, (owner, src_mat), w)
     mat = votes.argmax(axis=1).astype(np.int32)
+    solid = [i for i in solid if i < nm]        # a chunk piece may hold none of them
+    if len(solid):          # seating: a share of SOLID_SHARE of the votes is enough (rows alternate with treads)
+        sv = votes[:, np.asarray(solid)]
+        best = sv.argmax(axis=1)
+        win = sv[np.arange(len(dc)), best] >= SOLID_SHARE * np.maximum(wsum, 1e-12)
+        mat[win] = np.asarray(solid, np.int32)[best[win]]
+        own = np.isin(src_mat, np.asarray(solid)) & (src_mat == mat[owner])
+        acc_s, w_s = np.zeros((len(dc), 3)), np.zeros(len(dc))
+        np.add.at(acc_s, owner[own], lin[own] * w[own, None])
+        np.add.at(w_s, owner[own], w[own])
+        hit = w_s > 0
+        col[hit] = acc_s[hit] / w_s[hit, None]
     for j, k in nearest.items():
         col[j], mat[j] = lin[k], src_mat[k]
     return dst_tris, linear_to_srgb(col), mat
@@ -318,6 +334,10 @@ def components(faces, n_verts):
 
 
 MESHLAB_MIN = 40
+
+
+SOLID_MAT_RE = re.compile(r"(^|_)seat(_|$)", re.I)     # decimate: materials that keep their own colour (transfer solid)
+SOLID_SHARE = 0.3       # ... and win a triangle at this share of its votes (the stadium: 17,000 of its 18,000 m2 of seats)
 
 
 def decimate(g, target, *, pre_weld=0.1, min_part_m2=0.6, boundary_weight=5.0):
@@ -370,7 +390,8 @@ def decimate(g, target, *, pre_weld=0.1, min_part_m2=0.6, boundary_weight=5.0):
         out = out[np.sort(np.argsort(-area, kind="stable")[:max(1, int(target))])]
     if not len(out):
         return np.zeros((0, 3, 3)), np.zeros((0, 3), np.float32), np.zeros(0, np.int32), info
-    out, col, mat = transfer(src, g.colour, g.mat, out)
+    solid = [i for i, name in enumerate(g.materials or []) if SOLID_MAT_RE.search(str(name))]
+    out, col, mat = transfer(src, g.colour, g.mat, out, solid=solid)
     return out, col, mat, info
 
 
@@ -493,7 +514,26 @@ def _split(tris, frame, cs):
 
 
 def _cache_path(row, tag):
-    return CACHE / "lod" / f"{row['id']}-{row['sha256'][:10]}-v{VERSION}-{tag}.npz"
+    return CACHE / "lod" / f"{row['id']}-{row['sha256'][:10]}-v{VERSION}{_solid_tag(row)}-{tag}.npz"
+
+
+@functools.lru_cache(maxsize=None)
+def _solid_names(path):
+    """Material names of a GLB matching SOLID_MAT_RE (its JSON chunk only)."""
+    with open(path, "rb") as f:
+        f.read(12)
+        clen, _ = struct.unpack("<II", f.read(8))
+        js = json.loads(f.read(clen))
+    return tuple(m.get("name", "") for m in js.get("materials", []) if SOLID_MAT_RE.search(str(m.get("name", ""))))
+
+
+def _solid_tag(row):
+    """Cache tag: the buildings with seating materials (the stadium, Sunken Diamond, the Avery and tennis stands)
+    were re-decimated when transfer() kept the seats' colour (r18); every other piece keeps its cache."""
+    try:
+        return "s2" if _solid_names(str(CACHE / row["file"])) else ""
+    except (OSError, KeyError, ValueError, struct.error):
+        return ""
 
 
 def _piece_counts(args):

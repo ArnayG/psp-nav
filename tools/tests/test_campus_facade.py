@@ -640,3 +640,11 @@ def test_modern_vertical_glazing_draws_tall_strips_not_storey_ribbons():
     h = lambda P: np.ptp(P[:, :, 1], axis=1).max()
     assert h(strips) > 8.0 > h(ribbons)                  # one strip runs most of the 16 m height
     assert getattr(zone_detail.facade_style("campus", np.array([0.7, 0.7, 0.7]), 1, 4), "vertical", False) is False
+    # at facade level 1 (and the budget's last step) the bay tile is the vertical-strip one, id 61
+    import campus_buildings
+    for tags, want in (({}, "bay_modern"), ({"facade:glazing": "vertical"}, "bay_modern_vertical")):
+        finish = {"facade_params": None}
+        campus_facade.prepare(zone_detail.facade_style("campus", np.array([0.75, 0.72, 0.66]), 1, 4), "modern",
+                              finish, tags, poly, 16.0, np.array([0.4, 0.4, 0.4]), None, None, None)
+        assert finish["bay"] == campus_buildings.materials()[want]
+    assert campus_buildings.materials()["bay_modern_vertical"]["id"] == 61

@@ -156,6 +156,8 @@ def prepare(st, cls, finish, tags, footprint, height, roof_col, landmark, entran
     # a campus can pick its own bay tile for a class (facade_params.gothic.bay: bay_gothic_tracery, the tall
     # traceried lancet of Boston College, Yale and Princeton); the rest keep the class's default tile
     bay = ((finish.get("facade_params") or {}).get(cls) or {}).get("bay") or BAY_MATERIAL.get(cls)
+    if getattr(st, "vertical", False) and not ((finish.get("facade_params") or {}).get(cls) or {}).get("bay"):
+        bay = "bay_modern_vertical"     # level 1 and the last budget step keep the tall strips (id 61)
     if bay in mats:         # level 1 (mid distance): one bay-tiled quad per wall (zone_buildings._edge_quads)
         finish["bay"] = mats[bay]
         st.bay = bay_colour(st.wall)

@@ -43,6 +43,7 @@ IDS.update({
 IDS.update({"bay_gothic": 41, "bay_georgian": 42, "bay_classical": 43, "bay_modern": 44, "bay_brutalist": 45})
 IDS.update({"bay_gothic_tracery": 59})      # opt-in Collegiate Gothic bay (campus style facade_params.gothic.bay)
 IDS.update({"marble_panel": 60})            # Georgia marble panel facing (make_campus_tiles.py; Emory's Quadrangle)
+IDS.update({"bay_modern_vertical": 61})     # tall glazing strips between piers (facade:glazing=vertical)
 # Stanford Open Campus Map tiles (make_ocm_tiles.py, set stanford_ocm: cut from the dataset's own DbCL textures)
 IDS.update({"ocm_quad_sandstone": 46, "ocm_rockface": 47,
             "ocm_walk_tiles": 50, "ocm_church_stone": 51, "ocm_church_tile": 52, "ocm_memchu_gable": 53,

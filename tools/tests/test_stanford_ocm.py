@@ -321,3 +321,32 @@ def test_dataset_matches_stanford_osm_ids():
     keys = [O._row_key(r) for r in meta]
     assert len(meta) == 1484 and sum(k is not None for k in keys) == 1482     # 2 Stanford-map-only s-ids
     assert ("way", 232805688) in keys and ("rel", 35820) in keys
+
+
+def test_transfer_keeps_a_seating_materials_colour():
+    """Stanford Stadium (r18): decimated, a seat row's triangle took the area mean of the cardinal seats and the pale
+    risers and aisles between them, so the bowl read grey. A `solid` material (SOLID_MAT_RE: seating) keeps its own
+    colour where it is the dominant material; other triangles still blend."""
+    rows, col, mat = [], [], []
+    for i in range(10):                        # seat strips (0.6 m) and riser strips (0.4 m) on one slope
+        z0 = i * 1.0
+        for (a, b), c, m in (((z0, z0 + 0.6), (0.56, 0.28, 0.32), 1), ((z0 + 0.6, z0 + 1.0), (0.9, 0.89, 0.87), 0)):
+            rows += [[[0, a, a], [10, a, a], [10, b, b]], [[0, a, a], [10, b, b], [0, b, b]]]
+            col += [c, c]
+            mat += [m, m]
+    src, col, mat = np.array(rows, float), np.array(col), np.array(mat)
+    dst = np.array([[[0, 0, 0], [10, 0, 0], [10, 10, 10]], [[0, 0, 0], [10, 10, 10], [0, 10, 10]]], float)
+    _, blend, m = O.transfer(src, col, mat, dst)
+    _, keep, m2 = O.transfer(src, col, mat, dst, solid=[1])
+    assert (m == 1).all() and (m2 == 1).all()
+    assert np.allclose(keep, [0.56, 0.28, 0.32], atol=0.01)
+    assert (blend[:, 0] - blend[:, 1] < 0.2).all()      # the blend is pale pink, not cardinal
+    # seat rows a third of the slope (treads between them): the seats still win, the plain blend lets them go
+    w = np.where(mat == 1, 0.35, 0.65)
+    thin = np.array([[[0, 0, 0], [10, 0, 0], [10, s, s]] for s in w])      # stand-ins with the strips' areas
+    thin_src = thin + np.arange(len(w))[:, None, None] * np.array([0, 0.5, 0.5])
+    _, c3, m3 = O.transfer(thin_src, col, mat, dst, solid=[1])
+    _, _, m4 = O.transfer(thin_src, col, mat, dst)
+    assert (m3 == 1).all() and (m4 == 0).all() and np.allclose(c3, [0.56, 0.28, 0.32], atol=0.01)
+    assert O.SOLID_MAT_RE.search("stadium_cardinal_seat") and O.SOLID_MAT_RE.search("sb_seat_lit")
+    assert not O.SOLID_MAT_RE.search("mp_standing_seam") and not O.SOLID_MAT_RE.search("seating_plan")
