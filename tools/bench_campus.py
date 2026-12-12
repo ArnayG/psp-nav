@@ -27,6 +27,8 @@ prints the result; the yaml edit and the data/ rebuild (build_universities_zones
 import argparse
 import copy
 import json
+import math
+import re
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -46,6 +48,8 @@ FIT_LO, FIT_STEP = 2500, 250
 SWEEP = ROOT / "build" / "perf-sweep"
 PINS = TOOLS / "bench_spots"     # tracked: <campus>.json {"spots": [{"x", "z", "ms", "source"}]}
 PIN_MAX = 6
+STANFORD_HERO_SPOTS = {"spot -64,64", "spot 64,64"}
+STANFORD_HERO_LIMIT = 26.0
 
 
 def campus_id(name):
@@ -86,15 +90,19 @@ def pinned_spots(campus, pins=None):
     return [(float(r["x"]), float(r["z"])) for r in rows]
 
 
+def spot_coords(x, z):
+    return f"{x or 0:.9g},{z or 0:.9g}"
+
+
 def pin(campus, rows, source, pins=None, keep=PIN_MAX):
     """Merge {spot name: (tris, ms)} into the pin file: a spot's newest number replaces its old one, the worst
     `keep` stay. -> the pinned list."""
     path = Path(pins or PINS) / f"{campus}.json"
     old = json.loads(path.read_text()).get("spots", []) if path.is_file() else []
-    merged = {(round(float(r["x"])), round(float(r["z"]))): r for r in old}
+    merged = {spot_coords(float(r["x"]), float(r["z"])): r for r in old}
     for name, (_, ms) in rows.items():
         x, z = (float(v) for v in name.split(" ", 1)[1].split(","))
-        merged[(round(x), round(z))] = {"x": x, "z": z, "ms": float(ms), "source": source}
+        merged[spot_coords(x, z)] = {"x": x, "z": z, "ms": float(ms), "source": source}
     best = sorted(merged.values(), key=lambda r: -float(r["ms"]))[:keep]
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps({"spots": best}, indent=1) + "\n")
@@ -120,13 +128,30 @@ def chunk_centres(zone_dir):
     return sorted(((cx + 0.5) * cs, (cz + 0.5) * cs) for cx, cz in (F._chunk_subs(b)[0] for b in blobs.values()))
 
 
-def parse_rows(out):
-    """{spot name: (new-path triangles, GE ms)} from bench_render's table (the columns hillclimb.parse_bench reads)."""
+def parse_rows(out, *, spots=None):
+    """Read each coordinate row. With spots, require the complete, precise output of a rebuilt bench_render."""
     rows = {}
     for line in out.splitlines():
         cells = [c.strip() for c in line.strip().strip("|").split("|")]
-        if len(cells) >= 6 and cells[0].startswith("spot "):
-            rows[cells[0]] = (int(cells[4]), float(cells[5]))
+        if not cells[0].startswith("spot "):
+            continue
+        name = cells[0]
+        if len(cells) < 6 or name in rows:
+            raise RuntimeError(f"bench_render printed a malformed or duplicate row for {name}")
+        try:
+            tri, ge = int(cells[4]), float(cells[5])
+        except ValueError as exc:
+            raise RuntimeError(f"bench_render printed invalid counts for {name}") from exc
+        if tri < 0 or ge < 0 or not math.isfinite(ge):
+            raise RuntimeError(f"bench_render printed invalid counts for {name}")
+        if spots is not None and not re.fullmatch(r"[0-9]+\.[0-9]{3}", cells[5]):
+            raise RuntimeError("bench_render did not print three GE decimals. Rebuild build/bench_render.")
+        rows[name] = (tri, ge)
+    if spots is not None:
+        expected = tuple(f"spot {spot_coords(x, z)}" for x, z in spots)
+        if not expected or tuple(rows) != expected:
+            raise RuntimeError(f"bench_render rows do not match the {len(expected)} requested spots "
+                               f"({len(rows)} rows received)")
     return rows
 
 
@@ -143,7 +168,7 @@ def bench_zone(zone_dir, spots, jobs=1):
     import os
 
     def run(batch):
-        env = {**os.environ, "PN_BENCH_SPOTS": ";".join(f"{x:.1f},{z:.1f}" for x, z in batch)}
+        env = {**os.environ, "PN_BENCH_SPOTS": ";".join(spot_coords(x, z) for x, z in batch)}
         return subprocess.run([str(ROOT / "build" / "bench_render"), str(zone_dir)], cwd=ROOT, env=env,
                               capture_output=True, text=True, timeout=900, check=True).stdout
     batches = [spots[i:i + MAX_SPOTS] for i in range(0, len(spots), MAX_SPOTS)] or [[]]
@@ -157,10 +182,8 @@ def measure(zone_dir):
     """{zone, ms, spot, tris, cap, spots, rows} for one campus pack."""
     zone_dir = Path(zone_dir)
     campus = campus_id(zone_dir.name)
-    spots = bench_set(campus, zone_dir)
-    rows = parse_rows(bench_zone(zone_dir, spots))
-    if not rows:
-        raise RuntimeError(f"{zone_dir}: bench_render printed no spot rows")
+    spots = list({spot_coords(*p): p for p in bench_set(campus, zone_dir)}.values())
+    rows = parse_rows(bench_zone(zone_dir, spots), spots=spots)
     worst = max(rows, key=lambda k: rows[k][1])
     zone = json.loads((zone_dir / "zone.json").read_text())
     return {"zone": zone_dir.name, "ms": rows[worst][1], "spot": worst, "tris": rows[worst][0],
@@ -250,7 +273,7 @@ def fit(campus, live_ms=None, window=None):
             print(f"  {campus} near_triangles {cap}: {exc}", flush=True)
             trials[cap] = {"ms": None, "error": str(exc)}
             return None
-        print(f"  {campus} near_triangles {cap}: {trials[cap]['ms']:.1f} ms at {trials[cap]['spot']} "
+        print(f"  {campus} near_triangles {cap}: {trials[cap]['ms']:.3f} ms at {trials[cap]['spot']} "
               f"({trials[cap]['tris']} tris, pack {trials[cap]['pack_bytes'] / 1e6:.2f} MB)", flush=True)
         return trials[cap]["ms"]
 
@@ -271,15 +294,12 @@ def sweep(zone_dir, jobs=4, limit=hc.GE_LIMIT):
     tris, ms)] over the limit worst first, rows}."""
     zone_dir = Path(zone_dir)
     campus = campus_id(zone_dir.name)
-    spots = chunk_centres(zone_dir)
-    for p in pinned_spots(campus):
-        if all((p[0] - x) ** 2 + (p[1] - z) ** 2 > 64.0 for x, z in spots):
-            spots.append(p)
-    rows = parse_rows(bench_zone(zone_dir, spots, jobs))
-    if not rows:
-        raise RuntimeError(f"{zone_dir}: bench_render printed no spot rows")
+    spots = list({spot_coords(*p): p for p in (*chunk_centres(zone_dir), *pinned_spots(campus))}.values())
+    rows = parse_rows(bench_zone(zone_dir, spots, jobs), spots=spots)
     worst = max(rows, key=lambda k: rows[k][1])
-    over = sorted(((k, *v) for k, v in rows.items() if v[1] > limit), key=lambda r: -r[2])
+    heroes = STANFORD_HERO_SPOTS if zone_dir.name == "stanford" and limit == hc.GE_LIMIT else set()
+    over = sorted(((k, *v) for k, v in rows.items() if v[1] > (STANFORD_HERO_LIMIT if k in heroes else limit)),
+                  key=lambda r: -r[2])
     return {"zone": zone_dir.name, "ms": rows[worst][1], "spot": worst, "tris": rows[worst][0], "spots": len(spots),
             "over": over, "rows": {k: list(v) for k, v in rows.items()}}
 
@@ -288,7 +308,7 @@ def markdown(results, limit=hc.GE_LIMIT):
     lines = [f"| zone | worst ms | spot | tris | near_triangles | spots (views) | ≤ {limit:.0f} ms |",
              "|---|---|---|---|---|---|---|"]
     for r in sorted(results, key=lambda r: -r["ms"]):
-        lines.append(f"| {r['zone']} | {r['ms']:.1f} | {r['spot']} | {r['tris']} | {r['cap']} | "
+        lines.append(f"| {r['zone']} | {r['ms']:.3f} | {r['spot']} | {r['tris']} | {r['cap']} | "
                      f"{r['spots']} ({r['views']}) | {'ok' if r['ms'] <= limit else 'OVER'} |")
     return "\n".join(lines) + "\n"
 
@@ -325,7 +345,7 @@ def main(argv=None):
         for f in fits:
             print(f"{f['campus']}: near_triangles {f['cap'] if f['cap'] else 'none passes'}"
                   f"{' (top of the window)' if f.get('top') else ''} "
-                  "(" + ", ".join(f"{c}: " + (f"{t['ms']:.1f}" if t["ms"] is not None else "refused")
+                  "(" + ", ".join(f"{c}: " + (f"{t['ms']:.3f}" if t["ms"] is not None else "refused")
                                  for c, t in sorted(f["trials"].items())) + ")")
         if a.json:
             Path(a.json).write_text(json.dumps(fits, indent=1))
@@ -337,10 +357,10 @@ def main(argv=None):
         for d in dirs:
             r = sweep(d, max(1, a.jobs))
             results.append(r)
-            print(f"{r['zone']}: sweep worst {r['ms']:.1f} ms at {r['spot']} ({r['tris']} tris), {r['spots']} spots, "
-                  f"{len(r['over'])} over {hc.GE_LIMIT:.0f} ms", flush=True)
+            print(f"{r['zone']}: sweep worst {r['ms']:.3f} ms at {r['spot']} ({r['tris']} tris), {r['spots']} spots, "
+                  f"{len(r['over'])} over their limit", flush=True)
             for name, tris, ms in r["over"]:
-                print(f"  {name}: {ms:.1f} ms ({tris} tris)")
+                print(f"  {name}: {ms:.3f} ms ({tris} tris)")
             if live:
                 pin(campus_id(d.name), r["rows"], f"sweep {datetime.date.today().isoformat()}")
         if a.json:
@@ -353,7 +373,7 @@ def main(argv=None):
         for r in results:
             pin(campus_id(r["zone"]), r["rows"], f"bench {datetime.date.today().isoformat()}")
     for r in results:
-        print(f"{r['zone']}: {r['ms']:.1f} ms at {r['spot']} ({r['tris']} tris, near_triangles {r['cap']})", flush=True)
+        print(f"{r['zone']}: {r['ms']:.3f} ms at {r['spot']} ({r['tris']} tris, near_triangles {r['cap']})", flush=True)
     table = markdown(results)
     print("\n" + table)
     if a.md:

@@ -4,6 +4,7 @@ import json
 import sys
 from pathlib import Path
 
+import pytest
 import yaml
 
 TOOLS = Path(__file__).resolve().parents[1]
@@ -124,3 +125,73 @@ def test_bench_zone_batches_past_the_bench_render_limit(monkeypatch):
     monkeypatch.setattr(bc.subprocess, "run", fake_run)
     out = bc.bench_zone(Path("."), [(float(i), 0.0) for i in range(40)])
     assert calls == [16, 16, 8] and out.count("run") == 3
+
+
+def _sweep_row(name, triangles, ms):
+    return f"| spot {name} | 0 | 0.000 | 0 | {triangles} | {ms} | 0 |\n"
+
+
+def test_parse_exact_rows_keeps_fractional_coordinates_and_ge_precision():
+    out = _sweep_row("64,0", 12000, "24.000") + _sweep_row("64.25,0", 12001, "24.002")
+    assert bc.parse_rows(out, spots=[(64.0, -0.0), (64.25, 0.0)]) == {
+        "spot 64,0": (12000, 24.0),
+        "spot 64.25,0": (12001, 24.002),
+    }
+
+
+@pytest.mark.parametrize("second", [
+    "",
+    _sweep_row("64,0", 12000, "24.000"),
+    _sweep_row("64.5,0", 12000, "24.000"),
+], ids=["omitted", "duplicate", "unexpected"])
+def test_parse_exact_rows_rejects_incorrect_spot_sets(second):
+    first = _sweep_row("64,0", 12000, "24.000")
+    with pytest.raises(RuntimeError):
+        bc.parse_rows(first + second, spots=[(64, 0), (64.25, 0)])
+
+
+@pytest.mark.parametrize(("triangles", "ms"), [
+    (12001, "24.0"),
+    (12001, "24.0e0"),
+    (12001, "nan"),
+    (12001, "inf"),
+    (12001, "-24.002"),
+    (-12001, "24.002"),
+], ids=["rounded", "exponent", "nan", "infinite", "negative-ms", "negative-triangles"])
+def test_parse_exact_rows_rejects_invalid_measurements(triangles, ms):
+    with pytest.raises(RuntimeError):
+        bc.parse_rows(_sweep_row("64,0", triangles, ms), spots=[(64, 0)])
+
+
+@pytest.mark.parametrize(("zone", "kwargs", "over"), [
+    ("stanford", {}, ["spot 64,64", "spot 64.25,64"]),
+    ("u_stanford", {}, ["spot 64,64", "spot -64,64", "spot 64.25,64"]),
+    ("u_demo", {}, ["spot 64,64", "spot -64,64", "spot 64.25,64"]),
+    ("stanford", {"limit": 25.0}, ["spot 64,64", "spot -64,64"]),
+], ids=["stanford", "prefixed-zone", "other-campus", "custom-limit"])
+def test_sweep_only_exempts_exact_stanford_spots(zone, kwargs, over, monkeypatch):
+    centres = [(-64.0, 64.0), (64.0, 64.0), (192.0, 64.0)]
+    pinned = [(64.0, 64.0), (64.25, 64.0), (64.25, 64.0)]
+    monkeypatch.setattr(bc, "chunk_centres", lambda _: centres.copy())
+    monkeypatch.setattr(bc, "pinned_spots", lambda _: pinned)
+
+    def bench(_zone, spots, jobs):
+        assert spots == centres + [(64.25, 64.0)]
+        return (
+            _sweep_row("-64,64", 13000, "26.000")
+            + _sweep_row("64,64", 13001, "26.002")
+            + _sweep_row("192,64", 12000, "24.000")
+            + _sweep_row("64.25,64", 12001, "24.002")
+        )
+
+    monkeypatch.setattr(bc, "bench_zone", bench)
+    result = bc.sweep(Path(zone), **kwargs)
+    assert result["spots"] == 4
+    assert result["ms"] == 26.002
+    assert [name for name, _, _ in result["over"]] == over
+
+
+def test_pin_preserves_distinct_submeter_spots(tmp_path):
+    bc.pin("demo", {"spot 64,64": (12000, 24.0)}, "previous", tmp_path)
+    bc.pin("demo", {"spot 64.25,64": (12001, 24.002)}, "sweep", tmp_path)
+    assert bc.pinned_spots("demo", tmp_path) == [(64.25, 64.0), (64.0, 64.0)]
