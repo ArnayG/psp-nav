@@ -110,6 +110,28 @@ def stadium_roof(mesh, poly, eave, top, colour, tiers, rim_colour=None):
         walls(mesh, orient(outer), eave, top, rim_colour if rim_colour is not None else colour * 0.85)
 
 
+def _arcade_base(m, xs, half, zf, depth, y0, y1, colour):
+    """A rusticated stone base of round arches under a portico (local coords, front face at zf, from y0 to y1):
+    a block across the colonnade, an arch between each pair of columns, rustication joints and a plinth."""
+    wdt = 2 * half + 2.0
+    prims.box(m, 0, zf + depth / 2, wdt, depth, y0, y1, colour)
+    prims.box(m, 0, zf + depth / 2, wdt + 0.3, depth + 0.3, y1 - 0.35, y1, colour * 1.05)   # the band course
+    prims.box(m, 0, zf + depth / 2, wdt + 0.2, depth + 0.2, y0, y0 + 0.5, colour * 0.92)    # the plinth
+    for k in range(1, 4):                                                                  # rustication joints
+        yy = y0 + (y1 - y0) * k / 4
+        m.quad((-wdt / 2, yy - 0.05, zf - 0.03), (wdt / 2, yy - 0.05, zf - 0.03), (wdt / 2, yy + 0.05, zf - 0.03),
+               (-wdt / 2, yy + 0.05, zf - 0.03), colour * 0.8, out=(0, 0, -1))
+    h = y1 - y0
+    for xa, xb in zip(xs[:-1], xs[1:]):
+        aw = min((xb - xa) * 0.62, h * 0.55)
+        cx = (xa + xb) / 2
+        ys = y0 + h * 0.86 - aw / 2                 # the springing: jambs below, a semicircular head above
+        prims.panel_z(m, cx - aw / 2, cx + aw / 2, y0, ys, zf - 0.06, DARK, facing=-1)
+        rim = [(cx + aw / 2 * math.cos(math.pi * k / 8), ys + aw / 2 * math.sin(math.pi * k / 8)) for k in range(9)]
+        for (ax, ay), (bx, by) in zip(rim, rim[1:]):
+            m.tri((cx, ys, zf - 0.06), (ax, ay, zf - 0.06), (bx, by, zf - 0.06), DARK, out=(0, 0, -1))
+
+
 def detail(poly, ground, body_top, top, spec, stone, roof, y_at=None):
     """Return the elements above and around the facade. The shared shell owns walkable openings.
     y_at: the rendered terrain height (x, z) -> y, when known: a classical_portico stands on the ground at its own
@@ -198,9 +220,14 @@ def detail(poly, ground, body_top, top, spec, stone, roof, y_at=None):
             fz = -max(d * 0.52, reach + 0.6)
             gx, gz = xs * math.cos(t) - fz * math.sin(t) + p.x, xs * math.sin(t) + fz * math.cos(t) + p.y
             base = float(np.clip(np.min(y_at(gx, gz)) - ground, -3.0, max(0.0, eave - ground - 3.0)))
+        arcade = float(params.get("arcade_base_m") or 0)   # opt-in: the order on an arcaded stone base (McKeldin)
+        base0, base = base, base + arcade
         col_h = min(PORTICO_MAX_M, max(1.0, (eave - ground - base) * 0.65))
         col_r = min(0.9, max(0.18, col_h / 20))
         front = -max(d * 0.52, reach + col_r + 0.1)
+        if arcade:
+            _arcade_base(m, xs, half, front - col_r - 0.9, max(1.5, min(6, d * 0.2)), base0, base,
+                         hexrgb(params.get("base_colour", "#E4DFD4")))
         # A roof and pediment above the entrance without a ground-level cross wall.
         for x in xs:
             prims.frustum(m, x, front, col_r, col_r * 0.8, base, base + col_h, 8, stone, cap=False)

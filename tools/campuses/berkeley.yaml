@@ -93,6 +93,12 @@ osm_edits:
   # Campanile Esplanade: red brick paving round the tower (OSM: a paving-stone footway area)
   - {retag: w/24026043, tags: {"area:highway": pedestrian, highway: null, surface: brick}}
   - {retag: r/14645705, tags: {"area:highway": pedestrian, highway: null, surface: brick}}
+  # its grove of London planes is pollarded: knobby ~6 m heads on short trunks over open brick (Street View, ref
+  # 09); untagged they drew 7-11 m broadleaf crowns that closed a canopy over the esplanade (view 09 stood in one)
+  - {retag_where: {match: {natural: tree, species: "Platanus × acerifolia"}, in: [nodes],
+                   ring: [[37.872155, -122.258290], [37.872155, -122.257690], [37.872740, -122.257690],
+                          [37.872740, -122.258290]],
+                   mix: [{weight: 1, tags: {height: 5.5}}, {weight: 1, tags: {height: 6.0}}, {weight: 1, tags: {height: 6.5}}]}}
   # the round plaza before Sather Gate is open paving (Street View): mapped trees there drew broad low crowns
   # across the gate view; the redwoods and planes at the plaza's edges stay
   - {remove_where: {match: {natural: tree}, in: [nodes],

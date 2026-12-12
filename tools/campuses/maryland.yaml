@@ -12,7 +12,7 @@ landmarks:
     osm_id: 23408799
     type: classical_portico
     parameters: {columns: 6, height_m: 22, rotation_deg: 90, wall_material: brick_red, wall_colour: "#8E4A3A",
-                 stone_colour: "#EEEBE4"}
+                 stone_colour: "#EEEBE4", arcade_base_m: 5.0, base_colour: "#E4DFD4"}
     note: "1958 Georgian Revival library closing McKeldin Mall's west end: red brick, a white six-column Corinthian
       portico over a rusticated limestone base of arches (Commons photo)"
   - name: "Main Administration Building"
@@ -25,9 +25,12 @@ landmarks:
   - name: "Memorial Chapel"
     osm_type: way
     osm_id: 23579314
-    type: chapel
-    parameters: {height_m: 14, spire: true}
-    note: "1952 Georgian Revival chapel in red brick with a tall white steeple (public description)"
+    type: model
+    parameters: {model: maryland.memorial_chapel, height_m: 12, front_deg: 90, roof_rise_m: 7, tower_w_m: 8,
+                 steeple_m: 47, wall_material: brick_red, wall_colour: "#8E4A3A", roof_colour: "#4F545A",
+                 trim_colour: "#EEEBE6", body_windows: false, far_decoration_max: 220}
+    note: "1952 Georgian Revival chapel in red brick on a cross plan, its tall white staged steeple on the east front
+      (public description; 3DEP LiDAR: roofs ~12 m, the steeple to ~47 m at the east end)"
 extra_detail_areas:
   - {name: "McKeldin Mall", centre: {lat: 38.9859, lon: -76.9426}, radius_m: 150}
 budgets: {near_triangles: 3250}   # bench_campus --fit: 3000 21.9, 3250 24.0, 3500 25.1 ms
